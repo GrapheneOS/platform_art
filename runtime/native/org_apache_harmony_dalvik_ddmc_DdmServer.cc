@@ -42,7 +42,7 @@ static jboolean DdmServer_isDdmDisabled([[maybe_unused]] JNIEnv* env, jclass) {
   return Dbg::IsDdmDisabled();
 }
 
-static JNINativeMethod gMethods[] = {
+static const JNINativeMethod gMethods[] = {
     FAST_NATIVE_METHOD(DdmServer, nativeSendChunk, "(I[BII)V"),
     NATIVE_METHOD(DdmServer, isDdmDisabled, "()Z"),
 };
