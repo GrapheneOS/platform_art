@@ -473,6 +473,16 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
                     "the user requests to ignore the profile", dexInfo.dexPath());
         }
 
+        // Pre-reboot DexoptParams belong to the target slot's ART class loader.
+        if (!ReasonMapping.isPreRebootDexoptReason(mParams.getReason())) {
+            String override = mInjector.getPackageManagerLocal()
+                    .maybeOverrideCompilerFilter(targetCompilerFilter, mPkg, mParams);
+
+            if (override != null) {
+                return override;
+            }
+        }
+
         return targetCompilerFilter;
     }
 
