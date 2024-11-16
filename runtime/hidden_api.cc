@@ -21,6 +21,7 @@
 #include <atomic>
 #include <optional>
 
+#include "android-base/strings.h"
 #include "art_field-inl.h"
 #include "art_method-inl.h"
 #include "base/dumpable.h"
@@ -224,6 +225,27 @@ static std::optional<Domain> DetermineDomainForApexLocation(const std::string& d
   return std::nullopt;
 }
 
+static bool IsGmsCompatLibDexLocation(const DexLocation& dex_location) {
+  std::string_view path = dex_location.Base();
+  if (path == "/system/app/GmsCompatLib/GmsCompatLib.apk") {
+    return true;
+  }
+  // Updates are installed to /data/app/~~<random>/<package name>[-<random>]/base.apk. Only
+  // PackageManager can create these directories, so match the path exactly instead of validating
+  // the random parts. A location with any other component, such as "..", doesn't match.
+  if (!android::base::ConsumePrefix(&path, "/data/app/~~") ||
+      !android::base::ConsumeSuffix(&path, "/base.apk")) {
+    return false;
+  }
+  size_t slash = path.find('/');
+  if (slash == std::string_view::npos || slash != path.rfind('/')) {
+    return false;
+  }
+  std::string_view package_dir = path.substr(slash + 1);
+  return package_dir == "app.grapheneos.gmscompat.lib" ||
+         package_dir.starts_with("app.grapheneos.gmscompat.lib-");
+}
+
 static Domain DetermineDomainFromDexLocation(const DexLocation& dex_location,
                                              ObjPtr<mirror::ClassLoader> class_loader) {
   if (std::optional<Domain> dex_domain = DetermineDomainForApexLocation(dex_location.ToString());
@@ -233,6 +255,10 @@ static Domain DetermineDomainFromDexLocation(const DexLocation& dex_location,
 
   if (LocationIsOnSystemFramework(dex_location.ToString()) ||
       LocationIsOnSystemExtFramework(dex_location.ToString())) {
+    return Domain::kPlatform;
+  }
+
+  if (IsGmsCompatLibDexLocation(dex_location)) {
     return Domain::kPlatform;
   }
 

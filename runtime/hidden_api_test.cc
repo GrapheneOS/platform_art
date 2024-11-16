@@ -733,6 +733,19 @@ TEST_F(HiddenApiTest, DexDomain_SystemExtDir_MultiDex) {
   TestLocation(system_ext_multi_location_path, hiddenapi::Domain::kApplication);
 }
 
+TEST_F(HiddenApiTest, DexDomain_GmsCompatLib) {
+  TestLocation("/system/app/GmsCompatLib/GmsCompatLib.apk", hiddenapi::Domain::kPlatform);
+  const std::string install_dir = "/data/app/~~ABEiM0RVZneImaq7zN3u_w==/";
+  const std::string legacy_dir =
+      install_dir + "app.grapheneos.gmscompat.lib-_-7dzLuqmYh3ZlVEMyIRAA==/";
+  TestLocation(install_dir + "app.grapheneos.gmscompat.lib/base.apk", hiddenapi::Domain::kPlatform);
+  TestLocation(legacy_dir + "base.apk", hiddenapi::Domain::kPlatform);
+  TestLocation(install_dir + "app.grapheneos.gmscompat.lib.extra/base.apk",
+               hiddenapi::Domain::kApplication);
+  TestLocation(legacy_dir + "split_feature.apk", hiddenapi::Domain::kApplication);
+  TestLocation(legacy_dir + "assets/base.apk", hiddenapi::Domain::kApplication);
+}
+
 TEST_F(HiddenApiTest, DexDomain_SystemSystemExtDir_MultiDex) {
   std::string system_ext_multi_location_path = "/system/system_ext/multifoo.jar";
   ASSERT_FALSE(LocationIsOnSystemExtFramework(system_ext_multi_location_path));
