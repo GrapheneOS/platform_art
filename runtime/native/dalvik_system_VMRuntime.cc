@@ -368,7 +368,50 @@ static void VMRuntime_runHeapTasks(JNIEnv* env, jobject) {
   Runtime::Current()->GetHeap()->GetTaskProcessor()->RunAllTasks(Thread::ForEnv(env));
 }
 
-static void VMRuntime_preloadDexCaches([[maybe_unused]] JNIEnv* env, jobject) {}
+static void VMRuntime_preloadDexCaches([[maybe_unused]] JNIEnv* env, jobject) {
+  Runtime* runtime = Runtime::Current();
+
+  // Only preload classes in this hook on platforms newer than Android 17.
+  if (!IsSdkVersionSetAndMoreThan(runtime->GetSdkVersion(), SdkVersion::kC)) {
+    return;
+  }
+
+  // Only initialize classes for the primary zygote, as other zygotes will already have these
+  // classes in the shared memory after the fork.
+  if (!runtime->IsPrimaryZygote()) {
+    return;
+  }
+
+  // Initialize all classes in the boot image that are not already initialized, except for
+  // the ones in the preloaded-classes-denylist.
+  for (auto image_space : runtime->GetHeap()->GetBootImageSpaces()) {
+    const ImageHeader& image_header = image_space->GetImageHeader();
+    const ImageSection& class_table_section = image_header.GetClassTableSection();
+    const bool added_class_table = class_table_section.Size() > 0u;
+    if (added_class_table) {
+      size_t read_count = 0;
+      ClassTable::ClassSet classes =
+          ClassTable::ClassSet(image_space->Begin() + class_table_section.Offset(),
+                               /*make copy*/ false,
+                               &read_count);
+      for (const ClassTable::TableSlot& root : classes) {
+        ScopedObjectAccess soa(env);
+        ObjPtr<mirror::Class> klass(root.Read());
+        if (!klass->IsVisiblyInitialized() && !klass->IsInBootImageAndNotInPreloadedClasses()) {
+          LOG(DEBUG) << "Class " << klass->PrettyDescriptor() << " can be initialized";
+          StackHandleScope<1> handle_scope(Thread::ForEnv(env));
+          if (!runtime->GetClassLinker()->EnsureInitialized(
+            Thread::ForEnv(env), handle_scope.NewHandle<mirror::Class>(klass), true, true)) {
+            LOG(DEBUG) << "Class " << klass->PrettyDescriptor() << " can not be initialized";
+            Thread::ForEnv(env)->ClearException();
+          } else {
+            LOG(DEBUG) << "Class " << klass->PrettyDescriptor() << " is initialized";
+          }
+        }
+      }
+    }
+  }
+}
 
 /*
  * This is called by the framework after it loads a code path on behalf of the app.
