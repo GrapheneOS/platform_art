@@ -1875,6 +1875,11 @@
         "variant": "jit | jit-on-first-use | interpreter | jvm | trace | stream",
         "description": ["Test asserts AOT compilation and app image loading, ",
                         "which are not available or compatible with various execution modes."]
+    },
+    {
+        "tests": ["186-sealed-classes-checks"],
+        "variant": "jvm",
+        "description": ["Tests for ART-specific sealed classes validation."]
     }
 ]
 

@@ -233,6 +233,10 @@ class AnnotationVisitor {
 // Arrays or Objects in the managed heap.
 void VisitClassAnnotations(Handle<mirror::Class> klass, AnnotationVisitor* visitor)
     REQUIRES_SHARED(Locks::mutator_lock_);
+void VisitClassAnnotations(const DexFile& dex_file,
+                           const dex::ClassDef& class_def,
+                           Handle<mirror::Class> klass,
+                           AnnotationVisitor* visitor) REQUIRES_SHARED(Locks::mutator_lock_);
 
 }  // namespace annotations
 
