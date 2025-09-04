@@ -827,6 +827,8 @@ std::optional<std::string> ThreadList::WaitForSuspendBarrier(Thread* self,
     return std::nullopt;
   }
   unsigned i = 0;
+
+  // Try waiting once before we start gathering statistics.
   if (WaitOnceForSuspendBarrier(barrier, cur_val, timeout_ns)) {
     i = 1;
   }
@@ -846,8 +848,17 @@ std::optional<std::string> ThreadList::WaitForSuspendBarrier(Thread* self,
   static constexpr uint64_t kTracingWaitNSecs = 7'200'000'000'000ull;  // wait a bit < 2 hours;
 
   // Long wait; gather information in case of timeout.
-  static constexpr const char* kMainDiskName = "sda";
-  ConciseDiskStats firstDiskStats(collect_state ? kMainDiskName : nullptr);
+
+  // Disk to monitor for activity in cases of paging-related timeout. Ideally we want the device
+  // name for the one-and-only flash disk, since we don't currently sum across devices.
+  constexpr const char* defaultDiskName = "sda";  // Commonly used on Android.
+  const char* mainDiskName = nullptr;
+  std::string mainDiskNameString;
+  if (collect_state) {
+    mainDiskNameString = GuessMainDiskName();
+    mainDiskName = mainDiskNameString.empty() ? defaultDiskName : mainDiskNameString.c_str();
+  }
+  ConciseDiskStats firstDiskStats(mainDiskName);  // Does nothing for null argument.
   std::string sampled_state = collect_state ? GetOsThreadStatQuick(t) : "";
   if (collect_state && GetStateFromStatString(sampled_state) == 't') {
     LOG(WARNING) << "Thread suspension nearly timed out due to Tracing stop (debugger attached?)";
@@ -881,35 +892,67 @@ std::optional<std::string> ThreadList::WaitForSuspendBarrier(Thread* self,
     }
     // Keep the old dump_adjustment_ns if SigQuitNanoTime() was cleared.
   }
+  if (!collect_state) {
+    return "";  // Failure without diagnostic.
+  }
   uint64_t final_wait_time = NanoTime() - start_time;
-  uint64_t total_wait_time = attempt_of_4 == 0 ?
-                                 final_wait_time :
-                                 4 * final_wait_time * avg_wait_multiplier / wait_multiplier;
-  std::string io_state = "";
+  uint64_t total_wait_time = attempt_of_4 == 0
+                                 ? final_wait_time
+                                 : 4 * final_wait_time * avg_wait_multiplier / wait_multiplier;
+  std::ostringstream io_state;
   std::string current_state = GetOsThreadStatQuick(t);
   bool include_io =
       GetStateFromStatString(current_state) == 'D' && GetStateFromStatString(sampled_state) == 'D';
+  bool have_io_info = false;
   if (include_io) {
     std::string pressure = GetOSPressureIOSummary();
     if (!pressure.empty()) {
-      io_state += "pressure/io: " + pressure + "; ";
+      io_state << "pressure/io: " << pressure << "; ";
+      have_io_info = true;
     }
     if (!firstDiskStats.IsEmpty()) {
-      ConciseDiskStats secondDiskStats(kMainDiskName);
-      io_state += std::string("diskstats(") + kMainDiskName +
-                  "): " + secondDiskStats.SummarizeDiff(firstDiskStats) + "; ";
+      ConciseDiskStats secondDiskStats(mainDiskName);
+      io_state << "diskstats(" << mainDiskName
+               << "): " << secondDiskStats.SummarizeDiff(firstDiskStats) << "; ";
+      have_io_info = true;
+    } else if (!pressure.empty()) {
+      // TODO: Consider removal once we understand missing diskstats output.
+      // It should only be missing when we don't have permission to read the file, which may be
+      // common.
+      int stats_fd = open("/proc/diskstats", O_RDONLY | O_CLOEXEC);
+      if (stats_fd < 0) {
+        io_state << "diskstats open: " << errno;
+      } else {
+        char little_buf[2];
+        int count = read(stats_fd, little_buf, 1);
+        io_state << "diskstats read: " << count << "," << errno;
+        close(stats_fd);
+      }
+      DCHECK(have_io_info);
     }
-    if (io_state.empty()) {
+    if (!have_io_info) {
       include_io = false;
     }
   }
   // In the uninterruptible sleep case, we include one thread state + io information.
   // In all other cases, we include both thread states.
-  return collect_state ? "/proc/.../stat: " + (include_io ? "" : sampled_state + "->") +
-                             current_state + "; " + (cur_val == 0 ? "(barrier now passed) " : "") +
-                             io_state + "Final wait time: " + PrettyDuration(final_wait_time) +
-                             "; appr. total wait time: " + PrettyDuration(total_wait_time)
-                       : "";
+  std::ostringstream oss;
+  oss << "/proc/.../stat: ";
+  if (!include_io) {
+    oss << sampled_state << "->";
+  }
+  oss << current_state << "; ";
+  if (cur_val == 0) {
+    oss << "(barrier now passed) ";
+  }
+  if (include_io) {
+    oss << io_state.str();
+  }
+  oss << "Final wait time: " << PrettyDuration(final_wait_time)
+      << "; appr. total wait time: " << PrettyDuration(total_wait_time);
+  // The interval between statistics gathering is slighlty less than final_wait_time since we try
+  // one iteration of waiting before gathering statistics.
+  return oss.str();
 }
 
 void ThreadList::SuspendAll(const char* cause, bool long_suspend) {

@@ -25,6 +25,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cctype>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -675,6 +676,64 @@ std::string ConciseDiskStats::SummarizeDiff(ConciseDiskStats earlier) {
   return output.str();
 #else
   UNUSED(earlier);
+  return "";
+#endif
+}
+
+std::string GuessMainDiskName() {
+#if defined(__linux__)
+  constexpr size_t kMaxLinkSize = 200;
+  char buf[kMaxLinkSize + 1];
+  // Links to a partition on the primary disk. The Android one should be reasonably reliable.
+  // The others are here mostly to facilitate host testing.
+  struct link_struct {
+    const char* link_;
+    bool is_partition_;
+  };
+  const link_struct links[] = {{"/dev/block/by-name/userdata", true},   // Android
+                               {"/dev/disk/by-label/SYSTEM", true},     // Ubuntu
+                               {"/dev/disk/by-diskseq/1-part1", true},  // gLinux
+                               {"/dev/disk/by-diskseq/1", false},       // gLinux
+                               {"/dev/disk/by-diskseq/2", false},       // gLinux
+                               {nullptr, false}};
+  ssize_t len = 0;
+  bool is_partition;
+  for (int i = 0; links[i].link_ != nullptr; ++i) {
+    len = readlink(links[i].link_, buf, kMaxLinkSize);
+    if (len > 0) {
+      is_partition = links[i].is_partition_;
+      break;
+    }
+  }
+  if (len <= 0) {
+    return "";
+  }
+
+  if (is_partition) {
+    // Truncate this to the parent device. This is not reliable. There's a more reliable algorithm
+    // in the file-scope PartitionParent function in PartitionParent under system/fs/fs_mgr. Ours
+    // has the advantage that it makes no system calls. Since this is usually called as we're
+    // crashing a substantially overloaded system, that advantage may matter. And this seems to
+    // cover the usual conventions.
+    // Skip partition number.
+    while (len > 0 && isdigit(buf[len - 1])) {
+      --len;
+    }
+    // Skip a possible preceding "p" that may be used to separate disk and partition number.
+    // `PartitionParent()` in `system/core/fs_mgr` has a less brittle, but heavier weight solution.
+    if (len > 0 && buf[len - 1] == 'p') {
+      --len;
+    }
+  }
+  buf[len] = '\0';  // `len` can be zero.
+
+  // Return the device name without the directory.
+  ssize_t start = len;
+  while (start > 0 && buf[start - 1] != '/') {
+    --start;
+  }
+  return buf + start;  // Can be empty.
+#else
   return "";
 #endif
 }
