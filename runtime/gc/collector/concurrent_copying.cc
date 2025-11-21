@@ -989,6 +989,13 @@ class ConcurrentCopying::RevokeThreadLocalMarkStackCheckpoint : public Closure {
     // Disable weak ref access.
     if (disable_weak_ref_access_) {
       thread->SetWeakRefAccessEnabled(false);
+      if (com::android::art::flags::weak_const_string()) {
+        // After disabling weak ref access for all threads and exhausing the mark stack again,
+        // mutators must not be able to reach any unmarked object. Clear the interpreter cache
+        // to remove possible references to unmarked weak interns. Attempts to retrieve them
+        // from the `InternTable` shall block until we enable weak reference access again.
+        thread->GetInterpreterCache()->Clear(thread);
+      }
     }
     // If thread is a running mutator, then act on behalf of the garbage collector.
     // See the code in ThreadList::RunCheckpoint.
@@ -1730,7 +1737,9 @@ class ConcurrentCopying::DisableMarkingCheckpoint : public Closure {
            thread->IsSuspended() ||
            thread->GetState() == ThreadState::kWaitingPerformingGc)
         << thread->GetState() << " thread " << thread << " self " << self;
-    thread->GetInterpreterCache()->Clear(thread);
+    if (!com::android::art::flags::weak_const_string()) {
+      thread->GetInterpreterCache()->Clear(thread);
+    }
     // Disable the thread-local is_gc_marking flag.
     // Note a thread that has just started right before this checkpoint may have already this flag
     // set to false, which is ok.
