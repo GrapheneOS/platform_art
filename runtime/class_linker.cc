@@ -1978,7 +1978,9 @@ class ImageChecker final {
       if (obj_klass == class_class) {
         auto klass = obj->AsClass();
         for (ArtField& field : klass->GetFields()) {
-          CHECK_EQ(field.GetDeclaringClass<kWithoutReadBarrier>(), klass);
+          if (field.IsValid()) {
+            CHECK_EQ(field.GetDeclaringClass<kWithoutReadBarrier>(), klass);
+          }
         }
         for (ArtMethod& m : klass->GetMethods(kPointerSize)) {
           ic.CheckArtMethod(&m, klass);
@@ -4385,12 +4387,27 @@ void ClassLinker::LoadClassHelper::Load(const ClassAccessor& accessor,
     fields = fields.SubArray(/*pos=*/ 0u, num_loaded_fields);
   }
 
-  // Sort the fields by dex field index to facilitate fast lookups.
-  std::sort(fields.begin(),
-            fields.end(),
-            [](ArtFieldData& lhs, ArtFieldData& rhs) {
-              return lhs.dex_field_index < rhs.dex_field_index;
-            });
+  if (fields.size() > 0) {
+    // Sort the fields by dex field index to facilitate fast lookups.
+    std::sort(fields.begin(),
+              fields.end(),
+              [](ArtFieldData& lhs, ArtFieldData& rhs) {
+                return lhs.dex_field_index < rhs.dex_field_index;
+              });
+    size_t index_start = fields[0].dex_field_index;
+    size_t expected_size = fields[fields.size() - 1].dex_field_index - index_start + 1;
+    // If the size doesn't match the range of our dex_field_indices, re-allocate
+    // the array.
+    if (expected_size != fields.size()) {
+      ArrayRef<ArtFieldData> new_fields(
+          allocator_.AllocArray<ArtFieldData>(expected_size), expected_size);
+      memset(new_fields.data(), -1, expected_size * sizeof(ArtFieldData));
+      for (size_t i = 0; i < fields.size(); ++i) {
+        new_fields[fields[i].dex_field_index - index_start] = fields[i];
+      }
+      fields = new_fields;
+    }
+  }
 
   // Sort the methods by dex methods index to facilitate fast lookups. The array might contain more
   // than one method with the same dex_method_index, where the subsequent methods are "duplicates"
@@ -4413,10 +4430,14 @@ void ClassLinker::LoadClassHelper::FillFields(ObjPtr<mirror::Class> klass,
   for (size_t i = 0, size = fields_.size(); i != size; ++i) {
     const ArtFieldData& src = fields_[i];
     ArtField* dst = &fields->At(i);
-    dst->SetDeclaringClass(klass);
-    dst->SetAccessFlags(src.access_flags);
-    dst->SetDexFieldIndex(src.dex_field_index);
-    // The `ArtField::offset_` shall be set in `LinkFields()`.
+    if (src.access_flags != static_cast<uint32_t>(-1)) {
+      dst->SetDeclaringClass(klass);
+      dst->SetAccessFlags(src.access_flags);
+      dst->SetDexFieldIndex(src.dex_field_index);
+      // The `ArtField::offset_` shall be set in `LinkFields()`.
+    } else {
+      DCHECK(!dst->IsValid());
+    }
   }
 }
 
@@ -6145,7 +6166,7 @@ bool ClassLinker::InitializeClass(Thread* self,
     // Class::FindStaticField in ResolveField.
     for (size_t i = 0; i < klass->NumFields(); ++i) {
       ArtField* field = klass->GetField(i);
-      if (!field->IsStatic()) {
+      if (!field->IsValid() || !field->IsStatic()) {
         continue;
       }
       const uint32_t field_idx = field->GetDexFieldIndex();
@@ -6593,7 +6614,7 @@ void ClassLinker::FixupTemporaryDeclaringClass(ObjPtr<mirror::Class> temp_class,
                                                ObjPtr<mirror::Class> new_class) {
   DCHECK_EQ(temp_class->NumFields(), 0u);
   for (ArtField& field : new_class->GetFields()) {
-    if (field.GetDeclaringClass() == temp_class) {
+    if (field.IsValid() && field.GetDeclaringClass() == temp_class) {
       field.SetDeclaringClass(new_class);
     }
   }
@@ -9714,7 +9735,7 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
   DCHECK_LE(num_fields, 1u << 16);
   for (size_t i = 0; i != klass->NumFields(); ++i) {
     ArtField* field = &fields->At(i);
-    if (field->IsStatic() != is_static) {
+    if (!field->IsValid() || field->IsStatic() != is_static) {
       continue;
     }
     const char* descriptor = field->GetTypeDescriptor();
@@ -9928,20 +9949,18 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
                                 num_reference_fields *
                                     sizeof(mirror::HeapReference<mirror::Object>));
     MemberOffset current_ref_offset = start_ref_offset;
+    ArtField* prev_field = nullptr;
     for (size_t i = 0; i < klass->NumFields(); i++) {
       ArtField* field = &fields->At(i);
-      if (field->IsStatic() != is_static) {
+      if (!field->IsValid() || field->IsStatic() != is_static) {
         continue;
       }
       VLOG(class_linker) << "LinkFields: " << (is_static ? "static" : "instance")
           << " class=" << klass->PrettyClass() << " field=" << field->PrettyField()
           << " offset=" << field->GetOffsetDuringLinking();
-      if (i != 0) {
-        ArtField* const prev_field = &fields->At(i - 1);
-        // NOTE: The field names can be the same. This is not possible in the Java language
-        // but it's valid Java/dex bytecode and for example proguard can generate such bytecode.
-        DCHECK_LE(strcmp(prev_field->GetName(), field->GetName()), 0);
-      }
+      // NOTE: The field names can be the same. This is not possible in the Java language
+      // but it's valid Java/dex bytecode and for example proguard can generate such bytecode.
+      DCHECK_IMPLIES(prev_field != nullptr, strcmp(prev_field->GetName(), field->GetName()) <= 0);
       Primitive::Type type = field->GetTypeAsPrimitiveType();
       bool is_primitive = type != Primitive::kPrimNot;
       if (klass->DescriptorEquals("Ljava/lang/ref/Reference;") &&
@@ -9963,6 +9982,7 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
         current_ref_offset = MemberOffset(current_ref_offset.Uint32Value() +
                                           sizeof(mirror::HeapReference<mirror::Object>));
       }
+      prev_field = field;
     }
     CHECK_EQ(current_ref_offset.Uint32Value(), end_ref_offset.Uint32Value());
   }

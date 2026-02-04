@@ -575,11 +575,13 @@ jvmtiError ClassUtil::GetClassFields(jvmtiEnv* env,
 
   size_t array_idx = 0;
   for (art::ArtField& field : fields) {
-    field_array[array_idx] = art::jni::EncodeArtField(&field);
-    ++array_idx;
+    if (field.IsValid()) {
+      field_array[array_idx] = art::jni::EncodeArtField(&field);
+      ++array_idx;
+    }
   }
 
-  *field_count_ptr = static_cast<jint>(array_size);
+  *field_count_ptr = static_cast<jint>(array_idx);
   *fields_ptr = field_array;
 
   return ERR(NONE);

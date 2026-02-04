@@ -247,7 +247,9 @@ void DexCache::SetResolvedType(dex::TypeIndex type_idx, ObjPtr<Class> resolved) 
     auto* resolved_fields = GetResolvedFieldsArray();
     if (resolved_fields != nullptr) {
       for (ArtField& current_field : resolved->GetFields()) {
-        resolved_fields->Set(current_field.GetDexFieldIndex(), &current_field);
+        if (current_field.IsValid()) {
+          resolved_fields->Set(current_field.GetDexFieldIndex(), &current_field);
+        }
       }
     }
   }
