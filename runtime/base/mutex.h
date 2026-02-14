@@ -220,6 +220,9 @@ class EXPORT LOCKABLE Mutex : public BaseMutex {
   // whether we hold the lock; any other information may be invalidated before we return.
   pid_t GetExclusiveOwnerTid() const;
 
+  // Get the address holding the exclusive owner.
+  std::atomic<pid_t>* GetExclusiveOwnerTidAddr() { return &exclusive_owner_; }
+
   // Returns how many times this Mutex has been locked, it is typically better to use
   // AssertHeld/NotHeld. For a simply held mutex this method returns 1. Should only be called
   // while holding the mutex or threads are suspended.
@@ -267,13 +270,13 @@ class EXPORT LOCKABLE Mutex : public BaseMutex {
 #if ART_USE_FUTEXES
   // Low order bit: 0 is unheld, 1 is held.
   // High order bits: Number of waiting contenders.
-  AtomicInteger state_and_contenders_;
+  Atomic<uint32_t> state_and_contenders_;
 
-  static constexpr int32_t kHeldMask = 1;
+  static constexpr uint32_t kHeldMask = 1u;
 
   static constexpr int32_t kContenderShift = 1;
 
-  static constexpr int32_t kContenderIncrement = 1 << kContenderShift;
+  static constexpr uint32_t kContenderIncrement = 1u << kContenderShift;
 
   void increment_contenders() {
     state_and_contenders_.fetch_add(kContenderIncrement);
@@ -291,10 +294,10 @@ class EXPORT LOCKABLE Mutex : public BaseMutex {
   }
 
   // Exclusive owner.
-  Atomic<pid_t> exclusive_owner_;
+  std::atomic<pid_t> exclusive_owner_;
 #else
   pthread_mutex_t mutex_;
-  Atomic<pid_t> exclusive_owner_;  // Guarded by mutex_. Asynchronous reads are OK.
+  std::atomic<pid_t> exclusive_owner_;  // Guarded by mutex_. Asynchronous reads are OK.
 #endif
 
   unsigned int recursion_count_;

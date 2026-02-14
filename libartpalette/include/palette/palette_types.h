@@ -17,6 +17,7 @@
 #ifndef ART_LIBARTPALETTE_INCLUDE_PALETTE_PALETTE_TYPES_H_
 #define ART_LIBARTPALETTE_INCLUDE_PALETTE_PALETTE_TYPES_H_
 
+#include <stdatomic.h>
 #include <stdint.h>
 
 #ifdef __cplusplus

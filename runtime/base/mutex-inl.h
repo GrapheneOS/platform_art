@@ -36,9 +36,23 @@
 namespace art HIDDEN {
 
 #if ART_USE_FUTEXES
-static inline int futex(volatile int *uaddr, int op, int val, const struct timespec *timeout,
-                        volatile int *uaddr2, int val3) {
+static inline int futex(uint32_t* uaddr,
+                        int op,
+                        uint32_t val,
+                        const struct timespec* timeout,
+                        uint32_t* uaddr2,
+                        uint32_t val3) {
   return syscall(SYS_futex, uaddr, op, val, timeout, uaddr2, val3);
+}
+
+// ReaderWriterMutex treats it state as signed, which is fine.
+static inline int futex(int32_t* uaddr,
+                        int op,
+                        uint32_t val,
+                        const struct timespec* timeout,
+                        uint32_t* uaddr2,
+                        uint32_t val3) {
+  return syscall(SYS_futex, reinterpret_cast<uint32_t*>(uaddr), op, val, timeout, uaddr2, val3);
 }
 #endif  // ART_USE_FUTEXES
 

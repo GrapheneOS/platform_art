@@ -122,8 +122,8 @@ static void BackOff(uint32_t i) {
 // Wait until pred(testLoc->load(std::memory_order_relaxed)) holds, or until a
 // short time interval, on the order of kernel context-switch time, passes.
 // Return true if the predicate test succeeded, false if we timed out.
-template<typename Pred>
-static inline bool WaitBrieflyFor(AtomicInteger* testLoc, Thread* self, Pred pred) {
+template <typename T, typename Pred>
+static inline bool WaitBrieflyFor(Atomic<T>* testLoc, Thread* self, Pred pred) {
   // TODO: Tune these parameters correctly. BackOff(3) should take on the order of 100 cycles. So
   // this should result in retrying <= 10 times, usually waiting around 100 cycles each. The
   // maximum delay should be significantly less than the expected futex() context switch time, so
@@ -413,7 +413,7 @@ void BaseMutex::DumpContention(std::ostream& os) const {
 Mutex::Mutex(const char* name, LockLevel level, bool recursive)
     : BaseMutex(name, level), exclusive_owner_(0), recursion_count_(0), recursive_(recursive) {
 #if ART_USE_FUTEXES
-  DCHECK_EQ(0, state_and_contenders_.load(std::memory_order_relaxed));
+  DCHECK_EQ(0u, state_and_contenders_.load(std::memory_order_relaxed));
 #else
   CHECK_MUTEX_CALL(pthread_mutex_init, (&mutex_, nullptr));
 #endif
@@ -450,6 +450,24 @@ Mutex::~Mutex() {
 }
 
 pid_t Mutex::GetSelfId(const Thread* self) const { return SafeGetTid(self); }
+
+#if ART_USE_FUTEXES
+static bool WaitPrivateWithBlockerHint(uint32_t* uaddr,
+                                       uint32_t val,
+                                       const struct timespec* timeout,
+                                       [[maybe_unused]] std::atomic<pid_t>* blocker_hint) {
+  static std::atomic<bool> use_palette(true);
+  if (use_palette.load(std::memory_order_relaxed)) {
+    palette_status_t status = PaletteWaitPrivateWithBlockerHint(uaddr, val, timeout, blocker_hint);
+    if (status == PALETTE_STATUS_OK || status == PALETTE_STATUS_CHECK_ERRNO) {
+      return status == PALETTE_STATUS_OK;
+    }
+    DCHECK(status == PALETTE_STATUS_NOT_SUPPORTED);
+    use_palette.store(false, std::memory_order_relaxed);
+  }
+  return futex(uaddr, FUTEX_WAIT_PRIVATE, val, timeout, nullptr, 0) == 0;
+}
+#endif
 
 void Mutex::ExclusiveLock(Thread* self) {
   DCHECK(self == nullptr || self == Thread::Current());
@@ -496,10 +514,12 @@ void Mutex::ExclusiveLock(Thread* self) {
             timeout_ts.tv_nsec = Runtime::Current() != nullptr
                 ? Runtime::Current()->GetMonitorTimeoutNs()
                 : Monitor::kDefaultMonitorTimeoutMs;
-            if (futex(state_and_contenders_.Address(), FUTEX_WAIT_PRIVATE, cur_state,
-                      enable_monitor_timeout_ ? &timeout_ts : nullptr , nullptr, 0) != 0) {
-              // We only went to sleep after incrementing and contenders and checking that the
-              // lock is still held by someone else.  EAGAIN and EINTR both indicate a spurious
+            if (!WaitPrivateWithBlockerHint(state_and_contenders_.Address(),
+                                            cur_state,
+                                            enable_monitor_timeout_ ? &timeout_ts : nullptr,
+                                            GetExclusiveOwnerTidAddr())) {
+              // We only went to sleep after incrementing state_and_contenders and checking that
+              // the lock is still held by someone else.  EAGAIN and EINTR both indicate a spurious
               // failure, try again from the beginning.  We don't use TEMP_FAILURE_RETRY so we can
               // intentionally retry to acquire the lock.
               if ((errno != EAGAIN) && (errno != EINTR)) {
@@ -523,7 +543,7 @@ void Mutex::ExclusiveLock(Thread* self) {
       }
     } while (!done);
     // Confirm that lock is now held.
-    DCHECK_NE(state_and_contenders_.load(std::memory_order_relaxed) & kHeldMask, 0);
+    DCHECK_NE(state_and_contenders_.load(std::memory_order_relaxed) & kHeldMask, 0u);
 #else
     CHECK_MUTEX_CALL(pthread_mutex_lock, (&mutex_));
 #endif
@@ -616,7 +636,7 @@ bool Mutex::ExclusiveTryLock(Thread* self) {
         return false;
       }
     } while (!done);
-    DCHECK_NE(state_and_contenders_.load(std::memory_order_relaxed) & kHeldMask, 0);
+    DCHECK_NE(state_and_contenders_.load(std::memory_order_relaxed) & kHeldMask, 0u);
 #else
     int result = pthread_mutex_trylock(&mutex_);
     if (result == EBUSY) {

@@ -356,7 +356,7 @@ void Thread::Park(bool is_absolute, int64_t time) {
   // outside of its valid range (0, 1, 2), because in all cases where 2 is
   // assigned it is set back to 1 before returning, and this method cannot run
   // concurrently with itself since it operates on the current thread.
-  int old_state = tls32_.park_state_.fetch_add(1, std::memory_order_relaxed);
+  uint32_t old_state = tls32_.park_state_.fetch_add(1, std::memory_order_relaxed);
   if (old_state == kNoPermit) {
     // no permit was available. block thread until later.
     Runtime::Current()->GetRuntimeCallbacks()->ThreadParkStart(is_absolute, time);
@@ -404,7 +404,7 @@ void Thread::Park(bool is_absolute, int64_t time) {
                        /* sleep if val = */ kNoPermitWaiterWaiting,
                        &timespec,
                        nullptr,
-                       static_cast<int>(FUTEX_BITSET_MATCH_ANY));
+                       FUTEX_BITSET_MATCH_ANY);
       } else {
         // Time is nanos when scheduled for a relative time
         timespec.tv_sec = SaturatedTimeT(time / 1000000000);

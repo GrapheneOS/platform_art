@@ -64,3 +64,10 @@ LIBARTPALETTE_5 { # introduced=37
     # --- VERSION 05 API ---
     PaletteMapPriority; # apex
 } LIBARTPALETTE_4;
+
+LIBARTPALETTE_6 { # introduced=38
+# Also sometimes available earlier
+  global:
+    # --- VERSION 06 API ---
+    PaletteWaitPrivateWithBlockerHint; # apex
+} LIBARTPALETTE_5;

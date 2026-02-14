@@ -17,8 +17,10 @@
 #include "palette/palette.h"
 
 #include <jni.h>
+#include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <cstring>
@@ -63,10 +65,23 @@ bool PaletteMapPriorityIsSupported() {
   return PaletteMapPriority(6, &dummy_result) != PALETTE_STATUS_NOT_SUPPORTED;
 }
 
+bool PaletteWaitPrivateWithBlockerHintIsSupported() {
+  // TODO: Switch to android::modules::sdklevel::IsAtLeastC
+  uint32_t one = 1;
+  _Atomic(pid_t) blocker = 0;
+  return android_get_device_api_level() >= 38 ||
+         PaletteWaitPrivateWithBlockerHint(&one, 2, nullptr, &blocker) !=
+             PALETTE_STATUS_NOT_SUPPORTED;
+}
+
 #else  // !ART_TARGET_ANDROID
 
 bool PaletteMapPriorityIsSupported() {
   return true;  // Safe?
+}
+
+bool PaletteWaitPrivateWithBlockerHintIsSupported() {
+  return true;  // We have a minimal fake, which should work.
 }
 
 #endif
@@ -260,4 +275,59 @@ TEST_F(PaletteClientTest, MapPriority) {
   EXPECT_EQ(PALETTE_STATUS_INVALID_ARGUMENT, pstatus);
   pstatus = PaletteMapPriority(art::palette::kMaxManagedThreadPriority + 1, &result);
   EXPECT_EQ(PALETTE_STATUS_INVALID_ARGUMENT, pstatus);
+}
+
+// Copied from time_utils.cc, to avoid adding library.
+static inline uint64_t NanoTime() {
+#if defined(__linux__)
+  timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return static_cast<uint64_t>(now.tv_sec) * UINT64_C(1000000000) + now.tv_nsec;
+#else
+  timeval now;
+  GetTimeOfDay(&now, nullptr);
+  return static_cast<uint64_t>(now.tv_sec) * UINT64_C(1000000000) + now.tv_usec * UINT64_C(1000);
+#endif
+}
+
+TEST_F(PaletteClientTest, PaletteWaitPrivateWithBlockerHint) {
+  // Currently a rather basic single-threaded test.
+  if (!PaletteWaitPrivateWithBlockerHintIsSupported()) {
+    GTEST_SKIP() << "WaitPrivateWithBlockerHint is only supported on API 38+";
+  }
+  int sleep_nanos = 300'000'000;
+  timespec ts300ms{.tv_sec = 0, .tv_nsec = sleep_nanos};
+  uint64_t start_ns = NanoTime();
+  palette_status_t pstatus;
+  uint32_t futex_loc = 1;
+#ifdef ART_TARGET_ANDROID
+  _Atomic(pid_t) blocker_tid = gettid();  // Silly, but needs to work.
+  int64_t kSleepTolerance = 2;
+#else
+  _Atomic(pid_t) blocker_tid = 42;  // Unused.
+  int64_t kSleepTolerance = 10;     // Fake implementation is poor, and may run slowly.
+#endif
+
+  // Should return immediately:
+  pstatus = PaletteWaitPrivateWithBlockerHint(&futex_loc, 2, nullptr, &blocker_tid);
+  EXPECT_EQ(PALETTE_STATUS_CHECK_ERRNO, pstatus);
+  EXPECT_EQ(EAGAIN, errno);  // Immediate success for a futex is signalled as EAGAIN.
+  EXPECT_LT(NanoTime(), start_ns + sleep_nanos);
+  errno = 0;
+
+  // The same:
+  pstatus = PaletteWaitPrivateWithBlockerHint(&futex_loc, 2, &ts300ms, &blocker_tid);
+  EXPECT_EQ(PALETTE_STATUS_CHECK_ERRNO, pstatus);
+  EXPECT_EQ(EAGAIN, errno);
+  EXPECT_LT(NanoTime(), start_ns + sleep_nanos);
+  errno = 0;
+
+  start_ns = NanoTime();
+  // And a timeout test.
+  pstatus = PaletteWaitPrivateWithBlockerHint(&futex_loc, 1, &ts300ms, &blocker_tid);
+  EXPECT_EQ(PALETTE_STATUS_CHECK_ERRNO, pstatus);
+  EXPECT_EQ(errno, ETIMEDOUT);
+  uint64_t wait_ns = NanoTime() - start_ns;
+  EXPECT_GE(wait_ns, sleep_nanos);
+  EXPECT_LT(wait_ns, uint64_t(kSleepTolerance * sleep_nanos));
 }

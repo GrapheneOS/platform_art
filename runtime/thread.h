@@ -2344,7 +2344,8 @@ class EXPORT Thread {
     // Thread "interrupted" status; stays raised until queried or thrown.
     Atomic<bool32_t> interrupted;
 
-    AtomicInteger park_state_;
+    // Contains kPermitAvailable, kNoPermit, or kNoPermitWaiterWaiting; see Thread::Park().
+    Atomic<uint32_t> park_state_;
 
     // Determines whether the thread is allowed to directly access a weak ref
     // (Reference::GetReferent() and system weaks) and to potentially mark an object alive/gray.
