@@ -31,6 +31,7 @@
 #include "android-base/strings.h"
 #include "android-modules-utils/sdk_level.h"
 #include "arch/instruction_set.h"
+#include "assume_value_signatures.h"
 #include "base/common_art_test.h"
 #include "base/file_utils.h"
 #include "base/macros.h"
@@ -1114,6 +1115,53 @@ TEST_F(OdRefreshTest, DirtyImageObjectsMultipleFiles) {
   // Mainline extension.
   EXPECT_CALL(*mock_exec_utils_,
               DoExecAndReturnCode(AllOf(Contains(Flag("--dex-file=", conscrypt_jar_)))))
+      .WillOnce(Return(0));
+
+  EXPECT_EQ(odrefresh_->Compile(
+                *metrics_,
+                CompilationOptions{
+                    .boot_images_to_generate_for_isas{
+                        {InstructionSet::kX86_64,
+                         {.primary_boot_image = true, .boot_image_mainline_extension = true}}},
+                }),
+            ExitCode::kCompilationSuccess);
+}
+
+TEST_F(OdRefreshTest, CompilePassesAssumeValue) {
+  config_.SetPlatformSdkVersion(35);
+
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(
+                  AllOf(Contains(Flag("--assume-value=",
+                                      ART_FORMAT("{}:35", AssumeValueSignatures::kSdkInt.AsKey()))),
+                        Contains(Flag("--dex-file=", core_oj_jar_)))))
+      .WillOnce(Return(0));
+
+  // Ignore the invocation for the mainline extension.
+  EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(Contains(Flag("--dex-file=", conscrypt_jar_))))
+      .WillOnce(Return(0));
+
+  EXPECT_EQ(odrefresh_->Compile(
+                *metrics_,
+                CompilationOptions{
+                    .boot_images_to_generate_for_isas{
+                        {InstructionSet::kX86_64,
+                         {.primary_boot_image = true, .boot_image_mainline_extension = true}}},
+                }),
+            ExitCode::kCompilationSuccess);
+}
+
+TEST_F(OdRefreshTest, CompileOmitsAssumeValueIfUnspecified) {
+  // Do not explicitly configure the platform SDK version in the config. The
+  // associated --assume-value arg should be omitted in the compile command.
+
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(AllOf(Not(Contains(Flag("--assume-value=", _))),
+                                        Contains(Flag("--dex-file=", core_oj_jar_)))))
+      .WillOnce(Return(0));
+
+  // Ignore the invocation for the mainline extension.
+  EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(Contains(Flag("--dex-file=", conscrypt_jar_))))
       .WillOnce(Return(0));
 
   EXPECT_EQ(odrefresh_->Compile(

@@ -2515,6 +2515,11 @@ Result<bool> Artd::PreRebootInitBootImages(ArtdCancellationSignal* cancellation_
       .Add("--only-boot-images")
       .Add("--compile");
 
+  const uint32_t sdk_version = GetSdkVersion();
+  if (sdk_version != static_cast<uint32_t>(SdkVersion::kUnset)) {
+    args.Add(ART_FORMAT("--platform-sdk-version={}", sdk_version));
+  }
+
   LOG(INFO) << "Running odrefresh: " << Join(args.Get(), /*separator=*/" ");
 
   Result<int> result =

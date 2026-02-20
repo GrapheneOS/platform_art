@@ -68,6 +68,7 @@
 #include "android-base/strings.h"
 #include "android-modules-utils/sdk_level.h"
 #include "arch/instruction_set.h"
+#include "assume_value_signatures.h"
 #include "base/file_utils.h"
 #include "base/logging.h"
 #include "base/macros.h"
@@ -415,6 +416,14 @@ void AddDex2OatCommonOptions(/*inout*/ CmdlineBuilder& args,
     args.Add("--allow-profile-code");
   } else {
     args.Add("--no-allow-profile-code");
+  }
+}
+
+void AddDex2OatAssumedValues(/*inout*/ CmdlineBuilder& args, const OdrConfig& config) {
+  auto sdk_version = config.GetPlatformSdkVersion();
+  if (sdk_version != static_cast<uint32_t>(SdkVersion::kUnset)) {
+    args.Add(
+        ART_FORMAT("--assume-value={}:{}", AssumeValueSignatures::kSdkInt.AsKey(), sdk_version));
   }
 }
 
@@ -1719,6 +1728,8 @@ WARN_UNUSED CompilationResult OnDeviceRefresh::RunDex2oat(
   AddDex2OatCommonOptions(args, config_.GetSystemProperties());
   AddDex2OatDebugInfo(args);
   AddDex2OatInstructionSet(args, isa, config_.GetSystemProperties());
+  AddDex2OatAssumedValues(args, config_);
+
   Result<void> result = AddDex2OatConcurrencyArguments(
       args, config_.GetCompilationOsMode(), config_.GetSystemProperties());
   if (!result.has_value()) {
