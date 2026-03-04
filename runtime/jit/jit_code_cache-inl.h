@@ -32,10 +32,6 @@ namespace jit {
 
 template<typename RootVisitorType>
 EXPORT void JitCodeCache::VisitRootTables(ArtMethod* method, RootVisitorType& visitor) {
-  if (method->IsNative()) {
-    return;
-  }
-
   Thread* self = Thread::Current();
   ScopedDebugDisallowReadBarriers sddrb(self);
   ReaderMutexLock mu(self, *Locks::jit_mutator_lock_);
