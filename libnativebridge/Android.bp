@@ -33,6 +33,10 @@ cc_library_headers {
         "com.android.art.debug",
         "com.android.media",
     ],
+
+    visibility: [
+        "//frameworks/base/libs/native_activity_thread",
+    ],
 }
 
 art_cc_library {
@@ -79,6 +83,7 @@ cc_library_shared {
     visibility: [
         "//art/libnativebridge/tests",
         "//frameworks/base/core/jni",
+        "//frameworks/base/libs/native_activity_thread",
         "//frameworks/native/opengl/libs",
         "//frameworks/native/vulkan/libvulkan",
     ],
