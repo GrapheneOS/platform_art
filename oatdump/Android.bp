@@ -28,7 +28,10 @@ cc_defaults {
     name: "oatdump-defaults",
     defaults: ["art_defaults"],
     host_supported: true,
-    srcs: ["oatdump.cc"],
+    srcs: [
+        "oatdump.cc",
+        "proguard_map.cc",
+    ],
     header_libs: [
         "art_cmdlineparser_headers",
     ],

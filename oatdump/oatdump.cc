@@ -86,6 +86,7 @@
 #include "oat/oat_file_assistant_context.h"
 #include "oat/oat_file_manager.h"
 #include "oat/stack_map.h"
+#include "proguard_map.h"
 #include "scoped_thread_state_change-inl.h"
 #include "stack.h"
 #include "stream/buffered_output_stream.h"
@@ -380,7 +381,8 @@ class OatDumperOptions {
                    const char* app_image,
                    const char* oat_filename,
                    const char* dex_filename,
-                   uint32_t addr2instr)
+                   uint32_t addr2instr,
+                   const char* proguard_map)
       : dump_vmap_(dump_vmap),
         dump_code_info_stack_maps_(dump_code_info_stack_maps),
         disassemble_code_(disassemble_code),
@@ -396,7 +398,8 @@ class OatDumperOptions {
         oat_filename_(oat_filename != nullptr ? std::make_optional(oat_filename) : std::nullopt),
         dex_filename_(dex_filename != nullptr ? std::make_optional(dex_filename) : std::nullopt),
         addr2instr_(addr2instr),
-        class_loader_(nullptr) {}
+        class_loader_(nullptr),
+        proguard_map_(proguard_map != nullptr ? std::make_optional(proguard_map) : std::nullopt) {}
 
   const bool dump_vmap_;
   const bool dump_code_info_stack_maps_;
@@ -414,6 +417,7 @@ class OatDumperOptions {
   const std::optional<std::string> dex_filename_;
   uint32_t addr2instr_;
   Handle<mirror::ClassLoader>* class_loader_;
+  const std::optional<std::string> proguard_map_;
 };
 
 class OatDumper {
@@ -443,6 +447,15 @@ class OatDumper {
                                 Is64BitInstructionSet(instruction_set_) ?
                                     &Thread::DumpThreadOffset<PointerSize::k64> :
                                     &Thread::DumpThreadOffset<PointerSize::k32>));
+
+    if (options_.proguard_map_.has_value()) {
+      proguard_map_ = std::make_unique<ProguardMap>();
+      if (!proguard_map_->ParseMapFile(options_.proguard_map_.value())) {
+        LOG(WARNING) << "Failed to parse Proguard map file: " << options_.proguard_map_.value();
+        // Parsing failed. Clear.
+        proguard_map_.reset();
+      }
+    }
 
     AddAllOffsets();
   }
@@ -724,12 +737,14 @@ class OatDumper {
           class_method_index++;
 
           uint32_t dex_method_idx = method.GetIndex();
-          std::string method_name = dex_file->GetMethodName(dex_file->GetMethodId(dex_method_idx));
+          const dex::ClassDef& class_def = dex_file->GetClassDef(class_def_index);
+          std::string pretty_method = dex_file->PrettyMethod(dex_method_idx);
+          std::string method_name =
+              GetDeobfuscatedMethodName(dex_file, class_def, dex_method_idx, pretty_method);
+
           if (method_name.find(options_.method_filter_) == std::string::npos) {
             continue;
           }
-
-          std::string pretty_method = dex_file->PrettyMethod(dex_method_idx, true);
 
           os << StringPrintf("{\"method\":\"%s\",\"offset\":\"0x%08zx\"}\n",
                              pretty_method.c_str(),
@@ -804,6 +819,217 @@ class OatDumper {
     return seen_stats_objects_.insert(address).second;  // Inserted new entry.
   }
 
+  std::string DeobfuscateInvoke(const std::string& instruction_string) {
+    // Patterns:
+    // invoke-polymorphic {vC, vD, vE, vF, vG}, meth@BBBB, proto@HHHH // method@BBBB
+    // invoke-polymorphic/range {vCCCC .. vNNNN}, meth@BBBB, proto@HHHH // method@BBBB
+    // invoke-kind {vC, vD, vE, vF, vG}, meth@BBBB // method@BBBB
+    // invoke-kind/range {vCCCC .. vNNNN}, meth@BBBB // method@BBBB
+
+    size_t brace_close_pos = instruction_string.find('}');
+    // Skip ", "
+    size_t rest_start = brace_close_pos + 3;
+
+    size_t space_after_type = instruction_string.find(' ', rest_start);
+    std::string return_type_str =
+        instruction_string.substr(rest_start, space_after_type - rest_start);
+
+    size_t method_part_start = space_after_type + 1;
+    size_t paren_open_pos = instruction_string.find('(', method_part_start);
+
+    std::string full_method =
+        instruction_string.substr(method_part_start, paren_open_pos - method_part_start);
+    size_t dot_pos = full_method.rfind('.');
+
+    std::string obfuscated_class_name = full_method.substr(0, dot_pos);
+    std::string obfuscated_method_name = full_method.substr(dot_pos + 1);
+
+    size_t paren_close_pos = instruction_string.find(')', paren_open_pos);
+    std::string parameters_str =
+        instruction_string.substr(paren_open_pos + 1, paren_close_pos - paren_open_pos - 1);
+
+    bool class_changed = false;
+    std::string orig_class_name =
+        proguard_map_->GetOriginalClassName(obfuscated_class_name, &class_changed);
+
+    // Deobfuscate parameters
+    std::vector<std::string> deobf_types;
+    bool params_changed = false;
+    if (!parameters_str.empty()) {
+      std::vector<std::string> param_types = android::base::Split(parameters_str, ",");
+      for (std::string& param_type : param_types) {
+        param_type = android::base::Trim(param_type);
+        bool param_type_changed = false;
+        std::string orig_param_type =
+            proguard_map_->GetOriginalClassName(param_type, &param_type_changed);
+        deobf_types.push_back(orig_param_type);
+        if (param_type_changed) {
+          params_changed = true;
+        }
+      }
+    }
+
+    bool return_changed = false;
+    std::string deobf_return_type =
+        proguard_map_->GetOriginalClassName(return_type_str, &return_changed);
+    std::string map_signature = "(" + android::base::Join(deobf_types, ",") + ")";
+
+    bool method_name_changed = false;
+    std::string orig_method_name = proguard_map_->GetOriginalMethodName(obfuscated_class_name,
+                                                                        obfuscated_method_name,
+                                                                        map_signature,
+                                                                        deobf_return_type,
+                                                                        &method_name_changed);
+
+    if (params_changed || class_changed || method_name_changed || return_changed) {
+      return instruction_string.substr(0, rest_start) +
+             deobf_return_type + " " +
+             orig_class_name + "." + orig_method_name +
+             "(" + android::base::Join(deobf_types, ", ") + ")" +
+             instruction_string.substr(paren_close_pos + 1);
+    } else {
+      return instruction_string;
+    }
+  }
+
+  std::string DeobfuscatePutGet(const std::string& instruction_string) {
+    // Patterns:
+    // iinstanceop vA, vB, field@CCCC // field@CCCC
+    // sstaticop vAA, field@BBBB // field@BBBB
+    bool is_static = instruction_string[0] == 's';
+    size_t first_comma = is_static ? 0 : instruction_string.find(',');
+    size_t last_comma = instruction_string.find(',', first_comma + 1);
+
+    // Skip ", "
+    size_t type_start = last_comma + 2;
+
+    // Find the next space to get the end of the type.
+    size_t type_end = instruction_string.find(' ', type_start);
+
+    std::string obfuscated_type_name = instruction_string.substr(type_start, type_end - type_start);
+    // The part after this space is the class.field string.
+    size_t class_field_start = type_end + 1;
+    size_t comment_start = instruction_string.find(" // ");
+    std::string class_field_str =
+        instruction_string.substr(class_field_start, comment_start - class_field_start);
+
+    // Find the last dot to separate class and field.
+    size_t last_dot = class_field_str.rfind('.');
+
+    std::string obfuscated_class_name = class_field_str.substr(0, last_dot);
+    std::string obfuscated_field_name = class_field_str.substr(last_dot + 1);
+
+    bool type_changed = false;
+    std::string original_type_name =
+        proguard_map_->GetOriginalClassName(obfuscated_type_name, &type_changed);
+
+    bool class_changed = false;
+    std::string original_class_name =
+        proguard_map_->GetOriginalClassName(obfuscated_class_name, &class_changed);
+
+    bool field_changed = false;
+    std::string original_field_name = proguard_map_->GetOriginalFieldName(
+        obfuscated_class_name, obfuscated_field_name, original_type_name, &field_changed);
+
+    if (type_changed || class_changed || field_changed) {
+      return instruction_string.substr(0, type_start) +
+             original_type_name + " " +
+             original_class_name + "." + original_field_name +
+             instruction_string.substr(comment_start);
+    } else {
+      return instruction_string;
+    }
+  }
+
+  std::string DeobfuscateType(const std::string& instruction_string, size_t type_start) {
+    // Turns:
+    // [...] <ObfuscatedType> // type@BBBB
+    // into:
+    // [...] <DeobfuscatedType> // type@BBBB
+    // if it can find it in the map. Otherwise returns the original string.
+    // `type_start` is expected to be the start of <ObfuscatedType>.
+
+    size_t comment_start = instruction_string.find(" // ");
+    std::string obfuscated_type_name =
+        instruction_string.substr(type_start, comment_start - type_start);
+    bool type_changed = false;
+    std::string original_type_name =
+        proguard_map_->GetOriginalClassName(obfuscated_type_name, &type_changed);
+
+    if (type_changed) {
+      return instruction_string.substr(0, type_start) + original_type_name +
+             instruction_string.substr(comment_start);
+    } else {
+      return instruction_string;
+    }
+  }
+
+  std::string DeobfuscateNewInstanceOrCheckCastOrConstClass(const std::string& instruction_string) {
+    // Patterns:
+    // new-instance vAA, type@BBBB // type@BBBB
+    // check-cast vAA, type@BBBB // type@BBBB
+    // const-class vAA, type@BBBB // type@BBBB
+
+    size_t comma_pos = instruction_string.find(',');
+
+    // Skip ", "
+    size_t type_start = comma_pos + 2;
+
+    return DeobfuscateType(instruction_string, type_start);
+  }
+
+  std::string DeobfuscateInstanceOfOrNewArray(const std::string& instruction_string) {
+    // Patterns:
+    // instance-of vA, vB, type@CCCC // type@CCCC
+    // new-array vA, vB, type@CCCC // type@CCCC
+    size_t first_comma = instruction_string.find(',');
+    size_t last_comma = instruction_string.find(',', first_comma + 1);
+
+    // Skip ", "
+    size_t type_start = last_comma + 2;
+
+    return DeobfuscateType(instruction_string, type_start);
+  }
+
+  std::string DeobfuscasteFilledNewArray(const std::string& instruction_string) {
+    // Patterns
+    // filled-new-array {vC, vD, vE, vF, vG}, type@BBBB // type@BBBB
+    // filled-new-array/range {vCCCC .. vNNNN}, type@BBBB // type@BBBB
+
+    size_t closing_brace = instruction_string.find('}');
+
+    // Skip "}, "
+    size_t type_start = closing_brace + 3;
+
+    return DeobfuscateType(instruction_string, type_start);
+  }
+
+  std::string DeobfuscateDexInstructionString(const std::string& instruction_string) {
+    if (proguard_map_ == nullptr) {
+      return instruction_string;
+    }
+
+    if (instruction_string.starts_with("invoke-")) {
+      return DeobfuscateInvoke(instruction_string);
+    } else if (instruction_string.starts_with("sget") ||
+               instruction_string.starts_with("iget") ||
+               instruction_string.starts_with("sput") ||
+               instruction_string.starts_with("iput")) {
+      return DeobfuscatePutGet(instruction_string);
+    } else if (instruction_string.starts_with("new-instance") ||
+               instruction_string.starts_with("check-cast") ||
+               instruction_string.starts_with("const-class")) {
+      return DeobfuscateNewInstanceOrCheckCastOrConstClass(instruction_string);
+    } else if (instruction_string.starts_with("instance-of") ||
+               instruction_string.starts_with("new-array")) {
+      return DeobfuscateInstanceOfOrNewArray(instruction_string);
+    } else if (instruction_string.starts_with("filled-new-array")) {
+      return DeobfuscasteFilledNewArray(instruction_string);
+    }
+
+    return instruction_string;
+  }
+
  private:
   void AddAllOffsets() {
     // We don't know the length of the code for each method, but we need to know where to stop
@@ -835,6 +1061,62 @@ class OatDumper {
     // thing. Instead of having a special case in the upper_bound code, let's just add an entry
     // for the end of the file.
     offsets_.insert(oat_file_.Size());
+  }
+
+  std::string GetDeobfuscatedMethodName(const DexFile* dex_file,
+                                        const dex::ClassDef& class_def,
+                                        uint32_t dex_method_idx,
+                                        /*inout*/ std::string& pretty_method) {
+    const dex::MethodId& method_id = dex_file->GetMethodId(dex_method_idx);
+    std::string obf_method_name = dex_file->GetStringData(method_id.name_idx_);
+    std::string class_descriptor = dex_file->GetClassDescriptor(class_def);
+    std::string obfuscated_class_name = DescriptorToDot(class_descriptor);
+
+    if (proguard_map_ == nullptr) {
+      return obf_method_name;
+    }
+
+    // Deobfuscate class name, result uses $ for inner classes
+    bool class_changed = false;
+    std::string orig_class_name =
+        proguard_map_->GetOriginalClassName(obfuscated_class_name, &class_changed);
+
+    std::string signature = dex_file->GetMethodSignature(method_id).ToString();
+    // Convert DEX signature to Proguard map format signature and return type
+    std::string map_signature = proguard_map_->DexSigToProguardSig(signature);
+    std::string dex_ret_type_desc = ProguardMap::ExtractReturnType(signature);
+    std::string pretty_ret_type =
+        dex_ret_type_desc.empty() ? "" : art::PrettyDescriptor(dex_ret_type_desc.c_str());
+
+    bool return_type_changed = false;
+    std::string deobf_ret_type =
+        proguard_map_->GetOriginalClassName(pretty_ret_type, &return_type_changed);
+
+    // Deobfuscate method name
+    bool method_changed = false;
+    std::string orig_method_name = proguard_map_->GetOriginalMethodName(
+        obfuscated_class_name, obf_method_name, map_signature, deobf_ret_type, &method_changed);
+
+    bool sig_changed = false;
+    std::string deobf_sig_string = proguard_map_->GetOriginalMethodSignature(
+        obfuscated_class_name, obf_method_name, signature, &sig_changed);
+
+    if (class_changed || method_changed || sig_changed || return_type_changed) {
+      if (sig_changed) {
+        // Success case: deobf_sig_string was deobfuscated and is in "ReturnType (Args)" format.
+        size_t space_pos = deobf_sig_string.find(' ');
+        std::string ret_type = deobf_sig_string.substr(0, space_pos);
+        std::string args_part = deobf_sig_string.substr(space_pos + 1);
+
+        pretty_method = ret_type + " " + orig_class_name + "." + orig_method_name + args_part;
+      } else {
+        // Fallback case: something changed but a signature match wasn't found
+        pretty_method =
+            deobf_ret_type + " " + orig_class_name + "." + orig_method_name + map_signature;
+      }
+    }
+
+    return orig_method_name;
   }
 
   static uint32_t AlignCodeOffset(uint32_t maybe_thumb_offset) {
@@ -897,17 +1179,27 @@ class OatDumper {
     for (ClassAccessor accessor : dex_file->GetClasses()) {
       // TODO: Support regex
       std::string_view descriptor = accessor.GetDescriptorView();
-      if (DescriptorToDot(descriptor).find(options_.class_filter_) == std::string::npos) {
+      std::string dot_descriptor = DescriptorToDot(descriptor);
+      if (dot_descriptor.find(options_.class_filter_) == std::string::npos) {
         continue;
       }
 
+      // Try to deobfuscate.
       const uint16_t class_def_index = accessor.GetClassDefIndex();
       uint32_t oat_class_offset = oat_dex_file.GetOatClassOffset(class_def_index);
       const OatFile::OatClass oat_class = oat_dex_file.GetOatClass(class_def_index);
-      os << static_cast<ssize_t>(class_def_index) << ": " << descriptor << " (offset=0x"
+      if (proguard_map_ != nullptr) {
+        bool class_changed = false;
+        std::string original_class_name =
+            proguard_map_->GetOriginalClassName(dot_descriptor, &class_changed);
+        if (class_changed) {
+          dot_descriptor = original_class_name;
+        }
+      }
+      os << static_cast<ssize_t>(class_def_index) << ": " << dot_descriptor << " (offset=0x"
          << StringPrintf("%08zx", AdjustOffset(oat_class_offset))
-         << ") (type_idx=" << accessor.GetClassIdx().index_
-         << ") (" << oat_class.GetStatus() << ")" << " (" << oat_class.GetType() << ")\n";
+         << ") (type_idx=" << accessor.GetClassIdx().index_ << ") (" << oat_class.GetStatus() << ")"
+         << " (" << oat_class.GetType() << ")\n";
       // TODO: include bitmap here if type is kOatClassSomeCompiled?
       if (options_.list_classes_) {
         continue;
@@ -1060,12 +1352,14 @@ class OatDumper {
     CodeItemDataAccessor code_item_accessor(dex_file, code_item);
 
     // TODO: Support regex
-    std::string method_name = dex_file.GetMethodName(dex_file.GetMethodId(dex_method_idx));
+    std::string pretty_method = dex_file.PrettyMethod(dex_method_idx);
+    std::string method_name =
+        GetDeobfuscatedMethodName(&dex_file, class_def, dex_method_idx, pretty_method);
+
     if (method_name.find(options_.method_filter_) == std::string::npos) {
       return success;
     }
 
-    std::string pretty_method = dex_file.PrettyMethod(dex_method_idx, true);
     vios->Stream() << StringPrintf("%d: %s (dex_method_idx=%d)\n",
                                    class_method_index, pretty_method.c_str(),
                                    dex_method_idx);
@@ -1100,8 +1394,10 @@ class OatDumper {
             LOG(WARNING) << "GLITCH: run-away instruction at idx=0x" << std::hex << inst.DexPc();
             break;
           }
+          std::string raw_inst = inst->DumpString(&dex_file);
+          std::string deobf_inst = DeobfuscateDexInstructionString(raw_inst);
           vios->Stream() << StringPrintf("0x%04x: ", inst.DexPc()) << inst->DumpHexLE(5)
-                         << StringPrintf("\t| %s\n", inst->DumpString(&dex_file).c_str());
+                         << StringPrintf("\t| %s\n", deobf_inst.c_str());
         }
       }
     }
@@ -1724,6 +2020,7 @@ class OatDumper {
   Disassembler* disassembler_;
   Stats stats_;
   std::unordered_set<const void*> seen_stats_objects_;
+  std::unique_ptr<ProguardMap> proguard_map_;
 };
 
 class ImageDumper {
@@ -3174,6 +3471,8 @@ struct OatdumpArgs : public CmdlineArgs {
       dump_method_and_offset_as_json = true;
     } else if (option == "--allow-profile-code") {
       // Ignored.
+    } else if (option.starts_with("--proguard-map=")) {
+      proguard_map_filename_ = raw_option + strlen("--proguard-map=");
     } else {
       return kParseUnknownArgument;
     }
@@ -3338,7 +3637,12 @@ Options:
         "\n"
         "  --dump-imt-stats: modifies the behavior of --dump-imt to also output IMT statistics\n"
         "      for the boot image.\n"
-        "      Example: --dump-imt-stats"
+        "      Example: --dump-imt-stats\n"
+        "\n"
+        "  --proguard-map=<path/to/proguard.map>: specifies the Proguard map file for "
+        "deobfuscation.\n"
+        "      Deobfuscation will be done in a best-effort basis.\n"
+        "      Example: --proguard-map=proguard.map\n"
         "\n";
 
     return usage;
@@ -3381,6 +3685,7 @@ Options:
   const char* export_dex_location_ = nullptr;
   const char* app_image_ = nullptr;
   const char* app_oat_ = nullptr;
+  const char* proguard_map_filename_ = nullptr;
 };
 
 struct OatdumpMain : public CmdlineMain<OatdumpArgs> {
@@ -3406,7 +3711,8 @@ struct OatdumpMain : public CmdlineMain<OatdumpArgs> {
                                                    args_->app_image_,
                                                    args_->oat_filename_,
                                                    args_->dex_filename_,
-                                                   args_->addr2instr_));
+                                                   args_->addr2instr_,
+                                                   args_->proguard_map_filename_));
 
     switch (mode) {
       case OatDumpMode::kDumpImt:
