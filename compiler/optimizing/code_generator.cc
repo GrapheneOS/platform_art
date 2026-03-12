@@ -15,6 +15,7 @@
  */
 
 #include "code_generator.h"
+
 #include "base/globals.h"
 #include "mirror/method_type.h"
 
@@ -962,6 +963,7 @@ CodeGenerator::CodeGenerator(HGraph* graph,
       number_of_vector_registers_(number_of_vector_registers),
       block_order_(nullptr),
       disasm_info_(nullptr),
+      invoke_interface_slow_paths_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       stats_(stats),
       graph_(graph),
       compiler_options_(compiler_options),

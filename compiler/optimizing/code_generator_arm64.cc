@@ -216,6 +216,38 @@ void SlowPathCodeARM64::RestoreLiveRegisters(CodeGenerator* codegen, LocationSum
   visitor->RestoreLiveRegistersHelper(locations, codegen->GetFirstRegisterSlotInSlowPath());
 }
 
+class SharedInvokeInterfaceSlowPathARM64 : public SlowPathCodeARM64 {
+ public:
+  // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
+  // the constructor.
+  SharedInvokeInterfaceSlowPathARM64(HInvokeInterface* invoke) : SlowPathCodeARM64(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
+    __ Bind(GetEntryLabel());
+    arm64_codegen->GenerateInvokeInterfaceCall(instruction_->AsInvokeInterface(),
+                                               /*branch_with_link=*/ false);
+  }
+
+  void CheckTempConstraints() {
+    if (!kIsDebugBuild) {
+      return;
+    }
+
+    // The first temp is the method register.
+    Register method_reg = XRegisterFrom(instruction_->GetLocations()->GetTemp(0));
+    DCHECK(LocationFrom(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorARM64().GetMethodLocation()))
+        << LocationFrom(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorARM64().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override { return "SharedInvokeInterfaceSlowPathARM64"; }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathARM64);
+};
+
 class BoundsCheckSlowPathARM64 : public SlowPathCodeARM64 {
  public:
   explicit BoundsCheckSlowPathARM64(HBoundsCheck* instruction) : SlowPathCodeARM64(instruction) {}
@@ -4975,13 +5007,53 @@ void CodeGeneratorARM64::MaybeGenerateInlineCacheCheck(HInstruction* instruction
   }
 }
 
+void CodeGeneratorARM64::GenerateInvokeInterfaceCall(HInvokeInterface* invoke,
+                                                     bool branch_with_link) {
+  const MethodLoadKind kind = invoke->GetHiddenArgumentLoadKind();
+  const bool is_runtime_call = kind == MethodLoadKind::kRuntimeCall;
+  LocationSummary* locations = invoke->GetLocations();
+  if (kind == MethodLoadKind::kRecursive) {
+    DCHECK(locations->InAt(invoke->GetNumberOfArguments() - 1)
+               .Equals(Location::CoreRegister(x15.GetCode())));
+  } else if (!is_runtime_call) {
+    LoadMethod(kind, Location::CoreRegister(x15.GetCode()), invoke);
+  }
+  Register method_reg = XRegisterFrom(invoke->GetLocations()->GetTemp(0));
+  __ Ldr(method_reg,
+         MemOperand(method_reg, mirror::Class::ImtPtrOffset(kArm64PointerSize).Uint32Value()));
+  uint32_t method_offset =
+      static_cast<uint32_t>(ImTable::OffsetOfElement(invoke->GetImtIndex(), kArm64PointerSize));
+  // method_reg = method_reg->GetImtEntryAt(method_offset);
+  __ Ldr(method_reg, MemOperand(method_reg, method_offset));
+  if (is_runtime_call) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    __ Mov(x15, method_reg);
+  }
+  Register jump_reg = branch_with_link ? lr : x16;
+  UseScratchRegisterScope temps(GetVIXLAssembler());
+  temps.Exclude(jump_reg);
+  // jump_reg = method_reg->GetEntryPoint();
+  Offset entry_point = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArm64PointerSize);
+  __ Ldr(jump_reg, MemOperand(method_reg, entry_point.Int32Value()));
+
+  if (branch_with_link) {
+    // Ensure the pc position is recorded immediately after the `blr` instruction.
+    ExactAssemblyScope eas(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
+    // lr();
+    __ blr(jump_reg);
+    RecordPcInfo(invoke);
+  } else {
+    __ Br(jump_reg);
+  }
+}
+
 void InstructionCodeGeneratorARM64::VisitInvokeInterface(HInvokeInterface* invoke) {
   // TODO: b/18116999, our IMTs can miss an IncompatibleClassChangeError.
   LocationSummary* locations = invoke->GetLocations();
   Register temp = XRegisterFrom(locations->GetTemp(0));
   Location receiver = locations->InAt(0);
   Offset class_offset = mirror::Object::ClassOffset();
-  Offset entry_point = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArm64PointerSize);
 
   // Ensure that between load and MaybeRecordImplicitNullCheck there are no pools emitted.
   if (receiver.IsStackSlot()) {
@@ -5014,41 +5086,21 @@ void InstructionCodeGeneratorARM64::VisitInvokeInterface(HInvokeInterface* invok
   // The register x15 is used as the hidden argument for `art_quick_imt_conflict_trampoline`,
   // so make sure VIXL is not using it as a scratch register.
   DCHECK(!UseScratchRegisterScope(GetVIXLAssembler()).IsAvailable(x15));
-  if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRecursive) {
-    DCHECK(locations->InAt(invoke->GetNumberOfArguments() - 1).Equals(
-        Location::CoreRegister(x15.GetCode())));
-  } else if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
-    // If the load kind is through a runtime call, we will pass the method we fetch
-    // from the IMT, which will either be a no-op if we don't hit the conflict stub,
-    // or will make us always go through the trampoline when there is a conflict.
+  if (invoke->NeedsSharedSlowPath()) {
+    SharedInvokeInterfaceSlowPathARM64* slow_path =
+        codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathARM64>(invoke);
+    slow_path->CheckTempConstraints();
+    {
+      // Ensure the pc position is recorded immediately after the `bl` instruction.
+      ExactAssemblyScope eas(
+          GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
+      __ bl(slow_path->GetEntryLabel());
+      codegen_->RecordPcInfo(invoke);
+    }
   } else {
-    codegen_->LoadMethod(
-        invoke->GetHiddenArgumentLoadKind(), Location::CoreRegister(x15.GetCode()), invoke);
+    codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/ true);
   }
-
-  __ Ldr(temp, MemOperand(temp, mirror::Class::ImtPtrOffset(kArm64PointerSize).Uint32Value()));
-  uint32_t method_offset = static_cast<uint32_t>(ImTable::OffsetOfElement(
-      invoke->GetImtIndex(), kArm64PointerSize));
-  // temp = temp->GetImtEntryAt(method_offset);
-  __ Ldr(temp, MemOperand(temp, method_offset));
-  if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
-    // We pass the method from the IMT in case of a conflict. This will ensure
-    // we go into the runtime to resolve the actual method.
-    __ Mov(x15, temp);
-  }
-  // lr = temp->GetEntryPoint();
-  __ Ldr(lr, MemOperand(temp, entry_point.Int32Value()));
-
-  {
-    // Ensure the pc position is recorded immediately after the `blr` instruction.
-    ExactAssemblyScope eas(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
-
-    // lr();
-    __ blr(lr);
-    DCHECK(!codegen_->IsLeafMethod());
-    codegen_->RecordPcInfo(invoke);
-  }
-
+  DCHECK(!codegen_->IsLeafMethod());
   codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ __LINE__);
 }
 
