@@ -197,6 +197,14 @@ void ThrowClassFormatError(ObjPtr<mirror::Class> referrer, const char* fmt, ...)
   va_end(args);
 }
 
+// IdentityException
+
+void ThrowIdentityException(ObjPtr<mirror::Class> klass) {
+  std::ostringstream msg;
+  msg << klass->PrettyClass() << " is not an identity class";
+  ThrowException("Ljava/lang/IdentityException;", nullptr, msg.str().c_str());
+}
+
 // IllegalAccessError
 
 void ThrowIllegalAccessErrorClass(ObjPtr<mirror::Class> referrer, ObjPtr<mirror::Class> accessed) {

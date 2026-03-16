@@ -2704,7 +2704,11 @@ class CheckJNI {
     JniValueType args[2] = {{.E = env}, {.L = obj}};
     if (sc.Check(soa, true, "EL", args)) {
       if (obj != nullptr) {
-        down_cast<JNIEnvExt*>(env)->RecordMonitorEnter(obj);
+        ObjPtr<mirror::Object> mirror_obj = soa.Decode<mirror::Object>(obj);
+        // It is not possible to acquire monitor on a value class instance.
+        if (!mirror_obj->GetClass()->IsValueClass()) {
+          down_cast<JNIEnvExt*>(env)->RecordMonitorEnter(obj);
+        }
       }
       JniValueType result;
       result.i = baseEnv(env)->MonitorEnter(env, obj);

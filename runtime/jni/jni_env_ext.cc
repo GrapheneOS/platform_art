@@ -184,6 +184,11 @@ static uintptr_t GetJavaCallFrame(Thread* self) REQUIRES_SHARED(Locks::mutator_l
 }
 
 void JNIEnvExt::RecordMonitorEnter(jobject obj) {
+  if (com::android::art::flags::value_classes()) {
+    ObjPtr<mirror::Object> mirror_obj = self_->DecodeJObject(obj);
+    DCHECK(!mirror_obj->GetClass()->IsValueClass()) << "Attempted to lock on "
+                                                    << mirror_obj->GetClass()->PrettyClass();
+  }
   locked_objects_.push_back(std::make_pair(GetJavaCallFrame(self_), obj));
 }
 

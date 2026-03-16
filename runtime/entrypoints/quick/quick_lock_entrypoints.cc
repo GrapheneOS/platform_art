@@ -30,6 +30,10 @@ extern "C" int artLockObjectFromCode(mirror::Object* obj, Thread* self)
     return -1;  // Failure.
   } else {
     ObjPtr<mirror::Object> object = obj->MonitorEnter(self);  // May block
+    if (object == nullptr) {
+      DCHECK(self->IsExceptionPending());
+      return -1;
+    }
     DCHECK(self->HoldsLock(object));
     // Exceptions can be thrown by monitor event listeners. This is expected to be rare however.
     if (UNLIKELY(self->IsExceptionPending())) {

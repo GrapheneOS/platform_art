@@ -33,6 +33,8 @@
 #include "base/systrace.h"
 #include "base/time_utils.h"
 #include "class_linker.h"
+#include "com_android_art_flags.h"
+#include "common_throws.h"
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_types.h"
 #include "dex/dex_instruction-inl.h"
@@ -1202,6 +1204,10 @@ ObjPtr<mirror::Object> Monitor::MonitorEnter(Thread* self,
   // NO_THREAD_SAFETY_ANALYSIS for <monitor>->monitor_lock_, etc.
   DCHECK(self != nullptr);
   DCHECK(obj != nullptr);
+  if (com::android::art::flags::value_classes() && obj->GetClass()->IsValueClass()) {
+    ThrowIdentityException(obj->GetClass());
+    return nullptr;
+  }
   self->AssertThreadSuspensionIsAllowable();
   obj = FakeLock(obj);
   uint32_t thread_id = self->GetMonitorThreadId();
@@ -1362,6 +1368,10 @@ bool Monitor::MonitorExit(Thread* self, ObjPtr<mirror::Object> obj) NO_THREAD_SA
   // NO_THREAD_SAFETY_ANALYSIS for <monitor>->monitor_lock_, etc.
   DCHECK(self != nullptr);
   DCHECK(obj != nullptr);
+  if (com::android::art::flags::value_classes() && obj->GetClass()->IsValueClass()) {
+    ThrowIdentityException(obj->GetClass());
+    return false;
+  }
   self->AssertThreadSuspensionIsAllowable();
   obj = FakeUnlock(obj);
   StackHandleScope<1> hs(self);

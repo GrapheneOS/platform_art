@@ -808,6 +808,12 @@
     .if \can_be_null
         beqz    \obj, \slow_lock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    lw      t1, MIRROR_OBJECT_CLASS_OFFSET(\obj)
+    lw      t1, MIRROR_CLASS_FLAGS_OFFSET(t1)
+    bexti   t1, t1, CLASS_FLAGS_CLASS_IS_VALUE_BIT
+    bnez    t1, \slow_lock
+#endif // VALUE_CLASSES_ARE_ENABLED
     addi    t1, \obj, MIRROR_OBJECT_LOCK_WORD_OFFSET  // Exclusive load/store has no offset.
 1:
     // Note: The LR/SC sequence must be at most 16 instructions, so we cannot have the
@@ -847,6 +853,12 @@
     .if \can_be_null
         beqz    \obj, \slow_unlock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    lw      t1, MIRROR_OBJECT_CLASS_OFFSET(\obj)
+    lw      t1, MIRROR_CLASS_FLAGS_OFFSET(t1)
+    bexti   t1, t1, CLASS_FLAGS_CLASS_IS_VALUE_BIT
+    bnez    t1, \slow_unlock
+#endif // VALUE_CLASSES_ARE_ENABLED
     addi    t1, \obj, MIRROR_OBJECT_LOCK_WORD_OFFSET  // Exclusive load/store has no offset.
 1:
     // Note: Without read barriers, we could do plain LW here but there is no store-release

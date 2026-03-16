@@ -1810,6 +1810,12 @@
         "tests": ["2274-checker-environment-input-elimination"],
         "variant": "jvm",
         "description": ["Test uses Android-specific @DeadReferenceSafe annotation."]
+    },
+    {
+        "tests": ["2406-synchronization-value-classes"],
+        "variant": "jvm",
+        "bug": "b/488315413",
+        "description": ["Value classes are not even a preview feature"]
     }
 
 ]

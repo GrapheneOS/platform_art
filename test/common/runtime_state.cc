@@ -21,6 +21,7 @@
 #include "art_field.h"
 #include "art_method-inl.h"
 #include "base/pointer_size.h"
+#include "com_android_art_flags.h"
 #include "common_throws.h"
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_types.h"
@@ -721,6 +722,10 @@ extern "C" JNIEXPORT jboolean Java_Main_removeJitCompiledMethod(JNIEnv* env,
   ScopedSuspendAll suspend("Removing JIT compiled method", /*long_suspend=*/true);
   bool removed = code_cache->RemoveMethod(method, static_cast<bool>(release_memory));
   return removed ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean Java_Main_valueClassesEnabled(JNIEnv*, jclass) {
+  return com::android::art::flags::value_classes();
 }
 
 }  // namespace art

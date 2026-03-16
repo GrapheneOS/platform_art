@@ -2883,6 +2883,10 @@ class JNI {
     ScopedObjectAccess soa(env);
     ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(java_object);
     o = o->MonitorEnter(soa.Self());
+    if (o == nullptr) {
+      DCHECK(soa.Self()->IsExceptionPending());
+      return JNI_ERR;
+    }
     if (soa.Self()->HoldsLock(o)) {
       soa.Env()->monitors_.Add(o);
     }

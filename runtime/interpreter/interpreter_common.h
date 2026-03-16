@@ -74,7 +74,10 @@ static inline void DoMonitorEnter(Thread* self, ShadowFrame* frame, ObjPtr<mirro
   DCHECK(!ref.IsNull());
   StackHandleScope<1> hs(self);
   Handle<mirror::Object> h_ref(hs.NewHandle(ref));
-  h_ref->MonitorEnter(self);
+  if (h_ref->MonitorEnter(self) == nullptr) {
+    DCHECK(self->IsExceptionPending());
+    return;
+  }
   DCHECK(self->HoldsLock(h_ref.Get()));
   if (UNLIKELY(self->IsExceptionPending())) {
     bool unlocked = h_ref->MonitorExit(self);
@@ -92,7 +95,10 @@ static inline void DoMonitorExit(Thread* self, ShadowFrame* frame, ObjPtr<mirror
     REQUIRES(!Roles::uninterruptible_) {
   StackHandleScope<1> hs(self);
   Handle<mirror::Object> h_ref(hs.NewHandle(ref));
-  h_ref->MonitorExit(self);
+  if (!h_ref->MonitorExit(self)) {
+    DCHECK(self->IsExceptionPending());
+    return;
+  }
   if (frame->GetMethod()->MustCountLocks()) {
     DCHECK(!frame->GetMethod()->SkipAccessChecks());
     frame->GetLockCountData().RemoveMonitorOrThrow(self, h_ref.Get());

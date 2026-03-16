@@ -1136,6 +1136,11 @@ TWO_ARG_DOWNCALL art_quick_handle_fill_data, \
 DEFINE_FUNCTION art_quick_lock_object
     testq %rdi, %rdi                      // Null check object.
     jz   art_quick_lock_object_no_inline
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    movl MIRROR_OBJECT_CLASS_OFFSET(%rdi), %ecx
+    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%rcx)
+    jnz art_quick_lock_object_no_inline
+#endif // VALUE_CLASSES_ARE_ENABLED
     LOCK_OBJECT_FAST_PATH rdi, ecx, art_quick_lock_object_no_inline
 END_FUNCTION art_quick_lock_object
 
@@ -1160,6 +1165,11 @@ END_FUNCTION art_quick_lock_object_no_inline
 DEFINE_FUNCTION art_quick_unlock_object
     testq %rdi, %rdi                      // Null check object.
     jz   art_quick_unlock_object_no_inline
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    movl MIRROR_OBJECT_CLASS_OFFSET(%rdi), %ecx
+    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%rcx)
+    jnz art_quick_unlock_object_no_inline
+#endif // VALUE_CLASSES_ARE_ENABLED
     UNLOCK_OBJECT_FAST_PATH rdi, ecx, /*saved_rax*/ none, art_quick_unlock_object_no_inline
 END_FUNCTION art_quick_unlock_object
 

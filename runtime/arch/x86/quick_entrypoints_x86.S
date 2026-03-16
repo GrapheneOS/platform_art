@@ -1202,6 +1202,11 @@ TWO_ARG_DOWNCALL art_quick_handle_fill_data, \
 DEFINE_FUNCTION art_quick_lock_object
     testl %eax, %eax
     jz   SYMBOL(art_quick_lock_object_no_inline)
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    movl  MIRROR_OBJECT_CLASS_OFFSET(%eax), %edx
+    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%edx)
+    jnz   SYMBOL(art_quick_lock_object_no_inline)
+#endif // VALUE_CLASSES_ARE_ENABLED
     movl %eax, %ecx                       // Move obj to a different register.
     LOCK_OBJECT_FAST_PATH ecx, edx, /*saved_eax*/ none, .Llock_object_slow
 .Llock_object_slow:
@@ -1235,6 +1240,11 @@ END_FUNCTION art_quick_lock_object_no_inline
 DEFINE_FUNCTION art_quick_unlock_object
     testl %eax, %eax
     jz   SYMBOL(art_quick_unlock_object_no_inline)
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    movl  MIRROR_OBJECT_CLASS_OFFSET(%eax), %edx
+    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%edx)
+    jnz   SYMBOL(art_quick_unlock_object_no_inline)
+#endif // VALUE_CLASSES_ARE_ENABLED
     movl %eax, %ecx                       // Move obj to a different register.
     UNLOCK_OBJECT_FAST_PATH ecx, edx, /*saved_eax*/ none, .Lunlock_object_slow
 .Lunlock_object_slow:

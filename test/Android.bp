@@ -967,6 +967,7 @@ cc_defaults {
         "2275-pthread-name/native_getname.cc",
         "2392-virtual-thread-pinning-jni/jni.cc",
         "2400-setstaticfield-uninitialized/jni.cc",
+        "2406-synchronization-value-classes/manual_monitors.cc",
         "common/runtime_state.cc",
         "common/stack_inspect.cc",
     ],

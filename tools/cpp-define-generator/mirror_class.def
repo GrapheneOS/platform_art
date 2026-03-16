@@ -25,6 +25,7 @@ ASM_DEFINE(MIRROR_CLASS_CLINIT_THREAD_ID_OFFSET,
 ASM_DEFINE(MIRROR_CLASS_COMPONENT_TYPE_OFFSET,
            art::mirror::Class::ComponentTypeOffset().Int32Value())
 ASM_DEFINE(MIRROR_CLASS_DEX_CACHE_OFFSET, art::mirror::Class::DexCacheOffset().Int32Value())
+ASM_DEFINE(MIRROR_CLASS_FLAGS_OFFSET, art::mirror::Class::ClassFlagsOffset().Int32Value())
 ASM_DEFINE(MIRROR_CLASS_IF_TABLE_OFFSET, art::mirror::Class::IfTableOffset().Int32Value())
 ASM_DEFINE(MIRROR_CLASS_IMT_PTR_OFFSET_32,
            art::mirror::Class::ImtPtrOffset(art::PointerSize::k32).Int32Value())

@@ -549,6 +549,12 @@ reloc_addr\@:
     .if \can_be_null
         BRANCH_SYMBOL_CBZ \obj, \slow_lock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    ldr w8, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    ldr w8, [x8, #MIRROR_CLASS_FLAGS_OFFSET]
+    tst w8, #CLASS_FLAGS_CLASS_IS_VALUE
+    b.ne \slow_lock
+#endif // VALUE_CLASSES_ARE_ENABLED
                                       // Exclusive load/store has no immediate anymore.
     add    x8, \obj, #MIRROR_OBJECT_LOCK_WORD_OFFSET
     .if \use_lse
@@ -608,6 +614,12 @@ reloc_addr\@:
     .if \can_be_null
         BRANCH_SYMBOL_CBZ \obj, \slow_unlock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    ldr w8, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    ldr w8, [x8, #MIRROR_CLASS_FLAGS_OFFSET]
+    tst w8, #CLASS_FLAGS_CLASS_IS_VALUE
+    b.ne \slow_unlock
+#endif // VALUE_CLASSES_ARE_ENABLED
                                       // Exclusive load/store has no immediate anymore.
     add    x8, \obj, #MIRROR_OBJECT_LOCK_WORD_OFFSET
 #ifndef USE_READ_BARRIER
