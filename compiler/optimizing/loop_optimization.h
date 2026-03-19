@@ -524,16 +524,8 @@ class HLoopOptimization : public HOptimization {
   // (2) phi definitions are mapped to their initial value (updated during
   //     code generation to feed the proper values into the new chain).
   // Contents reside in phase-local heap memory.
-  struct HInstructionIdComparator {
-    bool operator()(const HInstruction* a, const HInstruction* b) const {
-      DCHECK(a != nullptr);
-      DCHECK(b != nullptr);
-      DCHECK_NE(a->GetId(), -1);
-      DCHECK_NE(b->GetId(), -1);
-      return a->GetId() < b->GetId();
-    }
-  };
-  ScopedArenaSafeMap<HInstruction*, HInstruction*, HInstructionIdComparator>* reductions_;
+  ScopedArenaSafeMap<HInstruction*, HInstruction*, HInstruction::HInstructionIdComparator>*
+      reductions_;
 
   // Flag that tracks if any simplifications have occurred.
   bool simplified_;

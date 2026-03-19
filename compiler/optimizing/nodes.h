@@ -1335,6 +1335,17 @@ class HEnvironmentIterator final : public ValueObject {
 
 class HInstruction : public ArenaObject<kArenaAllocInstruction> {
  public:
+  // Comparator for HInstruction, to be used in sorted containers.
+  struct HInstructionIdComparator {
+    bool operator()(const HInstruction* a, const HInstruction* b) const {
+      DCHECK(a != nullptr);
+      DCHECK(b != nullptr);
+      DCHECK_NE(a->GetId(), -1);
+      DCHECK_NE(b->GetId(), -1);
+      return a->GetId() < b->GetId();
+    }
+  };
+
 #define DECLARE_KIND(type, super) k##type,
   enum InstructionKind {  // private marker to avoid generate-operator-out.py from processing.
     FOR_EACH_CONCRETE_INSTRUCTION(DECLARE_KIND)
