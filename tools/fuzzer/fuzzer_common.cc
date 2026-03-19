@@ -20,6 +20,7 @@
 
 #include "art_method-inl.h"
 #include "dex/class_accessor-inl.h"
+#include "dex/dex_file_loader.h"
 #include "driver/dex_compilation_unit.h"
 #include "handle_scope-inl.h"
 #include "interpreter/unstarted_runtime.h"
@@ -121,7 +122,7 @@ ALWAYS_INLINE std::unique_ptr<StandardDexFile> VerifyDexFile(const uint8_t* data
                           location,
                           /*location_checksum=*/0,
                           /*oat_dex_file=*/nullptr,
-                          std::make_shared<MemoryDexFileContainer>(data, size)));
+                          DexFileLoader::CreateMemoryDexStorage(data, size)));
 
   std::string error_msg;
   if (!dex::Verify(dex_file.get(), dex_file->GetLocation().c_str(), kVerifyChecksum, &error_msg)) {
@@ -415,7 +416,7 @@ ALWAYS_INLINE int FuzzerTestOneInputCommon(
                           /*location=*/"fuzz.dex",
                           /*location_checksum=*/0,
                           /*oat_dex_file=*/nullptr,
-                          std::make_shared<MemoryDexFileContainer>(new_data, size)));
+                          DexFileLoader::CreateMemoryDexStorage(new_data, size)));
   StandardDexFile* dex_file = dex_files_to_delete.back().get();
 
   Runtime* runtime = Runtime::Current();
