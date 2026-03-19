@@ -773,8 +773,8 @@ Heap::Heap(size_t initial_size,
     // Don't add the image mod union table if we are running without an image, this can crash if
     // we use the CardCache implementation.
     for (space::ImageSpace* image_space : GetBootImageSpaces()) {
-      accounting::ModUnionTable* mod_union_table = new accounting::ModUnionTableToZygoteAllocspace(
-          "Image mod-union table", this, image_space);
+      accounting::ModUnionTable* mod_union_table =
+          new accounting::ModUnionTableToAllocspace("Image mod-union table", this, image_space);
       CHECK(mod_union_table != nullptr) << "Failed to create image mod-union table";
       AddModUnionTable(mod_union_table);
     }
@@ -1231,15 +1231,21 @@ void Heap::AddSpace(space::Space* space) {
               [](const space::ContinuousSpace* a, const space::ContinuousSpace* b) {
       return a->Begin() < b->Begin();
     });
+    if (space->IsAllocSpace()) {
+      for (auto& it : alloc_spaces_) {
+        if (it == nullptr) {
+          CHECK_NE(&it, &alloc_spaces_.back()) << "array isn't sufficiently big.";
+          it = space->AsContinuousSpace();
+          break;
+        }
+      }
+    }
   } else {
     CHECK(space->IsDiscontinuousSpace());
     space::DiscontinuousSpace* discontinuous_space = space->AsDiscontinuousSpace();
     live_bitmap_->AddLargeObjectBitmap(discontinuous_space->GetLiveBitmap());
     mark_bitmap_->AddLargeObjectBitmap(discontinuous_space->GetMarkBitmap());
     discontinuous_spaces_.push_back(discontinuous_space);
-  }
-  if (space->IsAllocSpace()) {
-    alloc_spaces_.push_back(space->AsAllocSpace());
   }
 }
 
@@ -1266,9 +1272,21 @@ void Heap::RemoveSpace(space::Space* space) {
       live_bitmap_->RemoveContinuousSpaceBitmap(live_bitmap);
       mark_bitmap_->RemoveContinuousSpaceBitmap(mark_bitmap);
     }
-    auto it = std::find(continuous_spaces_.begin(), continuous_spaces_.end(), continuous_space);
-    DCHECK(it != continuous_spaces_.end());
-    continuous_spaces_.erase(it);
+    {
+      auto it = std::find(continuous_spaces_.begin(), continuous_spaces_.end(), continuous_space);
+      DCHECK(it != continuous_spaces_.end());
+      continuous_spaces_.erase(it);
+    }
+    if (space->IsAllocSpace()) {
+      auto it = std::find(alloc_spaces_.begin(), alloc_spaces_.end(), space->AsContinuousSpace());
+      DCHECK(it != alloc_spaces_.end());
+      auto next = it;
+      for (next++; next != alloc_spaces_.end(); next++) {
+        *it = *next;
+        it = next;
+      }
+      *it = nullptr;
+    }
   } else {
     DCHECK(space->IsDiscontinuousSpace());
     space::DiscontinuousSpace* discontinuous_space = space->AsDiscontinuousSpace();
@@ -1278,11 +1296,6 @@ void Heap::RemoveSpace(space::Space* space) {
                         discontinuous_space);
     DCHECK(it != discontinuous_spaces_.end());
     discontinuous_spaces_.erase(it);
-  }
-  if (space->IsAllocSpace()) {
-    auto it = std::find(alloc_spaces_.begin(), alloc_spaces_.end(), space->AsAllocSpace());
-    DCHECK(it != alloc_spaces_.end());
-    alloc_spaces_.erase(it);
   }
 }
 
@@ -2229,8 +2242,15 @@ size_t Heap::GetObjectsAllocated() const {
   ScopedSuspendAll ssa(__FUNCTION__);
   ReaderMutexLock mu(self, *Locks::heap_bitmap_lock_);
   size_t total = 0;
-  for (space::AllocSpace* space : alloc_spaces_) {
-    total += space->GetObjectsAllocated();
+  for (space::ContinuousSpace* space : continuous_spaces_) {
+    if (space->IsAllocSpace()) {
+      total += space->AsAllocSpace()->GetObjectsAllocated();
+    }
+  }
+  for (space::DiscontinuousSpace* space : discontinuous_spaces_) {
+    if (space->IsAllocSpace()) {
+      total += space->AsAllocSpace()->GetObjectsAllocated();
+    }
   }
   return total;
 }

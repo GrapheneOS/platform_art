@@ -728,6 +728,18 @@ class Heap {
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  bool ObjectIsInAllocSpace(const mirror::Object* ref) const REQUIRES_SHARED(Locks::mutator_lock_) {
+    DCHECK_EQ(alloc_spaces_.back(), nullptr) << alloc_spaces_.back()->GetName();
+    for (auto it = alloc_spaces_.begin(); *it != nullptr; it++) {
+      if ((*it)->Contains(ref)) {
+        return true;
+      }
+    }
+    // TODO: optimize to see if we can avoid the null check for los
+    auto* los = GetLargeObjectsSpace();
+    return los != nullptr && los->Contains(ref);
+  }
+
   // Returns the boot image spaces. There may be multiple boot image spaces.
   const std::vector<space::ImageSpace*>& GetBootImageSpaces() const {
     return boot_image_spaces_;
@@ -1357,8 +1369,12 @@ class Heap {
   // All-known discontinuous spaces, where objects may be placed throughout virtual memory.
   std::vector<space::DiscontinuousSpace*> discontinuous_spaces_ GUARDED_BY(Locks::mutator_lock_);
 
-  // All-known alloc spaces, where objects may be or have been allocated.
-  std::vector<space::AllocSpace*> alloc_spaces_;
+  // All-known continuous alloc spaces, where objects may have been allocated.
+  // Using a small array as only 2-3 spaces are expected. Discontinuous spaces
+  // can also be allocated into, but are accessible in discontinuous_spaces_.
+  // We deliberately create it big enough to have at least one nullptr so that
+  // we can avoid checking for the array's end.
+  std::array<space::ContinuousSpace*, 4> alloc_spaces_{};
 
   // A space where non-movable objects are allocated, when compaction is enabled it contains
   // Classes, ArtMethods, ArtFields, and non moving objects.

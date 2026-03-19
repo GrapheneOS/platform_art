@@ -200,11 +200,6 @@ class RegionSpace final : public ContinuousMemMapAllocSpace {
     return true;
   }
 
-  bool Contains(const mirror::Object* obj) const override {
-    const uint8_t* byte_obj = reinterpret_cast<const uint8_t*>(obj);
-    return byte_obj >= Begin() && byte_obj < Limit();
-  }
-
   RegionSpace* AsRegionSpace() override {
     return this;
   }

@@ -313,13 +313,11 @@ class ContinuousSpace : public Space {
     return byte_ptr >= Begin() && byte_ptr < Limit();
   }
 
-  bool Contains(const mirror::Object* obj) const {
-    return HasAddress(obj);
-  }
+  // Marked final to ensure calling this function in performance sensitive cases
+  // can be inlined
+  bool Contains(const mirror::Object* obj) const override final { return HasAddress(obj); }
 
-  virtual bool IsContinuousSpace() const {
-    return true;
-  }
+  bool IsContinuousSpace() const override { return true; }
 
   bool HasBoundBitmaps() REQUIRES(Locks::heap_bitmap_lock_);
 
