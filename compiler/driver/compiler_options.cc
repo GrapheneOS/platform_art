@@ -28,6 +28,7 @@
 #include "class_linker.h"
 #include "cmdline_parser.h"
 #include "compiler_options_map-inl.h"
+#include "dex/descriptors_names.h"
 #include "dex/dex_file-inl.h"
 #include "image_class_map-inl.h"
 #include "profile/profile_compilation_info.h"
@@ -153,9 +154,12 @@ bool CompilerOptions::IsImageClass(TypeReference type_ref, size_t array_dim) con
   return image_classes_.Contains(type_ref, array_dim);
 }
 
-bool CompilerOptions::IsNoPreloadClass(Handle<mirror::Class> klass) const
+bool CompilerOptions::IsNoPreloadClass(Handle<mirror::Class> klass, const char* descriptor) const
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (ignore_preloaded_classes_) {
+    if (std::string_view(descriptor).ends_with("$NoPreloadHolder;")) {
+      return true;
+    }
     // Search for the class in the "classes-no-preload" profile section.
     CHECK(profile_compilation_info_ != nullptr);
     const ArenaSet<dex::TypeIndex>* classes_no_preload =
@@ -166,7 +170,7 @@ bool CompilerOptions::IsNoPreloadClass(Handle<mirror::Class> klass) const
   } else {
     // Search for the class in the preloaded-classes file.
     // TODO(b/383506474): deprecate this and rely only on the profile.
-    return preloaded_classes_.find(klass->PrettyDescriptor()) == preloaded_classes_.end();
+    return preloaded_classes_.find(PrettyDescriptor(descriptor)) == preloaded_classes_.end();
   }
 }
 

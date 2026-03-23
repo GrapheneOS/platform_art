@@ -2663,7 +2663,7 @@ class InitializeClassVisitor : public CompilationVisitor {
     }
 
     if (!klass->IsInitialized() && (is_boot_image || is_boot_image_extension) &&
-        compiler_options.IsNoPreloadClass(klass)) {
+        compiler_options.IsNoPreloadClass(klass, descriptor)) {
       klass->SetInBootImageAndNotInPreloadedClasses();
     }
 

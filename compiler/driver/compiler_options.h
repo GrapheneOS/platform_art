@@ -378,7 +378,7 @@ class CompilerOptions final {
   // Returns whether the given `klass` is a no-preload class (one that is not allowed to be
   // initialized in zygote, either because it fails initialization, or because it is a logical
   // error to initialize it once for all processes).
-  EXPORT bool IsNoPreloadClass(Handle<mirror::Class> klass) const;
+  EXPORT bool IsNoPreloadClass(Handle<mirror::Class> klass, const char* descriptor) const;
 
   bool ParseCompilerOptions(const std::vector<std::string>& options,
                             bool ignore_unrecognized,
