@@ -782,15 +782,16 @@ void CodeGenerator::CreateLoadClassRuntimeCallLocationSummary(HLoadClass* cls,
   LocationSummary* locations =
       LocationSummary::Create(allocator, cls, LocationSummary::kCallOnMainOnly);
   locations->SetInAt(0, Location::NoLocation());
-  locations->AddTemp(runtime_type_index_location);
+  if (runtime_type_index_location.IsValid()) {
+    locations->AddTemp(runtime_type_index_location);
+  }
   locations->SetOut(runtime_return_location);
 }
 
-void CodeGenerator::GenerateLoadClassRuntimeCall(HLoadClass* cls) {
+void CodeGenerator::GenerateLoadClassRuntimeCall(HLoadClass* cls, Location temp) {
   DCHECK_EQ(cls->GetLoadKind(), HLoadClass::LoadKind::kRuntimeCall);
   DCHECK(!cls->MustGenerateClinitCheck());
-  LocationSummary* locations = cls->GetLocations();
-  MoveConstant(locations->GetTemp(0), cls->GetTypeIndex().index_);
+  MoveConstant(temp, cls->GetTypeIndex().index_);
   if (cls->NeedsAccessCheck()) {
     CheckEntrypointTypes<kQuickResolveTypeAndVerifyAccess, void*, uint32_t>();
     InvokeRuntime(kQuickResolveTypeAndVerifyAccess, cls);
@@ -809,13 +810,15 @@ void CodeGenerator::CreateLoadMethodHandleRuntimeCallLocationSummary(
   LocationSummary* locations =
       LocationSummary::Create(allocator, method_handle, LocationSummary::kCallOnMainOnly);
   locations->SetInAt(0, Location::NoLocation());
-  locations->AddTemp(runtime_proto_index_location);
+  if (runtime_proto_index_location.IsValid()) {
+    locations->AddTemp(runtime_proto_index_location);
+  }
   locations->SetOut(runtime_return_location);
 }
 
-void CodeGenerator::GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle) {
-  LocationSummary* locations = method_handle->GetLocations();
-  MoveConstant(locations->GetTemp(0), method_handle->GetMethodHandleIndex());
+void CodeGenerator::GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle,
+                                                        Location temp) {
+  MoveConstant(temp, method_handle->GetMethodHandleIndex());
   CheckEntrypointTypes<kQuickResolveMethodHandle, void*, uint32_t>();
   InvokeRuntime(kQuickResolveMethodHandle, method_handle);
 }

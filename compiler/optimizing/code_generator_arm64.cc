@@ -169,16 +169,6 @@ Location InvokeRuntimeCallingConvention::GetReturnLocation(DataType::Type return
   return ARM64ReturnLocation(return_type);
 }
 
-static RegisterSet OneRegInReferenceOutSaveEverythingCallerSaves() {
-  InvokeRuntimeCallingConvention calling_convention;
-  RegisterSet caller_saves = RegisterSet::Empty();
-  caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(0).GetCode());
-  DCHECK_EQ(calling_convention.GetRegisterAt(0).GetCode(),
-            RegisterFrom(calling_convention.GetReturnLocation(DataType::Type::kReference),
-                         DataType::Type::kReference).GetCode());
-  return caller_saves;
-}
-
 // NOLINT on __ macro to suppress wrong warning/fix (misc-macro-parentheses) from clang-tidy.
 #define __ down_cast<CodeGeneratorARM64*>(codegen)->GetVIXLAssembler()->  // NOLINT
 #define QUICK_ENTRY_POINT(x) QUICK_ENTRYPOINT_OFFSET(kArm64PointerSize, x).Int32Value()
@@ -316,18 +306,18 @@ class LoadMethodTypeSlowPathARM64 : public SlowPathCodeARM64 {
     CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
 
     __ Bind(GetEntryLabel());
-    SaveLiveRegisters(codegen, locations);
 
-    InvokeRuntimeCallingConvention calling_convention;
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    UseScratchRegisterScope temps(arm64_codegen->GetVIXLAssembler());
+    temps.Exclude(ip1);
     const dex::ProtoIndex proto_index = instruction_->AsLoadMethodType()->GetProtoIndex();
-    __ Mov(calling_convention.GetRegisterAt(0).W(), proto_index.index_);
+    __ Mov(ip1.W(), proto_index.index_);
 
     arm64_codegen->InvokeRuntime(kQuickResolveMethodType, instruction_, this);
     CheckEntrypointTypes<kQuickResolveMethodType, void*, uint32_t>();
 
     DataType::Type type = instruction_->GetType();
-    arm64_codegen->MoveLocation(out, calling_convention.GetReturnLocation(type), type);
-    RestoreLiveRegisters(codegen, locations);
+    arm64_codegen->MoveLocation(out, LocationFrom(ip1), type);
 
     __ B(GetExitLabel());
   }
@@ -355,16 +345,17 @@ class LoadClassSlowPathARM64 : public SlowPathCodeARM64 {
 
     CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
     __ Bind(GetEntryLabel());
-    SaveLiveRegisters(codegen, locations);
 
-    InvokeRuntimeCallingConvention calling_convention;
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    UseScratchRegisterScope temps(arm64_codegen->GetVIXLAssembler());
+    temps.Exclude(ip1);
     if (must_resolve_type) {
       DCHECK(IsSameDexFile(cls_->GetDexFile(), arm64_codegen->GetGraph()->GetDexFile()) ||
              arm64_codegen->GetCompilerOptions().WithinOatFile(&cls_->GetDexFile()) ||
              ContainsElement(Runtime::Current()->GetClassLinker()->GetBootClassPath(),
                              &cls_->GetDexFile()));
       dex::TypeIndex type_index = cls_->GetTypeIndex();
-      __ Mov(calling_convention.GetRegisterAt(0).W(), type_index.index_);
+      __ Mov(ip1.W(), type_index.index_);
       if (cls_->NeedsAccessCheck()) {
         CheckEntrypointTypes<kQuickResolveTypeAndVerifyAccess, void*, uint32_t>();
         arm64_codegen->InvokeRuntime(kQuickResolveTypeAndVerifyAccess, instruction_, this);
@@ -376,9 +367,7 @@ class LoadClassSlowPathARM64 : public SlowPathCodeARM64 {
     } else {
       DCHECK(must_do_clinit);
       Location source = instruction_->IsLoadClass() ? out : locations->InAt(0);
-      arm64_codegen->MoveLocation(LocationFrom(calling_convention.GetRegisterAt(0)),
-                                  source,
-                                  cls_->GetType());
+      arm64_codegen->MoveLocation(LocationFrom(ip1), source, cls_->GetType());
     }
     if (must_do_clinit) {
       arm64_codegen->InvokeRuntime(kQuickInitializeStaticStorage, instruction_, this);
@@ -390,9 +379,8 @@ class LoadClassSlowPathARM64 : public SlowPathCodeARM64 {
       DCHECK(out.IsCoreRegister());
       DCHECK(!locations->GetLiveRegisters()->ContainsCoreRegister(out.reg()));
       DataType::Type type = instruction_->GetType();
-      arm64_codegen->MoveLocation(out, calling_convention.GetReturnLocation(type), type);
+      arm64_codegen->MoveLocation(out, LocationFrom(ip1), type);
     }
-    RestoreLiveRegisters(codegen, locations);
     __ B(GetExitLabel());
   }
 
@@ -416,17 +404,16 @@ class LoadStringSlowPathARM64 : public SlowPathCodeARM64 {
     CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
 
     __ Bind(GetEntryLabel());
-    SaveLiveRegisters(codegen, locations);
 
-    InvokeRuntimeCallingConvention calling_convention;
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    UseScratchRegisterScope temps(arm64_codegen->GetVIXLAssembler());
+    temps.Exclude(ip1);
     const dex::StringIndex string_index = instruction_->AsLoadString()->GetStringIndex();
-    __ Mov(calling_convention.GetRegisterAt(0).W(), string_index.index_);
+    __ Mov(ip1.W(), string_index.index_);
     arm64_codegen->InvokeRuntime(kQuickResolveString, instruction_, this);
     CheckEntrypointTypes<kQuickResolveString, void*, uint32_t>();
     DataType::Type type = instruction_->GetType();
-    arm64_codegen->MoveLocation(locations->Out(), calling_convention.GetReturnLocation(type), type);
-
-    RestoreLiveRegisters(codegen, locations);
+    arm64_codegen->MoveLocation(locations->Out(), LocationFrom(ip1), type);
 
     __ B(GetExitLabel());
   }
@@ -565,11 +552,11 @@ class DeoptimizationSlowPathARM64 : public SlowPathCodeARM64 {
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
     __ Bind(GetEntryLabel());
-    LocationSummary* locations = instruction_->GetLocations();
-    SaveLiveRegisters(codegen, locations);
-    InvokeRuntimeCallingConvention calling_convention;
-    __ Mov(calling_convention.GetRegisterAt(0),
-           static_cast<uint32_t>(instruction_->AsDeoptimize()->GetDeoptimizationKind()));
+
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    UseScratchRegisterScope temps(arm64_codegen->GetVIXLAssembler());
+    temps.Exclude(ip1);
+    __ Mov(ip1.W(), static_cast<uint32_t>(instruction_->AsDeoptimize()->GetDeoptimizationKind()));
     arm64_codegen->InvokeRuntime(kQuickDeoptimize, instruction_, this);
     CheckEntrypointTypes<kQuickDeoptimize, void, DeoptimizationKind>();
   }
@@ -3445,7 +3432,7 @@ void LocationsBuilderARM64::VisitClinitCheck(HClinitCheck* check) {
     locations->SetOut(Location::SameAsFirstInput());
   }
   // Rely on the type initialization to save everything we need.
-  locations->SetCustomSlowPathCallerSaves(OneRegInReferenceOutSaveEverythingCallerSaves());
+  locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
 }
 
 void InstructionCodeGeneratorARM64::VisitClinitCheck(HClinitCheck* check) {
@@ -4230,10 +4217,7 @@ void InstructionCodeGeneratorARM64::VisitIf(HIf* if_instr) {
 void LocationsBuilderARM64::VisitDeoptimize(HDeoptimize* deoptimize) {
   LocationSummary* locations =
       LocationSummary::Create(allocator_, deoptimize, LocationSummary::kCallOnSlowPath);
-  InvokeRuntimeCallingConvention calling_convention;
-  RegisterSet caller_saves = RegisterSet::Empty();
-  caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(0).GetCode());
-  locations->SetCustomSlowPathCallerSaves(caller_saves);
+  locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
   if (IsBooleanValueOrMaterializedCondition(deoptimize->InputAt(0))) {
     locations->SetInAt(0, Location::RequiresCoreRegister());
   }
@@ -5796,6 +5780,9 @@ void CodeGeneratorARM64::EmitThunkCode(const linker::LinkerPatch& patch,
       break;
     }
     case linker::LinkerPatch::Type::kCallEntrypoint: {
+      // Some entrypoints use ip1 for argument and return value. Make sure it's not clobbered.
+      UseScratchRegisterScope temps(assembler.GetVIXLAssembler());
+      temps.Exclude(ip1);
       Offset offset(patch.EntrypointOffset());
       assembler.JumpTo(ManagedRegister(arm64::TR), offset, ManagedRegister(arm64::IP0));
       if (debug_name != nullptr && GetCompilerOptions().GenerateAnyDebugInfo()) {
@@ -5878,12 +5865,10 @@ HLoadClass::LoadKind CodeGeneratorARM64::GetSupportedLoadClassKind(
 void LocationsBuilderARM64::VisitLoadClass(HLoadClass* cls) {
   HLoadClass::LoadKind load_kind = cls->GetLoadKind();
   if (load_kind == HLoadClass::LoadKind::kRuntimeCall) {
-    InvokeRuntimeCallingConvention calling_convention;
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    // We shall move the result to a non-scratch core register after the runtime call.
     CodeGenerator::CreateLoadClassRuntimeCallLocationSummary(
-        cls,
-        LocationFrom(calling_convention.GetRegisterAt(0)),
-        LocationFrom(vixl::aarch64::x0));
-    DCHECK(calling_convention.GetRegisterAt(0).Is(vixl::aarch64::x0));
+        cls, Location::NoLocation(), Location::RequiresCoreRegister());
     return;
   }
   DCHECK_EQ(cls->NeedsAccessCheck(),
@@ -5910,7 +5895,7 @@ void LocationsBuilderARM64::VisitLoadClass(HLoadClass* cls) {
       // For non-Baker read barrier we have a temp-clobbering call.
     } else {
       // Rely on the type resolution or initialization and marking to save everything we need.
-      locations->SetCustomSlowPathCallerSaves(OneRegInReferenceOutSaveEverythingCallerSaves());
+      locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
     }
   }
 }
@@ -5920,7 +5905,8 @@ void LocationsBuilderARM64::VisitLoadClass(HLoadClass* cls) {
 void InstructionCodeGeneratorARM64::VisitLoadClass(HLoadClass* cls) NO_THREAD_SAFETY_ANALYSIS {
   HLoadClass::LoadKind load_kind = cls->GetLoadKind();
   if (load_kind == HLoadClass::LoadKind::kRuntimeCall) {
-    codegen_->GenerateLoadClassRuntimeCall(cls);
+    codegen_->GenerateLoadClassRuntimeCall(cls, LocationFrom(ip1));
+    __ Mov(OutputRegister(cls), ip1.W());
     codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ __LINE__);
     return;
   }
@@ -6047,13 +6033,15 @@ void InstructionCodeGeneratorARM64::VisitLoadClass(HLoadClass* cls) NO_THREAD_SA
 }
 
 void LocationsBuilderARM64::VisitLoadMethodHandle(HLoadMethodHandle* load) {
-  InvokeRuntimeCallingConvention calling_convention;
-  Location location = LocationFrom(calling_convention.GetRegisterAt(0));
-  CodeGenerator::CreateLoadMethodHandleRuntimeCallLocationSummary(load, location, location);
+  // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+  // We shall move the result to a non-scratch core register after the runtime call.
+  CodeGenerator::CreateLoadMethodHandleRuntimeCallLocationSummary(
+      load, Location::NoLocation(), Location::RequiresCoreRegister());
 }
 
 void InstructionCodeGeneratorARM64::VisitLoadMethodHandle(HLoadMethodHandle* load) {
-  codegen_->GenerateLoadMethodHandleRuntimeCall(load);
+  codegen_->GenerateLoadMethodHandleRuntimeCall(load, LocationFrom(ip1));
+  __ Mov(RegisterFrom(load->GetLocations()->Out(), DataType::Type::kReference), ip1.W());
 }
 
 void LocationsBuilderARM64::VisitLoadMethodType(HLoadMethodType* load) {
@@ -6070,7 +6058,7 @@ void LocationsBuilderARM64::VisitLoadMethodType(HLoadMethodType* load) {
         // For non-Baker read barrier we have a temp-clobbering call.
       } else {
         // Rely on the pResolveMethodType to save everything.
-        locations->SetCustomSlowPathCallerSaves(OneRegInReferenceOutSaveEverythingCallerSaves());
+        locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
       }
     }
   }
@@ -6167,8 +6155,9 @@ void LocationsBuilderARM64::VisitLoadString(HLoadString* load) {
   LocationSummary::CallKind call_kind = codegen_->GetLoadStringCallKind(load);
   LocationSummary* locations = LocationSummary::Create(allocator_, load, call_kind);
   if (load->GetLoadKind() == HLoadString::LoadKind::kRuntimeCall) {
-    InvokeRuntimeCallingConvention calling_convention;
-    locations->SetOut(calling_convention.GetReturnLocation(load->GetType()));
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    // We shall move the result to a non-scratch core register after the runtime call.
+    locations->SetOut(Location::RequiresCoreRegister());
   } else {
     locations->SetOut(Location::RequiresCoreRegister());
     if (load->GetLoadKind() == HLoadString::LoadKind::kBssEntry) {
@@ -6176,7 +6165,7 @@ void LocationsBuilderARM64::VisitLoadString(HLoadString* load) {
         // For non-Baker read barrier we have a temp-clobbering call.
       } else {
         // Rely on the pResolveString and marking to save everything we need.
-        locations->SetCustomSlowPathCallerSaves(OneRegInReferenceOutSaveEverythingCallerSaves());
+        locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
       }
     }
   }
@@ -6270,11 +6259,13 @@ void InstructionCodeGeneratorARM64::VisitLoadString(HLoadString* load) NO_THREAD
       break;
   }
 
-  InvokeRuntimeCallingConvention calling_convention;
-  DCHECK_EQ(calling_convention.GetRegisterAt(0).GetCode(), out.GetCode());
-  __ Mov(calling_convention.GetRegisterAt(0).W(), load->GetStringIndex().index_);
+  // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+  UseScratchRegisterScope temps(codegen_->GetVIXLAssembler());
+  temps.Exclude(ip1);
+  __ Mov(ip1.W(), load->GetStringIndex().index_);
   codegen_->InvokeRuntime(kQuickResolveString, load);
   CheckEntrypointTypes<kQuickResolveString, void*, uint32_t>();
+  __ Mov(out, ip1.W());
   codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ __LINE__);
 }
 

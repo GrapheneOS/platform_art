@@ -922,7 +922,7 @@ TEST_F(CodegenTest, DeoptimizeSlowPathDeduplication) {
           HDeoptimize* deopt_live_method =
               MakeDeoptimize(block, cond, DeoptimizationKind::kLoopNullBCE);
           // Make the current method live. It is located in the same register as the first parameter
-          // of the deoptimize entrypoint.
+          // of the deoptimize entrypoint, except for arm64 where the argument is passed in IP1.
           HCurrentMethod* method = block->GetGraph()->GetCurrentMethod();
           MakeUnOp<HNeg>(block, method->GetType(), method);
           HDeoptimize* deopt = MakeDeoptimize(block, cond, DeoptimizationKind::kLoopNullBCE);
@@ -932,6 +932,12 @@ TEST_F(CodegenTest, DeoptimizeSlowPathDeduplication) {
           return [=](std::unordered_map<HInstruction*, std::string>& instructions_with_slow_paths,
                      CodeGenerator* codegen,
                      const std::string& dump) {
+            if (codegen->GetCompilerOptions().GetInstructionSet() == InstructionSet::kArm64) {
+              EXPECT_TRUE(HaveSameSlowPathSavedRegisters(deopt, deopt_live_method, codegen))
+                  << dump;
+              EXPECT_EQ(instructions_with_slow_paths.size(), 1u);
+              return;
+            }
             EXPECT_FALSE(HaveSameSlowPathSavedRegisters(deopt, deopt_live_method, codegen)) << dump;
 
             EXPECT_EQ(instructions_with_slow_paths.size(), 2u);

@@ -2817,22 +2817,17 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
     __ Ldr(temp.W(), MemOperand(temp.X()));
     DoReadBarrierOn(temp);
     if (generate_clinit_check) {
+      // Custom calling convention: ip1 is used as argument and return register,
+      // all registers saved.
+      UseScratchRegisterScope temps(GetVIXLAssembler());
+      temps.Exclude(vixl::aarch64::ip1);
       vixl::aarch64::Label cont;
-      UseScratchRegisterScope temps2(GetVIXLAssembler());
-      InvokeRuntimeCallingConvention calling_convention;
-      Register reg = temps2.AcquireW();
-      __ Ldrb(reg, HeapOperand(temp.W(), kClassStatusByteOffset));
-      __ Cmp(reg, kShiftedVisiblyInitializedValue);
+      __ Ldrb(ip1.W(), HeapOperand(temp.W(), kClassStatusByteOffset));
+      __ Cmp(ip1.W(), kShiftedVisiblyInitializedValue);
       __ B(hs, &cont);
-      __ Mov(calling_convention.GetRegisterAt(0).W(), temp.W());
+      __ Mov(ip1.W(), temp.W());
       InvokeRuntime(kQuickInitializeStaticStorage, dex_pc);
-      // Reload the class in the temporary register.
-      __ Ldr(temp.W(), jit_patches_.DeduplicateJitClassLiteral(h_klass->GetDexFile(),
-                                                               h_klass->GetDexTypeIndex(),
-                                                               h_klass,
-                                                               code_generation_data_.get()));
-      __ Ldr(temp.W(), MemOperand(temp.X()));
-      DoReadBarrierOn(temp);
+      __ Mov(temp.W(), ip1.W());
       __ Bind(&cont);
     }
   }

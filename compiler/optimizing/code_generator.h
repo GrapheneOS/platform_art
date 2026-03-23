@@ -700,12 +700,23 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   static void CreateLoadClassRuntimeCallLocationSummary(HLoadClass* cls,
                                                         Location runtime_type_index_location,
                                                         Location runtime_return_location);
-  void GenerateLoadClassRuntimeCall(HLoadClass* cls);
 
-  static void CreateLoadMethodHandleRuntimeCallLocationSummary(HLoadMethodHandle* method_handle,
-                                                             Location runtime_handle_index_location,
-                                                             Location runtime_return_location);
-  void GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle);
+  void GenerateLoadClassRuntimeCall(HLoadClass* cls, Location temp);
+
+  void GenerateLoadClassRuntimeCall(HLoadClass* cls) {
+    GenerateLoadClassRuntimeCall(cls, cls->GetLocations()->GetTemp(0));
+  }
+
+  static void CreateLoadMethodHandleRuntimeCallLocationSummary(
+      HLoadMethodHandle* method_handle,
+      Location runtime_handle_index_location,
+      Location runtime_return_location);
+
+  void GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle, Location temp);
+
+  void GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle) {
+    GenerateLoadMethodHandleRuntimeCall(method_handle, method_handle->GetLocations()->GetTemp(0));
+  }
 
   static void CreateLoadMethodTypeRuntimeCallLocationSummary(HLoadMethodType* method_type,
                                                              Location runtime_type_index_location,

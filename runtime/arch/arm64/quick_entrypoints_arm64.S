@@ -108,7 +108,8 @@
     SAVE_TWO_REGS x10, x11, 352
     SAVE_TWO_REGS x12, x13, 368
     SAVE_TWO_REGS x14, x15, 384
-    SAVE_TWO_REGS x16, x17, 400 // Do not save the platform register.
+    SAVE_TWO_REGS x16, x17, 400
+    // Do not save the platform register x18.
     SAVE_TWO_REGS x19, x20, 416
     SAVE_TWO_REGS x21, x22, 432
     SAVE_TWO_REGS x23, x24, 448
@@ -138,7 +139,7 @@
     SETUP_SAVE_EVERYTHING_FRAME_DECREMENTED_SP_SKIP_X29_LR \runtime_method_offset
 .endm
 
-.macro RESTORE_SAVE_EVERYTHING_FRAME_KEEP_X0
+.macro RESTORE_SAVE_EVERYTHING_FRAME keep_ip1 = 0
     // Restore FP registers.
     ldp d0, d1,   [sp, #16]
     ldp d2, d3,   [sp, #32]
@@ -157,8 +158,8 @@
     ldp d28, d29, [sp, #240]
     ldp d30, d31, [sp, #256]
 
-    // Restore core registers, except x0.
-    RESTORE_REG            x1, 280
+    // Restore core registers, except ip1 if requested to keep.
+    RESTORE_TWO_REGS  x0,  x1, 272
     RESTORE_TWO_REGS  x2,  x3, 288
     RESTORE_TWO_REGS  x4,  x5, 304
     RESTORE_TWO_REGS  x6,  x7, 320
@@ -166,7 +167,12 @@
     RESTORE_TWO_REGS x10, x11, 352
     RESTORE_TWO_REGS x12, x13, 368
     RESTORE_TWO_REGS x14, x15, 384
-    RESTORE_TWO_REGS x16, x17, 400 // Do not restore the platform register.
+    .if \keep_ip1
+    RESTORE_REG      x16,      400
+    .else
+    RESTORE_TWO_REGS x16, x17, 400
+    .endif
+    // Do not restore the platform register x18.
     RESTORE_TWO_REGS x19, x20, 416
     RESTORE_TWO_REGS x21, x22, 432
     RESTORE_TWO_REGS x23, x24, 448
@@ -177,9 +183,8 @@
     DECREASE_FRAME 512
 .endm
 
-.macro RESTORE_SAVE_EVERYTHING_FRAME
-    RESTORE_REG  x0, 272
-    RESTORE_SAVE_EVERYTHING_FRAME_KEEP_X0
+.macro RESTORE_SAVE_EVERYTHING_FRAME_KEEP_IP1
+    RESTORE_SAVE_EVERYTHING_FRAME keep_ip1 = 1
 .endm
 
 .macro RETURN_OR_DEOPT_OR_DELIVER_PENDING_EXCEPTION is_ref = 0
@@ -221,19 +226,19 @@
   brk 0  // Unreached
 .endm
 
-.macro DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_X0 temp, is_ref
+.macro DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_IP1 temp, is_ref
   ldr \temp, [xSELF, #THREAD_DEOPT_CHECK_REQUIRED_OFFSET]
   CFI_REMEMBER_STATE
   cbnz \temp, 2f
-  RESTORE_SAVE_EVERYTHING_FRAME_KEEP_X0
+  RESTORE_SAVE_EVERYTHING_FRAME_KEEP_IP1
   REFRESH_MARKING_REGISTER
   ret
 2:
   CFI_RESTORE_STATE_AND_DEF_CFA sp, FRAME_SIZE_SAVE_EVERYTHING
-  str x0, [sp, #SAVE_EVERYTHING_FRAME_X0_OFFSET] // update result in the frame
-  mov x2, \is_ref                                // pass if result is a reference
-  mov x1, x0                                     // pass the result
-  mov x0, xSELF                                  // Thread::Current
+  str xIP1, [sp, #SAVE_EVERYTHING_FRAME_IP1_OFFSET] // update result in the frame
+  mov x2, \is_ref                                   // pass if result is a reference
+  mov x1, xIP1                                      // pass the result
+  mov x0, xSELF                                     // Thread::Current
   CALL_SYMBOL artDeoptimizeIfNeeded
 
   CFI_REMEMBER_STATE
@@ -249,7 +254,6 @@
   CALL_SYMBOL art_quick_do_long_jump             // (Context*)
   brk 0  // Unreached
 .endm
-
 
 .macro RETURN_OR_DEOPT_IF_INT_RESULT_IS_ZERO_OR_DELIVER
     CFI_REMEMBER_STATE
@@ -1208,16 +1212,19 @@ END \name
     /*
      * Macro for resolution and initialization of indexed DEX file
      * constants such as classes and strings.
+     * Custom calling convention: ip1 is the argument and return register, all registers saved.
      */
 .macro ONE_ARG_SAVE_EVERYTHING_DOWNCALL \
         name, entrypoint, runtime_method_offset = RUNTIME_SAVE_EVERYTHING_METHOD_OFFSET
     .extern \entrypoint
 ENTRY \name
-    SETUP_SAVE_EVERYTHING_FRAME \runtime_method_offset       // save everything for stack crawl
-    mov   x1, xSELF                   // pass Thread::Current
+    SETUP_SAVE_EVERYTHING_FRAME \runtime_method_offset  // Save all registers for stack walk.
+    mov   x0, xIP1                    // Pass the one argument from IP1.
+    mov   x1, xSELF                   // Pass thread.
     CALL_SYMBOL \entrypoint           // (int32_t index, Thread* self)
     cbz   w0, 1f                      // If result is null, deliver the OOME.
-    DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_X0 w1, /* is_ref= */ 1
+    mov   wIP1, w0                    // Move the result to IP1.
+    DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_IP1 temp = wIP0, is_ref = 1
 1:
     DELIVER_PENDING_EXCEPTION_FRAME_READY
 END \name
@@ -1951,7 +1958,8 @@ ONE_ARG_RUNTIME_EXCEPTION art_invoke_obsolete_method_stub, artInvokeObsoleteMeth
      */
     .extern artDeoptimizeFromCompiledCode
 ENTRY art_quick_deoptimize_from_compiled_code
-    SETUP_SAVE_EVERYTHING_FRAME
+    SETUP_SAVE_EVERYTHING_FRAME                // Save all registers for stack walk.
+    mov    x0, xIP1                            // Pass the deoptimization kind.
     mov    x1, xSELF                           // Pass thread.
     CALL_SYMBOL artDeoptimizeFromCompiledCode  // (DeoptimizationKind, Thread*)
     CALL_SYMBOL art_quick_do_long_jump         // (Context*)
