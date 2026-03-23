@@ -741,11 +741,13 @@ void IntrinsicCodeGeneratorARM64::VisitThreadCurrentThread(HInvoke* invoke) {
 // for synchronization and those can't be simulated on x86 host.
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGet);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetAbsolute);
-UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetVolatile);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetAcquire);
+UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetUnaligned);
+UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetVolatile);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetLong);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetLongVolatile);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetLongAcquire);
+UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetLongUnaligned);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetReference);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetReferenceVolatile);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeGetReferenceAcquire);
@@ -760,6 +762,7 @@ UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafePutReferenceRelease);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafePutLong);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafePutLongVolatile);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafePutLongRelease);
+UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafePutLongUnaligned);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafePutByte);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeCompareAndSetInt);
 UNIMPLEMENTED_INTRINSIC(ARM64, JdkUnsafeCompareAndSetLong);
@@ -948,6 +951,9 @@ void IntrinsicLocationsBuilderARM64::VisitUnsafeGetByte(HInvoke* invoke) {
 void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGet(HInvoke* invoke) {
   CreateUnsafeGetLocations(allocator_, invoke, codegen_);
 }
+void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGetUnaligned(HInvoke* invoke) {
+  CreateUnsafeGetLocations(allocator_, invoke, codegen_);
+}
 void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGetAbsolute(HInvoke* invoke) {
   CreateUnsafeGetAbsoluteLocations(allocator_, invoke);
 }
@@ -958,6 +964,9 @@ void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGetAcquire(HInvoke* invoke) {
   CreateUnsafeGetLocations(allocator_, invoke, codegen_, /* is_volatile= */ true);
 }
 void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGetLong(HInvoke* invoke) {
+  CreateUnsafeGetLocations(allocator_, invoke, codegen_);
+}
+void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGetLongUnaligned(HInvoke* invoke) {
   CreateUnsafeGetLocations(allocator_, invoke, codegen_);
 }
 void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeGetLongVolatile(HInvoke* invoke) {
@@ -1007,6 +1016,9 @@ void IntrinsicCodeGeneratorARM64::VisitUnsafeGetByte(HInvoke* invoke) {
 void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGet(HInvoke* invoke) {
   GenUnsafeGet(invoke, DataType::Type::kInt32, /*is_volatile=*/ false, codegen_);
 }
+void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGetUnaligned(HInvoke* invoke) {
+  GenUnsafeGet(invoke, DataType::Type::kInt32, /*is_volatile=*/ false, codegen_);
+}
 void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGetAbsolute(HInvoke* invoke) {
   GenUnsafeGetAbsolute(invoke, DataType::Type::kInt32, /*is_volatile=*/ false, codegen_);
 }
@@ -1017,6 +1029,9 @@ void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGetAcquire(HInvoke* invoke) {
   GenUnsafeGet(invoke, DataType::Type::kInt32, /*is_volatile=*/ true, codegen_);
 }
 void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGetLong(HInvoke* invoke) {
+  GenUnsafeGet(invoke, DataType::Type::kInt64, /*is_volatile=*/ false, codegen_);
+}
+void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGetLongUnaligned(HInvoke* invoke) {
   GenUnsafeGet(invoke, DataType::Type::kInt64, /*is_volatile=*/ false, codegen_);
 }
 void IntrinsicCodeGeneratorARM64::VisitJdkUnsafeGetLongVolatile(HInvoke* invoke) {
@@ -1129,6 +1144,9 @@ void IntrinsicLocationsBuilderARM64::VisitJdkUnsafePutReferenceRelease(HInvoke* 
   CreateUnsafePutLocations(allocator_, invoke);
 }
 void IntrinsicLocationsBuilderARM64::VisitJdkUnsafePutLong(HInvoke* invoke) {
+  CreateUnsafePutLocations(allocator_, invoke);
+}
+void IntrinsicLocationsBuilderARM64::VisitJdkUnsafePutLongUnaligned(HInvoke* invoke) {
   CreateUnsafePutLocations(allocator_, invoke);
 }
 void IntrinsicLocationsBuilderARM64::VisitJdkUnsafePutLongVolatile(HInvoke* invoke) {
@@ -1306,6 +1324,13 @@ void IntrinsicCodeGeneratorARM64::VisitJdkUnsafePutReferenceRelease(HInvoke* inv
                codegen_);
 }
 void IntrinsicCodeGeneratorARM64::VisitJdkUnsafePutLong(HInvoke* invoke) {
+  GenUnsafePut(invoke,
+               DataType::Type::kInt64,
+               /*is_volatile=*/ false,
+               /*is_ordered=*/ false,
+               codegen_);
+}
+void IntrinsicCodeGeneratorARM64::VisitJdkUnsafePutLongUnaligned(HInvoke* invoke) {
   GenUnsafePut(invoke,
                DataType::Type::kInt64,
                /*is_volatile=*/ false,

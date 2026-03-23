@@ -214,6 +214,87 @@ public class Main {
     unsafe.putObject(t, objectOffset, objectValue);
     check(t.objectVar, objectValue, "Unsafe.putObject(Object, long, Object)");
     check(unsafe.getObject(t, objectOffset), objectValue, "Unsafe.getObject(Object, long)");
+
+    byte[] bytes = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF, 0x10};
+    // Android is little endian.
+    {
+      int expected = 0x03020100;
+      int actual = unsafe.getIntUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 0);
+      check(actual, expected, "Unsafe.getIntUnaligned(offset = base + 0)");
+    }
+    {
+      int expected = 0x04030201;
+      int actual = unsafe.getIntUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 1);
+      check(actual, expected, "Unsafe.getIntUnaligned(offset = base + 1)");
+    }
+    {
+      int expected = 0x05040302;
+      int actual = unsafe.getIntUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 2);
+      check(actual, expected, "Unsafe.getIntUnaligned(offset = base + 2)");
+    }
+    {
+      int expected = 0x06050403;
+      int actual = unsafe.getIntUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 3);
+      check(actual, expected, "Unsafe.getIntUnaligned(offset = base + 3)");
+    }
+    {
+      int expected = 0x07060504;
+      int actual = unsafe.getIntUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 4);
+      check(actual, expected, "Unsafe.getIntUnaligned(offset = base + 4)");
+    }
+
+    {
+      long expected = 0x0706050403020100L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 0);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 0)");
+    }
+    {
+      long expected = 0x0807060504030201L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 1);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 1)");
+    }
+    {
+      long expected = 0x0908070605040302L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 2);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 2)");
+    }
+    {
+      long expected = 0x0A09080706050403L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 3);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 3)");
+    }
+    {
+      long expected = 0x0B0A090807060504L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 4);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 4)");
+    }
+    {
+      long expected = 0x0C0B0A0908070605L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 5);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 5)");
+    }
+    {
+      long expected = 0x0D0C0B0A09080706L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 6);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 6)");
+    }
+    {
+      long expected = 0x0E0D0C0B0A090807L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 7);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 7)");
+    }
+    {
+      long expected = 0x0F0E0D0C0B0A0908L;
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + 8);
+      check(actual, expected, "Unsafe.getLongUnaliged(offset = base + 8)");
+    }
+
+    for (int offset = 0; offset <= 8; ++offset) {
+      long expected = ThreadLocalRandom.current().nextLong();
+      unsafe.putLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + offset, expected);
+      long actual = unsafe.getLongUnaligned(bytes, unsafe.ARRAY_BYTE_BASE_OFFSET + offset);
+      check(actual, expected, "Unsafe.putLongUnaligned / Unsafe.getLongUnaligned");
+    }
   }
 
   private static void testCompareAndSet(Unsafe unsafe) throws NoSuchFieldException {

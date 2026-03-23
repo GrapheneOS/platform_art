@@ -17,6 +17,7 @@
 #include "intrinsics_arm_vixl.h"
 
 #include "aarch32/constants-aarch32.h"
+#include "aarch32/instructions-aarch32.h"
 #include "aarch32/operands-aarch32.h"
 #include "arch/arm/callee_save_frame_arm.h"
 #include "arch/arm/instruction_set_features_arm.h"
@@ -2831,6 +2832,7 @@ static void GenerateIntrinsicGet(HInvoke* invoke,
                                  DataType::Type type,
                                  std::memory_order order,
                                  bool atomic,
+                                 bool unaligned,
                                  vixl32::Register base,
                                  vixl32::Register offset,
                                  Location out,
@@ -2841,6 +2843,13 @@ static void GenerateIntrinsicGet(HInvoke* invoke,
   bool acquire_barrier = seq_cst_barrier || (order == std::memory_order_acquire);
   DCHECK(acquire_barrier || order == std::memory_order_relaxed);
   DCHECK(atomic || order == std::memory_order_relaxed);
+
+  if (kIsDebugBuild && unaligned) {
+    CHECK(!atomic);
+    CHECK(order == std::memory_order_relaxed);
+    CHECK_EQ(type, DataType::Type::kInt64);
+    CHECK_EQ(invoke->GetIntrinsic(), Intrinsics::kJdkUnsafeGetLongUnaligned);
+  }
 
   ArmVIXLAssembler* assembler = codegen->GetAssembler();
   MemOperand address(base);
@@ -2866,7 +2875,12 @@ static void GenerateIntrinsicGet(HInvoke* invoke,
       __ Ldr(RegisterFrom(out), address);
       break;
     case DataType::Type::kInt64: {
-      if (Use64BitExclusiveLoadStore(atomic, codegen)) {
+      if (unaligned) {
+        vixl32::Register tmp = HighRegisterFrom(out);
+        __ Add(tmp, base, offset);
+        __ Ldr(LowRegisterFrom(out), MemOperand(tmp));
+        __ Ldr(HighRegisterFrom(out), MemOperand(tmp, DataType::Size(DataType::Type::kInt32)));
+      } else if (Use64BitExclusiveLoadStore(atomic, codegen)) {
         UseScratchRegisterScope temps(assembler->GetVIXLAssembler());
         if (offset.IsValid()) {
           vixl32::Register temp_reg = temps.Acquire();
@@ -2986,7 +3000,8 @@ static void GenUnsafeGet(HInvoke* invoke,
                          CodeGeneratorARMVIXL* codegen,
                          DataType::Type type,
                          std::memory_order order,
-                         bool atomic) {
+                         bool atomic,
+                         bool unaligned = false) {
   LocationSummary* locations = invoke->GetLocations();
   vixl32::Register base = InputRegisterAt(invoke, 1);     // Object pointer.
   vixl32::Register offset = LowRegisterFrom(locations->InAt(2));  // Long offset, lo part only.
@@ -3001,6 +3016,7 @@ static void GenUnsafeGet(HInvoke* invoke,
                        type,
                        order,
                        atomic,
+                       unaligned,
                        base,
                        offset,
                        out,
@@ -3026,6 +3042,7 @@ static void GenUnsafeGetAbsolute(HInvoke* invoke,
                        type,
                        order,
                        atomic,
+                       /*unaligned=*/ false,
                        address,
                        NoReg,  // No offset.
                        out,
@@ -3134,6 +3151,15 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafeGetAcquire(HInvoke* invoke) {
       invoke, codegen_, DataType::Type::kInt32, std::memory_order_acquire, /*atomic=*/ true);
 }
 
+void IntrinsicLocationsBuilderARMVIXL::VisitJdkUnsafeGetUnaligned(HInvoke* invoke) {
+  CreateUnsafeGetLocations(invoke, codegen_, DataType::Type::kInt32, /*atomic=*/ false);
+}
+
+void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafeGetUnaligned(HInvoke* invoke) {
+  GenUnsafeGet(
+      invoke, codegen_, DataType::Type::kInt32, std::memory_order_relaxed, /*atomic=*/ false);
+}
+
 void IntrinsicLocationsBuilderARMVIXL::VisitJdkUnsafeGetLong(HInvoke* invoke) {
   CreateUnsafeGetLocations(invoke, codegen_, DataType::Type::kInt64, /*atomic=*/ false);
 }
@@ -3159,6 +3185,20 @@ void IntrinsicLocationsBuilderARMVIXL::VisitJdkUnsafeGetLongAcquire(HInvoke* inv
 void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafeGetLongAcquire(HInvoke* invoke) {
   GenUnsafeGet(
       invoke, codegen_, DataType::Type::kInt64, std::memory_order_acquire, /*atomic=*/ true);
+}
+
+void IntrinsicLocationsBuilderARMVIXL::VisitJdkUnsafeGetLongUnaligned(HInvoke* invoke) {
+  CreateUnsafeGetLocations(invoke, codegen_, DataType::Type::kInt64, /*atomic=*/ false);
+}
+
+void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafeGetLongUnaligned(HInvoke* invoke) {
+  GenUnsafeGet(
+      invoke,
+      codegen_,
+      DataType::Type::kInt64,
+      std::memory_order_relaxed,
+      /*atomic=*/ false,
+      /*unaligned=*/ true);
 }
 
 void IntrinsicLocationsBuilderARMVIXL::VisitJdkUnsafeGetReference(HInvoke* invoke) {
@@ -3201,6 +3241,7 @@ static void GenerateIntrinsicSetStore(CodeGeneratorARMVIXL* codegen,
                                       ArmVIXLAssembler* assembler,
                                       DataType::Type type,
                                       bool atomic,
+                                      bool unaligned,
                                       vixl32::MemOperand address,
                                       Location value,
                                       bool seq_cst_barrier,
@@ -3221,7 +3262,15 @@ static void GenerateIntrinsicSetStore(CodeGeneratorARMVIXL* codegen,
       __ Str(RegisterFrom(value), address);
       break;
     case DataType::Type::kInt64:
-      if (Use64BitExclusiveLoadStore(atomic, codegen)) {
+      if (unaligned) {
+        // Using the fact that `address` is plain register storing `base + offset`.
+        DCHECK_EQ(address.GetShiftAmount(), 0u);
+        DCHECK_EQ(address.GetOffsetImmediate(), 0);
+        DCHECK(address.GetOffsetRegister().Is(vixl::aarch32::NoReg));
+        __ Str(LowRegisterFrom(value), address);
+        __ Str(HighRegisterFrom(value),
+               MemOperand(address.GetBaseRegister(), DataType::Size(DataType::Type::kInt32)));
+      } else if (Use64BitExclusiveLoadStore(atomic, codegen)) {
         vixl32::Register lo_tmp = RegisterFrom(maybe_temp);
         vixl32::Register hi_tmp = RegisterFrom(maybe_temp2);
         vixl32::Label loop;
@@ -3286,6 +3335,7 @@ static void GenerateIntrinsicSet(CodeGeneratorARMVIXL* codegen,
                             assembler,
                             type,
                             atomic,
+                            /*unaligned=*/ false,
                             MemOperand(address),
                             value,
                             seq_cst_barrier,
@@ -3298,6 +3348,7 @@ static void GenerateIntrinsicSet(CodeGeneratorARMVIXL* codegen,
                                  DataType::Type type,
                                  std::memory_order order,
                                  bool atomic,
+                                 bool unaligned,
                                  vixl32::Register base,
                                  vixl32::Register offset,
                                  Location value,
@@ -3330,6 +3381,7 @@ static void GenerateIntrinsicSet(CodeGeneratorARMVIXL* codegen,
                             assembler,
                             type,
                             atomic,
+                            unaligned,
                             address,
                             value,
                             seq_cst_barrier,
@@ -3383,7 +3435,14 @@ static void GenUnsafePut(HInvoke* invoke,
                          DataType::Type type,
                          std::memory_order order,
                          bool atomic,
+                         bool unaligned,
                          CodeGeneratorARMVIXL* codegen) {
+  if (kIsDebugBuild && unaligned) {
+    CHECK(!atomic);
+    CHECK(order == std::memory_order_relaxed);
+    CHECK_EQ(type, DataType::Type::kInt64);
+    CHECK_EQ(invoke->GetIntrinsic(), Intrinsics::kJdkUnsafePutLongUnaligned);
+  }
   ArmVIXLAssembler* assembler = codegen->GetAssembler();
 
   LocationSummary* locations = invoke->GetLocations();
@@ -3401,6 +3460,7 @@ static void GenUnsafePut(HInvoke* invoke,
                        type,
                        order,
                        atomic,
+                       unaligned,
                        base,
                        offset,
                        value,
@@ -3468,6 +3528,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitUnsafePutOrderedInt(HInvoke* invoke) {
                DataType::Type::kInt32,
                std::memory_order_release,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3495,6 +3556,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitUnsafePutOrderedObject(HInvoke* invoke)
                DataType::Type::kReference,
                std::memory_order_release,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3523,6 +3585,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitUnsafePutLongOrdered(HInvoke* invoke) {
                DataType::Type::kInt64,
                std::memory_order_release,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3555,6 +3618,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePut(HInvoke* invoke) {
                DataType::Type::kInt32,
                std::memory_order_relaxed,
                /*atomic=*/ false,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3575,6 +3639,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutByte(HInvoke* invoke) {
                DataType::Type::kInt8,
                std::memory_order_relaxed,
                /*atomic=*/ false,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3587,6 +3652,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutVolatile(HInvoke* invoke) {
                DataType::Type::kInt32,
                std::memory_order_seq_cst,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3599,6 +3665,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutRelease(HInvoke* invoke) {
                DataType::Type::kInt32,
                std::memory_order_release,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3611,6 +3678,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutReference(HInvoke* invoke) 
                DataType::Type::kReference,
                std::memory_order_relaxed,
                /*atomic=*/ false,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3623,6 +3691,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutReferenceVolatile(HInvoke* 
                DataType::Type::kReference,
                std::memory_order_seq_cst,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3635,6 +3704,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutReferenceRelease(HInvoke* i
                DataType::Type::kReference,
                std::memory_order_release,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3647,6 +3717,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutLong(HInvoke* invoke) {
                DataType::Type::kInt64,
                std::memory_order_relaxed,
                /*atomic=*/ false,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3659,6 +3730,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutLongVolatile(HInvoke* invok
                DataType::Type::kInt64,
                std::memory_order_seq_cst,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
                codegen_);
 }
 
@@ -3671,6 +3743,20 @@ void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutLongRelease(HInvoke* invoke
                DataType::Type::kInt64,
                std::memory_order_release,
                /*atomic=*/ true,
+               /*unaligned=*/ false,
+               codegen_);
+}
+
+void IntrinsicLocationsBuilderARMVIXL::VisitJdkUnsafePutLongUnaligned(HInvoke* invoke) {
+  CreateUnsafePutLocations(invoke, codegen_, DataType::Type::kInt64, /*atomic=*/ false);
+}
+
+void IntrinsicCodeGeneratorARMVIXL::VisitJdkUnsafePutLongUnaligned(HInvoke* invoke) {
+  GenUnsafePut(invoke,
+               DataType::Type::kInt64,
+               std::memory_order_relaxed,
+               /*atomic=*/ false,
+               /*unaligned=*/ true,
                codegen_);
 }
 
@@ -5011,6 +5097,7 @@ static void GenerateVarHandleGet(HInvoke* invoke,
                        load_type,
                        order,
                        atomic,
+                       /*unaligned=*/ false,
                        target.object,
                        target.offset,
                        loaded_value,
@@ -5179,6 +5266,7 @@ static void GenerateVarHandleSet(HInvoke* invoke,
                        value_type,
                        order,
                        atomic,
+                       /*unaligned=*/ false,
                        target.object,
                        target.offset,
                        value,
