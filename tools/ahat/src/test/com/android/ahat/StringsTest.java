@@ -16,15 +16,20 @@
 
 package com.android.ahat;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
+
 import com.android.ahat.heapdump.AhatInstance;
 import com.android.ahat.heapdump.AhatSnapshot;
+import com.android.ahat.heapdump.Reachability;
+
+import org.junit.Test;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.Test;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 
 public class StringsTest {
 
@@ -80,6 +85,28 @@ public class StringsTest {
       }
     }
     assertTrue("Should find specific duplicate string 'duplicate'", foundDuplicate);
+  }
+
+  /**
+   * We have 7 "UTF-8" strings. 6 are in "app" heap and one in "image" heap.
+   * After we filter duplicates we don't display "UTF-8" with only one duplicate in "image" heap.
+   */
+  @Test
+  public void testDuplicateStringsAcrossHeaps() throws IOException {
+    TestDump dump = TestDump.getTestDump("O.hprof", null, null, Reachability.STRONG);
+    AhatSnapshot snapshot = dump.getAhatSnapshot();
+
+    // Verify duplicates are found
+    List<List<AhatInstance>> duplicates = snapshot.getDuplicateStrings();
+    assertFalse("Duplicate strings should be found", duplicates.isEmpty());
+
+    List<List<AhatInstance>> foundDuplicates =
+            duplicates.stream().filter(t -> t.getFirst().asString().equals("UTF-8")).toList();
+
+    assertEquals("Should find one lists of string 'UTF-8'", 1, foundDuplicates.size());
+    assertTrue("All strings are from app heap only",
+            foundDuplicates.getFirst().stream().allMatch(
+                    string -> string.getHeap().getName().equals("app")));
   }
 
   @Test

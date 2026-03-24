@@ -18,10 +18,12 @@ package com.android.ahat.heapdump;
 
 import com.android.ahat.dominators.Dominators;
 import com.android.ahat.progress.Progress;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * A parsed heap dump.
@@ -299,30 +301,38 @@ public class AhatSnapshot implements Diffable<AhatSnapshot> {
   private static List<List<AhatInstance>> findDuplicateStrings(
       Instances<AhatInstance> instances, Progress progress, Reachability retained) {
     progress.start("Analyzing strings", instances.size());
-    Map<String, List<AhatInstance>> strings = new HashMap<>();
+    Map<String, Map<String, List<AhatInstance>>> strings = new HashMap<>();
     for (AhatInstance inst : instances) {
-      if (inst.isInstanceOfClass("java.lang.String") && inst.getReachability().notWeakerThan(retained)) {
-        String value = inst.asString();
-        if (value != null) {
-          List<AhatInstance> list = strings.get(value);
-          if (list == null) {
-            list = new ArrayList<>();
-            strings.put(value, list);
-          }
-          list.add(inst);
-        }
-      }
       progress.advance();
+
+      if (!inst.isInstanceOfClass("java.lang.String")
+              || !inst.getReachability().notWeakerThan(retained)) {
+        continue;
+      }
+
+      String stringValue = inst.asString();
+
+      if (stringValue == null) {
+        continue;
+      }
+
+      Map<String, List<AhatInstance>> stringHeapMap =
+              strings.computeIfAbsent(stringValue, k -> new HashMap<>());
+
+      String heapName = inst.getHeap().getName();
+
+      List<AhatInstance> stringList =
+              stringHeapMap.computeIfAbsent(heapName, k -> new ArrayList<>());
+
+      stringList.add(inst);
     }
     progress.done();
 
-    List<List<AhatInstance>> duplicates = new ArrayList<>();
-    for (List<AhatInstance> list : strings.values()) {
-      if (list.size() > 1) {
-        duplicates.add(list);
-      }
-    }
-    return duplicates;
+    return strings.values()
+            .stream()
+            .flatMap(t -> t.values().stream())
+            .filter(t -> t.size() > 1)
+            .toList();
   }
 
   /**

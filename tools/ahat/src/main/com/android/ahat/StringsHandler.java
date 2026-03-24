@@ -129,15 +129,14 @@ class StringsHandler implements AhatHandler {
       }
     };
 
-    Comparator<DuplicateStringInfo> heapCompare = new Comparator<DuplicateStringInfo>() {
-      @Override
-      public int compare(DuplicateStringInfo i1, DuplicateStringInfo i2) {
-        return i1.heapName.compareTo(i2.heapName);
-      }
-    };
+    Comparator<DuplicateStringInfo> heapCompare = (a, b)
+            -> Sort.DEFAULT_HEAP_COMPARE.compare(
+                    a.representative.getHeap(), b.representative.getHeap());
 
-    Sorter<DuplicateStringInfo> sorter = new Sorter<DuplicateStringInfo>(
-        query, totalSizeCompare.reversed());
+    Comparator<DuplicateStringInfo> defaultSorting =
+            Sort.withPriority(heapCompare, totalSizeCompare.reversed());
+
+    Sorter<DuplicateStringInfo> sorter = new Sorter<DuplicateStringInfo>(query, defaultSorting);
     sorter.addKey("len", lengthCompare);
     sorter.addKey("count", countCompare);
     sorter.addKey("total", totalSizeCompare);

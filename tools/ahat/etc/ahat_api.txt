@@ -341,6 +341,7 @@ package com.android.ahat.heapdump {
     method public static java.util.Comparator<com.android.ahat.heapdump.AhatInstance> defaultInstanceCompare(com.android.ahat.heapdump.AhatSnapshot);
     method public static java.util.Comparator<com.android.ahat.heapdump.Site> defaultSiteCompare(com.android.ahat.heapdump.AhatSnapshot);
     method @java.lang.SafeVarargs public static <T> java.util.Comparator<T> withPriority(java.util.Comparator<T>...);
+    field public static final java.util.Comparator<com.android.ahat.heapdump.AhatHeap> DEFAULT_HEAP_COMPARE;
     field public static final java.util.Comparator<com.android.ahat.heapdump.FieldValue> FIELD_VALUE_BY_NAME;
     field public static final java.util.Comparator<com.android.ahat.heapdump.FieldValue> FIELD_VALUE_BY_TYPE;
     field public static final java.util.Comparator<com.android.ahat.heapdump.AhatInstance> INSTANCE_BY_TOTAL_RETAINED_SIZE;

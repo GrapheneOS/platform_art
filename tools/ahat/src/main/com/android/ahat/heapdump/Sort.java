@@ -34,10 +34,17 @@ public class Sort {
   private Sort() {}
 
   /**
+   * Compares heaps by their name.
+   * This sorts elements in the following order: "app", "image", "zygote".
+   */
+  public static final Comparator<AhatHeap> DEFAULT_HEAP_COMPARE =
+          Comparator.comparing(AhatHeap::getName);
+
+  /**
    * Compares sizes by their total size.
    * This sorts sizes from smaller total size to larger total size.
    */
-  public static final Comparator<Size> SIZE_BY_SIZE = (a, b) -> Long.compare(a.getSize(), b.getSize());
+  public static final Comparator<Size> SIZE_BY_SIZE = Comparator.comparingLong(Size::getSize);
 
   /**
    * Compares instances by their total retained size.
@@ -171,7 +178,7 @@ public class Sort {
    * This sorts sites from larger size to smaller size.
    */
   public static final Comparator<Site> SITE_BY_TOTAL_SIZE =
-      (a, b) -> SIZE_BY_SIZE.compare(b.getTotalSize(), a.getTotalSize());
+          (a, b) -> SIZE_BY_SIZE.compare(b.getTotalSize(), a.getTotalSize());
 
   /**
    * Compares Sites using a default comparison order.
@@ -202,7 +209,7 @@ public class Sort {
    * This sorts object infos from larger retained size to smaller size.
    */
   public static final Comparator<Site.ObjectsInfo> OBJECTS_INFO_BY_SIZE =
-      (a, b) -> SIZE_BY_SIZE.compare(b.numBytes, a.numBytes);
+          (a, b) -> SIZE_BY_SIZE.compare(b.numBytes, a.numBytes);
 
   /**
    * Compares Site.ObjectsInfo by heap name.
@@ -210,7 +217,7 @@ public class Sort {
    * the purposes of comparison.
    */
   public static final Comparator<Site.ObjectsInfo> OBJECTS_INFO_BY_HEAP_NAME =
-      (a, b) -> a.heap.getName().compareTo(b.heap.getName());
+          (a, b) -> DEFAULT_HEAP_COMPARE.compare(a.heap, b.heap);
 
   /**
    * Compares Site.ObjectsInfo by class name.
@@ -218,18 +225,18 @@ public class Sort {
    * the purposes of comparison.
    */
   public static final Comparator<Site.ObjectsInfo> OBJECTS_INFO_BY_CLASS_NAME =
-      (a, b) -> a.getClassName().compareTo(b.getClassName());
+          Comparator.comparing(Site.ObjectsInfo::getClassName);
 
   /**
    * Compares FieldValue by field name.
    */
   public static final Comparator<FieldValue> FIELD_VALUE_BY_NAME =
-      (a, b) -> a.name.compareTo(b.name);
+          Comparator.comparing(a -> a.name);
 
   /**
    * Compares FieldValue by type name.
    */
   public static final Comparator<FieldValue> FIELD_VALUE_BY_TYPE =
-      (a, b) -> a.type.compareTo(b.type);
+          Comparator.comparing(a -> a.type);
 }
 
