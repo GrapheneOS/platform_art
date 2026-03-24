@@ -323,7 +323,8 @@ class TraceWriter {
   size_t ReadValuesFromRecord(uintptr_t* method_trace_entries,
                               size_t record_index,
                               MethodTraceRecord& record,
-                              bool has_dual_clock);
+                              bool has_wall_clock,
+                              bool has_thread_cpu_clock);
 
   size_t FlushEntriesFormatV2(uintptr_t* method_trace_entries, size_t tid, size_t num_records)
       REQUIRES(trace_writer_lock_);
