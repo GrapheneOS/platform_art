@@ -191,7 +191,7 @@ class HInstructionBuilder : public ValueObject {
                            dex::TypeIndex type_index,
                            const InstructionOperands& operands);
 
-  void BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc);
+  bool BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc);
 
   // Fills the given object with data as specified in the fill-array-data
   // instruction. Currently only used for non-reference and non-floating point

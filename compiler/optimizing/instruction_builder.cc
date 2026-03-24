@@ -2669,7 +2669,7 @@ void HInstructionBuilder::BuildFillArrayData(HInstruction* object,
   }
 }
 
-void HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc) {
+bool HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc) {
   HInstruction* array = LoadNullCheckedLocal(instruction.VRegA_31t(), dex_pc);
 
   int32_t payload_offset = instruction.VRegB_31t() + dex_pc;
@@ -2681,7 +2681,7 @@ void HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uin
 
   if (element_count == 0u) {
     // For empty payload we emit only the null check above.
-    return;
+    return true;
   }
 
   HInstruction* length = new (allocator_) HArrayLength(array, dex_pc);
@@ -2721,9 +2721,11 @@ void HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uin
                              dex_pc);
       break;
     default:
-      LOG(FATAL) << "Unknown element width for " << payload->element_width;
+      LOG(WARNING) << "Unknown element width for " << payload->element_width;
+      return false;
   }
   graph_->SetHasBoundsChecks(true);
+  return true;
 }
 
 void HInstructionBuilder::BuildFillWideArrayData(HInstruction* object,
@@ -3819,7 +3821,9 @@ bool HInstructionBuilder::ProcessDexInstruction(const Instruction& instruction, 
     }
 
     case Instruction::FILL_ARRAY_DATA: {
-      BuildFillArrayData(instruction, dex_pc);
+      if (!BuildFillArrayData(instruction, dex_pc)) {
+        return false;
+      }
       break;
     }
 

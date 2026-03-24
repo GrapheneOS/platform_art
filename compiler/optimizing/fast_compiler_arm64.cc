@@ -3142,7 +3142,8 @@ bool FastCompilerARM64::BuildFillArrayData(const Instruction& instruction, uint3
     case 4: STORE(int32_t, DataType::Type::kInt32, Str, temp.W())
     case 8: STORE(int64_t, DataType::Type::kInt64, Str, temp.X())
     default:
-      LOG(FATAL) << "Unknown element width for " << element_width;
+      LOG(WARNING) << "Unknown element width for " << element_width;
+      return false;
   }
 #undef STORE
   return true;
