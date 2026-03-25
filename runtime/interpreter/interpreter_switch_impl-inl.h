@@ -88,14 +88,16 @@ ALWAYS_INLINE bool DoFieldGet(Thread* self,
   ObjPtr<mirror::Object> obj;
   if (is_static) {
     if (should_report) {
-      field = ResolveFieldWithAccessChecks(self,
+      auto pair = ResolveFieldWithAccessChecks(self,
                                            Runtime::Current()->GetClassLinker(),
                                            inst->VRegB_21c(),
                                            shadow_frame.GetMethod(),
                                            /* is_static= */ true,
                                            /* is_put= */ false,
                                            /* resolve_field_type= */ false);
-      obj = field->GetDeclaringClass();
+      obj = pair.first;
+      field = pair.second;
+      cls = pair.first.Ptr();
     } else {
       obj = cls;
     }
@@ -107,13 +109,15 @@ ALWAYS_INLINE bool DoFieldGet(Thread* self,
   } else {
     obj = shadow_frame.GetVRegReference(inst->VRegB_22c(inst_data));
     if (should_report || obj == nullptr) {
-      field = ResolveFieldWithAccessChecks(self,
+      auto pair = ResolveFieldWithAccessChecks(self,
                                            Runtime::Current()->GetClassLinker(),
                                            inst->VRegC_22c(),
                                            shadow_frame.GetMethod(),
                                            /* is_static= */ false,
                                            /* is_put= */ false,
                                            /* resolve_field_type= */ false);
+      field = pair.second;
+      cls = pair.first.Ptr();
       if (obj == nullptr) {
         ThrowNullPointerExceptionForFieldAccess(
             field, shadow_frame.GetMethod(), /* is_read= */ true);
@@ -128,7 +132,7 @@ ALWAYS_INLINE bool DoFieldGet(Thread* self,
   JValue result;
   if (should_report) {
     DCHECK(field != nullptr);
-    if (UNLIKELY(!DoFieldGetCommon<field_type>(self, shadow_frame, obj, field, &result))) {
+    if (UNLIKELY(!DoFieldGetCommon<field_type>(self, shadow_frame, obj, cls, field, &result))) {
       // Instrumentation threw an error!
       CHECK(self->IsExceptionPending());
       return false;
@@ -199,27 +203,31 @@ ALWAYS_INLINE bool DoFieldPut(Thread* self,
   ObjPtr<mirror::Object> obj;
   if (is_static) {
     if (should_report) {
-      field = ResolveFieldWithAccessChecks(self,
+      auto pair = ResolveFieldWithAccessChecks(self,
                                            Runtime::Current()->GetClassLinker(),
                                            inst->VRegB_21c(),
                                            shadow_frame.GetMethod(),
                                            /* is_static= */ true,
                                            /* is_put= */ true,
                                            resolve_field_type);
-      obj = field->GetDeclaringClass();
+      field = pair.second;
+      obj = pair.first;
+      cls = pair.first.Ptr();
     } else {
       obj = cls;
     }
   } else {
     obj = shadow_frame.GetVRegReference(inst->VRegB_22c(inst_data));
     if (should_report || obj == nullptr) {
-      field = ResolveFieldWithAccessChecks(self,
+      auto pair = ResolveFieldWithAccessChecks(self,
                                            Runtime::Current()->GetClassLinker(),
                                            inst->VRegC_22c(),
                                            shadow_frame.GetMethod(),
                                            /* is_static= */ false,
                                            /* is_put= */ true,
                                            resolve_field_type);
+      field = pair.second;
+      cls = pair.first.Ptr();
       if (UNLIKELY(obj == nullptr)) {
         ThrowNullPointerExceptionForFieldAccess(
             field, shadow_frame.GetMethod(), /* is_read= */ false);
@@ -245,6 +253,7 @@ ALWAYS_INLINE bool DoFieldPut(Thread* self,
     return DoFieldPutCommon<field_type, transaction_active>(self,
                                                             shadow_frame,
                                                             obj,
+                                                            cls,
                                                             field,
                                                             value);
   }

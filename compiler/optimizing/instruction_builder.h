@@ -301,7 +301,9 @@ class HInstructionBuilder : public ValueObject {
 
   // Try to resolve a field using the class linker. Return null if it could not
   // be found.
-  ArtField* ResolveField(uint16_t field_idx, bool is_static, bool is_put);
+  std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveField(uint16_t field_idx,
+                                                           bool is_static,
+                                                           bool is_put);
 
   ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_index,
                                            const DexCompilationUnit& compilation_unit) const

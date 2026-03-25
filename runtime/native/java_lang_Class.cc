@@ -37,6 +37,7 @@
 #include "mirror/class-inl.h"
 #include "mirror/class_loader.h"
 #include "mirror/field.h"
+#include "mirror/field-inl.h"
 #include "mirror/method.h"
 #include "mirror/method_handles_lookup.h"
 #include "mirror/object-inl.h"
@@ -68,9 +69,12 @@ static std::function<hiddenapi::AccessContext()> GetHiddenapiAccessContextFuncti
 // Returns true if the first non-ClassClass caller up the stack should not be
 // allowed access to `member`.
 template<typename T>
-ALWAYS_INLINE static bool ShouldDenyAccessToMember(T* member, Thread* self)
+ALWAYS_INLINE static bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
+                                                   T* member,
+                                                   Thread* self)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  return hiddenapi::ShouldDenyAccessToMember(member,
+  return hiddenapi::ShouldDenyAccessToMember(declaring_class,
+                                             member,
                                              GetHiddenapiAccessContextFunction(self),
                                              hiddenapi::AccessMethod::kReflection);
 }
@@ -300,7 +304,9 @@ ALWAYS_INLINE static inline ObjPtr<mirror::Field> GetDeclaredField(Thread* self,
   }
   ArtField* art_field = FindFieldByName(name, c->GetFieldsPtr());
   if (art_field != nullptr) {
-    return mirror::Field::CreateFromArtField(self, art_field, true);
+    StackHandleScope<1> hs(self);
+    Handle<mirror::Class> h_clazz(hs.NewHandle(c));
+    return mirror::Field::CreateFromArtField(self, h_clazz, art_field, true);
   }
   return nullptr;
 }
@@ -366,10 +372,12 @@ static jobject Class_getPublicFieldRecursive(JNIEnv* env, jobject javaThis, jstr
     return nullptr;
   }
 
-  StackHandleScope<1> hs(soa.Self());
+  StackHandleScope<2> hs(soa.Self());
   Handle<mirror::Field> field = hs.NewHandle(GetPublicFieldRecursive(
       soa.Self(), DecodeClass(soa, javaThis), name_string));
-  if (field.Get() == nullptr || ShouldDenyAccessToMember(field->GetArtField(), soa.Self())) {
+  if (field.Get() == nullptr ||
+      ShouldDenyAccessToMember(
+          hs.NewHandle(field->GetDeclaringClass()), field->GetArtField(), soa.Self())) {
     return nullptr;
   }
   return soa.AddLocalReference<jobject>(field.Get());
@@ -386,7 +394,7 @@ static jobject Class_getDeclaredField(JNIEnv* env, jobject javaThis, jstring nam
   Handle<mirror::Class> h_klass = hs.NewHandle(DecodeClass(soa, javaThis));
   Handle<mirror::Field> result =
       hs.NewHandle(GetDeclaredField(soa.Self(), h_klass.Get(), h_string.Get()));
-  if (result == nullptr || ShouldDenyAccessToMember(result->GetArtField(), soa.Self())) {
+  if (result == nullptr || ShouldDenyAccessToMember(h_klass, result->GetArtField(), soa.Self())) {
     std::string name_str = h_string->ToModifiedUtf8();
     if (name_str == "value" && h_klass->IsStringClass()) {
       // We log the error for this specific case, as the user might just swallow the exception.
@@ -412,7 +420,7 @@ static jobject Class_getDeclaredConstructorInternal(
   DCHECK_EQ(Runtime::Current()->GetClassLinker()->GetImagePointerSize(), kRuntimePointerSize);
   DCHECK(!Runtime::Current()->IsActiveTransaction());
 
-  StackHandleScope<1> hs(soa.Self());
+  StackHandleScope<2> hs(soa.Self());
   ObjPtr<mirror::Class> klass = DecodeClass(soa, javaThis);
   if (UNLIKELY(klass->IsObsoleteObject())) {
     ThrowRuntimeException("Obsolete Object!");
@@ -423,7 +431,10 @@ static jobject Class_getDeclaredConstructorInternal(
           soa.Self(),
           klass,
           soa.Decode<mirror::ObjectArray<mirror::Class>>(args)));
-  if (result == nullptr || ShouldDenyAccessToMember(result->GetArtMethod(), soa.Self())) {
+  if (result == nullptr ||
+      ShouldDenyAccessToMember(hs.NewHandle(result->GetArtMethod()->GetDeclaringClass()),
+                               result->GetArtMethod(),
+                               soa.Self())) {
     return nullptr;
   }
   return soa.AddLocalReference<jobject>(result.Get());
@@ -446,7 +457,7 @@ static jobjectArray Class_getDeclaredConstructorsInternal(
   for (auto& m : h_klass->GetMethods(kRuntimePointerSize)) {
     if (m.IsConstructor() &&
         !m.IsStatic() &&
-        mirror::Class::IsDiscoverable(public_only, hiddenapi_context, &m)) {
+        mirror::Class::IsDiscoverable(public_only, hiddenapi_context, h_klass, &m)) {
       constructors.push_back(&m);
     }
   }
@@ -475,7 +486,7 @@ static jobjectArray Class_getDeclaredConstructorsInternal(
 static jobject Class_getDeclaredMethodInternal(JNIEnv* env, jobject javaThis,
                                                jstring name, jobjectArray args) {
   ScopedFastNativeObjectAccess soa(env);
-  StackHandleScope<1> hs(soa.Self());
+  StackHandleScope<2> hs(soa.Self());
   DCHECK_EQ(Runtime::Current()->GetClassLinker()->GetImagePointerSize(), kRuntimePointerSize);
   DCHECK(!Runtime::Current()->IsActiveTransaction());
   ObjPtr<mirror::Class> klass = DecodeClass(soa, javaThis);
@@ -490,7 +501,10 @@ static jobject Class_getDeclaredMethodInternal(JNIEnv* env, jobject javaThis,
           soa.Decode<mirror::String>(name),
           soa.Decode<mirror::ObjectArray<mirror::Class>>(args),
           GetHiddenapiAccessContextFunction(soa.Self())));
-  if (result == nullptr || ShouldDenyAccessToMember(result->GetArtMethod(), soa.Self())) {
+  if (result == nullptr ||
+      ShouldDenyAccessToMember(hs.NewHandle(result->GetArtMethod()->GetDeclaringClass()),
+                               result->GetArtMethod(),
+                               soa.Self())) {
     return nullptr;
   }
   return soa.AddLocalReference<jobject>(result.Get());
@@ -513,7 +527,8 @@ static jobjectArray Class_getDeclaredMethodsUnchecked(JNIEnv* env, jobject javaT
   static constexpr size_t kMaxStackEntries = 8u;
   InlinedVector<ArtMethod*, kMaxStackEntries> methods;
   for (ArtMethod& m : klass->GetDeclaredMethods(kRuntimePointerSize)) {
-    if (!m.IsConstructor() && mirror::Class::IsDiscoverable(public_only, hiddenapi_context, &m)) {
+    if (!m.IsConstructor() &&
+        mirror::Class::IsDiscoverable(public_only, hiddenapi_context, klass, &m)) {
       methods.push_back(&m);
     }
   }
@@ -687,8 +702,7 @@ static jstring Class_getSimpleNameNative(JNIEnv* env, jobject javaThis) {
     ObjPtr<mirror::String> class_name = nullptr;
     if (annotations::GetInnerClass(klass, &class_name)) {
       if (class_name == nullptr) {  // Anonymous class
-        ObjPtr<mirror::Class> j_l_String =
-            WellKnownClasses::java_lang_String_EMPTY->GetDeclaringClass();
+        ObjPtr<mirror::Class> j_l_String = GetClassRoot<mirror::String>();
         ObjPtr<mirror::Object> empty_string =
             WellKnownClasses::java_lang_String_EMPTY->GetObject(j_l_String);
         DCHECK(empty_string != nullptr);
@@ -913,7 +927,8 @@ static jobject Class_newInstance(JNIEnv* env, jobject javaThis) {
   StackArtMethodHandleScope<1> mhs(soa.Self());
   ReflectiveHandle<ArtMethod> constructor(mhs.NewMethodHandle(klass->GetDeclaredConstructor(
       soa.Self(), ScopedNullHandle<mirror::ObjectArray<mirror::Class>>(), kRuntimePointerSize)));
-  if (UNLIKELY(constructor == nullptr) || ShouldDenyAccessToMember(constructor.Get(), soa.Self())) {
+  if (UNLIKELY(constructor == nullptr) ||
+      ShouldDenyAccessToMember(klass, constructor.Get(), soa.Self())) {
     soa.Self()->ThrowNewExceptionF("Ljava/lang/InstantiationException;",
                                    "%s has no zero argument constructor",
                                    klass->PrettyClass().c_str());

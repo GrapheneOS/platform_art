@@ -49,8 +49,8 @@ extern "C" JNICALL jobject JNIEXPORT Java_Main_NativeFieldScopeCheck(JNIEnv* env
   StackHandleScope<4> hs(soa.Self());
   StackArtFieldHandleScope<1> fhs(soa.Self());
   StackArtFieldHandleScope<1> bhs(soa.Self());
-  ReflectiveHandle<ArtField> rf(fhs.NewHandle(jni::DecodeArtField(fid)));
-  ReflectiveHandle<ArtField> bf(bhs.NewHandle(jni::DecodeArtField(fid)));
+  ReflectiveHandle<ArtField> rf(fhs.NewHandle(jni::DecodeArtField(fid).second));
+  ReflectiveHandle<ArtField> bf(bhs.NewHandle(jni::DecodeArtField(fid).second));
   ArtField* pre_ptr = rf.Get();
   {
     ScopedThreadSuspension sts(soa.Self(), ThreadState::kNative);
@@ -75,7 +75,7 @@ extern "C" JNICALL jobject JNIEXPORT Java_Main_NativeFieldScopeCheck(JNIEnv* env
   // TODO Modify this to work for when run doesn't cause a change.
   CHECK_NE(pre_ptr, rf.Get()) << "pre_ptr: " << pre_ptr->PrettyField()
                               << " rf: " << rf->PrettyField();
-  CHECK_EQ(fid, jni::EncodeArtField(rf.Get()));
+  CHECK_EQ(fid, jni::EncodeArtField(rf.Get()->GetDeclaringClassDeprecated(), rf.Get()));
   return soa.AddLocalReference<jobject>(mhi.Get());
 }
 

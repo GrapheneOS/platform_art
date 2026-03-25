@@ -405,7 +405,7 @@ TEST_F(ObjectTest, StaticFieldFromCode) {
   jobject class_loader = LoadDex("StaticsFromCode");
   const DexFile* dex_file = GetFirstDexFile(class_loader);
 
-  StackHandleScope<3> hs(soa.Self());
+  StackHandleScope<4> hs(soa.Self());
   Handle<mirror::ClassLoader> loader(hs.NewHandle(soa.Decode<ClassLoader>(class_loader)));
   Handle<Class> klass = hs.NewHandle(FindClass("LStaticsFromCode;", loader));
   ArtMethod* clinit = klass->FindClassInitializer(kRuntimePointerSize);
@@ -423,18 +423,19 @@ TEST_F(ObjectTest, StaticFieldFromCode) {
   ASSERT_TRUE(field_id != nullptr);
   uint32_t field_idx = dex_file->GetIndexForFieldId(*field_id);
 
-  ArtField* field = FindFieldFromCode<StaticObjectRead>(field_idx,
-                                                        clinit,
-                                                        Thread::Current(),
-                                                        sizeof(HeapReference<Object>));
+  auto [cls, field] = FindFieldFromCode<StaticObjectRead>(field_idx,
+                                                          clinit,
+                                                          Thread::Current(),
+                                                          sizeof(HeapReference<Object>));
   ObjPtr<Object> s0 = field->GetObj(klass.Get());
   EXPECT_TRUE(s0 != nullptr) << field->PrettyField();
 
+  Handle<Class> declaring_class = hs.NewHandle(cls);
   Handle<CharArray> char_array(hs.NewHandle(CharArray::Alloc(soa.Self(), 0)));
-  field->SetObj<false>(field->GetDeclaringClass(), char_array.Get());
+  field->SetObj<false>(declaring_class.Get(), char_array.Get());
   EXPECT_OBJ_PTR_EQ(char_array.Get(), field->GetObj(klass.Get()));
 
-  field->SetObj<false>(field->GetDeclaringClass(), nullptr);
+  field->SetObj<false>(declaring_class.Get(), nullptr);
   EXPECT_EQ(nullptr, field->GetObj(klass.Get()));
 
   // TODO: more exhaustive tests of all 6 cases of ArtField::*FromCode
@@ -726,15 +727,15 @@ TEST_F(ObjectTest, FindInstanceField) {
 
   // Wrong type.
   EXPECT_TRUE(c->FindDeclaredInstanceField("count", "J") == nullptr);
-  EXPECT_TRUE(c->FindInstanceField("count", "J") == nullptr);
+  EXPECT_TRUE(c->FindInstanceField("count", "J").first == nullptr);
 
   // Wrong name.
   EXPECT_TRUE(c->FindDeclaredInstanceField("Count", "I") == nullptr);
-  EXPECT_TRUE(c->FindInstanceField("Count", "I") == nullptr);
+  EXPECT_TRUE(c->FindInstanceField("Count", "I").first == nullptr);
 
   // Right name and type.
   ArtField* f1 = c->FindDeclaredInstanceField("count", "I");
-  ArtField* f2 = c->FindInstanceField("count", "I");
+  ArtField* f2 = c->FindInstanceField("count", "I").second;
   EXPECT_TRUE(f1 != nullptr);
   EXPECT_TRUE(f2 != nullptr);
   EXPECT_EQ(f1, f2);
@@ -747,7 +748,7 @@ TEST_F(ObjectTest, FindInstanceField) {
   // No StringBuilder.count...
   EXPECT_TRUE(c->FindDeclaredInstanceField("count", "I") == nullptr);
   // ...but there is an AbstractStringBuilder.count.
-  EXPECT_TRUE(c->FindInstanceField("count", "I") != nullptr);
+  EXPECT_TRUE(c->FindInstanceField("count", "I").first != nullptr);
 }
 
 TEST_F(ObjectTest, FindStaticField) {
@@ -760,16 +761,17 @@ TEST_F(ObjectTest, FindStaticField) {
 
   // Wrong type.
   EXPECT_TRUE(c->FindDeclaredStaticField("CASE_INSENSITIVE_ORDER", "I") == nullptr);
-  EXPECT_TRUE(c->FindStaticField("CASE_INSENSITIVE_ORDER", "I") == nullptr);
+  EXPECT_TRUE(c->FindStaticField("CASE_INSENSITIVE_ORDER", "I").first == nullptr);
 
   // Wrong name.
   EXPECT_TRUE(c->FindDeclaredStaticField(
       "cASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;") == nullptr);
-  EXPECT_TRUE(c->FindStaticField("cASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;") == nullptr);
+  EXPECT_TRUE(c->FindStaticField("cASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;").first
+                  == nullptr);
 
   // Right name and type.
   ArtField* f1 = c->FindDeclaredStaticField("CASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;");
-  ArtField* f2 = c->FindStaticField("CASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;");
+  ArtField* f2 = c->FindStaticField("CASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;").second;
   EXPECT_TRUE(f1 != nullptr);
   EXPECT_TRUE(f2 != nullptr);
   EXPECT_EQ(f1, f2);

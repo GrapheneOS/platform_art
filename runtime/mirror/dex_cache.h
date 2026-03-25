@@ -343,7 +343,7 @@ class MANAGED DexCache final : public Object {
   ALWAYS_INLINE void SetResolvedMethod(uint32_t method_idx, ArtMethod* resolved)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  ALWAYS_INLINE ArtField* GetResolvedField(uint32_t idx)
+  ALWAYS_INLINE std::pair<ObjPtr<mirror::Class>, ArtField*> GetResolvedField(uint32_t idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   ALWAYS_INLINE void SetResolvedField(uint32_t idx, ArtField* field)

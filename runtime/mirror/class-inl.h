@@ -327,6 +327,7 @@ inline void Class::SetObjectSize(uint32_t new_object_size) {
 template<typename T>
 inline bool Class::IsDiscoverable(bool public_only,
                                   const hiddenapi::AccessContext& access_context,
+                                  Handle<mirror::Class> declaring_class,
                                   T* member) {
   // For `ObjPtr<>` poisoning, check access context's class validity even
   // in cases when the class is not actually needed.
@@ -336,7 +337,7 @@ inline bool Class::IsDiscoverable(bool public_only,
   }
 
   return !hiddenapi::ShouldDenyAccessToMember(
-      member, access_context, hiddenapi::AccessMethod::kCheckWithPolicy);
+      declaring_class, member, access_context, hiddenapi::AccessMethod::kCheckWithPolicy);
 }
 
 // Determine whether "this" is assignable from "src", where both of these

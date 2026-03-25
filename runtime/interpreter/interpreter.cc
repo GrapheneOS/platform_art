@@ -341,7 +341,7 @@ static inline JValue Execute(
 
   ArtMethod* method = shadow_frame.GetMethod();
 
-  DCheckStaticState(self, method);
+  DCheckStaticState(self, method->GetDeclaringClass(), method);
 
   // Lock counting is a special version of accessibility checks, and for simplicity and
   // reduction of template parameters, we gate it behind access-checks mode.

@@ -76,11 +76,11 @@ struct FieldReflectiveValueCallback : public art::ReflectiveValueVisitCallback {
       art::WriterMutexLock mu(self, env->event_info_mutex_);
       std::vector<std::pair<jfieldID, jfieldID>> updated_access_fields;
       for (auto it : env->access_watched_fields) {
-        art::ArtField* decoded = art::jni::DecodeArtField(it);
+        auto [cls, decoded] = art::jni::DecodeArtField(it);
         art::ArtField* af =
             visitor->VisitField(decoded, JvmtiFieldReflectionSource(/*is_access=*/true, decoded));
         if (af != decoded) {
-          updated_access_fields.push_back({ art::jni::EncodeArtField(af), it });
+          updated_access_fields.push_back({ art::jni::EncodeArtField(cls, af), it });
         }
       }
       for (auto it : updated_access_fields) {
@@ -90,11 +90,11 @@ struct FieldReflectiveValueCallback : public art::ReflectiveValueVisitCallback {
       }
       std::vector<std::pair<jfieldID, jfieldID>> updated_modify_fields;
       for (auto it : env->modify_watched_fields) {
-        art::ArtField* decoded = art::jni::DecodeArtField(it);
+        auto [cls, decoded] = art::jni::DecodeArtField(it);
         art::ArtField* af =
             visitor->VisitField(decoded, JvmtiFieldReflectionSource(/*is_access=*/false, decoded));
         if (af != decoded) {
-          updated_modify_fields.push_back({ art::jni::EncodeArtField(af), it });
+          updated_modify_fields.push_back({ art::jni::EncodeArtField(cls, af), it });
         }
       }
       for (auto it : updated_modify_fields) {
@@ -144,7 +144,9 @@ jvmtiError FieldUtil::GetFieldName(jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  art::ArtField* art_field = art::jni::DecodeArtField(field);
+  auto [declaring_class, art_field] = art::jni::DecodeArtField(field);
+  art::StackHandleScope<1> hs(soa.Self());
+  art::Handle<art::mirror::Class> h_class = hs.NewHandle(declaring_class);
 
   JvmtiUniquePtr<char[]> name_copy;
   if (name_ptr != nullptr) {
@@ -173,9 +175,9 @@ jvmtiError FieldUtil::GetFieldName(jvmtiEnv* env,
 
   if (generic_ptr != nullptr) {
     *generic_ptr = nullptr;
-    if (!art_field->GetDeclaringClass()->IsProxyClass()) {
+    if (!h_class->IsProxyClass()) {
       art::ObjPtr<art::mirror::ObjectArray<art::mirror::String>> str_array =
-          art::annotations::GetSignatureAnnotationForField(art_field);
+          art::annotations::GetSignatureAnnotationForField(h_class, art_field);
       if (str_array != nullptr) {
         std::ostringstream oss;
         for (auto str : str_array->Iterate()) {
@@ -217,8 +219,7 @@ jvmtiError FieldUtil::GetFieldDeclaringClass([[maybe_unused]] jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  art::ArtField* art_field = art::jni::DecodeArtField(field);
-  art::ObjPtr<art::mirror::Class> field_klass = art_field->GetDeclaringClass();
+  auto [field_klass, art_field] = art::jni::DecodeArtField(field);
 
   *declaring_class_ptr = soa.AddLocalReference<jclass>(field_klass);
 
@@ -240,7 +241,7 @@ jvmtiError FieldUtil::GetFieldModifiers([[maybe_unused]] jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  art::ArtField* art_field = art::jni::DecodeArtField(field);
+  auto [declaring_class, art_field] = art::jni::DecodeArtField(field);
   // Note: Keep this code in sync with Field.getModifiers.
   uint32_t modifiers = art_field->GetAccessFlags() & 0xFFFF;
 
@@ -263,7 +264,7 @@ jvmtiError FieldUtil::IsFieldSynthetic([[maybe_unused]] jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  art::ArtField* art_field = art::jni::DecodeArtField(field);
+  auto [declaring_class, art_field] = art::jni::DecodeArtField(field);
   uint32_t modifiers = art_field->GetAccessFlags();
 
   *is_synthetic_ptr = ((modifiers & art::kAccSynthetic) != 0) ? JNI_TRUE : JNI_FALSE;

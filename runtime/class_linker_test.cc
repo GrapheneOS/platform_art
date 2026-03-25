@@ -250,7 +250,7 @@ class ClassLinkerTest : public CommonRuntimeTest {
   void AssertField(ObjPtr<mirror::Class> klass, ArtField* field)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     EXPECT_TRUE(field != nullptr);
-    EXPECT_OBJ_PTR_EQ(klass, field->GetDeclaringClass());
+    EXPECT_OBJ_PTR_EQ(klass, field->GetDeclaringClassDeprecated());
     EXPECT_TRUE(field->GetName() != nullptr);
     EXPECT_TRUE(field->ResolveType() != nullptr);
   }
@@ -1197,7 +1197,7 @@ TEST_F(ClassLinkerTest, TwoClassLoadersOneClass) {
 
 TEST_F(ClassLinkerTest, StaticFields) {
   ScopedObjectAccess soa(Thread::Current());
-  StackHandleScope<2> hs(soa.Self());
+  StackHandleScope<3> hs(soa.Self());
   Handle<mirror::ClassLoader> class_loader(
       hs.NewHandle(soa.Decode<mirror::ClassLoader>(LoadDex("Statics"))));
   Handle<mirror::Class> statics = hs.NewHandle(FindClass("LStatics;", class_loader));
@@ -1211,51 +1211,52 @@ TEST_F(ClassLinkerTest, StaticFields) {
 
   EXPECT_EQ(9U, statics->NumFields());
 
-  ArtField* s0 = statics->FindStaticField("s0", "Z");
+  ArtField* s0 = statics->FindStaticField("s0", "Z").second;
   EXPECT_EQ(s0->GetTypeAsPrimitiveType(), Primitive::kPrimBoolean);
   EXPECT_EQ(true, s0->GetBoolean(statics.Get()));
   s0->SetBoolean<false>(statics.Get(), false);
 
-  ArtField* s1 = statics->FindStaticField("s1", "B");
+  ArtField* s1 = statics->FindStaticField("s1", "B").second;
   EXPECT_EQ(s1->GetTypeAsPrimitiveType(), Primitive::kPrimByte);
   EXPECT_EQ(5, s1->GetByte(statics.Get()));
   s1->SetByte<false>(statics.Get(), 6);
 
-  ArtField* s2 = statics->FindStaticField("s2", "C");
+  ArtField* s2 = statics->FindStaticField("s2", "C").second;
   EXPECT_EQ(s2->GetTypeAsPrimitiveType(), Primitive::kPrimChar);
   EXPECT_EQ('a', s2->GetChar(statics.Get()));
   s2->SetChar<false>(statics.Get(), 'b');
 
-  ArtField* s3 = statics->FindStaticField("s3", "S");
+  ArtField* s3 = statics->FindStaticField("s3", "S").second;
   EXPECT_EQ(s3->GetTypeAsPrimitiveType(), Primitive::kPrimShort);
   EXPECT_EQ(-536, s3->GetShort(statics.Get()));
   s3->SetShort<false>(statics.Get(), -535);
 
-  ArtField* s4 = statics->FindStaticField("s4", "I");
+  ArtField* s4 = statics->FindStaticField("s4", "I").second;
   EXPECT_EQ(s4->GetTypeAsPrimitiveType(), Primitive::kPrimInt);
   EXPECT_EQ(2000000000, s4->GetInt(statics.Get()));
   s4->SetInt<false>(statics.Get(), 2000000001);
 
-  ArtField* s5 = statics->FindStaticField("s5", "J");
+  ArtField* s5 = statics->FindStaticField("s5", "J").second;
   EXPECT_EQ(s5->GetTypeAsPrimitiveType(), Primitive::kPrimLong);
   EXPECT_EQ(0x1234567890abcdefLL, s5->GetLong(statics.Get()));
   s5->SetLong<false>(statics.Get(), INT64_C(0x34567890abcdef12));
 
-  ArtField* s6 = statics->FindStaticField("s6", "F");
+  ArtField* s6 = statics->FindStaticField("s6", "F").second;
   EXPECT_EQ(s6->GetTypeAsPrimitiveType(), Primitive::kPrimFloat);
   EXPECT_DOUBLE_EQ(0.5, s6->GetFloat(statics.Get()));
   s6->SetFloat<false>(statics.Get(), 0.75);
 
-  ArtField* s7 = statics->FindStaticField("s7", "D");
+  ArtField* s7 = statics->FindStaticField("s7", "D").second;
   EXPECT_EQ(s7->GetTypeAsPrimitiveType(), Primitive::kPrimDouble);
   EXPECT_DOUBLE_EQ(16777217.0, s7->GetDouble(statics.Get()));
   s7->SetDouble<false>(statics.Get(), 16777219);
 
-  ArtField* s8 = statics->FindStaticField("s8", "Ljava/lang/String;");
+  auto [cls, s8] = statics->FindStaticField("s8", "Ljava/lang/String;");
+  Handle<mirror::Class> declaring_class = hs.NewHandle(cls);
   EXPECT_EQ(s8->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
   EXPECT_TRUE(s8->GetObject(statics.Get())->AsString()->Equals("android"));
   ObjPtr<mirror::String> str_value = mirror::String::AllocFromModifiedUtf8(soa.Self(), "robot");
-  s8->SetObject<false>(s8->GetDeclaringClass(), str_value);
+  s8->SetObject<false>(declaring_class.Get(), str_value);
 
   // TODO: Remove EXPECT_FALSE when GCC can handle EXPECT_EQ
   // http://code.google.com/p/googletest/issues/detail?id=322
@@ -1323,10 +1324,10 @@ TEST_F(ClassLinkerTest, Interfaces) {
   EXPECT_EQ(Aj1, A->FindVirtualMethodForVirtualOrInterface(Jj1, kRuntimePointerSize));
   EXPECT_EQ(Aj2, A->FindVirtualMethodForVirtualOrInterface(Jj2, kRuntimePointerSize));
 
-  ArtField* Afoo = A->FindStaticField("foo", "Ljava/lang/String;");
-  ArtField* Bfoo = B->FindStaticField("foo", "Ljava/lang/String;");
-  ArtField* Jfoo = J->FindStaticField("foo", "Ljava/lang/String;");
-  ArtField* Kfoo = K->FindStaticField("foo", "Ljava/lang/String;");
+  ArtField* Afoo = A->FindStaticField("foo", "Ljava/lang/String;").second;
+  ArtField* Bfoo = B->FindStaticField("foo", "Ljava/lang/String;").second;
+  ArtField* Jfoo = J->FindStaticField("foo", "Ljava/lang/String;").second;
+  ArtField* Kfoo = K->FindStaticField("foo", "Ljava/lang/String;").second;
   ASSERT_TRUE(Afoo != nullptr);
   EXPECT_EQ(Afoo, Bfoo);
   EXPECT_EQ(Afoo, Jfoo);

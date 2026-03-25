@@ -2137,7 +2137,7 @@ class ImageDumper {
         ScopedIndentation indent2(&vios_);
         for (ArtField& field : klass->GetFields()) {
           if (field.IsStatic()) {
-            PrintField(os, &field, field.GetDeclaringClass());
+            PrintField(os, &field, klass);
           }
         }
       }

@@ -759,7 +759,9 @@ void ArtMethod::SetIntrinsic(Intrinsics intrinsic) {
   // access flags may have been changed to deduplicate warning messages (b/129063331).
   // For host builds, the flags from the api list (i.e. hiddenapi::CreateRuntimeFlags) might not
   // have the right value.
-  uint32_t hiddenapi_flags = hiddenapi::CreateRuntimeFlags(this);
+  StackHandleScope<1> hs(Thread::Current());
+  Handle<mirror::Class> declaring_class = hs.NewHandle(GetDeclaringClass());
+  uint32_t hiddenapi_flags = hiddenapi::CreateRuntimeFlags(declaring_class, this);
 #endif
 
   SetAccessFlags(new_value);

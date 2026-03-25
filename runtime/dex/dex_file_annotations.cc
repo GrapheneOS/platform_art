@@ -71,11 +71,6 @@ class ClassData {
                 *method->GetDexFile(),
                 &method->GetClassDef()) {}
 
-  // Requires Scope to be able to create at least 1 handles.
-  template <typename Scope>
-  ClassData(Scope& hs, ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_)
-    : ClassData(hs.NewHandle(field->GetDeclaringClass())) { }
-
   explicit ClassData(Handle<mirror::Class> klass) REQUIRES_SHARED(art::Locks::mutator_lock_)
     : ClassData(klass,  // klass
                 nullptr,  // method
@@ -169,12 +164,12 @@ static const AnnotationSetItem* FindAnnotationSetForField(const DexFile& dex_fil
   return nullptr;
 }
 
-static const AnnotationSetItem* FindAnnotationSetForField(ArtField* field)
+static const AnnotationSetItem* FindAnnotationSetForField(Handle<mirror::Class> declaring_class,
+                                                          ArtField* field)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  ObjPtr<mirror::Class> klass = field->GetDeclaringClass();
-  const dex::ClassDef* class_def = klass->GetClassDef();
+  const dex::ClassDef* class_def = declaring_class->GetClassDef();
   if (class_def == nullptr) {
-    DCHECK(klass->IsProxyClass());
+    DCHECK(declaring_class->IsProxyClass());
     return nullptr;
   }
   return FindAnnotationSetForField(*field->GetDexFile(), *class_def, field->GetDexFieldIndex());
@@ -551,8 +546,8 @@ bool ProcessAnnotationValue(const ClassData& klass,
       if (result_style == DexFile::kAllRaw) {
         annotation_value->value_.SetI(index);
       } else {
-        StackHandleScope<2> hs(self);
-        ArtField* field = Runtime::Current()->GetClassLinker()->ResolveFieldJLS(
+        StackHandleScope<3> hs(self);
+        auto [cls, field] = Runtime::Current()->GetClassLinker()->ResolveFieldJLS(
             index,
             hs.NewHandle(klass.GetDexCache()),
             hs.NewHandle(klass.GetClassLoader()));
@@ -560,7 +555,8 @@ bool ProcessAnnotationValue(const ClassData& klass,
           return false;
         }
         set_object = true;
-        element_object = mirror::Field::CreateFromArtField(self, field, true);
+        Handle<mirror::Class> field_class(hs.NewHandle(cls));
+        element_object = mirror::Field::CreateFromArtField(self, field_class, field, true);
         if (element_object == nullptr) {
           return false;
         }
@@ -573,19 +569,18 @@ bool ProcessAnnotationValue(const ClassData& klass,
         annotation_value->value_.SetI(index);
       } else {
         StackHandleScope<3> hs(self);
-        ArtField* enum_field = Runtime::Current()->GetClassLinker()->ResolveField(
+        auto [cls, enum_field] = Runtime::Current()->GetClassLinker()->ResolveField(
             index,
             hs.NewHandle(klass.GetDexCache()),
             hs.NewHandle(klass.GetClassLoader()),
             true);
         if (enum_field == nullptr) {
           return false;
-        } else {
-          Handle<mirror::Class> field_class(hs.NewHandle(enum_field->GetDeclaringClass()));
-          Runtime::Current()->GetClassLinker()->EnsureInitialized(self, field_class, true, true);
-          element_object = enum_field->GetObject(field_class.Get());
-          set_object = true;
         }
+        Handle<mirror::Class> field_class(hs.NewHandle(cls));
+        Runtime::Current()->GetClassLinker()->EnsureInitialized(self, field_class, true, true);
+        element_object = enum_field->GetObject(field_class.Get());
+        set_object = true;
       }
       break;
     }
@@ -1018,42 +1013,45 @@ ObjPtr<mirror::ObjectArray<mirror::Object>> ProcessAnnotationSetRefList(
 
 namespace annotations {
 
-ObjPtr<mirror::Object> GetAnnotationForField(ArtField* field,
+ObjPtr<mirror::Object> GetAnnotationForField(Handle<mirror::Class> declaring_class,
+                                             ArtField* field,
                                              Handle<mirror::Class> annotation_class) {
-  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(field);
+  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(declaring_class, field);
   if (annotation_set == nullptr) {
     return nullptr;
   }
-  StackHandleScope<1> hs(Thread::Current());
-  const ClassData field_class(hs, field);
+  const ClassData field_class(declaring_class);
   return GetAnnotationObjectFromAnnotationSet(
       field_class, annotation_set, DexFile::DexVisibility::kRuntime, annotation_class);
 }
 
-ObjPtr<mirror::ObjectArray<mirror::Object>> GetAnnotationsForField(ArtField* field) {
-  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(field);
-  StackHandleScope<1> hs(Thread::Current());
-  const ClassData field_class(hs, field);
+ObjPtr<mirror::ObjectArray<mirror::Object>> GetAnnotationsForField(
+    Handle<mirror::Class> declaring_class,
+    ArtField* field) {
+  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(declaring_class, field);
+  const ClassData field_class(declaring_class);
   return ProcessAnnotationSet(field_class, annotation_set, DexFile::DexVisibility::kRuntime);
 }
 
-ObjPtr<mirror::ObjectArray<mirror::String>> GetSignatureAnnotationForField(ArtField* field) {
-  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(field);
+ObjPtr<mirror::ObjectArray<mirror::String>> GetSignatureAnnotationForField(
+    Handle<mirror::Class> declaring_class,
+    ArtField* field) {
+  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(declaring_class, field);
   if (annotation_set == nullptr) {
     return nullptr;
   }
-  StackHandleScope<1> hs(Thread::Current());
-  const ClassData field_class(hs, field);
+  const ClassData field_class(declaring_class);
   return GetSignatureValue(field_class, annotation_set);
 }
 
-bool IsFieldAnnotationPresent(ArtField* field, Handle<mirror::Class> annotation_class) {
-  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(field);
+bool IsFieldAnnotationPresent(Handle<mirror::Class> declaring_class,
+                              ArtField* field,
+                              Handle<mirror::Class> annotation_class) {
+  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(declaring_class, field);
   if (annotation_set == nullptr) {
     return false;
   }
-  StackHandleScope<1> hs(Thread::Current());
-  const ClassData field_class(hs, field);
+  const ClassData field_class(declaring_class);
   const AnnotationItem* annotation_item = GetAnnotationItemFromAnnotationSet(
       field_class, annotation_set, DexFile::DexVisibility::kRuntime, annotation_class);
   return annotation_item != nullptr;
@@ -1874,39 +1872,42 @@ int32_t GetLineNumFromPC(const DexFile* dex_file, ArtMethod* method, uint32_t re
 }
 
 template<bool kTransactionActive>
-void RuntimeEncodedStaticFieldValueIterator::ReadValueToField(ArtField* field) const {
+void RuntimeEncodedStaticFieldValueIterator::ReadValueToField(Handle<mirror::Class> declaring_class,
+                                                              ArtField* field) const {
   DCHECK(dex_cache_ != nullptr);
   switch (type_) {
-    case kBoolean: field->SetBoolean<kTransactionActive>(field->GetDeclaringClass(), jval_.z);
+    case kBoolean: field->SetBoolean<kTransactionActive>(declaring_class.Get(), jval_.z);
         break;
-    case kByte:    field->SetByte<kTransactionActive>(field->GetDeclaringClass(), jval_.b); break;
-    case kShort:   field->SetShort<kTransactionActive>(field->GetDeclaringClass(), jval_.s); break;
-    case kChar:    field->SetChar<kTransactionActive>(field->GetDeclaringClass(), jval_.c); break;
-    case kInt:     field->SetInt<kTransactionActive>(field->GetDeclaringClass(), jval_.i); break;
-    case kLong:    field->SetLong<kTransactionActive>(field->GetDeclaringClass(), jval_.j); break;
-    case kFloat:   field->SetFloat<kTransactionActive>(field->GetDeclaringClass(), jval_.f); break;
-    case kDouble:  field->SetDouble<kTransactionActive>(field->GetDeclaringClass(), jval_.d); break;
-    case kNull:    field->SetObject<kTransactionActive>(field->GetDeclaringClass(), nullptr); break;
+    case kByte:    field->SetByte<kTransactionActive>(declaring_class.Get(), jval_.b); break;
+    case kShort:   field->SetShort<kTransactionActive>(declaring_class.Get(), jval_.s); break;
+    case kChar:    field->SetChar<kTransactionActive>(declaring_class.Get(), jval_.c); break;
+    case kInt:     field->SetInt<kTransactionActive>(declaring_class.Get(), jval_.i); break;
+    case kLong:    field->SetLong<kTransactionActive>(declaring_class.Get(), jval_.j); break;
+    case kFloat:   field->SetFloat<kTransactionActive>(declaring_class.Get(), jval_.f); break;
+    case kDouble:  field->SetDouble<kTransactionActive>(declaring_class.Get(), jval_.d); break;
+    case kNull:    field->SetObject<kTransactionActive>(declaring_class.Get(), nullptr); break;
     case kString: {
       ObjPtr<mirror::String> resolved = linker_->ResolveString(dex::StringIndex(jval_.i),
                                                                dex_cache_);
-      field->SetObject<kTransactionActive>(field->GetDeclaringClass(), resolved);
+      field->SetObject<kTransactionActive>(declaring_class.Get(), resolved);
       break;
     }
     case kType: {
       ObjPtr<mirror::Class> resolved = linker_->ResolveType(dex::TypeIndex(jval_.i),
                                                             dex_cache_,
                                                             class_loader_);
-      field->SetObject<kTransactionActive>(field->GetDeclaringClass(), resolved);
+      field->SetObject<kTransactionActive>(declaring_class.Get(), resolved);
       break;
     }
     default: UNIMPLEMENTED(FATAL) << ": type " << type_;
   }
 }
 template
-void RuntimeEncodedStaticFieldValueIterator::ReadValueToField<true>(ArtField* field) const;
+void RuntimeEncodedStaticFieldValueIterator::ReadValueToField<true>(
+    Handle<mirror::Class> declaring_class, ArtField* field) const;
 template
-void RuntimeEncodedStaticFieldValueIterator::ReadValueToField<false>(ArtField* field) const;
+void RuntimeEncodedStaticFieldValueIterator::ReadValueToField<false>(
+    Handle<mirror::Class> declaring_class, ArtField* field) const;
 
 inline static VisitorStatus VisitElement(AnnotationVisitor* visitor,
                                          const char* element_name,

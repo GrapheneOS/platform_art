@@ -373,88 +373,93 @@ inline ObjPtr<mirror::Array> AllocArrayFromCodeResolved(ObjPtr<mirror::Class> kl
 }
 
 FLATTEN
-inline ArtField* ResolveFieldWithAccessChecks(Thread* self,
-                                              ClassLinker* class_linker,
-                                              uint16_t field_index,
-                                              ArtMethod* caller,
-                                              bool is_static,
-                                              bool is_put,
-                                              size_t resolve_field_type)  // Resolve if not zero
+inline std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldWithAccessChecks(
+    Thread* self,
+    ClassLinker* class_linker,
+    uint16_t field_index,
+    ArtMethod* caller,
+    bool is_static,
+    bool is_put,
+    size_t resolve_field_type)  // Resolve if not zero
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (caller->SkipAccessChecks()) {
     return class_linker->ResolveField(field_index, caller, is_static);
   }
 
   caller = caller->GetInterfaceMethodIfProxy(class_linker->GetImagePointerSize());
-  ArtField* resolved_field = caller->GetDexCache()->GetResolvedField(field_index);
+  auto [field_class, resolved_field] = caller->GetDexCache()->GetResolvedField(field_index);
   if (resolved_field == nullptr) {
     StackHandleScope<2> hs(self);
     Handle<mirror::DexCache> h_dex_cache(hs.NewHandle(caller->GetDexCache()));
     Handle<mirror::ClassLoader> h_class_loader(hs.NewHandle(caller->GetClassLoader()));
-    resolved_field = class_linker->ResolveFieldJLS(field_index, h_dex_cache, h_class_loader);
+    std::tie(field_class, resolved_field) =
+        class_linker->ResolveFieldJLS(field_index, h_dex_cache, h_class_loader);
     if (resolved_field == nullptr) {
-      return nullptr;
+      return std::make_pair(nullptr, nullptr);
     }
   }
 
-  ObjPtr<mirror::Class> fields_class = resolved_field->GetDeclaringClass();
   if (UNLIKELY(resolved_field->IsStatic() != is_static)) {
     ThrowIncompatibleClassChangeErrorField(resolved_field, is_static, caller);
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
   ObjPtr<mirror::Class> referring_class = caller->GetDeclaringClass();
-  if (UNLIKELY(!referring_class->CheckResolvedFieldAccess(fields_class,
+  if (UNLIKELY(!referring_class->CheckResolvedFieldAccess(field_class,
                                                           resolved_field,
                                                           caller->GetDexCache(),
                                                           field_index))) {
     DCHECK(self->IsExceptionPending());
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
   if (UNLIKELY(is_put && !resolved_field->CanBeChangedBy(caller))) {
     ThrowIllegalAccessErrorFinalField(caller, resolved_field);
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
 
   if (resolve_field_type != 0u && caller->GetDeclaringClass()->HasTypeChecksFailure()) {
+    StackHandleScope<1> hs(self);
+    Handle<mirror::Class> h_field_class(hs.NewHandle(field_class));
     StackArtFieldHandleScope<1> rhs(self);
     ReflectiveHandle<ArtField> field_handle(rhs.NewHandle(resolved_field));
     if (resolved_field->ResolveType().IsNull()) {
       DCHECK(self->IsExceptionPending());
-      return nullptr;
+      return std::make_pair(nullptr, nullptr);
     }
     resolved_field = field_handle.Get();
+    field_class = h_field_class.Get();
   }
-  return resolved_field;
+  return std::make_pair(field_class, resolved_field);
 }
 
 template<FindFieldType type>
-inline ArtField* FindFieldFromCode(uint32_t field_idx,
-                                   ArtMethod* referrer,
-                                   Thread* self,
-                                   bool should_resolve_type = false) {
+inline std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFromCode(
+    uint32_t field_idx,
+    ArtMethod* referrer,
+    Thread* self,
+    bool should_resolve_type = false) {
   constexpr bool is_set = (type & FindFieldFlags::WriteBit) != 0;
   constexpr bool is_static = (type & FindFieldFlags::StaticBit) != 0;
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
-  ArtField* resolved_field = ResolveFieldWithAccessChecks(
+  auto [fields_class, resolved_field] = ResolveFieldWithAccessChecks(
       self, class_linker, field_idx, referrer, is_static, is_set, should_resolve_type ? 1u : 0u);
   if (!is_static || resolved_field == nullptr) {
     // instance fields must be being accessed on an initialized class
-    return resolved_field;
+    return std::make_pair(fields_class, resolved_field);
   } else {
-    ObjPtr<mirror::Class> fields_class = resolved_field->GetDeclaringClass();
     // If the class is initialized we're done.
     if (LIKELY(fields_class->IsVisiblyInitialized())) {
-      return resolved_field;
+      return std::make_pair(fields_class, resolved_field);
     } else {
       StackHandleScope<1> hs(self);
+      Handle<mirror::Class> h_cls = hs.NewHandle(fields_class);
       StackArtFieldHandleScope<1> rhs(self);
       ReflectiveHandle<ArtField> resolved_field_handle(rhs.NewHandle(resolved_field));
-      if (LIKELY(class_linker->EnsureInitialized(self, hs.NewHandle(fields_class), true, true))) {
+      if (LIKELY(class_linker->EnsureInitialized(self, h_cls, true, true))) {
         // Otherwise let's ensure the class is initialized before resolving the field.
-        return resolved_field_handle.Get();
+        return std::make_pair(h_cls.Get(), resolved_field_handle.Get());
       }
       DCHECK(self->IsExceptionPending());  // Throw exception and unwind
-      return nullptr;  // Failure.
+      return std::make_pair(nullptr, nullptr);  // Failure.
     }
   }
 }
@@ -463,7 +468,7 @@ inline ArtField* FindFieldFromCode(uint32_t field_idx,
 // Explicit template declarations of FindFieldFromCode for all field access types.
 #define EXPLICIT_FIND_FIELD_FROM_CODE_TEMPLATE_DECL(_type) \
 template REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE \
-ArtField* FindFieldFromCode<_type>(uint32_t field_idx, \
+std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFromCode<_type>(uint32_t field_idx, \
                                    ArtMethod* referrer, \
                                    Thread* self, \
                                    bool should_resolve_type = false) \

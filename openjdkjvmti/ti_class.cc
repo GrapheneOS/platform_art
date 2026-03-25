@@ -548,7 +548,8 @@ jvmtiError ClassUtil::GetClassFields(jvmtiEnv* env,
                                      jint* field_count_ptr,
                                      jfieldID** fields_ptr) {
   art::ScopedObjectAccess soa(art::Thread::Current());
-  art::ObjPtr<art::mirror::Class> klass = soa.Decode<art::mirror::Class>(jklass);
+  art::StackHandleScope<1> hs(soa.Self());
+  art::Handle<art::mirror::Class> klass(hs.NewHandle(soa.Decode<art::mirror::Class>(jklass)));
   if (klass == nullptr) {
     return ERR(INVALID_CLASS);
   }
@@ -577,7 +578,7 @@ jvmtiError ClassUtil::GetClassFields(jvmtiEnv* env,
   size_t array_idx = 0;
   for (art::ArtField& field : fields) {
     if (field.IsValid()) {
-      field_array[array_idx] = art::jni::EncodeArtField(&field);
+      field_array[array_idx] = art::jni::EncodeArtField(klass.Get(), &field);
       ++array_idx;
     }
   }

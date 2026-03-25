@@ -557,11 +557,13 @@ class Trace final : public instrumentation::InstrumentationListener, public Clas
                  Handle<mirror::Object> this_object,
                  ArtMethod* method,
                  uint32_t dex_pc,
+                 Handle<mirror::Class> declaring_class,
                  ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_) override;
   void FieldWritten(Thread* thread,
                     Handle<mirror::Object> this_object,
                     ArtMethod* method,
                     uint32_t dex_pc,
+                    Handle<mirror::Class> declaring_class,
                     ArtField* field,
                     const JValue& field_value) REQUIRES_SHARED(Locks::mutator_lock_) override;
   void ExceptionThrown(Thread* thread, Handle<mirror::Throwable> exception_object)

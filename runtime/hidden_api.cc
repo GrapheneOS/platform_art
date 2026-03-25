@@ -337,7 +337,8 @@ static bool EnableNativeCallerCheckForApp() {
 }
 
 template <typename T>
-bool ShouldDenyJniAccessToMember(T* member,
+bool ShouldDenyJniAccessToMember(Handle<mirror::Class> declaring_class,
+                                 T* member,
                                  Thread* self,
                                  AccessMethod access_kind,
                                  void* native_caller_addr) {
@@ -382,6 +383,7 @@ bool ShouldDenyJniAccessToMember(T* member,
     AccessMethod check_only_method =
         IsCheckOnlyMethod(access_kind) ? access_kind : AccessMethod::kCheckWithPolicy;
     if (ShouldDenyAccessToMember(
+            declaring_class,
             member,
             [&ctx]() REQUIRES_SHARED(Locks::mutator_lock_) {
               AccessContext& context = ctx.GetJavaCallerContext();
@@ -412,6 +414,7 @@ bool ShouldDenyJniAccessToMember(T* member,
 
   // Standard code path for the hiddenapi check.
   return ShouldDenyAccessToMember(
+      declaring_class,
       member,
       [&ctx]() REQUIRES_SHARED(Locks::mutator_lock_) {
         if (com::android::art::flags::hiddenapi_jni_api_callers()) {
@@ -469,11 +472,13 @@ bool ShouldDenyJniAccessToMember(T* member,
       access_kind);
 }
 
-template bool ShouldDenyJniAccessToMember<ArtField>(ArtField* member,
+template bool ShouldDenyJniAccessToMember<ArtField>(Handle<mirror::Class> declaring_class,
+                                                    ArtField* member,
                                                     Thread* self,
                                                     AccessMethod access_kind,
                                                     void* native_caller_addr);
-template bool ShouldDenyJniAccessToMember<ArtMethod>(ArtMethod* member,
+template bool ShouldDenyJniAccessToMember<ArtMethod>(Handle<mirror::Class> declaring_class,
+                                                     ArtMethod* member,
                                                      Thread* self,
                                                      AccessMethod access_kind,
                                                      void* native_caller_addr);
@@ -575,15 +580,16 @@ enum AccessContextFlags {
   kAccessDenied = 1 << 1,
 };
 
-MemberSignature::MemberSignature(ArtField* field) {
+MemberSignature::MemberSignature(Handle<mirror::Class> declaring_class, ArtField* field) {
   // Note: `ArtField::GetDeclaringClassDescriptor()` does not support proxy classes.
-  class_name_ = field->GetDeclaringClass()->GetDescriptor(&tmp_);
+  class_name_ = declaring_class->GetDescriptor(&tmp_);
   member_name_ = field->GetNameView();
   type_signature_ = field->GetTypeDescriptorView();
   type_ = kField;
 }
 
-MemberSignature::MemberSignature(ArtMethod* method) {
+MemberSignature::MemberSignature([[maybe_unused]] Handle<mirror::Class> declaring_class,
+                                 ArtMethod* method) {
   DCHECK(method == method->GetInterfaceMethodIfProxy(kRuntimePointerSize))
       << "Caller should have replaced proxy method with interface method";
   class_name_ = method->GetDeclaringClassDescriptorView();
@@ -754,10 +760,10 @@ void MemberSignature::NotifyHiddenApiListener(AccessMethod access_method) {
     ScopedObjectAccess soa(Thread::Current());
     StackHandleScope<2u> hs(soa.Self());
 
+    ObjPtr<mirror::Class> vm_runtime = WellKnownClasses::dalvik_system_VMRuntime.Get();
     ArtField* consumer_field = WellKnownClasses::dalvik_system_VMRuntime_nonSdkApiUsageConsumer;
     DCHECK(WellKnownClasses::dalvik_system_VMRuntime->IsInitialized());
-    Handle<mirror::Object> consumer_object =
-        hs.NewHandle(consumer_field->GetObject(consumer_field->GetDeclaringClass()));
+    Handle<mirror::Object> consumer_object = hs.NewHandle(consumer_field->GetObject(vm_runtime));
 
     // If the consumer is non-null, we call back to it to let it know that we
     // have encountered an API that's in one of our lists.
@@ -822,15 +828,13 @@ static void VisitMembers(const DexFile& dex_file,
 }
 
 template <typename T>
-uint32_t GetDexFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_) {
+uint32_t GetDexFlags(Handle<mirror::Class> declaring_class, T* member)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
   static_assert(std::is_same<T, ArtField>::value || std::is_same<T, ArtMethod>::value);
   constexpr bool kMemberIsField = std::is_same<T, ArtField>::value;
   using AccessorType = typename std::conditional<std::is_same<T, ArtField>::value,
                                                  ClassAccessor::Field,
                                                  ClassAccessor::Method>::type;
-
-  ObjPtr<mirror::Class> declaring_class = member->GetDeclaringClass();
-  DCHECK(!declaring_class.IsNull()) << "Attempting to access a runtime method";
 
   ApiList flags = ApiList::Invalid();
 
@@ -869,7 +873,7 @@ uint32_t GetDexFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_) {
     uint16_t class_def_idx = ext->GetPreRedefineClassDefIndex();
     DCHECK_NE(class_def_idx, DexFile::kDexNoIndex16);
     const dex::ClassDef& original_class_def = original_dex->GetClassDef(class_def_idx);
-    MemberSignature member_signature(member);
+    MemberSignature member_signature(declaring_class, member);
     auto fn_visit = [&](const AccessorType& dex_member) {
       MemberSignature cur_signature(dex_member);
       if (member_signature.MemberNameAndTypeMatch(cur_signature)) {
@@ -881,12 +885,13 @@ uint32_t GetDexFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_) {
   }
 
   CHECK(flags.IsValid()) << "Could not find hiddenapi flags for "
-                         << Dumpable<MemberSignature>(MemberSignature(member));
+                         << Dumpable<MemberSignature>(MemberSignature(declaring_class, member));
   return flags.GetDexFlags();
 }
 
 template <typename T>
-bool HandleCorePlatformApiViolation(T* member,
+bool HandleCorePlatformApiViolation(Handle<mirror::Class> declaring_class,
+                                    T* member,
                                     ApiList api_list,
                                     uint32_t runtime_flags,
                                     const AccessContext& caller_context,
@@ -905,7 +910,7 @@ bool HandleCorePlatformApiViolation(T* member,
   if (access_method != AccessMethod::kCheckWithPolicy) {
     LOG(policy == EnforcementPolicy::kEnabled ? ERROR : WARNING)
         << "hiddenapi: Core platform API violation: "
-        << Dumpable<MemberSignature>(MemberSignature(member))
+        << Dumpable<MemberSignature>(MemberSignature(declaring_class, member))
         << " (runtime_flags=" << FormatHiddenApiRuntimeFlags(runtime_flags)
         << ", domain=" << callee_context.GetDomain() << ", api=" << api_list << ") from "
         << caller_context << " (domain=" << caller_context.GetDomain() << ")"
@@ -923,7 +928,8 @@ bool HandleCorePlatformApiViolation(T* member,
 }
 
 template <typename T>
-bool ShouldDenyAccessToMemberImpl(T* member,
+bool ShouldDenyAccessToMemberImpl(Handle<mirror::Class> declaring_class,
+                                  T* member,
                                   ApiList api_list,
                                   uint32_t runtime_flags,
                                   const AccessContext& caller_context,
@@ -938,7 +944,7 @@ bool ShouldDenyAccessToMemberImpl(T* member,
   DCHECK(hiddenApiPolicy != EnforcementPolicy::kDisabled)
       << "Should never enter this function when access checks are completely disabled";
 
-  MemberSignature member_signature(member);
+  MemberSignature member_signature(declaring_class, member);
 
   // Check for an exemption first. Exempted APIs are treated as SDK.
   if (member_signature.DoesPrefixMatchAny(runtime->GetHiddenApiExemptions())) {
@@ -1015,29 +1021,33 @@ bool ShouldDenyAccessToMemberImpl(T* member,
 }
 
 // Need to instantiate these.
-template uint32_t GetDexFlags<ArtField>(ArtField* member);
-template uint32_t GetDexFlags<ArtMethod>(ArtMethod* member);
-template bool HandleCorePlatformApiViolation(ArtField* member,
+template uint32_t GetDexFlags<ArtField>(Handle<mirror::Class> declaring_class, ArtField* member);
+template uint32_t GetDexFlags<ArtMethod>(Handle<mirror::Class> declaring_class, ArtMethod* member);
+template bool HandleCorePlatformApiViolation(Handle<mirror::Class> declaring_class,
+                                             ArtField* member,
                                              ApiList api_list,
                                              uint32_t runtime_flags,
                                              const AccessContext& caller_context,
                                              const AccessContext& callee_context,
                                              AccessMethod access_method,
                                              EnforcementPolicy policy);
-template bool HandleCorePlatformApiViolation(ArtMethod* member,
+template bool HandleCorePlatformApiViolation(Handle<mirror::Class> declaring_class,
+                                             ArtMethod* member,
                                              ApiList api_list,
                                              uint32_t runtime_flags,
                                              const AccessContext& caller_context,
                                              const AccessContext& callee_context,
                                              AccessMethod access_method,
                                              EnforcementPolicy policy);
-template bool ShouldDenyAccessToMemberImpl<ArtField>(ArtField* member,
+template bool ShouldDenyAccessToMemberImpl<ArtField>(Handle<mirror::Class> declaring_class,
+                                                     ArtField* member,
                                                      ApiList api_list,
                                                      uint32_t runtime_flags,
                                                      const AccessContext& caller_context,
                                                      const AccessContext& callee_context,
                                                      AccessMethod access_method);
-template bool ShouldDenyAccessToMemberImpl<ArtMethod>(ArtMethod* member,
+template bool ShouldDenyAccessToMemberImpl<ArtMethod>(Handle<mirror::Class> declaring_class,
+                                                      ArtMethod* member,
                                                       ApiList api_list,
                                                       uint32_t runtime_flags,
                                                       const AccessContext& caller_context,
@@ -1047,7 +1057,8 @@ template bool ShouldDenyAccessToMemberImpl<ArtMethod>(ArtMethod* member,
 }  // namespace detail
 
 template <typename T>
-bool ShouldDenyAccessToMember(T* member,
+bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
+                              T* member,
                               const std::function<AccessContext()>& fn_get_access_context,
                               AccessMethod access_method) {
   DCHECK(member != nullptr);
@@ -1063,7 +1074,7 @@ bool ShouldDenyAccessToMember(T* member,
   // The check only applies to boot classpaths dex files.
   Runtime* runtime = Runtime::Current();
   if (UNLIKELY(runtime->IsAotCompiler())) {
-    if (member->GetDeclaringClass()->IsBootStrapClassLoaded() &&
+    if (declaring_class->IsBootStrapClassLoaded() &&
         runtime->GetClassLinker()->DenyAccessBasedOnPublicSdk(member)) {
       return true;
     }
@@ -1085,7 +1096,7 @@ bool ShouldDenyAccessToMember(T* member,
   // should not be called on every individual access.
   const AccessContext caller_context = fn_get_access_context();
   caller_context.GetClass().AssertValid();
-  const AccessContext callee_context(member->GetDeclaringClass());
+  const AccessContext callee_context(declaring_class.Get());
 
   // Non-boot classpath callers should have exited early.
   DCHECK(!callee_context.IsApplicationDomain());
@@ -1097,6 +1108,7 @@ bool ShouldDenyAccessToMember(T* member,
 
   // Check if this is platform accessing core platform. We may warn if `member` is
   // not part of core platform API.
+  StackHandleScope<1u> hs(Thread::Current());
   switch (caller_context.GetDomain()) {
     case Domain::kApplication: {
       DCHECK(!callee_context.IsApplicationDomain());
@@ -1108,17 +1120,24 @@ bool ShouldDenyAccessToMember(T* member,
       }
 
       // If this is a proxy method, look at the interface method instead.
-      member = detail::GetInterfaceMemberIfProxy(member);
+      auto pair = detail::GetInterfaceMemberIfProxy(declaring_class.Get(), member);
+      member = pair.second;
+      declaring_class = hs.NewHandle(pair.first);
 
       // Decode hidden API access flags from the dex file.
       // This is an O(N) operation scaling with the number of fields/methods
       // in the class. Only do this on slow path and only do it once.
-      ApiList api_list = ApiList::FromDexFlags(detail::GetDexFlags(member));
+      ApiList api_list = ApiList::FromDexFlags(detail::GetDexFlags(declaring_class, member));
       DCHECK(api_list.IsValid());
 
       // Member is hidden and caller is not exempted. Enter slow path.
-      return detail::ShouldDenyAccessToMemberImpl(
-          member, api_list, runtime_flags, caller_context, callee_context, access_method);
+      return detail::ShouldDenyAccessToMemberImpl(declaring_class,
+                                                  member,
+                                                  api_list,
+                                                  runtime_flags,
+                                                  caller_context,
+                                                  callee_context,
+                                                  access_method);
     }
 
     case Domain::kPlatform: {
@@ -1136,11 +1155,13 @@ bool ShouldDenyAccessToMember(T* member,
       }
 
       // If this is a proxy method, look at the interface method instead.
-      member = detail::GetInterfaceMemberIfProxy(member);
+      auto pair = detail::GetInterfaceMemberIfProxy(declaring_class.Get(), member);
+      member = pair.second;
+      declaring_class = hs.NewHandle(pair.first);
 
       // Decode hidden API access flags from the dex file. This is a slow path,
       // like in the kApplication case above.
-      ApiList api_list = ApiList::FromDexFlags(detail::GetDexFlags(member));
+      ApiList api_list = ApiList::FromDexFlags(detail::GetDexFlags(declaring_class, member));
       DCHECK(api_list.IsValid());
 
       // Max target SDK versions don't matter for platform callers, but they may
@@ -1156,7 +1177,7 @@ bool ShouldDenyAccessToMember(T* member,
 
       // Check for exemptions.
       // TODO(b/377676642): Fix API annotations and delete this.
-      detail::MemberSignature member_signature(member);
+      detail::MemberSignature member_signature(declaring_class, member);
       if (member_signature.DoesPrefixMatchAny(kCorePlatformApiExemptions)) {
         // Avoid re-examining the exemption list next time.
         detail::MaybeUpdateAccessFlags(runtime, member, kAccCorePlatformApi);
@@ -1166,8 +1187,14 @@ bool ShouldDenyAccessToMember(T* member,
       // Access checks are not disabled, report the violation.
       // This may also add kAccCorePlatformApi to the access flags of `member`
       // so as to not warn again on next access.
-      return detail::HandleCorePlatformApiViolation(
-          member, api_list, runtime_flags, caller_context, callee_context, access_method, policy);
+      return detail::HandleCorePlatformApiViolation(declaring_class,
+                                                    member,
+                                                    api_list,
+                                                    runtime_flags,
+                                                    caller_context,
+                                                    callee_context,
+                                                    access_method,
+                                                    policy);
     }
 
     case Domain::kCorePlatform: {
@@ -1179,10 +1206,12 @@ bool ShouldDenyAccessToMember(T* member,
 
 // Need to instantiate these.
 template bool ShouldDenyAccessToMember<ArtField>(
+    Handle<mirror::Class> declaring_class,
     ArtField* member,
     const std::function<AccessContext()>& fn_get_access_context,
     AccessMethod access_method);
 template bool ShouldDenyAccessToMember<ArtMethod>(
+    Handle<mirror::Class> declaring_class,
     ArtMethod* member,
     const std::function<AccessContext()>& fn_get_access_context,
     AccessMethod access_method);

@@ -3385,7 +3385,7 @@ bool InstructionSimplifierVisitor::CanUseKnownImageVarHandle(HInvoke* invoke) {
     return false;
   }
   ScopedObjectAccess soa(Thread::Current());
-  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClass();
+  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
   if (!declaring_class->IsVisiblyInitialized()) {
     // During AOT compilation, dex2oat ensures that initialized classes are visibly initialized.
     DCHECK(!declaring_class->IsInitialized());

@@ -575,7 +575,7 @@ extern "C" JNIEXPORT void JNICALL Java_Main_setTargetSdkVersion(JNIEnv*, jclass,
 extern "C" JNIEXPORT jlong JNICALL Java_Main_genericFieldOffset(JNIEnv* env, jclass, jobject fld) {
   jfieldID fid = env->FromReflectedField(fld);
   ScopedObjectAccess soa(env);
-  ArtField* af = jni::DecodeArtField(fid);
+  auto [cls, af] = jni::DecodeArtField(fid);
   return af->GetOffset().Int32Value();
 }
 

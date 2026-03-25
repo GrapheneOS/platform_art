@@ -79,12 +79,13 @@ void InstrumentationListener::FieldWritten(Thread* thread,
                                            Handle<mirror::Object> this_object,
                                            ArtMethod* method,
                                            uint32_t dex_pc,
+                                           Handle<mirror::Class> declaring_class,
                                            ArtField* field,
                                            Handle<mirror::Object> field_value) {
   DCHECK(!field->IsPrimitiveType());
   JValue v;
   v.SetL(field_value.Get());
-  FieldWritten(thread, this_object, method, dex_pc, field, v);
+  FieldWritten(thread, this_object, method, dex_pc, declaring_class, field, v);
 }
 
 // Instrumentation works on non-inlined frames by updating returned PCs
@@ -1591,13 +1592,15 @@ void Instrumentation::FieldReadEventImpl(Thread* thread,
                                          ObjPtr<mirror::Object> this_object,
                                          ArtMethod* method,
                                          uint32_t dex_pc,
+                                         ObjPtr<mirror::Class> declaring_class,
                                          ArtField* field) const {
   Thread* self = Thread::Current();
-  StackHandleScope<1> hs(self);
+  StackHandleScope<2> hs(self);
   Handle<mirror::Object> thiz(hs.NewHandle(this_object));
+  Handle<mirror::Class> cls(hs.NewHandle(declaring_class));
   for (InstrumentationListener* listener : field_read_listeners_) {
     if (listener != nullptr) {
-      listener->FieldRead(thread, thiz, method, dex_pc, field);
+      listener->FieldRead(thread, thiz, method, dex_pc, cls, field);
     }
   }
 }
@@ -1606,22 +1609,24 @@ void Instrumentation::FieldWriteEventImpl(Thread* thread,
                                           ObjPtr<mirror::Object> this_object,
                                           ArtMethod* method,
                                           uint32_t dex_pc,
+                                          ObjPtr<mirror::Class> declaring_class,
                                           ArtField* field,
                                           const JValue& field_value) const {
   Thread* self = Thread::Current();
-  StackHandleScope<2> hs(self);
+  StackHandleScope<3> hs(self);
   Handle<mirror::Object> thiz(hs.NewHandle(this_object));
+  Handle<mirror::Class> cls(hs.NewHandle(declaring_class));
   if (field->IsPrimitiveType()) {
     for (InstrumentationListener* listener : field_write_listeners_) {
       if (listener != nullptr) {
-        listener->FieldWritten(thread, thiz, method, dex_pc, field, field_value);
+        listener->FieldWritten(thread, thiz, method, dex_pc, cls, field, field_value);
       }
     }
   } else {
     Handle<mirror::Object> val(hs.NewHandle(field_value.GetL()));
     for (InstrumentationListener* listener : field_write_listeners_) {
       if (listener != nullptr) {
-        listener->FieldWritten(thread, thiz, method, dex_pc, field, val);
+        listener->FieldWritten(thread, thiz, method, dex_pc, cls, field, val);
       }
     }
   }

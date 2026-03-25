@@ -1674,7 +1674,7 @@ bool FieldVarHandle::Access(AccessMode access_mode,
   if (field->IsStatic()) {
     DCHECK_LE(operands->GetNumberOfOperands(),
               2u * (Primitive::Is64BitType(GetVarType()->GetPrimitiveType()) ? 2u : 1u));
-    obj = field->GetDeclaringClass();
+    obj = field->GetDeclaringClassDeprecated();
   } else {
     DCHECK_GE(operands->GetNumberOfOperands(), 1u);
     DCHECK_LE(operands->GetNumberOfOperands(),
@@ -2149,7 +2149,7 @@ void StaticFieldVarHandle::VisitTarget(ReflectiveValueVisitor* v) {
       v->VisitField(orig, HeapReflectiveSourceInfo(kSourceJavaLangInvokeFieldVarHandle, this));
   if (orig != new_value) {
     SetArtField(new_value);
-    SetFieldObject<false>(DeclaringClassOffset(), new_value->GetDeclaringClass());
+    SetFieldObject<false>(DeclaringClassOffset(), new_value->GetDeclaringClassDeprecated());
   }
 }
 

@@ -347,7 +347,7 @@ const void* SmallPatternMatcher::TryMatch(ArtMethod* method) REQUIRES_SHARED(Loc
           }
           uint16_t field_index = is_static ? instruction.VRegB_21c() : instruction.VRegC_22c();
           Thread* self = Thread::Current();
-          ArtField* field =
+          auto [cls, field] =
               ResolveFieldWithAccessChecks(Thread::Current(),
                                            class_linker,
                                            field_index,
@@ -362,14 +362,14 @@ const void* SmallPatternMatcher::TryMatch(ArtMethod* method) REQUIRES_SHARED(Loc
           if (field->IsVolatile()) {
             return nullptr;
           }
-          if (is_static && field->GetDeclaringClass() != method->GetDeclaringClass()) {
+          if (is_static && cls != method->GetDeclaringClass()) {
             return nullptr;
           }
           offset = field->GetOffset().Int32Value();
           if (is_static) {
             // We subtract the start of reference fields to share more stubs.
             MemberOffset first_field_offset =
-                field->GetDeclaringClass()->GetFirstReferenceStaticFieldOffset(kRuntimePointerSize);
+                cls->GetFirstReferenceStaticFieldOffset(kRuntimePointerSize);
             offset = offset - first_field_offset.Int32Value();
           } else {
             offset = offset - sizeof(mirror::Object);
