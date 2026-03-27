@@ -480,7 +480,7 @@ bool ClassLoaderContext::OpenDexFiles(const std::string& classpath_dir,
         bool zip_file_only_contains_uncompress_dex;
         ArtDexFileLoader dex_file_loader(&file, location);
         if (!dex_file_loader.GetMultiDexChecksum(
-                &dex_checksum, &error_msg, &zip_file_only_contains_uncompress_dex)) {
+                location, &dex_checksum, &error_msg, &zip_file_only_contains_uncompress_dex)) {
           LOG(WARNING) << "Could not get dex checksums for location " << location
                        << ", fd=" << file.Fd();
           dex_files_state_ = kDexFilesOpenFailed;
@@ -493,7 +493,8 @@ bool ClassLoaderContext::OpenDexFiles(const std::string& classpath_dir,
         // check the checksum, so pass false to verify.
         size_t i = info->opened_dex_files.size();
         ArtDexFileLoader dex_file_loader(&file, location);
-        if (!dex_file_loader.Open(/*verify=*/false,
+        if (!dex_file_loader.Open(location,
+                                  /*verify=*/false,
                                   /*verify_checksum=*/true,
                                   &error_msg,
                                   &info->opened_dex_files)) {

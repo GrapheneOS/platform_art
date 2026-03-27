@@ -126,7 +126,8 @@ extern "C" JNIEXPORT jint JNICALL Java_Main_appendToBootClassLoader(JNIEnv* env,
   DexFileLoader dex_loader(path);
   std::string error_msg;
 
-  if (!dex_loader.Open(/* verify */ false,
+  if (!dex_loader.Open(path,
+                       /* verify */ false,
                        /* verify_checksum */ true,
                        &error_msg,
                        &opened_dex_files[index])) {

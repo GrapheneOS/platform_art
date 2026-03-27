@@ -359,9 +359,9 @@ static bool OpenDexFilesBase64(const char* base64,
   // read dex file(s)
   static constexpr bool kVerifyChecksum = true;
   std::vector<std::unique_ptr<const DexFile>> tmp;
-  DexFileLoader dex_file_loader(dex_bytes->data(), dex_bytes->size(), location);
-  bool success =
-      dex_file_loader.Open(/* verify= */ true, kVerifyChecksum, error_code, error_msg, dex_files);
+  DexFileLoader dex_file_loader(dex_bytes->data(), dex_bytes->size());
+  bool success = dex_file_loader.Open(
+      location, /* verify= */ true, kVerifyChecksum, error_code, error_msg, dex_files);
   return success;
 }
 
@@ -388,8 +388,9 @@ static std::unique_ptr<const DexFile> OpenDexFileInMemoryBase64(const char* base
   DecodeDexFile(base64, dex_bytes);
 
   std::string error_message;
-  DexFileLoader dex_file_loader(dex_bytes->data(), dex_bytes->size(), location);
-  std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(location_checksum,
+  DexFileLoader dex_file_loader(dex_bytes->data(), dex_bytes->size());
+  std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(location,
+                                                               location_checksum,
                                                                /* oat_dex_file= */ nullptr,
                                                                /* verify= */ true,
                                                                /* verify_checksum= */ true,
@@ -494,9 +495,9 @@ TEST_F(DexFileLoaderTest, Version42Rejected) {
   DexFileLoaderErrorCode error_code;
   std::string error_msg;
   std::vector<std::unique_ptr<const DexFile>> dex_files;
-  DexFileLoader dex_file_loader(dex_bytes.data(), dex_bytes.size(), kLocationString);
+  DexFileLoader dex_file_loader(dex_bytes.data(), dex_bytes.size());
   ASSERT_FALSE(dex_file_loader.Open(
-      /* verify= */ true, kVerifyChecksum, &error_code, &error_msg, &dex_files));
+      kLocationString, /* verify= */ true, kVerifyChecksum, &error_code, &error_msg, &dex_files));
 }
 
 TEST_F(DexFileLoaderTest, ContainerDex) {
@@ -531,9 +532,9 @@ TEST_F(DexFileLoaderTest, ZeroLengthDexRejected) {
   DexFileLoaderErrorCode error_code;
   std::string error_msg;
   std::vector<std::unique_ptr<const DexFile>> dex_files;
-  DexFileLoader dex_file_loader(dex_bytes.data(), dex_bytes.size(), kLocationString);
+  DexFileLoader dex_file_loader(dex_bytes.data(), dex_bytes.size());
   ASSERT_FALSE(dex_file_loader.Open(
-      /* verify= */ true, kVerifyChecksum, &error_code, &error_msg, &dex_files));
+      kLocationString, /* verify= */ true, kVerifyChecksum, &error_code, &error_msg, &dex_files));
 }
 
 TEST_F(DexFileLoaderTest, GetMultiDexZipEntryName) {

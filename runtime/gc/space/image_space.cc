@@ -3297,7 +3297,7 @@ bool ImageSpace::ValidateOatFile(const OatFile& oat_file,
     // Original checksum.
     std::optional<uint32_t> dex_checksum;
     ArtDexFileLoader dex_loader(&dex_file, dex_file_location);
-    bool ok = dex_loader.GetMultiDexChecksum(&dex_checksum, error_msg);
+    bool ok = dex_loader.GetMultiDexChecksum(dex_file_location, &dex_checksum, error_msg);
     if (!ok) {
       *error_msg = StringPrintf(
           "ValidateOatFile failed to get checksum of dex file '%s' "

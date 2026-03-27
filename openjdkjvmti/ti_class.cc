@@ -113,8 +113,9 @@ static std::unique_ptr<const art::DexFile> MakeSingleDexFile(art::Thread* self,
   }
   uint32_t checksum = reinterpret_cast<const art::DexFile::Header*>(map.Begin())->checksum_;
   std::string map_name = map.GetName();
-  art::ArtDexFileLoader dex_file_loader(std::move(map), map_name);
-  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(checksum,
+  art::ArtDexFileLoader dex_file_loader(std::move(map));
+  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(map_name,
+                                                                    checksum,
                                                                     /*verify=*/true,
                                                                     /*verify_checksum=*/true,
                                                                     &error_msg));

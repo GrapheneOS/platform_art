@@ -1458,8 +1458,8 @@ static size_t OpenBootDexFiles(ArrayRef<const std::string> dex_filenames,
       continue;
     }
     bool verify = Runtime::Current()->IsVerificationEnabled();
-    ArtDexFileLoader dex_file_loader(dex_filename, file, dex_location);
-    if (!dex_file_loader.Open(verify, kVerifyChecksum, &error_msg, out_dex_files)) {
+    ArtDexFileLoader dex_file_loader(dex_filename, file);
+    if (!dex_file_loader.Open(dex_location, verify, kVerifyChecksum, &error_msg, out_dex_files)) {
       LOG(WARNING) << "Failed to open .dex from file '" << dex_filename << "' / fd " << file->Fd()
                    << ": " << error_msg;
       ++failure_count;
@@ -3055,7 +3055,7 @@ void Runtime::RegisterAppInfo(const std::string& package_name,
     std::optional<uint32_t> checksum;
     std::vector<std::string> dex_locations;
     DexFileLoader loader(path);
-    if (!loader.GetMultiDexChecksum(&checksum, &error_msg)) {
+    if (!loader.GetMultiDexChecksum(path, &checksum, &error_msg)) {
       LOG(WARNING) << error_msg;
       continue;
     }

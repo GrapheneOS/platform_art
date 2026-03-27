@@ -572,7 +572,7 @@ class ProfMan final {
       ArtDexFileLoader dex_file_loader(&file, location);
       std::vector<uint32_t> checksums;
       std::string error_msg;
-      if (!dex_file_loader.GetMultiDexChecksums(&checksums, &error_msg)) {
+      if (!dex_file_loader.GetMultiDexChecksums(location, &checksums, &error_msg)) {
         LOG(ERROR) << "Open failed for '" << location << "' " << error_msg;
         return false;
       }
@@ -597,7 +597,8 @@ class ProfMan final {
     std::vector<std::unique_ptr<const DexFile>> dex_files_for_location;
     bool result = ForEachApkFile([&](File file, const std::string& location) {
       ArtDexFileLoader dex_file_loader(&file, location);
-      if (!dex_file_loader.Open(/*verify=*/false,
+      if (!dex_file_loader.Open(location,
+                                /*verify=*/false,
                                 kVerifyChecksum,
                                 /*allow_no_dex_files=*/true,
                                 &error_msg,

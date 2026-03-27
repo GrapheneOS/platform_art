@@ -339,7 +339,7 @@ std::vector<T> GenerateComponents(
     std::optional<uint32_t> checksum;
     std::string error_msg;
     ArtDexFileLoader dex_loader(actual_path);
-    if (!dex_loader.GetMultiDexChecksum(&checksum, &error_msg)) {
+    if (!dex_loader.GetMultiDexChecksum(actual_path, &checksum, &error_msg)) {
       LOG(ERROR) << "Failed to get multi-dex checksum: " << error_msg;
       return {};
     }

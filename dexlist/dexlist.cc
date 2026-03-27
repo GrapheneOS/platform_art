@@ -172,10 +172,9 @@ static int processFile(const char* fileName) {
   std::vector<std::unique_ptr<const DexFile>> dex_files;
   DexFileLoaderErrorCode error_code;
   std::string error_msg;
-  DexFileLoader dex_file_loader(
-      reinterpret_cast<const uint8_t*>(content.data()), content.size(), fileName);
+  DexFileLoader dex_file_loader(reinterpret_cast<const uint8_t*>(content.data()), content.size());
   if (!dex_file_loader.Open(
-          /*verify=*/true, kVerifyChecksum, &error_code, &error_msg, &dex_files)) {
+          fileName, /*verify=*/true, kVerifyChecksum, &error_code, &error_msg, &dex_files)) {
     LOG(ERROR) << error_msg;
     return -1;
   }

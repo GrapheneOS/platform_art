@@ -119,8 +119,11 @@ void DexoptTest::GenerateOatForTest(const std::string& dex_location,
     std::string error_msg;
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     ArtDexFileLoader dex_file_loader(dex_location);
-    ASSERT_TRUE(dex_file_loader.Open(
-        /*verify=*/false, /*verify_checksum=*/false, &error_msg, &dex_files));
+    ASSERT_TRUE(dex_file_loader.Open(dex_location,
+                                     /*verify=*/false,
+                                     /*verify_checksum=*/false,
+                                     &error_msg,
+                                     &dex_files));
     EXPECT_GE(dex_files.size(), 1U);
     std::unique_ptr<const DexFile>& dex_file = dex_files[0];
     ProfileCompilationInfo info;

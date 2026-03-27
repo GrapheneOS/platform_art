@@ -41,9 +41,10 @@ void VerifyClassData(jint class_data_len, const unsigned char* class_data) {
   CHECK_LE(static_cast<jint>(header_file_size), class_data_len);
   class_data_len = static_cast<jint>(header_file_size);
 
-  ArtDexFileLoader dex_file_loader(class_data, class_data_len, "fake_location.dex");
+  ArtDexFileLoader dex_file_loader(class_data, class_data_len);
   std::string error;
-  std::unique_ptr<const DexFile> dex(dex_file_loader.Open(/*location_checksum*/ 0,
+  std::unique_ptr<const DexFile> dex(dex_file_loader.Open("fake_location.dex",
+                                                          /*location_checksum*/ 0,
                                                           /*oat_dex_file*/ nullptr,
                                                           /*verify*/ true,
                                                           /*verify_checksum*/ true,

@@ -161,9 +161,10 @@ const std::vector<std::string>* OatFileAssistantContext::GetBcpChecksums(size_t 
   std::optional<ArrayRef<File>> bcp_files = runtime_options_->boot_class_path_files;
   File noFile;
   File* file = bcp_files.has_value() ? &(*bcp_files)[bcp_index] : &noFile;
-  ArtDexFileLoader dex_loader(file, runtime_options_->boot_class_path[bcp_index]);
+  const std::string& location = runtime_options_->boot_class_path[bcp_index];
+  ArtDexFileLoader dex_loader(file, location);
   std::optional<uint32_t> checksum;
-  bool ok = dex_loader.GetMultiDexChecksum(&checksum, error_msg);
+  bool ok = dex_loader.GetMultiDexChecksum(location, &checksum, error_msg);
   if (!ok) {
     return nullptr;
   }

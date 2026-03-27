@@ -2029,9 +2029,9 @@ int processFile(const char* fileName) {
   DexFileLoaderErrorCode error_code;
   std::string error_msg;
   std::vector<std::unique_ptr<const DexFile>> dex_files;
-  DexFileLoader dex_file_loader(
-      reinterpret_cast<const uint8_t*>(content.data()), content.size(), fileName);
-  if (!dex_file_loader.Open(kVerify, kVerifyChecksum, &error_code, &error_msg, &dex_files)) {
+  DexFileLoader dex_file_loader(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+  if (!dex_file_loader.Open(
+          fileName, kVerify, kVerifyChecksum, &error_code, &error_msg, &dex_files)) {
     // Display returned error message to user. Note that this error behavior
     // differs from the error messages shown by the original Dalvik dexdump.
     LOG(ERROR) << error_msg;

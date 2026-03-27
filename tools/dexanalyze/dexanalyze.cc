@@ -208,9 +208,10 @@ class DexAnalyze {
         return kExitCodeFailedToOpenFile;
       }
       std::vector<std::unique_ptr<const DexFile>> dex_files;
-      DexFileLoader dex_file_loader(
-          reinterpret_cast<const uint8_t*>(content.data()), content.size(), filename);
-      if (!dex_file_loader.Open(options.run_dex_file_verifier_,
+      DexFileLoader dex_file_loader(reinterpret_cast<const uint8_t*>(content.data()),
+                                    content.size());
+      if (!dex_file_loader.Open(filename,
+                                options.run_dex_file_verifier_,
                                 options.verify_checksum_,
                                 &error_code,
                                 &error_msg,

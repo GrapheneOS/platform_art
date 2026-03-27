@@ -632,7 +632,7 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     ArtDexFileLoader dex_file_loader(location);
     ASSERT_TRUE(dex_file_loader.Open(
-        /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
+        location, /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
     EXPECT_EQ(dex_files.size(), 1U);
     std::unique_ptr<const DexFile>& dex_file = dex_files[0];
 
@@ -818,7 +818,7 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     ArtDexFileLoader dex_file_loader(location);
     ASSERT_TRUE(dex_file_loader.Open(
-        /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
+        location, /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
     EXPECT_EQ(dex_files.size(), 1U);
     std::unique_ptr<const DexFile>& old_dex_file = dex_files[0];
 

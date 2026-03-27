@@ -119,7 +119,7 @@ class Dex2oatEnvironmentTest : public Dex2oatScratchDirs, public CommonRuntimeTe
     ASSERT_TRUE(OS::FileExists(GetResourceOnlySrc1().c_str()))
       << "Expected stripped dex file to be at: " << GetResourceOnlySrc1();
     ArtDexFileLoader dex_file_loader0(GetResourceOnlySrc1());
-    ASSERT_TRUE(dex_file_loader0.GetMultiDexChecksum(&checksum, &error_msg))
+    ASSERT_TRUE(dex_file_loader0.GetMultiDexChecksum(GetResourceOnlySrc1(), &checksum, &error_msg))
         << "Expected stripped dex file to be stripped: " << GetResourceOnlySrc1();
     ASSERT_TRUE(OS::FileExists(GetDexSrc2().c_str()))
       << "Expected dex file to be at: " << GetDexSrc2();
@@ -129,13 +129,15 @@ class Dex2oatEnvironmentTest : public Dex2oatScratchDirs, public CommonRuntimeTe
     static constexpr bool kVerifyChecksum = true;
     std::vector<std::unique_ptr<const DexFile>> multi1;
     ArtDexFileLoader dex_file_loader1(GetMultiDexSrc1());
-    ASSERT_TRUE(dex_file_loader1.Open(/* verify= */ true, kVerifyChecksum, &error_msg, &multi1))
+    ASSERT_TRUE(dex_file_loader1.Open(
+        GetMultiDexSrc1(), /* verify= */ true, kVerifyChecksum, &error_msg, &multi1))
         << error_msg;
     ASSERT_GT(multi1.size(), 1u);
 
     std::vector<std::unique_ptr<const DexFile>> multi2;
     ArtDexFileLoader dex_file_loader2(GetMultiDexSrc2());
-    ASSERT_TRUE(dex_file_loader2.Open(/* verify= */ true, kVerifyChecksum, &error_msg, &multi2))
+    ASSERT_TRUE(dex_file_loader2.Open(
+        GetMultiDexSrc2(), /* verify= */ true, kVerifyChecksum, &error_msg, &multi2))
         << error_msg;
     ASSERT_GT(multi2.size(), 1u);
 

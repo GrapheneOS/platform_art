@@ -204,21 +204,21 @@ std::shared_ptr<DexStorage> DexFileLoader::CreateMemoryDexStorage(const uint8_t*
   return std::make_shared<MemoryDexStorage>(begin, end);
 }
 
-bool DexFileLoader::GetMultiDexChecksums(
-    /*out*/ std::vector<uint32_t>* checksums,
-    /*out*/ std::string* error_msg,
-    /*out*/ bool* only_contains_uncompressed_dex) {
+bool DexFileLoader::GetMultiDexChecksums(const std::string& base_location,
+                                         /*out*/ std::vector<uint32_t>* checksums,
+                                         /*out*/ std::string* error_msg,
+                                         /*out*/ bool* only_contains_uncompressed_dex) {
   uint32_t magic;
-  if (!InitAndReadMagic(/*header_offset=*/0, &magic, error_msg)) {
+  if (!InitAndReadMagic(base_location, /*header_offset=*/0, &magic, error_msg)) {
     return false;
   }
 
   if (IsZipMagic(magic)) {
     std::unique_ptr<ZipArchive> zip_archive(
         file_->IsValid()
-            ? ZipArchive::OpenFromOwnedFd(file_->Fd(), location_.c_str(), error_msg)
+            ? ZipArchive::OpenFromOwnedFd(file_->Fd(), base_location.c_str(), error_msg)
             : ZipArchive::OpenFromMemory(
-                  root_storage_->Begin(), root_storage_->Size(), location_.c_str(), error_msg));
+                  root_storage_->Begin(), root_storage_->Size(), base_location.c_str(), error_msg));
     if (zip_archive.get() == nullptr) {
       DCHECK(!error_msg->empty());
       return false;
@@ -267,14 +267,15 @@ bool DexFileLoader::GetMultiDexChecksums(
   return true;
 }
 
-bool DexFileLoader::GetMultiDexChecksum(std::optional<uint32_t>* checksum,
+bool DexFileLoader::GetMultiDexChecksum(const std::string& base_location,
+                                        std::optional<uint32_t>* checksum,
                                         std::string* error_msg,
                                         bool* only_contains_uncompressed_dex) {
   CHECK(checksum != nullptr);
   checksum->reset();  // Return nullopt for an empty zip archive.
 
   std::vector<uint32_t> checksums;
-  if (!GetMultiDexChecksums(&checksums, error_msg, only_contains_uncompressed_dex)) {
+  if (!GetMultiDexChecksums(base_location, &checksums, error_msg, only_contains_uncompressed_dex)) {
     return false;
   }
   for (const auto c : checksums) {
@@ -308,25 +309,26 @@ std::string DexFileLoader::GetDexCanonicalLocation(const char* dex_location) {
 
 // All of the implementations here should be independent of the runtime.
 
-DexFileLoader::DexFileLoader(const uint8_t* base, size_t size, const std::string& location)
-    : DexFileLoader(std::make_shared<MemoryDexStorage>(base, base + size), location) {}
+DexFileLoader::DexFileLoader(const uint8_t* base, size_t size)
+    : DexFileLoader(std::make_shared<MemoryDexStorage>(base, base + size)) {}
 
-DexFileLoader::DexFileLoader(std::vector<uint8_t>&& memory, const std::string& location)
-    : DexFileLoader(std::make_shared<VectorDexStorage>(std::move(memory)), location) {}
+DexFileLoader::DexFileLoader(std::vector<uint8_t>&& memory)
+    : DexFileLoader(std::make_shared<VectorDexStorage>(std::move(memory))) {}
 
-DexFileLoader::DexFileLoader(MemMap&& mem_map, const std::string& location)
-    : DexFileLoader(std::make_shared<MemMapDexStorage>(std::move(mem_map)), location) {}
+DexFileLoader::DexFileLoader(MemMap&& mem_map)
+    : DexFileLoader(std::make_shared<MemMapDexStorage>(std::move(mem_map))) {}
 
-std::unique_ptr<const DexFile> DexFileLoader::OpenOne(size_t header_offset,
+std::unique_ptr<const DexFile> DexFileLoader::OpenOne(const std::string& location,
+                                                      size_t header_offset,
                                                       uint32_t location_checksum,
                                                       const OatDexFile* oat_dex_file,
                                                       bool verify,
                                                       bool verify_checksum,
                                                       std::string* error_msg) {
-  DEXFILE_SCOPED_TRACE(std::string("Open dex file ") + location_);
+  DEXFILE_SCOPED_TRACE(std::string("Open dex file ") + location);
 
   uint32_t magic;
-  if (!InitAndReadMagic(header_offset, &magic, error_msg) || !MapRootStorage(error_msg)) {
+  if (!InitAndReadMagic(location, header_offset, &magic, error_msg) || !MapRootStorage(error_msg)) {
     DCHECK(!error_msg->empty());
     return {};
   }
@@ -335,7 +337,7 @@ std::unique_ptr<const DexFile> DexFileLoader::OpenOne(size_t header_offset,
   std::unique_ptr<const DexFile> dex_file = OpenCommon(root_storage_,
                                                        root_storage_->Begin() + header_offset,
                                                        root_storage_->Size() - header_offset,
-                                                       location_,
+                                                       location,
                                                        location_checksum,
                                                        oat_dex_file,
                                                        verify,
@@ -345,13 +347,14 @@ std::unique_ptr<const DexFile> DexFileLoader::OpenOne(size_t header_offset,
   return dex_file;
 }
 
-bool DexFileLoader::InitAndReadMagic(size_t header_offset,
+bool DexFileLoader::InitAndReadMagic(const std::string& base_location,
+                                     size_t header_offset,
                                      uint32_t* magic,
                                      std::string* error_msg) {
   if (root_storage_ != nullptr) {
     if (root_storage_->Size() < header_offset ||
         root_storage_->Size() - header_offset < sizeof(uint32_t)) {
-      *error_msg = StringPrintf("Unable to open '%s' : Size is too small", location_.c_str());
+      *error_msg = StringPrintf("Unable to open '%s' : Size is too small", base_location.c_str());
       return false;
     }
     *magic = *reinterpret_cast<const uint32_t*>(root_storage_->Begin() + header_offset);
@@ -407,27 +410,28 @@ bool DexFileLoader::MapRootStorage(std::string* error_msg) {
   return true;
 }
 
-bool DexFileLoader::Open(bool verify,
+bool DexFileLoader::Open(const std::string& base_location,
+                         bool verify,
                          bool verify_checksum,
                          bool allow_no_dex_files,
                          DexFileLoaderErrorCode* error_code,
                          std::string* error_msg,
                          std::vector<std::unique_ptr<const DexFile>>* dex_files) {
-  DEXFILE_SCOPED_TRACE(std::string("Open dex file ") + location_);
+  DEXFILE_SCOPED_TRACE(std::string("Open dex file ") + base_location);
 
   DCHECK(dex_files != nullptr) << "DexFile::Open: out-param is nullptr";
 
   uint32_t magic;
-  if (!InitAndReadMagic(/*header_offset=*/0, &magic, error_msg)) {
+  if (!InitAndReadMagic(base_location, /*header_offset=*/0, &magic, error_msg)) {
     return false;
   }
 
   if (IsZipMagic(magic)) {
     std::unique_ptr<ZipArchive> zip_archive(
         file_->IsValid()
-            ? ZipArchive::OpenFromOwnedFd(file_->Fd(), location_.c_str(), error_msg)
+            ? ZipArchive::OpenFromOwnedFd(file_->Fd(), base_location.c_str(), error_msg)
             : ZipArchive::OpenFromMemory(
-                  root_storage_->Begin(), root_storage_->Size(), location_.c_str(), error_msg));
+                  root_storage_->Begin(), root_storage_->Size(), base_location.c_str(), error_msg));
     if (zip_archive.get() == nullptr) {
       DCHECK(!error_msg->empty());
       return false;
@@ -437,7 +441,7 @@ bool DexFileLoader::Open(bool verify,
       std::string name = GetMultiDexZipEntryName(i);
       bool ok = OpenFromZipEntry(*zip_archive,
                                  name.c_str(),
-                                 location_,
+                                 base_location,
                                  verify,
                                  verify_checksum,
                                  &multidex_count,
@@ -453,7 +457,7 @@ bool DexFileLoader::Open(bool verify,
         return false;
       }
       if (i == kWarnOnManyDexFilesThreshold) {
-        LOG(WARNING) << location_ << " has in excess of " << kWarnOnManyDexFilesThreshold
+        LOG(WARNING) << base_location << " has in excess of " << kWarnOnManyDexFilesThreshold
                      << " dex files. Please consider coalescing and shrinking the number to "
                         " avoid runtime overhead.";
       }
@@ -466,7 +470,7 @@ bool DexFileLoader::Open(bool verify,
     DCHECK(root_storage_ != nullptr);
     size_t header_offset = 0;
     for (size_t i = 0;; i++) {
-      std::string multidex_location = GetMultiDexLocation(location_.c_str(), i);
+      std::string multidex_location = GetMultiDexLocation(base_location.c_str(), i);
       std::unique_ptr<const DexFile> dex_file =
           OpenCommon(root_storage_,
                      root_storage_->Begin() + header_offset,

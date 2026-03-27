@@ -516,7 +516,8 @@ bool OatWriter::AddDexFileSource(File&& dex_file_fd, const char* location) {
   std::string error_msg;
   ArtDexFileLoader loader(&dex_file_fd, location);
   std::vector<std::unique_ptr<const DexFile>> dex_files;
-  if (!loader.Open(/*verify=*/false,
+  if (!loader.Open(location,
+                   /*verify=*/false,
                    /*verify_checksum=*/false,
                    &error_msg,
                    &dex_files)) {
@@ -576,10 +577,11 @@ bool OatWriter::AddRawDexFileSource(const std::shared_ptr<DexStorage>& storage,
                                     uint32_t location_checksum) {
   DCHECK(write_state_ == WriteState::kAddingDexFileSources);
   std::string error_msg;
-  ArtDexFileLoader loader(storage->Begin(), storage->Size(), location);
+  ArtDexFileLoader loader(storage->Begin(), storage->Size());
   CHECK_GE(dex_file_begin, storage->Begin());
   CHECK_LE(dex_file_begin, storage->End());
-  auto dex_file = loader.OpenOne(dex_file_begin - storage->Begin(),
+  auto dex_file = loader.OpenOne(location,
+                                 dex_file_begin - storage->Begin(),
                                  location_checksum,
                                  nullptr,
                                  /*verify=*/false,
@@ -3616,9 +3618,10 @@ bool OatWriter::OpenDexFiles(
 
     // Now, open the dex file.
     std::string error_msg;
-    ArtDexFileLoader dex_file_loader(storage, oat_dex_file.GetLocation());
+    ArtDexFileLoader dex_file_loader(storage);
     // All dex files have been already verified in WriteDexFiles before we copied them.
-    dex_files.emplace_back(dex_file_loader.OpenOne(oat_dex_file.dex_file_offset_,
+    dex_files.emplace_back(dex_file_loader.OpenOne(oat_dex_file.GetLocation(),
+                                                   oat_dex_file.dex_file_offset_,
                                                    oat_dex_file.dex_file_location_checksum_,
                                                    /*oat_dex_file=*/nullptr,
                                                    /*verify=*/false,

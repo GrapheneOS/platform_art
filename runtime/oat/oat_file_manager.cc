@@ -553,7 +553,8 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat(
     std::string error_msg;
     static constexpr bool kVerifyChecksum = true;
     ArtDexFileLoader dex_file_loader(dex_location);
-    if (!dex_file_loader.Open(Runtime::Current()->IsVerificationEnabled(),
+    if (!dex_file_loader.Open(dex_location,
+                              Runtime::Current()->IsVerificationEnabled(),
                               kVerifyChecksum,
                               /*out*/ &error_msg,
                               &dex_files)) {
@@ -658,9 +659,10 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat_
   std::vector<std::unique_ptr<const DexFile>> dex_files;
   for (size_t i = 0; i < dex_mem_maps.size(); ++i) {
     static constexpr bool kVerifyChecksum = true;
-    ArtDexFileLoader dex_file_loader(std::move(dex_mem_maps[i]),
-                                     DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i));
+    ArtDexFileLoader dex_file_loader(std::move(dex_mem_maps[i]));
+    std::string multidex_location = DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i);
     std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(
+        multidex_location,
         dex_headers[i]->checksum_,
         /* verify= */ (vdex_file == nullptr) && Runtime::Current()->IsVerificationEnabled(),
         kVerifyChecksum,

@@ -137,7 +137,8 @@ class OatFileAssistantTest : public OatFileAssistantBaseTest,
   bool InsertNewBootClasspathEntry(const std::string& src, std::string* error_msg) {
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     ArtDexFileLoader dex_file_loader(src);
-    if (!dex_file_loader.Open(/*verify=*/true,
+    if (!dex_file_loader.Open(src,
+                              /*verify=*/true,
                               /*verify_checksum=*/false,
                               error_msg,
                               &dex_files)) {

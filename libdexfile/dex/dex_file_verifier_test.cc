@@ -100,9 +100,10 @@ static std::unique_ptr<const DexFile> OpenDexFileBase64(const char* base64,
 
   // read dex
   std::vector<std::unique_ptr<const DexFile>> tmp;
-  DexFileLoader dex_file_loader(dex_bytes.get(), length, location);
+  DexFileLoader dex_file_loader(dex_bytes.get(), length);
   DexFileLoaderErrorCode error_code;
-  bool success = dex_file_loader.Open(/* verify= */ true,
+  bool success = dex_file_loader.Open(location,
+                                      /* verify= */ true,
                                       /* verify_checksum= */ true,
                                       &error_code,
                                       error_msg,

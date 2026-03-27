@@ -307,10 +307,9 @@ class Veridex {
     DexFileLoaderErrorCode error_code;
     static constexpr bool kVerifyChecksum = true;
     static constexpr bool kRunDexFileVerifier = true;
-    DexFileLoader dex_file_loader(
-        reinterpret_cast<const uint8_t*>(content.data()), content.size(), filename);
+    DexFileLoader dex_file_loader(reinterpret_cast<const uint8_t*>(content.data()), content.size());
     if (!dex_file_loader.Open(
-            kRunDexFileVerifier, kVerifyChecksum, &error_code, error_msg, dex_files)) {
+            filename, kRunDexFileVerifier, kVerifyChecksum, &error_code, error_msg, dex_files)) {
       if (error_code == DexFileLoaderErrorCode::kEntryNotFound) {
         LOG(INFO) << "No .dex found, skipping analysis.";
         return true;

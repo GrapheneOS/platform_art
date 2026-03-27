@@ -713,7 +713,7 @@ bool OatFileAssistant::GetRequiredDexChecksum(std::optional<uint32_t>* checksum,
     std::optional<uint32_t> checksum2;
     std::string error2;
     if (dex_loader.GetMultiDexChecksum(
-            &checksum2, &error2, &zip_file_only_contains_uncompressed_dex_)) {
+            dex_location_, &checksum2, &error2, &zip_file_only_contains_uncompressed_dex_)) {
       cached_required_dex_checksums_ = checksum2;
       cached_required_dex_checksums_error_ = std::nullopt;
     } else {
