@@ -989,8 +989,7 @@ void CompilerDriver::PostCompile(const std::vector<const DexFile*>& dex_files,
   }
   CheckThreadPools();
   DexFileStringReferences dex_file_string_references;
-  if (GetCompilerOptions().IsAnyCompilationEnabled() &&
-      (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension())) {
+  if (GetCompilerOptions().IsAnyCompilationEnabled() && GetCompilerOptions().IsGeneratingImage()) {
     CollectStringsForLinkerPatches(&dex_file_string_references, timings);
   }
   if (GetCompilerOptions().ResolveStartupConstStrings()) {

@@ -37,12 +37,14 @@
 #include "base/mem_map.h"
 #include "base/unix_file/fd_file.h"
 #include "base/utils.h"
+#include "class_loader_context.h"
 #include "compiler_callbacks.h"
 #include "dex/art_dex_file_loader.h"
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_loader.h"
 #include "dex/method_reference.h"
 #include "dex/type_reference.h"
+#include "gc/scoped_gc_critical_section.h"
 #include "gc/space/image_space.h"
 #include "handle_scope-inl.h"
 #include "intern_table-inl.h"
@@ -868,14 +870,16 @@ TEST_F(Dex2oatImageTest, InlinedString) {
     }
   }
 
-  // Also compile the `InlinedString` as an app with app image. We need an app image profile.
+  // Prepare the `InlinedString2` (inlines the same method) dex file and its profile.
+  std::vector<std::string> app_dex_files({GetTestDexFileName("InlinedString2")});
+  CopyDexFiles(jar_dir, &app_dex_files);
+  std::string app_jar_name = app_dex_files[0];
   ScratchFile app_profile_file;
-  GenerateProfile(extension_dex_files,
+  GenerateProfile(ArrayRef<const std::string>(app_dex_files),
                   app_profile_file.GetFile(),
                   /*method_frequency=*/ 1u,
                   /*type_frequency=*/ 1u);
   std::string primary_bcp_string = android::base::Join(primary_dex_files, ':');
-  std::string app_jar_name = extension_dex_files[0];
   std::string app_odex_name = ReplaceFileExtension(app_jar_name, kOdexExtension);
   std::string app_image_name = ReplaceFileExtension(app_jar_name, kArtExtension);
   std::vector<std::string> argv;
@@ -892,80 +896,137 @@ TEST_F(Dex2oatImageTest, InlinedString) {
                   "--dex-file=" + app_jar_name,
                   "--dex-location=" + app_jar_name,
                   "--oat-file=" + app_odex_name,
-                  "--app-image-file=" + app_image_name,
               });
-  bool app_ok = RunDex2Oat(argv, &error_msg);
-  ASSERT_TRUE(app_ok) << error_msg;
 
-  // Destroy the current `Runtime` and create a new one with the compiled primary boot image.
-  runtime_.reset();
-  ASSERT_TRUE(Runtime::Current() == nullptr);
-  runtime_option_overrides_.push_back(
-      std::make_pair("-Xbootclasspath:",
-                     std::make_pair("-Xbootclasspath:" + primary_bcp_string, nullptr)));
-  runtime_option_overrides_.push_back(
-      std::make_pair("-Xbootclasspath-locations:",
-                     std::make_pair("-Xbootclasspath-locations:" + primary_bcp_string, nullptr)));
-  runtime_option_overrides_.push_back(
-      std::make_pair("-Ximage:", std::make_pair("-Ximage:" + base_location, nullptr)));
-  use_boot_image_ = true;
-  runtime_option_no_compiler_callbacks_ = true;
-  CreateRuntime();
-  ASSERT_TRUE(Runtime::Current() != nullptr);
-  FakeRuntimeStart();  // Allow execution of compiled code from the oat file.
+  for (bool with_app_image : {false, true}) {
+    // Compile the `InlinedString2` (inlines the same method) as an app with or without app image.
+    std::vector<std::string> current_argv = argv;
+    if (with_app_image) {
+      current_argv.push_back("--app-image-file=" + app_image_name);
+    }
+    bool app_ok = RunDex2Oat(current_argv, &error_msg);
+    ASSERT_TRUE(app_ok) << error_msg;
 
-  // Load the compiled `InlinedString` dex file with its app image.
-  std::unique_ptr<OatFile> oat_file(OatFile::Open(/*zip_fd=*/ -1,
-                                                  app_odex_name,
-                                                  app_odex_name,
-                                                  /*executable=*/ true,
-                                                  /*low_4gb=*/ false,
-                                                  app_jar_name,
-                                                  &error_msg));
-  ASSERT_TRUE(oat_file != nullptr) << error_msg;
-  ASSERT_TRUE(oat_file->IsExecutable());
-  ASSERT_EQ(1u, oat_file->GetOatDexFiles().size());
-  std::unique_ptr<const DexFile> dex_file = oat_file->GetOatDexFiles()[0]->OpenDexFile(&error_msg);
-  ASSERT_TRUE(dex_file != nullptr) << error_msg;
+    for (bool with_extension : {false, true}) {
+      // Destroy the current `Runtime` and create a new one with the compiled boot image,
+      // either with or without the extension.
+      std::string bcp_to_load = with_extension ? extension_bcp_string : primary_bcp_string;
+      std::string images_to_load = base_location + (with_extension ? ":" + extension_location : "");
+      runtime_.reset();
+      CHECK(Runtime::Current() == nullptr);
+      runtime_option_overrides_.push_back(
+          std::make_pair("-Xbootclasspath:",
+                         std::make_pair("-Xbootclasspath:" + bcp_to_load, nullptr)));
+      runtime_option_overrides_.push_back(
+          std::make_pair("-Xbootclasspath-locations:",
+                         std::make_pair("-Xbootclasspath-locations:" + bcp_to_load, nullptr)));
+      runtime_option_overrides_.push_back(
+          std::make_pair("-Ximage:", std::make_pair("-Ximage:" + images_to_load, nullptr)));
+      use_boot_image_ = true;
+      runtime_option_no_compiler_callbacks_ = true;
+      CreateRuntime();
+      CHECK(Runtime::Current() != nullptr);
+      FakeRuntimeStart();  // Allow execution of compiled code from the oat file.
 
-  Thread* self = Thread::Current();
-  jweak weak_str;
-  {
-    // Create a class loader for the `InlinedString` dex file.
-    ScopedObjectAccess soa(self);
-    ClassLinker* cl = Runtime::Current()->GetClassLinker();
-    jobject class_loader = cl->CreatePathClassLoader(self, {dex_file.get()});
-    ASSERT_TRUE(class_loader != nullptr);
+      // Load the compiled `InlinedString2` oat file with or without its app image.
+      std::unique_ptr<OatFile> oat_file(OatFile::Open(/*zip_fd=*/ -1,
+                                                      app_odex_name,
+                                                      app_odex_name,
+                                                      /*executable=*/ true,
+                                                      /*low_4gb=*/ false,
+                                                      app_jar_name,
+                                                      &error_msg));
+      ASSERT_TRUE(oat_file != nullptr) << error_msg;
+      ASSERT_TRUE(oat_file->IsExecutable());
+      ASSERT_EQ(1u, oat_file->GetOatDexFiles().size());
+      std::vector<std::unique_ptr<const DexFile>> dex_files;
+      std::unique_ptr<gc::space::ImageSpace> image_space;
+      if (with_app_image) {
+        image_space = gc::space::ImageSpace::CreateFromAppImage(
+            app_image_name.c_str(), oat_file.get(), &error_msg);
+        ASSERT_TRUE(image_space != nullptr) << error_msg;
+        bool dex_files_ok = image_space->OpenAndSetDexFiles(&dex_files, &error_msg);
+        ASSERT_TRUE(dex_files_ok) << error_msg;
+      } else {
+        dex_files.push_back(oat_file->GetOatDexFiles()[0]->OpenDexFile(&error_msg));
+        ASSERT_TRUE(dex_files.back() != nullptr);
+      }
+      ASSERT_EQ(1u, dex_files.size());
 
-    // Load the `InlinedString` class, find and call the `getUniqueStringFromStringLiterals()`
-    // method and convert the result to a weak global.
-    static const char kDescriptor[] = "LInlinedString;";
-    StackHandleScope<2u> hs(self);
-    Handle<mirror::ClassLoader> h_class_loader =
-        hs.NewHandle(soa.Decode<mirror::ClassLoader>(class_loader));
-    Handle<mirror::Class> klass =
-        hs.NewHandle(cl->FindClass(self, kDescriptor, strlen(kDescriptor), h_class_loader));
-    ASSERT_TRUE(klass != nullptr);
-    ASSERT_TRUE(
-        cl->EnsureInitialized(self, klass, /*can_init_fields=*/ true, /*can_init_parents=*/ true));
-    ArtMethod* method = klass->FindClassMethod("getUniqueStringFromStringLiterals",
-                                               "()Ljava/lang/String;",
-                                               kRuntimePointerSize);
-    ASSERT_TRUE(method != nullptr);
-    // The call puts the string to the `DexCache` and the .bss strings section.
-    ObjPtr<mirror::Object> str = method->InvokeStatic<'L'>(self);
-    ASSERT_TRUE(str != nullptr);
-    ASSERT_TRUE(str->IsString());
-    ASSERT_TRUE(soa.Vm() != nullptr);
-    weak_str = soa.Vm()->AddWeakGlobalRef(self, str);
-  }
-  // Collect garbage and check that the `weak_str` is cleared if the weak `const-string`
-  // interns feature is enabled.
-  runtime_->GetHeap()->CollectGarbage(/*clear_soft_references=*/ true);
-  {
-    ScopedObjectAccess soa(self);
-    bool is_cleared = soa.Decode<mirror::Object>(weak_str) == nullptr;
-    ASSERT_EQ(com::android::art::flags::weak_const_string(), is_cleared);
+      Thread* self = Thread::Current();
+      jweak weak_str;
+      {
+        // Create a class loader for the `InlinedString2` dex file.
+        ScopedObjectAccess soa(self);
+        ClassLinker* cl = Runtime::Current()->GetClassLinker();
+        jobject class_loader = cl->CreatePathClassLoader(self, {dex_files[0].get()});
+        ASSERT_TRUE(class_loader != nullptr);
+        StackHandleScope<2u> hs(self);
+        Handle<mirror::ClassLoader> h_class_loader =
+            hs.NewHandle(soa.Decode<mirror::ClassLoader>(class_loader));
+
+        gc::space::ImageSpace* unowned_image_space = image_space.get();
+        if (with_app_image) {
+          // Add the image space to the heap and class linker.
+          {
+            ScopedThreadSuspension sts(self, ThreadState::kSuspended);
+            gc::ScopedGCCriticalSection gcs(self,
+                                            gc::kGcCauseAddRemoveAppImageSpace,
+                                            gc::kCollectorTypeAddRemoveAppImageSpace);
+            ScopedSuspendAll ssa("Add image space");
+            runtime_->GetHeap()->AddSpace(image_space.release());
+          }
+          std::unique_ptr<ClassLoaderContext> context =
+              ClassLoaderContext::CreateContextForClassLoader(
+                  class_loader, /*dex_elements=*/ nullptr);
+          ASSERT_TRUE(context != nullptr);
+          bool added_image_space = runtime_->GetClassLinker()->AddImageSpace(
+              unowned_image_space, h_class_loader, context.get(), dex_files, &error_msg);
+          ASSERT_TRUE(added_image_space) << error_msg;
+        }
+
+        // Load the `InlinedString2` class, find and call the `getUniqueStringFromStringLiterals()`
+        // method and convert the result to a weak global.
+        static const char kDescriptor[] = "LInlinedString2;";
+        Handle<mirror::Class> klass =
+            hs.NewHandle(cl->FindClass(self, kDescriptor, strlen(kDescriptor), h_class_loader));
+        ASSERT_TRUE(klass != nullptr);
+        bool initialized = cl->EnsureInitialized(
+            self, klass, /*can_init_fields=*/ true, /*can_init_parents=*/ true);
+        ASSERT_TRUE(initialized);
+        ArtMethod* method = klass->FindClassMethod("getUniqueStringFromStringLiterals",
+                                                   "()Ljava/lang/String;",
+                                                   kRuntimePointerSize);
+        ASSERT_TRUE(method != nullptr);
+        // The call puts the string to the `DexCache` and the .bss strings section
+        // if it's not in the boot image extension or app image.
+        ObjPtr<mirror::Object> str = method->InvokeStatic<'L'>(self);
+        ASSERT_TRUE(str != nullptr);
+        ASSERT_TRUE(str->IsString());
+        ASSERT_TRUE(str->AsString()->Equals("Unique string for gtests from StringLiterals"));
+        ASSERT_TRUE(soa.Vm() != nullptr);
+        if (com::android::art::flags::weak_const_string()) {
+          ASSERT_EQ(with_extension, runtime_->GetHeap()->ObjectIsInBootImageSpace(str));
+          if (with_app_image && !with_extension) {
+            ASSERT_TRUE(unowned_image_space != nullptr);
+            ASSERT_TRUE(unowned_image_space->Contains(str.Ptr()));
+          }
+        }
+        weak_str = soa.Vm()->AddWeakGlobalRef(self, str);
+      }
+      // Collect garbage and check that the `weak_str` is cleared if the weak `const-string`
+      // interns feature is enabled.
+      runtime_->GetHeap()->CollectGarbage(/*clear_soft_references=*/ true);
+      {
+        ScopedObjectAccess soa(self);
+        bool is_cleared = soa.Decode<mirror::Object>(weak_str) == nullptr;
+        bool expect_cleared =
+            com::android::art::flags::weak_const_string() && !with_app_image && !with_extension;
+        ASSERT_EQ(expect_cleared, is_cleared)
+            << "with_app_image=" << with_app_image
+            << ", with_extension=" << with_extension;
+      }
+    }
   }
 }
 

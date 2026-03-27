@@ -49,7 +49,8 @@ public class Main {
   /// CHECK:                If [<<Tst>>]
   /// CHECK: end_block
   /// CHECK: begin_block
-  /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
+  // TODO: Clean this up as part of `com::android::art::flags::weak_const_string()` flag cleanup.
+  /// CHECK:                {{InvokeStaticOrDirect|StringBuilderAppend}}
   /// CHECK:                Throw
   /// CHECK: end_block
   //
@@ -60,7 +61,8 @@ public class Main {
   /// CHECK: end_block
   /// CHECK: begin_block
   /// CHECK:   <<Str:l\d+>> LoadString
-  /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
+  // TODO: Clean this up as part of `com::android::art::flags::weak_const_string()` flag cleanup.
+  /// CHECK:                {{InvokeStaticOrDirect|StringBuilderAppend}}
   /// CHECK:                Throw
   /// CHECK: end_block
   public void doit1(int[] a) {
@@ -111,7 +113,8 @@ public class Main {
   /// CHECK:                If [<<Tst>>]
   /// CHECK: end_block
   /// CHECK: begin_block
-  /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
+  // TODO: Clean this up as part of `com::android::art::flags::weak_const_string()` flag cleanup.
+  /// CHECK:                {{InvokeStaticOrDirect|StringBuilderAppend}}
   /// CHECK:                Throw
   /// CHECK: end_block
   //
@@ -122,7 +125,8 @@ public class Main {
   /// CHECK: end_block
   /// CHECK: begin_block
   /// CHECK:   <<Str:l\d+>> LoadString
-  /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
+  // TODO: Clean this up as part of `com::android::art::flags::weak_const_string()` flag cleanup.
+  /// CHECK:                {{InvokeStaticOrDirect|StringBuilderAppend}}
   /// CHECK:                Throw
   /// CHECK: end_block
   public void doit3(int[] a) {

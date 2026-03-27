@@ -494,7 +494,8 @@ void HSharpening::ProcessLoadString(
       if (string != nullptr && runtime->GetHeap()->ObjectIsInBootImageSpace(string)) {
         desired_load_kind = HLoadString::LoadKind::kBootImageRelRo;
       } else if (com::android::art::flags::load_string_img_rel_ro() &&
-                 (com::android::art::flags::weak_const_string() || string != nullptr)) {
+                 (com::android::art::flags::weak_const_string() ? compiler_options.IsAppImage()
+                                                                : string != nullptr)) {
         desired_load_kind = HLoadString::LoadKind::kAppImageRelRo;
       } else {
         desired_load_kind = HLoadString::LoadKind::kBssEntry;

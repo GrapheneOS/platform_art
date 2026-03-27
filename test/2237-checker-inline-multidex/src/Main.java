@@ -47,7 +47,7 @@ public class Main {
   /// CHECK-NOT:   InvokeStaticOrDirect method_name:Multi.$inline$NeedsBssEntryStringMultiDex
 
   /// CHECK-START: java.lang.String Main.$noinline$testNeedsBssEntryString() inliner (after)
-  /// CHECK:       LoadString load_kind:BssEntry
+  /// CHECK:       LoadString load_kind:{{BssEntry|AppImageRelRo}}
   private static String $noinline$testNeedsBssEntryString() {
     return Multi.$inline$NeedsBssEntryStringMultiDex();
   }

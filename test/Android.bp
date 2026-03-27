@@ -1492,6 +1492,7 @@ filegroup {
         ":art-gtest-jars-IMTA",
         ":art-gtest-jars-IMTB",
         ":art-gtest-jars-InlinedString",
+        ":art-gtest-jars-InlinedString2",
         ":art-gtest-jars-Instrumentation",
         ":art-gtest-jars-Interfaces",
         ":art-gtest-jars-Lookup",
@@ -1674,6 +1675,13 @@ java_library {
 java_library {
     name: "art-gtest-jars-InlinedString",
     srcs: ["InlinedString/**/*.java"],
+    libs: ["art-gtest-jars-StringLiterals"],
+    defaults: ["art-gtest-jars-defaults"],
+}
+
+java_library {
+    name: "art-gtest-jars-InlinedString2",
+    srcs: ["InlinedString2/**/*.java"],
     libs: ["art-gtest-jars-StringLiterals"],
     defaults: ["art-gtest-jars-defaults"],
 }
