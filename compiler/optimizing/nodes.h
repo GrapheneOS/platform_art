@@ -21,6 +21,7 @@
 #include <array>
 #include <type_traits>
 
+#include "art_field.h"
 #include "art_method.h"
 #include "base/arena_allocator.h"
 #include "base/arena_bit_vector.h"
@@ -39,7 +40,7 @@
 #include "class_root.h"
 #include "com_android_art_flags.h"
 #include "compilation_kind.h"
-#include "data_type.h"
+#include "data_type-inl.h"
 #include "deoptimization_kind.h"
 #include "dex/dex_file.h"
 #include "dex/dex_file_types.h"
@@ -946,6 +947,21 @@ class SideEffects final : public ValueObject {
 
   static SideEffects ArrayWriteOfType(DataType::Type type) {
     return SideEffects(TypeFlag(type, kArrayWriteOffset));
+  }
+
+  static SideEffects FieldRead(ArtField* field, DataType::Type type, bool is_volatile) {
+    // Once a monotonic field is initialized, a read will always return the same value. The only
+    // instruction which can affect monotonic field read is its initializer in constructor.
+    // Currently it is allowed for the record's constructor to read uninitialized fields, hence
+    // record field read instructions are considered effectful.
+    if (field != nullptr && field->IsMonotonic()) {
+      ScopedObjectAccess soa(Thread::Current());
+      if (field->GetDeclaringClass()->IsBootStrapClassLoaded() &&
+          !field->GetDeclaringClass()->IsRecordClass()) {
+        return SideEffects::None();
+      }
+    }
+    return FieldReadOfType(type, is_volatile);
   }
 
   static SideEffects FieldReadOfType(DataType::Type type, bool is_volatile) {
@@ -5416,7 +5432,7 @@ class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
                     const DexFile& dex_file,
                     uint32_t dex_pc)
       : HExpression(kInstanceFieldGet,
-                    SideEffects::FieldReadOfType(field_type, is_volatile),
+                    SideEffects::FieldRead(field, field_type, is_volatile),
                     field,
                     field_type,
                     field_offset,
