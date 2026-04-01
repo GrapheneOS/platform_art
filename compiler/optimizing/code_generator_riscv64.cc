@@ -697,7 +697,8 @@ class SharedInvokeInterfaceSlowPathRISCV64 : public SlowPathCodeRISCV64 {
  public:
   // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
   // the constructor.
-  SharedInvokeInterfaceSlowPathRISCV64(HInvokeInterface* invoke) : SlowPathCodeRISCV64(invoke) {}
+  explicit SharedInvokeInterfaceSlowPathRISCV64(HInvokeInterface* invoke)
+      : SlowPathCodeRISCV64(invoke) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorRISCV64* riscv64_codegen = down_cast<CodeGeneratorRISCV64*>(codegen);

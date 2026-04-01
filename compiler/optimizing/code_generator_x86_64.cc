@@ -126,7 +126,8 @@ class SharedInvokeInterfaceSlowPathX86_64 : public SlowPathCodeX86_64 {
  public:
   // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
   // the constructor.
-  SharedInvokeInterfaceSlowPathX86_64(HInvokeInterface* invoke) : SlowPathCodeX86_64(invoke) {}
+  explicit SharedInvokeInterfaceSlowPathX86_64(HInvokeInterface* invoke)
+      : SlowPathCodeX86_64(invoke) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorX86_64* x86_64_codegen = down_cast<CodeGeneratorX86_64*>(codegen);
