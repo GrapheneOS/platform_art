@@ -1159,7 +1159,7 @@ END_FUNCTION art_quick_lock_object_no_inline
      */
 DEFINE_FUNCTION art_quick_unlock_object
     testq %rdi, %rdi                      // Null check object.
-    jz   art_quick_lock_object_no_inline
+    jz   art_quick_unlock_object_no_inline
     UNLOCK_OBJECT_FAST_PATH rdi, ecx, /*saved_rax*/ none, art_quick_unlock_object_no_inline
 END_FUNCTION art_quick_unlock_object
 
