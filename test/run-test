@@ -802,6 +802,49 @@ if True:
         ]
         checker_args = f"{checker_args} --print-cfg"
 
+        # Find enabled aconfig flags based on TARGET_RELEASE
+        target_release = os.environ.get('TARGET_RELEASE')
+        if not target_release:
+            print("Warning: TARGET_RELEASE not set, not checking for aconfig flags.")
+            enabled_aconfig_flags = []
+        else:
+            print(f"Info: TARGET_RELEASE set to {target_release}, checking for aconfig flags.")
+            build_release_base = f"build/release/aconfig/{target_release}"
+            vendor_shared_base = f"vendor/google_shared/build/release/aconfig/{target_release}"
+            packages = {
+                "com.android.art.flags": [
+                    f"{ANDROID_BUILD_TOP}/{build_release_base}/com.android.art.flags",
+                    f"{ANDROID_BUILD_TOP}/{vendor_shared_base}/com.android.art.flags"
+                ],
+                "com.android.art.rw.flags": [
+                    f"{ANDROID_BUILD_TOP}/{build_release_base}/com.android.art.rw.flags",
+                    f"{ANDROID_BUILD_TOP}/{vendor_shared_base}/com.android.art.rw.flags"
+                ]
+            }
+            enabled_aconfig_flags = []
+            for pkg_name, dir_list in packages.items():
+                for flag_dir in dir_list:
+                    if os.path.isdir(flag_dir):
+                        print(f"Searching for flags in {flag_dir}")
+                        textproto_files = glob.glob(f"{flag_dir}/*_flag_values.textproto")
+                        for proto_file in textproto_files:
+                            try:
+                                with open(proto_file, 'r') as f:
+                                    content = f.read()
+                                if 'state: ENABLED' in content:
+                                    base_name = os.path.basename(proto_file).replace(
+                                      "_flag_values.textproto", "")
+                                    enabled_aconfig_flags.append(f"{pkg_name}.{base_name}")
+                            except Exception as e:
+                                print(f"Error reading or parsing {proto_file}: {e}")
+                    else:
+                        print(f"Directory not found: {flag_dir}")
+
+            print(f"Enabled aconfig flags found: {set(enabled_aconfig_flags)}")
+
+        for flag in set(enabled_aconfig_flags): # Use set to avoid duplicates
+            checker_args += f" --enable-flag={flag}"
+        print(f"Enabling aconfig flags for checker: {set(enabled_aconfig_flags)}", flush=True)
   run_args += [f'--testlib "{testlib}"']
 
   resource.setrlimit(resource.RLIMIT_FSIZE, (file_ulimit * 1024, resource.RLIM_INFINITY))

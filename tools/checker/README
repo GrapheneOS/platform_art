@@ -47,6 +47,10 @@ with '<<name:regex>>' and can be referenced with '<<name>>'. Variables are
 only valid within the scope of the defining group. Within a group they cannot
 be redefined or used undefined.
 
+Command-line options:
+  --enable-flag <FLAG_NAME>: Enables a feature flag for use with hasFlag()
+                             in CHECK-IF/EVAL. Can be used multiple times.
+
 Example:
   The following statements can be placed in a Java source file:
 
@@ -98,6 +102,10 @@ A possible use case of branching is to check whether the generated code exploits
 architecture features enabled at compile time. For that purpose, you can call the custom made
 function hasIsaFeature("feature_name").
 
+Another use case is to check for code generated differently based on a feature flag.
+Flags can be enabled on the command line using `--enable-flag <FLAG_NAME>`. Inside
+CHECK-IF and CHECK-EVAL, you can use `hasFlag('FLAG_NAME')` to check if a flag is enabled.
+
 Example:
   /// CHECK-START-ARM64: int other.TestByte.testDotProdComplex(byte[], byte[]) disassembly (after)
   /// CHECK:        VecDotProd
@@ -105,6 +113,12 @@ Example:
   ///               CHECK:        sdot
   /// CHECK-ELSE:
   ///               CHECK-NOT:    sdot
+  /// CHECK-FI:
+  ///
+  /// CHECK-IF:     hasFlag('my_feature')
+  ///               CHECK:        feature_specific_instruction
+  /// CHECK-ELSE:
+  ///               CHECK:        alternative_instruction
   /// CHECK-FI:
 
 Like CHECK-EVAL, CHECK-IF and CHECK-ELIF support only referencing of variables, defining new

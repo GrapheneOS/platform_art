@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-// TODO: Due to missing flagging support in checker, checker tests for
-// `com::android::art::rw::flags::packed_switch_simplification()` are disabled.
-// Enable them when we implement flagging support or during the flag cleanup.
 public class PackedSwitch {
     public static void main() {
         // Test creating constant tables of different types with the default case throwing `Error`.
@@ -73,12 +70,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableBoolean(int) control_flow_simplifier (after)
-    // CHECK: {{z\d+}}     LoadConstantTableEntry
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableBoolean(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{z\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableBoolean(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableBoolean(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableBoolean(int value) {
         final int result;
         switch (value) {
@@ -111,12 +112,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableByte(int) control_flow_simplifier (after)
-    // CHECK: {{b\d+}}     LoadConstantTableEntry
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableByte(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{b\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableByte(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableByte(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableByte(int value) {
         final int result;
         switch (value) {
@@ -149,12 +154,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableUint8(int) control_flow_simplifier (after)
-    // CHECK: {{a\d+}}     LoadConstantTableEntry
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableUint8(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{a\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableUint8(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableUint8(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableUint8(int value) {
         final int result;
         switch (value) {
@@ -187,12 +196,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableShort(int) control_flow_simplifier (after)
-    // CHECK: {{s\d+}}     LoadConstantTableEntry
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableShort(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{s\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableShort(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableShort(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableShort(int value) {
         final int result;
         switch (value) {
@@ -225,12 +238,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableChar(int) control_flow_simplifier (after)
-    // CHECK: {{c\d+}}     LoadConstantTableEntry
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableChar(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{c\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableChar(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableChar(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableChar(int value) {
         final int result;
         switch (value) {
@@ -263,12 +280,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableInt(int) control_flow_simplifier (after)
-    // CHECK: {{i\d+}}     LoadConstantTableEntry
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableInt(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{i\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableInt(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableInt(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableInt(int value) {
         final int result;
         switch (value) {
@@ -301,12 +322,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: long PackedSwitch.$noinline$switchToTableLong(int) control_flow_simplifier (after)
-    // CHECK: {{j\d+}}     LoadConstantTableEntry
+    /// CHECK-START: long PackedSwitch.$noinline$switchToTableLong(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{j\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: long PackedSwitch.$noinline$switchToTableLong(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: long PackedSwitch.$noinline$switchToTableLong(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static long $noinline$switchToTableLong(int value) {
         final long result;
         switch (value) {
@@ -340,12 +365,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: float PackedSwitch.$noinline$switchToTableFloat(int) control_flow_simplifier (after)
-    // CHECK: {{f\d+}}     LoadConstantTableEntry
+    /// CHECK-START: float PackedSwitch.$noinline$switchToTableFloat(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{f\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: float PackedSwitch.$noinline$switchToTableFloat(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: float PackedSwitch.$noinline$switchToTableFloat(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static float $noinline$switchToTableFloat(int value) {
         final float result;
         switch (value) {
@@ -380,12 +409,16 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: double PackedSwitch.$noinline$switchToTableDouble(int) control_flow_simplifier (after)
-    // CHECK: {{d\d+}}     LoadConstantTableEntry
+    /// CHECK-START: double PackedSwitch.$noinline$switchToTableDouble(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: {{d\d+}}     LoadConstantTableEntry
+    /// CHECK-FI:
 
-    // CHECK-START: double PackedSwitch.$noinline$switchToTableDouble(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: double PackedSwitch.$noinline$switchToTableDouble(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static double $noinline$switchToTableDouble(int value) {
         final double result;
         switch (value) {
@@ -752,13 +785,17 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault0(int) control_flow_simplifier (after)
-    // CHECK: <<Sel:i\d+>> Select
-    // CHECK: {{i\d+}}     LoadConstantTableEntry [<<Sel>>]
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault0(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: <<Sel:i\d+>> Select
+    /// CHECK: {{i\d+}}     LoadConstantTableEntry [<<Sel>>]
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault0(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault0(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableIntWithDefault0(int value) {
         final int result;
         switch (value) {
@@ -787,13 +824,17 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault1(int) control_flow_simplifier (after)
-    // CHECK: <<Sel:i\d+>> Select
-    // CHECK: {{i\d+}}     LoadConstantTableEntry [<<Sel>>]
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault1(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: <<Sel:i\d+>> Select
+    /// CHECK: {{i\d+}}     LoadConstantTableEntry [<<Sel>>]
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault1(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault1(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableIntWithDefault1(int value) {
         final int result;
         switch (value) {
@@ -822,13 +863,17 @@ public class PackedSwitch {
     /// CHECK:              PackedSwitch
     /// CHECK:              Phi
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault2(int) control_flow_simplifier (after)
-    // CHECK: <<Sel:i\d+>> Select
-    // CHECK: {{i\d+}}     LoadConstantTableEntry [<<Sel>>]
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault2(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK: <<Sel:i\d+>> Select
+    /// CHECK: {{i\d+}}     LoadConstantTableEntry [<<Sel>>]
+    /// CHECK-FI:
 
-    // CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault2(int) control_flow_simplifier (after)
-    // CHECK-NOT:          PackedSwitch
-    // CHECK-NOT:          Phi
+    /// CHECK-START: int PackedSwitch.$noinline$switchToTableIntWithDefault2(int) control_flow_simplifier (after)
+    /// CHECK-IF: hasFlag('com.android.art.rw.flags.packed_switch_simplification')
+    /// CHECK-NOT:          PackedSwitch
+    /// CHECK-NOT:          Phi
+    /// CHECK-FI:
     public static int $noinline$switchToTableIntWithDefault2(int value) {
         final int result;
         switch (value) {

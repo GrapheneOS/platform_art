@@ -323,7 +323,8 @@ def match_test_case(
     c1_pass,
     isa,
     instruction_set_features,
-    read_barrier_type):
+    read_barrier_type,
+    enabled_flags):
   """ Runs a test case against a C1visualizer graph dump.
 
   Raises MatchFailedException when a statement cannot be satisfied.
@@ -333,7 +334,8 @@ def match_test_case(
   initial_variables = {
       "ISA": isa,
       "ISA_FEATURES": instruction_set_features,
-      "READ_BARRIER_TYPE": read_barrier_type
+      "READ_BARRIER_TYPE": read_barrier_type,
+      "ENABLED_FLAGS": frozenset(enabled_flags)
   }
   state = ExecutionState(c1_pass, initial_variables)
   test_statements = test_case.statements + [None]
@@ -341,7 +343,7 @@ def match_test_case(
     state.handle(statement)
 
 
-def match_files(checker_file, c1_file, target_arch, debuggable_mode, print_cfg):
+def match_files(checker_file, c1_file, target_arch, debuggable_mode, print_cfg, enabled_flags):
   for test_case in checker_file.test_cases:
     if test_case.test_arch not in [None, target_arch]:
       continue
@@ -365,7 +367,8 @@ def match_files(checker_file, c1_file, target_arch, debuggable_mode, print_cfg):
           c1_pass,
           c1_file.isa,
           c1_file.instruction_set_features,
-          c1_file.read_barrier_type)
+          c1_file.read_barrier_type,
+          enabled_flags)
       Logger.test_passed()
     except MatchFailedException as e:
       line_no = c1_pass.start_line_no + e.line_no
