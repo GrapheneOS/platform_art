@@ -879,10 +879,8 @@ class RuntimeImageHelper {
 
     // Update the class pointer of individual fields.
     for (size_t i = 0; i != number_of_fields; ++i) {
-      if (cur_fields->At(i).IsValid()) {
-        dest_array->At(i).GetDeclaringClassAddressWithoutBarrier()->Assign(
-            reinterpret_cast<mirror::Class*>(class_image_address));
-      }
+      dest_array->At(i).GetDeclaringClassAddressWithoutBarrier()->Assign(
+          reinterpret_cast<mirror::Class*>(class_image_address));
     }
   }
 

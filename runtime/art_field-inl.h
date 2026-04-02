@@ -83,7 +83,7 @@ void ArtField::VisitArrayRoots(RootVisitorType& visitor,
     declaring_class += RoundUp(start_boundary - declaring_class, kFieldSize);
   }
   while (declaring_class < end_boundary) {
-    visitor.VisitRootIfNonNull(
+    visitor.VisitRoot(
         reinterpret_cast<mirror::CompressedReference<mirror::Object>*>(declaring_class));
     declaring_class += kFieldSize;
   }

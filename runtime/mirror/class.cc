@@ -1082,13 +1082,9 @@ static std::tuple<bool, ArtField*> FindFieldByNameAndType(const DexFile& dex_fil
   // `CompareModifiedUtf8ToModifiedUtf8AsUtf16CodePointValues()` ordering.
   auto get_field_id = [&](uint32_t mid) REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE
       -> const dex::FieldId& {
-    ArtField* field = &fields->At(mid);
-    uint32_t temp = mid;
-    while (!field->IsValid()) {
-      field = &fields->At(--temp);
-    }
-    DCHECK(field->GetDexFile() == &dex_file);
-    return dex_file.GetFieldId(field->GetDexFieldIndex());
+    ArtField& field = fields->At(mid);
+    DCHECK(field.GetDexFile() == &dex_file);
+    return dex_file.GetFieldId(field.GetDexFieldIndex());
   };
   auto name_cmp = [&](uint32_t mid) REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE {
     const dex::FieldId& field_id = get_field_id(mid);
@@ -1108,27 +1104,25 @@ static std::tuple<bool, ArtField*> FindFieldByNameAndType(const DexFile& dex_fil
   auto [success, mid] =
       ClassMemberBinarySearch(/*begin=*/ 0u, fields->size(), name_cmp, type_cmp, get_name_idx);
 
-  ArtField* ret = nullptr;
-  if (success) {
-    ret = &fields->At(mid);
-    while (!ret->IsValid()) {
-      ret = &fields->At(--mid);
-    }
-  }
   if (kIsDebugBuild) {
     ArtField* found = nullptr;
     for (ArtField& field : MakeIterationRangeFromLengthPrefixedArray(fields)) {
-      if (field.IsValid() && name == field.GetName() && type == field.GetTypeDescriptor()) {
+      if (name == field.GetName() && type == field.GetTypeDescriptor()) {
         found = &field;
         break;
       }
     }
 
+    ArtField* ret = success ? &fields->At(mid) : nullptr;
     CHECK_EQ(found, ret)
         << "Found " << ArtField::PrettyField(found) << " vs " << ArtField::PrettyField(ret);
   }
 
-  return {success, ret};
+  if (success) {
+    return {true, &fields->At(mid)};
+  }
+
+  return {false, nullptr};
 }
 
 ArtField* Class::FindDeclaredField(std::string_view name, std::string_view type) {
@@ -1228,7 +1222,7 @@ ObjPtr<mirror::ObjectArray<mirror::Field>> Class::GetDeclaredFields(
   static constexpr size_t kMaxStackEntries = 8u;
   InlinedVector<ArtField*, kMaxStackEntries> fields;
   for (ArtField& field : GetFields()) {
-    if (field.IsValid() && IsDiscoverable(public_only, hiddenapi_context, &field)) {
+    if (IsDiscoverable(public_only, hiddenapi_context, &field)) {
       fields.push_back(&field);
     }
   }
@@ -1382,12 +1376,10 @@ ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
       // Matching dex_cache. We cannot compare the `field_idx` anymore because
       // the type index differs, so compare the name index and type index.
       for (ArtField& field : k->GetFields()) {
-        if (field.IsValid()) {
-          const dex::FieldId& other_field_id = dex_file.GetFieldId(field.GetDexFieldIndex());
-          if (other_field_id.name_idx_ == field_id.name_idx_ &&
-              other_field_id.type_idx_ == field_id.type_idx_) {
-            return &field;
-          }
+        const dex::FieldId& other_field_id = dex_file.GetFieldId(field.GetDexFieldIndex());
+        if (other_field_id.name_idx_ == field_id.name_idx_ &&
+            other_field_id.type_idx_ == field_id.type_idx_) {
+          return &field;
         }
       }
     } else {

@@ -720,11 +720,9 @@ void ImageSpace::Relocator::RelocateImage(ArrayRef<const std::unique_ptr<ImageSp
       TimingLogger::ScopedTiming timing("Fixup fields", &logger);
       image_header.VisitPackedArtFields(
           [&](ArtField& field) REQUIRES_SHARED(Locks::mutator_lock_) {
-            if (field.IsValid()) {
-              // Fields always reference class in the current image.
-              patch_current_image_visitor.template PatchGcRoot</*kMayBeNull=*/ false>(
-                  &field.DeclaringClassRoot());
-            }
+            // Fields always reference class in the current image.
+            patch_current_image_visitor.template PatchGcRoot</*kMayBeNull=*/ false>(
+                &field.DeclaringClassRoot());
           },
           space->Begin());
     }

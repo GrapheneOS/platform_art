@@ -353,9 +353,6 @@ class FieldVisitor {
     // Now visit fields for the current klass.
 
     for (auto& field : klass->GetFields()) {
-      if (!field.IsValid()) {
-        continue;
-      }
       if (field.IsStatic()) {
         if (field.IsPrimitiveType()) {
           if (static_prim_visitor(obj,

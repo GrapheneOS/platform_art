@@ -679,7 +679,8 @@ static uint64_t NterpGetLocalStaticFieldInternal(mirror::Class* cls, const uint1
           < ClassStatus::kInitialized) {
     return 0u;
   }
-  ArtField* resolved_field = cls->FindDeclaredField(Instruction::At(dex_pc_ptr)->VRegB_21c());
+  ArtField* resolved_field = cls->FindDeclaredField</*kOnlyLookAtIndex=*/true>(
+      Instruction::At(dex_pc_ptr)->VRegB_21c());
   if (resolved_field != nullptr && resolved_field->IsStatic() && !resolved_field->IsVolatile()) {
     // Note we don't store in the thread interpreter cache to leave the cache
     // for instructions which do not have a fast path like this one.
@@ -718,7 +719,7 @@ static size_t NterpGetLocalInstanceFieldInternal(mirror::Class* cls, const uint1
   ScopedAssertNoThreadSuspension sants("In nterp");
   const Instruction* inst = Instruction::At(dex_pc_ptr);
   uint16_t field_index = inst->VRegC_22c();
-  ArtField* resolved_field = cls->FindDeclaredField(field_index);
+  ArtField* resolved_field = cls->FindDeclaredField</*kOnlyLookAtIndex=*/true>(field_index);
   if (resolved_field != nullptr && !resolved_field->IsStatic() && !resolved_field->IsVolatile()) {
     // Note we don't store in the thread interpreter cache to leave the cache
     // for instructions which do not have a fast path like this one.

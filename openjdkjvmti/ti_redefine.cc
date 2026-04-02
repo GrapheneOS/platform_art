@@ -2586,9 +2586,6 @@ void Redefiner::ClassRedefinition::UpdateMethods(art::ObjPtr<art::mirror::Class>
 
 void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> mclass) {
   for (art::ArtField& field : mclass->GetFields()) {
-    if (!field.IsValid()) {
-      continue;
-    }
     const art::dex::TypeId* new_declaring_id =
         dex_file_->FindTypeId(field.GetDeclaringClassDescriptorView());
     const art::dex::StringId* new_name_id = dex_file_->FindStringId(field.GetName());
@@ -2610,11 +2607,9 @@ void Redefiner::ClassRedefinition::CollectNewFieldAndMethodMappings(
   for (auto [new_cls, old_cls] :
        art::ZipLeft(data.GetNewClasses()->Iterate(), data.GetOldClasses()->Iterate())) {
     for (art::ArtField& f : old_cls->GetFields()) {
-      if (f.IsValid()) {
-        (*field_map)[&f] = f.IsStatic()
-            ? new_cls->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
-            : new_cls->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor());
-      }
+      (*field_map)[&f] = f.IsStatic()
+          ? new_cls->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
+          : new_cls->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor());
     }
     auto new_methods = new_cls->GetMethods(art::kRuntimePointerSize);
     for (art::ArtMethod& m : old_cls->GetMethods(art::kRuntimePointerSize)) {

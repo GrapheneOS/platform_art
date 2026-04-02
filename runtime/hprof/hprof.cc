@@ -1418,7 +1418,7 @@ void Hprof::DumpHeapClass(mirror::Class* klass) {
   }
   for (uint32_t i = 0; i < klass->NumFields(); ++i) {
     ArtField* f = klass->GetField(i);
-    if (!f->IsValid() || f->IsStatic()) {
+    if (f->IsStatic()) {
       continue;
     }
     __ AddStringId(LookupStringId(f->GetName()));
@@ -1508,7 +1508,7 @@ void Hprof::DumpHeapInstanceObject(mirror::Object* obj,
   do {
     for (size_t i = 0; i < klass->NumFields(); ++i) {
       ArtField* f = klass->GetField(i);
-      if (!f->IsValid() || f->IsStatic()) {
+      if (f->IsStatic()) {
         continue;
       }
       size_t size;
