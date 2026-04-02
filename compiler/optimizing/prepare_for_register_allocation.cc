@@ -16,8 +16,6 @@
 
 #include "prepare_for_register_allocation.h"
 
-#include "base/scoped_arena_allocator.h"
-#include "base/scoped_arena_containers.h"
 #include "dex/dex_file_types.h"
 #include "driver/compiler_options.h"
 #include "jni/jni_internal.h"
@@ -35,12 +33,7 @@ class PrepareForRegisterAllocationVisitor final
                                       OptimizingCompilerStats* stats)
       : CRTPGraphVisitor(graph),
         compiler_options_(compiler_options),
-        stats_(stats),
-        allocator_(graph->GetArenaStack()),
-        invoke_interface_counts_(std::less<std::pair<MethodLoadKind, MethodReference>>(),
-                                 allocator_.Adapter(kArenaAllocMisc)) {}
-
-  void Finalize();
+        stats_(stats) {}
 
  private:
   void VisitCheckCast(HCheckCast* check_cast);
@@ -58,7 +51,6 @@ class PrepareForRegisterAllocationVisitor final
   void VisitDeoptimize(HDeoptimize* deoptimize);
   void VisitTypeConversion(HTypeConversion* instruction);
   void VisitMonitorOperation(HMonitorOperation* instruction);
-  void VisitInvokeInterface(HInvokeInterface* invoke);
 
   bool CanMoveClinitCheck(HInstruction* input, HInstruction* user) const;
   bool CanEmitConditionAt(HCondition* condition, HInstruction* user) const;
@@ -67,40 +59,13 @@ class PrepareForRegisterAllocationVisitor final
   const CompilerOptions& compiler_options_;
   OptimizingCompilerStats* const stats_;
 
-  ScopedArenaAllocator allocator_;
-  ScopedArenaSafeMap<std::pair<MethodLoadKind, MethodReference>,
-                     ScopedArenaVector<HInvokeInterface*>>
-      invoke_interface_counts_;
-
   template <typename T> friend class CRTPGraphVisitor;
 };
 
 bool PrepareForRegisterAllocation::Run() {
   PrepareForRegisterAllocationVisitor visitor(graph_, compiler_options_, stats_);
   visitor.VisitReversePostOrder();  // Order does not matter.
-  visitor.Finalize();
   return true;
-}
-
-void PrepareForRegisterAllocationVisitor::Finalize() {
-  constexpr size_t kSharedInvokeInterfaceThreshold = 2;
-  for (const auto& entry : invoke_interface_counts_) {
-    if (entry.second.size() >= kSharedInvokeInterfaceThreshold) {
-      for (HInvokeInterface* invoke : entry.second) {
-        invoke->SetNeedsSharedSlowPath(true);
-      }
-    }
-  }
-}
-
-void PrepareForRegisterAllocationVisitor::VisitInvokeInterface(HInvokeInterface* invoke) {
-  MethodLoadKind load_kind = invoke->GetHiddenArgumentLoadKind();
-  MethodReference method_ref = invoke->GetMethodReference();
-  auto key = std::make_pair(load_kind, method_ref);
-  auto& vec = invoke_interface_counts_.GetOrCreate(key, [&]() {
-    return ScopedArenaVector<HInvokeInterface*>(allocator_.Adapter(kArenaAllocMisc));
-  });
-  vec.push_back(invoke);
 }
 
 void PrepareForRegisterAllocationVisitor::VisitCheckCast(HCheckCast* check_cast) {

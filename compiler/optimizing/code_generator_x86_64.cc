@@ -122,51 +122,6 @@ class DivZeroCheckSlowPathX86_64 : public SlowPathCodeX86_64 {
   DISALLOW_COPY_AND_ASSIGN(DivZeroCheckSlowPathX86_64);
 };
 
-class SharedInvokeInterfaceSlowPathX86_64 : public SlowPathCodeX86_64 {
- public:
-  // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
-  // the constructor.
-  SharedInvokeInterfaceSlowPathX86_64(HInvokeInterface* invoke) : SlowPathCodeX86_64(invoke) {}
-
-  void EmitNativeCode(CodeGenerator* codegen) override {
-    CodeGeneratorX86_64* x86_64_codegen = down_cast<CodeGeneratorX86_64*>(codegen);
-    __ Bind(GetEntryLabel());
-    // Adjust CFA for this code to account for the pushed return address.
-    __ cfi().AdjustCFAOffset(kX86_64WordSize);
-    x86_64_codegen->GenerateInvokeInterfaceCall(instruction_->AsInvokeInterface(),
-                                                /*branch_with_call=*/ false);
-    __ cfi().AdjustCFAOffset(-static_cast<int>(kX86_64WordSize));
-  }
-
-  void CheckTempConstraints() {
-    if (!kIsDebugBuild) {
-      return;
-    }
-
-    // The first temp is the method register.
-    CpuRegister temp = instruction_->GetLocations()->GetTemp(0).AsCoreRegister<CpuRegister>();
-    DCHECK(Location::CoreRegister(temp.AsRegister())
-               .Equals(InvokeDexCallingConventionVisitorX86_64().GetMethodLocation()))
-        << Location::CoreRegister(temp.AsRegister()) << " vs "
-        << InvokeDexCallingConventionVisitorX86_64().GetMethodLocation();
-
-    bool rax_as_hidden_arg = instruction_->AsInvokeInterface()->GetHiddenArgumentLoadKind() !=
-                             MethodLoadKind::kRecursive;
-    if (rax_as_hidden_arg) {
-      CpuRegister hidden_reg =
-          instruction_->GetLocations()->GetTemp(1).AsCoreRegister<CpuRegister>();
-      DCHECK(Location::CoreRegister(hidden_reg.AsRegister()).Equals(Location::CoreRegister(RAX)))
-          << Location::CoreRegister(hidden_reg.AsRegister()) << " vs "
-          << Location::CoreRegister(RAX);
-    }
-  }
-
-  const char* GetDescription() const override { return "SharedInvokeInterfaceSlowPathX86_64"; }
-
- private:
-  DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathX86_64);
-};
-
 class DivRemMinusOneSlowPathX86_64 : public SlowPathCodeX86_64 {
  public:
   DivRemMinusOneSlowPathX86_64(HInstruction* at, Register reg, DataType::Type type, bool is_div)
@@ -3349,43 +3304,6 @@ void CodeGeneratorX86_64::MaybeGenerateInlineCacheCheck(HInstruction* instructio
   }
 }
 
-void CodeGeneratorX86_64::GenerateInvokeInterfaceCall(HInvokeInterface* invoke,
-                                                      bool branch_with_call) {
-  const MethodLoadKind kind = invoke->GetHiddenArgumentLoadKind();
-  const bool is_runtime_call = kind == MethodLoadKind::kRuntimeCall;
-  LocationSummary* locations = invoke->GetLocations();
-
-  CpuRegister method_reg = locations->GetTemp(0).AsCoreRegister<CpuRegister>();
-  if (kind != MethodLoadKind::kRecursive && !is_runtime_call) {
-    Location hidden_reg = locations->GetTemp(1);
-    // Set the hidden argument. This is safe to do this here, as RAX
-    // won't be modified thereafter, before the `call` or `jmp` instruction.
-    // We also do it after MaybeGenerateInlineCache that may use RAX.
-    DCHECK_EQ(RAX, hidden_reg.AsCoreRegister<Register>());
-    LoadMethod(kind, hidden_reg, invoke);
-  }
-
-  // Load IMT base
-  __ movq(method_reg,
-          Address(method_reg, mirror::Class::ImtPtrOffset(kX86_64PointerSize).Uint32Value()));
-  // Load ArtMethod* from IMT
-  uint32_t method_offset =
-      static_cast<uint32_t>(ImTable::OffsetOfElement(invoke->GetImtIndex(), kX86_64PointerSize));
-  __ movq(method_reg, Address(method_reg, method_offset));
-
-  if (is_runtime_call) {
-    CpuRegister hidden_reg = locations->GetTemp(1).AsCoreRegister<CpuRegister>();
-    __ movq(hidden_reg, method_reg);
-  }
-
-  size_t offset = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kX86_64PointerSize).SizeValue();
-  if (branch_with_call) {
-    __ call(Address(method_reg, offset));
-  } else {
-    __ jmp(Address(method_reg, offset));
-  }
-}
-
 void InstructionCodeGeneratorX86_64::VisitInvokeInterface(HInvokeInterface* invoke) {
   // TODO: b/18116999, our IMTs can miss an IncompatibleClassChangeError.
   LocationSummary* locations = invoke->GetLocations();
@@ -3413,14 +3331,34 @@ void InstructionCodeGeneratorX86_64::VisitInvokeInterface(HInvokeInterface* invo
 
   codegen_->MaybeGenerateInlineCacheCheck(invoke, temp);
 
-  if (invoke->NeedsSharedSlowPath()) {
-    SharedInvokeInterfaceSlowPathX86_64* slow_path =
-        codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathX86_64>(invoke);
-    slow_path->CheckTempConstraints();
-    __ call(slow_path->GetEntryLabel());
-  } else {
-    codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_call=*/ true);
+  if (invoke->GetHiddenArgumentLoadKind() != MethodLoadKind::kRecursive &&
+      invoke->GetHiddenArgumentLoadKind() != MethodLoadKind::kRuntimeCall) {
+    Location hidden_reg = locations->GetTemp(1);
+    // Set the hidden argument. This is safe to do this here, as RAX
+    // won't be modified thereafter, before the `call` instruction.
+    // We also do it after MaybeGenerateInlineCache that may use RAX.
+    DCHECK_EQ(RAX, hidden_reg.AsCoreRegister<Register>());
+    codegen_->LoadMethod(invoke->GetHiddenArgumentLoadKind(), hidden_reg, invoke);
   }
+
+  // temp = temp->GetAddressOfIMT()
+  __ movq(temp,
+      Address(temp, mirror::Class::ImtPtrOffset(kX86_64PointerSize).Uint32Value()));
+  // temp = temp->GetImtEntryAt(method_offset);
+  uint32_t method_offset = static_cast<uint32_t>(ImTable::OffsetOfElement(
+      invoke->GetImtIndex(), kX86_64PointerSize));
+  // temp = temp->GetImtEntryAt(method_offset);
+  __ movq(temp, Address(temp, method_offset));
+  if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    Location hidden_reg = locations->GetTemp(1);
+    __ movq(hidden_reg.AsCoreRegister<CpuRegister>(), temp);
+  }
+  // call temp->GetEntryPoint();
+  __ call(Address(
+      temp, ArtMethod::EntryPointFromQuickCompiledCodeOffset(kX86_64PointerSize).SizeValue()));
+
   DCHECK(!codegen_->IsLeafMethod());
   codegen_->RecordPcInfo(invoke);
 }

@@ -29,7 +29,6 @@
 #include "base/memory_region.h"
 #include "base/pointer_size.h"
 #include "class_root.h"
-#include "dex/method_reference.h"
 #include "dex/proto_reference.h"
 #include "dex/string_reference.h"
 #include "dex/type_reference.h"
@@ -813,17 +812,7 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   // creating locations as side effects!
   virtual bool IsIntrinsicCallFree(HInvoke* invoke) const = 0;
 
-  template <typename SlowPathType>
-  SlowPathType* GetInvokeInterfaceSlowPath(HInvokeInterface* invoke) {
-    MethodLoadKind load_kind = invoke->GetHiddenArgumentLoadKind();
-    MethodReference method_ref = invoke->GetMethodReference();
-    auto key = std::make_pair(load_kind, method_ref);
-    return static_cast<SlowPathType*>(invoke_interface_slow_paths_.GetOrCreate(key, [&] {
-      SlowPathType* slow_path = new (GetScopedAllocator()) SlowPathType(invoke);
-      AddSlowPath(slow_path);
-      return static_cast<SlowPathCode*>(slow_path);
-    }));
-  }
+ protected:
   // Patch info used for recording locations of required linker patches and their targets,
   // i.e. target method, string, type or code identified by their dex file and index,
   // or boot image .data.img.rel.ro entries identified by the boot image offset.
@@ -954,11 +943,8 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
 
   // The order to use for code generation.
   const ArenaVector<HBasicBlock*>* block_order_;
-  DisassemblyInformation* disasm_info_;
 
-  // Shared slow paths for interface invokes.
-  ArenaSafeMap<std::pair<MethodLoadKind, MethodReference>, SlowPathCode*>
-      invoke_interface_slow_paths_;
+  DisassemblyInformation* disasm_info_;
 
  private:
   void InitializeCodeGenerationData();

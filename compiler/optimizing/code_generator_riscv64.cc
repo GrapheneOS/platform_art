@@ -693,38 +693,6 @@ class DivZeroCheckSlowPathRISCV64 : public SlowPathCodeRISCV64 {
   DISALLOW_COPY_AND_ASSIGN(DivZeroCheckSlowPathRISCV64);
 };
 
-class SharedInvokeInterfaceSlowPathRISCV64 : public SlowPathCodeRISCV64 {
- public:
-  // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
-  // the constructor.
-  SharedInvokeInterfaceSlowPathRISCV64(HInvokeInterface* invoke) : SlowPathCodeRISCV64(invoke) {}
-
-  void EmitNativeCode(CodeGenerator* codegen) override {
-    CodeGeneratorRISCV64* riscv64_codegen = down_cast<CodeGeneratorRISCV64*>(codegen);
-    __ Bind(GetEntryLabel());
-    HInvokeInterface* invoke = instruction_->AsInvokeInterface();
-    riscv64_codegen->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/ false);
-  }
-
-  void CheckTempConstraints() {
-    if (!kIsDebugBuild) {
-      return;
-    }
-
-    // The first temp is the method register.
-    XRegister method_reg = instruction_->GetLocations()->GetTemp(0).AsCoreRegister<XRegister>();
-    DCHECK(Location::CoreRegister(method_reg)
-               .Equals(InvokeDexCallingConventionVisitorRISCV64().GetMethodLocation()))
-        << Location::CoreRegister(method_reg) << " vs "
-        << InvokeDexCallingConventionVisitorRISCV64().GetMethodLocation();
-  }
-
-  const char* GetDescription() const override { return "SharedInvokeInterfaceSlowPathRISCV64"; }
-
- private:
-  DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathRISCV64);
-};
-
 class ReadBarrierMarkSlowPathRISCV64 : public SlowPathCodeRISCV64 {
  public:
   ReadBarrierMarkSlowPathRISCV64(HInstruction* instruction, Location ref, Location entrypoint)
@@ -4249,52 +4217,12 @@ void LocationsBuilderRISCV64::VisitInvokeInterface(HInvokeInterface* instruction
   }
 }
 
-void CodeGeneratorRISCV64::GenerateInvokeInterfaceCall(HInvokeInterface* invoke,
-                                                       bool branch_with_link) {
-  const MethodLoadKind kind = invoke->GetHiddenArgumentLoadKind();
-  const bool is_runtime_call = kind == MethodLoadKind::kRuntimeCall;
-  LocationSummary* locations = invoke->GetLocations();
-  XRegister method_reg = locations->GetTemp(0).AsCoreRegister<XRegister>();
-  // The register T0 is required to be used for the hidden argument in
-  // `art_quick_imt_conflict_trampoline`.
-  if (kind != MethodLoadKind::kRecursive && !is_runtime_call) {
-    Location hidden_reg = locations->GetTemp(1);
-    // Load the resolved interface method in the hidden argument register T0.
-    DCHECK_EQ(T0, hidden_reg.AsCoreRegister<XRegister>());
-    LoadMethod(kind, hidden_reg, invoke);
-  }
-
-  // Load IMT base
-  __ Loadd(method_reg, method_reg, mirror::Class::ImtPtrOffset(kRiscv64PointerSize).Uint32Value());
-  // Load ArtMethod* from IMT
-  uint32_t method_offset =
-      static_cast<uint32_t>(ImTable::OffsetOfElement(invoke->GetImtIndex(), kRiscv64PointerSize));
-  __ Loadd(method_reg, method_reg, method_offset);
-
-  if (is_runtime_call) {
-    XRegister hidden_reg = locations->GetTemp(1).AsCoreRegister<XRegister>();
-    DCHECK_EQ(hidden_reg, T1);
-    __ Mv(hidden_reg, method_reg);
-  }
-
-  XRegister jump_reg = branch_with_link ? RA : T6;
-  riscv64::ScratchRegisterScope srs(GetAssembler());
-  srs.ExcludeXRegister(jump_reg);
-  __ Loadd(jump_reg,
-           method_reg,
-           ArtMethod::EntryPointFromQuickCompiledCodeOffset(kRiscv64PointerSize).Int32Value());
-  if (branch_with_link) {
-    __ Jalr(jump_reg);
-  } else {
-    __ Jr(jump_reg);
-  }
-}
-
 void InstructionCodeGeneratorRISCV64::VisitInvokeInterface(HInvokeInterface* instruction) {
   LocationSummary* locations = instruction->GetLocations();
   XRegister temp = locations->GetTemp(0).AsCoreRegister<XRegister>();
   XRegister receiver = locations->InAt(0).AsCoreRegister<XRegister>();
   int32_t class_offset = mirror::Object::ClassOffset().Int32Value();
+  Offset entry_point = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kRiscv64PointerSize);
 
   // /* HeapReference<Class> */ temp = receiver->klass_
   __ Loadwu(temp, receiver, class_offset);
@@ -4311,14 +4239,33 @@ void InstructionCodeGeneratorRISCV64::VisitInvokeInterface(HInvokeInterface* ins
   // If we're compiling baseline, update the inline cache.
   codegen_->MaybeGenerateInlineCacheCheck(instruction, temp);
 
-  if (instruction->NeedsSharedSlowPath()) {
-    SharedInvokeInterfaceSlowPathRISCV64* slow_path =
-        codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathRISCV64>(instruction);
-    slow_path->CheckTempConstraints();
-    __ Jal(slow_path->GetEntryLabel());
-  } else {
-    codegen_->GenerateInvokeInterfaceCall(instruction, /*branch_with_link=*/ true);
+  // The register T0 is required to be used for the hidden argument in
+  // `art_quick_imt_conflict_trampoline`.
+  if (instruction->GetHiddenArgumentLoadKind() != MethodLoadKind::kRecursive &&
+      instruction->GetHiddenArgumentLoadKind() != MethodLoadKind::kRuntimeCall) {
+    Location hidden_reg = instruction->GetLocations()->GetTemp(1);
+    // Load the resolved interface method in the hidden argument register T0.
+    DCHECK_EQ(T0, hidden_reg.AsCoreRegister<XRegister>());
+    codegen_->LoadMethod(instruction->GetHiddenArgumentLoadKind(), hidden_reg, instruction);
   }
+
+  __ Loadd(temp, temp, mirror::Class::ImtPtrOffset(kRiscv64PointerSize).Uint32Value());
+  uint32_t method_offset = static_cast<uint32_t>(ImTable::OffsetOfElement(
+      instruction->GetImtIndex(), kRiscv64PointerSize));
+  // temp = temp->GetImtEntryAt(method_offset);
+  __ Loadd(temp, temp, method_offset);
+  if (instruction->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    Location hidden_reg = instruction->GetLocations()->GetTemp(1);
+    DCHECK_EQ(T0, hidden_reg.AsCoreRegister<XRegister>());
+    __ Mv(hidden_reg.AsCoreRegister<XRegister>(), temp);
+  }
+  // RA = temp->GetEntryPoint();
+  __ Loadd(RA, temp, entry_point.Int32Value());
+
+  // RA();
+  __ Jalr(RA);
   DCHECK(!codegen_->IsLeafMethod());
   codegen_->RecordPcInfo(instruction);
 }
