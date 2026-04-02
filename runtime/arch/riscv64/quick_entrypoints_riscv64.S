@@ -2001,25 +2001,20 @@ GENERATE_FIELD_ENTRYPOINTS
 //    a1:   char to match (known <= 0xFFFF)
 //    a2:   Starting offset in string data
 ENTRY art_quick_indexof
-#if (STRING_COMPRESSION_FEATURE)
     lwu   a4, MIRROR_STRING_COUNT_OFFSET(a0)
-#else
-    lwu   a3, MIRROR_STRING_COUNT_OFFSET(a0)
-#endif
     addi  a0, a0, MIRROR_STRING_VALUE_OFFSET
-#if (STRING_COMPRESSION_FEATURE)
     /* Split the count into length (a3) and compression flag (a4) */
     srliw a3, a4, 1
     andi  a4, a4, 1
-#endif
+
     /* Clamp start to [0..count) */
     sraiw a5, a2, 31
     andn  a2, a2, a5
     bge   a2, a3, .Lstring_indexof_nomatch
 
-#if (STRING_COMPRESSION_FEATURE)
+    /* Check for compressed string */
     beqz  a4, .Lstring_indexof_compressed
-#endif
+
     /* Build pointers to start and end of the data to compare */
     sh1add a2, a2, a0
     sh1add a3, a3, a0
@@ -2045,7 +2040,6 @@ ENTRY art_quick_indexof
     srli  a0, a0, 1
     ret
 
-#if (STRING_COMPRESSION_FEATURE)
    // Comparing compressed string one character at a time with the input character.
 .Lstring_indexof_compressed:
     add   a2, a2, a0
@@ -2060,5 +2054,4 @@ ENTRY art_quick_indexof
 .Lstring_indexof_compressed_match:
     sub   a0, a2, a0
     ret
-#endif
 END art_quick_indexof

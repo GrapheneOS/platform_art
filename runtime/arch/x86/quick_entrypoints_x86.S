@@ -1817,8 +1817,7 @@ DEFINE_FUNCTION art_quick_string_compareto
     mov MIRROR_STRING_COUNT_OFFSET(%ecx), %ebx
     lea MIRROR_STRING_VALUE_OFFSET(%eax), %esi
     lea MIRROR_STRING_VALUE_OFFSET(%ecx), %edi
-#if (STRING_COMPRESSION_FEATURE)
-    /* Differ cases */
+    /* Check for compressed strings */
     shrl    LITERAL(1), %edx
     jnc     .Lstring_compareto_this_is_compressed
     shrl    LITERAL(1), %ebx
@@ -1871,7 +1870,6 @@ DEFINE_FUNCTION art_quick_string_compareto
     movzbl  -1(%esi), %eax        // get last compared char from this string (8-bit)
     movzbl  -1(%edi), %ecx        // get last compared char from comp string (8-bit)
     jmp     .Lstring_compareto_count_difference
-#endif // STRING_COMPRESSION_FEATURE
 .Lstring_compareto_both_not_compressed:
     /* Calculate min length and count diff */
     mov     %edx, %ecx

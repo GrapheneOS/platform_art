@@ -1683,16 +1683,10 @@ ENTRY art_quick_indexof
     .cfi_rel_offset r10, 4
     .cfi_rel_offset r11, 8
     .cfi_rel_offset lr, 12
-#if (STRING_COMPRESSION_FEATURE)
     ldr   r4, [r0, #MIRROR_STRING_COUNT_OFFSET]
-#else
-    ldr   r3, [r0, #MIRROR_STRING_COUNT_OFFSET]
-#endif
     add   r0, #MIRROR_STRING_VALUE_OFFSET
-#if (STRING_COMPRESSION_FEATURE)
-    /* r4 count (with flag) and r3 holds actual length */
+    /* r4 holds `count` with the compression flag, extract the actual length to r3 */
     lsr   r3, r4, #1
-#endif
     /* Clamp start to [0..count] */
     cmp   r2, #0
     it    lt
@@ -1704,11 +1698,11 @@ ENTRY art_quick_indexof
     /* Save a copy in r12 to later compute result */
     mov   r12, r0
 
-    /* Build pointer to start of data to compare and pre-bias */
-#if (STRING_COMPRESSION_FEATURE)
+    /* Check for compressed string */
     lsrs  r4, r4, #1
     bcc   .Lstring_indexof_compressed
-#endif
+
+    /* Build pointer to start of data to compare and pre-bias */
     add   r0, r0, r2, lsl #1
     sub   r0, #2
 
@@ -1778,7 +1772,7 @@ ENTRY art_quick_indexof
     sub   r0, r12
     asr   r0, r0, #1
     pop {r4, r10-r11, pc}
-#if (STRING_COMPRESSION_FEATURE)
+
 .Lstring_indexof_compressed:
     add   r0, r0, r2
     sub   r0, #1
@@ -1793,7 +1787,6 @@ ENTRY art_quick_indexof
 .Lstring_indexof_compressed_matched:
     sub   r0, r12
     pop {r4, r10-r11, pc}
-#endif
 END art_quick_indexof
 
     /* Assembly routines used to handle ABI differences. */

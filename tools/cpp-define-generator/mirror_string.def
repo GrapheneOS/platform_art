@@ -22,5 +22,3 @@ ASM_DEFINE(MIRROR_STRING_COUNT_OFFSET,
            art::mirror::String::CountOffset().Int32Value())
 ASM_DEFINE(MIRROR_STRING_VALUE_OFFSET,
            art::mirror::String::ValueOffset().Int32Value())
-ASM_DEFINE(STRING_COMPRESSION_FEATURE,
-           art::mirror::kUseStringCompression)

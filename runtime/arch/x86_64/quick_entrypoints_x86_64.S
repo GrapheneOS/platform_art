@@ -1652,8 +1652,7 @@ DEFINE_FUNCTION art_quick_string_compareto
     /* Build pointers to the start of string data */
     leal MIRROR_STRING_VALUE_OFFSET(%edi), %edi
     leal MIRROR_STRING_VALUE_OFFSET(%esi), %esi
-#if (STRING_COMPRESSION_FEATURE)
-    /* Differ cases */
+    /* Check for compressed strings */
     shrl    LITERAL(1), %r8d
     jnc     .Lstring_compareto_this_is_compressed
     shrl    LITERAL(1), %r9d
@@ -1708,7 +1707,6 @@ DEFINE_FUNCTION art_quick_string_compareto
     movzbl  -1(%edi), %eax        // get last compared char from this string (8-bit)
     movzbl  -1(%esi), %ecx        // get last compared char from comp string (8-bit)
     jmp     .Lstring_compareto_count_difference
-#endif // STRING_COMPRESSION_FEATURE
 .Lstring_compareto_both_not_compressed:
     /* Calculate min length and count diff */
     movl    %r8d, %ecx
