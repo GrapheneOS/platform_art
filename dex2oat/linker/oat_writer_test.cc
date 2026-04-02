@@ -115,7 +115,7 @@ class OatTest : public CommonCompilerDriverTest {
     ClearBootImageOption();
     OatWriter oat_writer(*compiler_options_, &timings, /*profile_compilation_info*/nullptr);
     for (const DexFile* dex_file : dex_files) {
-      if (!oat_writer.AddRawDexFileSource(dex_file->GetStorage(),
+      if (!oat_writer.AddRawDexFileSource(dex_file->GetContainer(),
                                           dex_file->Begin(),
                                           dex_file->GetLocation().c_str(),
                                           dex_file->GetLocationChecksum())) {

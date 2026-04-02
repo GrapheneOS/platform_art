@@ -28,7 +28,7 @@
 namespace art {
 
 class DexFile;
-class DexStorage;
+class DexFileContainer;
 class MemMap;
 class OatDexFile;
 class ZipArchive;
@@ -48,7 +48,7 @@ class ArtDexFileLoader : public DexFileLoader {
                                       bool verify,
                                       bool verify_checksum,
                                       std::string* error_msg,
-                                      std::unique_ptr<DexStorage> container) const;
+                                      std::unique_ptr<DexFileContainer> container) const;
 
   // Old signature preserved for app-compat.
   std::unique_ptr<const DexFile> Open(const std::string& location,

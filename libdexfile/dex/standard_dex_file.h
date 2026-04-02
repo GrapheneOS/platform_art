@@ -141,9 +141,13 @@ class StandardDexFile : public DexFile {
                   const std::string& location,
                   uint32_t location_checksum,
                   const OatDexFile* oat_dex_file,
-                  // Shared since several dex files may be stored in the same logical storage.
-                  std::shared_ptr<DexStorage> storage)
-      : DexFile(base, location, location_checksum, oat_dex_file, std::move(storage)) {}
+                  // Shared since several dex files may be stored in the same logical container.
+                  std::shared_ptr<DexFileContainer> container)
+      : DexFile(base,
+                location,
+                location_checksum,
+                oat_dex_file,
+                std::move(container)) {}
 
   friend class DexFileLoader;
   friend class DexFileVerifierTest;
