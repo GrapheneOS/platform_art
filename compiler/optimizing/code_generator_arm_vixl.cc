@@ -411,8 +411,7 @@ class SharedInvokeInterfaceSlowPathARMVIXL : public SlowPathCodeARMVIXL {
  public:
   // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
   // the constructor.
-  explicit SharedInvokeInterfaceSlowPathARMVIXL(HInvokeInterface* invoke)
-      : SlowPathCodeARMVIXL(invoke) {}
+  SharedInvokeInterfaceSlowPathARMVIXL(HInvokeInterface* invoke) : SlowPathCodeARMVIXL(invoke) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     __ Bind(GetEntryLabel());

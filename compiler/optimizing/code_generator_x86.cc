@@ -147,7 +147,7 @@ class SharedInvokeInterfaceSlowPathX86 : public SlowPathCode {
  public:
   // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
   // the constructor.
-  explicit SharedInvokeInterfaceSlowPathX86(HInvokeInterface* invoke) : SlowPathCode(invoke) {}
+  SharedInvokeInterfaceSlowPathX86(HInvokeInterface* invoke) : SlowPathCode(invoke) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     __ Bind(GetEntryLabel());
