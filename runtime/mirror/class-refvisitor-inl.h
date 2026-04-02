@@ -47,12 +47,10 @@ inline void Class::VisitStaticFieldsReferences(const Visitor& visitor) NO_THREAD
 
 template <bool kVisitNativeRoots,
           bool kVisitInstanceFieldsRefs,
-          bool kVisitDeclaringClass,
           VerifyObjectFlags kVerifyFlags,
           ReadBarrierOption kReadBarrierOption,
           typename Visitor>
 inline void Class::VisitReferences(ObjPtr<Class> klass, const Visitor& visitor) {
-  DCHECK_IMPLIES(kVisitDeclaringClass, kVisitNativeRoots);
   if (kVisitInstanceFieldsRefs) {
     VisitInstanceFieldsReferences<kVerifyFlags>(klass.Ptr(), visitor);
   }
@@ -71,43 +69,25 @@ inline void Class::VisitReferences(ObjPtr<Class> klass, const Visitor& visitor) 
   }
   if (kVisitNativeRoots) {
     // Since this class is reachable, we must also visit the associated roots when we scan it.
-    VisitNativeRoots<kVisitDeclaringClass, kReadBarrierOption>(
+    VisitNativeRoots<kReadBarrierOption>(
         visitor, Runtime::Current()->GetClassLinker()->GetImagePointerSize());
   }
 }
 
-template <bool kVisitDeclaringClass,
-          ReadBarrierOption kReadBarrierOption,
-          bool kVisitProxyMethod,
-          class Visitor>
+template<ReadBarrierOption kReadBarrierOption, bool kVisitProxyMethod, class Visitor>
 void Class::VisitNativeRoots(Visitor& visitor, PointerSize pointer_size) {
-  if (kVisitDeclaringClass) {
-    auto field_visitor = [&](ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
-      field->VisitRoots(visitor);
-      if (kIsDebugBuild && !gUseUserfaultfd && IsResolved()) {
-        CHECK_EQ(field->GetDeclaringClass<kReadBarrierOption>(), this)
-            << GetStatus() << field->GetDeclaringClass()->PrettyClass() << " != " << PrettyClass();
-      }
-    };
-    VisitFields<kReadBarrierOption>(field_visitor);
-    // The method array may be null when the class isn't resolved yet.
-    if (GetMethodsPtr() != nullptr) {
-      // Don't use VisitMethods because we don't want to hit the class-ext methods twice.
-      for (ArtMethod& method : GetMethods(pointer_size)) {
-        method.VisitRoots<kReadBarrierOption, kVisitProxyMethod>(visitor, pointer_size);
-      }
+  VisitFields<kReadBarrierOption>([&](ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
+    field->VisitRoots(visitor);
+    if (kIsDebugBuild && !gUseUserfaultfd && IsResolved()) {
+      CHECK_EQ(field->GetDeclaringClass<kReadBarrierOption>(), this)
+          << GetStatus() << field->GetDeclaringClass()->PrettyClass() << " != " << PrettyClass();
     }
-  } else if (GetMethodsPtr() != nullptr) {
-    Runtime* runtime = Runtime::Current();
-    if (runtime->GetJit() != nullptr) {
-      // TODO: On user devices we will almost always have jit-code-cache but is
-      // expected to be very small. The current code would still have to access
-      // the art-method array's size, possibly causing zram-fault. Can we find a
-      // way to completely eliminate access to the array?
-      jit::JitCodeCache* cache = runtime->GetJit()->GetCodeCache();
-      for (ArtMethod& method : GetMethods(pointer_size)) {
-        cache->VisitRootTables(&method, visitor);
-      }
+  });
+  // The method array may be null when the class isn't resolved yet.
+  if (GetMethodsPtr() != nullptr) {
+    // Don't use VisitMethods because we don't want to hit the class-ext methods twice.
+    for (ArtMethod& method : GetMethods(pointer_size)) {
+      method.VisitRoots<kReadBarrierOption, kVisitProxyMethod>(visitor, pointer_size);
     }
   }
   ObjPtr<ClassExt> ext(GetExtData<kDefaultVerifyFlags, kReadBarrierOption>());
