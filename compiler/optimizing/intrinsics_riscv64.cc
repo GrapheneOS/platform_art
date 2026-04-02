@@ -3412,6 +3412,13 @@ class VarHandleSlowPathRISCV64 : public IntrinsicSlowPathRISCV64 {
     get_and_update_op_ = get_and_update_op;
   }
 
+  bool IsPlainAccess() {
+    mirror::VarHandle::AccessMode access_mode =
+        mirror::VarHandle::GetAccessModeByIntrinsic(GetInvoke()->GetIntrinsic());
+    return access_mode == mirror::VarHandle::AccessMode::kGet ||
+           access_mode == mirror::VarHandle::AccessMode::kSet;
+  }
+
   void EmitNativeCode(CodeGenerator* codegen_in) override {
     if (GetByteArrayViewCheckLabel()->IsLinked()) {
       EmitByteArrayViewCode(codegen_in);
@@ -5048,10 +5055,13 @@ void VarHandleSlowPathRISCV64::EmitByteArrayViewCode(CodeGenerator* codegen_in) 
     // Construct the target.
     __ Addi(target.offset, index, data_offset.Int32Value());
 
-    // Alignment check. For unaligned access, go to the runtime.
-    DCHECK(IsPowerOfTwo(size));
-    __ Andi(temp, target.offset, size - 1u);
-    __ Bnez(temp, GetEntryLabel());
+    // RISC-V64 allows non-atomic unaligned access.
+    if (!IsPlainAccess()) {
+      // Alignment check. For unaligned access, go to the runtime.
+      DCHECK(IsPowerOfTwo(size));
+      __ Andi(temp, target.offset, size - 1u);
+      __ Bnez(temp, GetEntryLabel());
+    }
 
     // Byte order check. For native byte order return to the main path.
     if (access_mode_template == mirror::VarHandle::AccessModeTemplate::kSet &&

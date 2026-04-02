@@ -16,6 +16,7 @@
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -26,6 +27,20 @@ public class VarHandleArrayTests {
         private static final Integer ZERO = Integer.valueOf(0);
         private static final Integer ONE = Integer.valueOf(1);
         private static final Integer TWO = Integer.valueOf(2);
+
+        private static final int BYTE_ARRAY_BASE_OFFSET;
+
+        static {
+            try {
+                Class unsafeClazz = Class.forName("sun.misc.Unsafe");
+                Field unsafeField = unsafeClazz.getDeclaredField("theUnsafe");
+                unsafeField.setAccessible(true);
+                sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+                BYTE_ARRAY_BASE_OFFSET = unsafe.arrayBaseOffset(byte[].class);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
 
         private final Integer[] values = new Integer[10];
 
@@ -142,6 +157,38 @@ public class VarHandleArrayTests {
             }
         }
 
+        private long toHost(ByteOrder order, byte b0, byte b1, byte b2, byte b3, byte b4, byte b5,
+                byte b6, byte b7) {
+            final long u0 = Byte.toUnsignedLong(b0);
+            final long u1 = Byte.toUnsignedLong(b1);
+            final long u2 = Byte.toUnsignedLong(b2);
+            final long u3 = Byte.toUnsignedLong(b3);
+            final long u4 = Byte.toUnsignedLong(b4);
+            final long u5 = Byte.toUnsignedLong(b5);
+            final long u6 = Byte.toUnsignedLong(b6);
+            final long u7 = Byte.toUnsignedLong(b7);
+
+            if (order == ByteOrder.LITTLE_ENDIAN) {
+                return u0 +
+                       (u1 << 8) +
+                       (u2 << 16) +
+                       (u3 << 24) +
+                       (u4 << 32) +
+                       (u5 << 40) +
+                       (u6 << 48) +
+                       (u7 << 56);
+            } else {
+                return u7 +
+                       (u6 << 8) +
+                       (u5 << 16) +
+                       (u4 << 24) +
+                       (u3 << 32) +
+                       (u2 << 40) +
+                       (u1 << 48) +
+                       (u0 << 56);
+            }
+        }
+
         private void testByteArrayViewVarHandle() {
             final int BITS_PER_BYTE = 8;
             byte[] array = new byte[32];
@@ -213,6 +260,46 @@ public class VarHandleArrayTests {
                             assertThrowsISE(() -> vhInt.setRelease(array, fi, (int) 0));
                         }
                         vhInt.set(array, i, 0);
+                    }
+                }
+                {
+                    final VarHandle vhLong =
+                            MethodHandles.byteArrayViewVarHandle(long[].class, order);
+                    assertThrowsIOOBE(() -> vhLong.get(array, -1));
+                    assertThrowsIOOBE(() -> vhLong.get(array, Integer.MIN_VALUE));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 1));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 2));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 3));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 4));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 5));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 6));
+                    assertThrowsIOOBE(() -> vhLong.get(array, array.length - 7));
+                    assertThrowsIOOBE(() -> vhLong.get(array, Integer.MAX_VALUE));
+
+                    for (int i = 0; i < array.length - 7; ++i) {
+                        final boolean isAligned = ((BYTE_ARRAY_BASE_OFFSET + i) % 8) == 0;
+                        final long value = (i + 1) * 0x1122334455667788L;
+                        vhLong.set(array, i, value);
+                        assertEquals(value, vhLong.get(array, i));
+                        assertEquals(
+                                value,
+                                toHost(order, array[i], array[i + 1], array[i + 2], array[i + 3],
+                                        array[i + 4], array[i + 5], array[i + 6], array[i + 7]));
+                        for (int j = 0; j < array.length; ++j) {
+                            if (j < i || j > i + 7) {
+                                assertEquals((byte) 0, array[j]);
+                            }
+                        }
+                        if (isAligned) {
+                            vhLong.getAcquire(array, i);
+                            vhLong.setRelease(array, i, (int) 0);
+                        } else {
+                            final int fi = i;
+                            assertThrowsISE(() -> vhLong.getAcquire(array, fi));
+                            assertThrowsISE(() -> vhLong.setRelease(array, fi, (int) 0));
+                        }
+                        vhLong.set(array, i, 0);
                     }
                 }
             }

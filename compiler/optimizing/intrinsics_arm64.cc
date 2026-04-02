@@ -4839,6 +4839,13 @@ class VarHandleSlowPathARM64 : public IntrinsicSlowPathARM64 {
     return mirror::VarHandle::GetAccessModeTemplateByIntrinsic(GetInvoke()->GetIntrinsic());
   }
 
+  bool IsPlainAccess() const {
+    mirror::VarHandle::AccessMode access_mode =
+        mirror::VarHandle::GetAccessModeByIntrinsic(GetInvoke()->GetIntrinsic());
+    return access_mode == mirror::VarHandle::AccessMode::kGet ||
+           access_mode == mirror::VarHandle::AccessMode::kSet;
+  }
+
   void EmitByteArrayViewCode(CodeGenerator* codegen_in);
 
   vixl::aarch64::Label byte_array_view_check_label_;
@@ -6227,13 +6234,16 @@ void VarHandleSlowPathARM64::EmitByteArrayViewCode(CodeGenerator* codegen_in) {
     // Construct the target.
     __ Add(target.offset, index, data_offset.Int32Value());
 
-    // Alignment check. For unaligned access, go to the runtime.
-    DCHECK(IsPowerOfTwo(size));
-    if (size == 2u) {
-      __ Tbnz(target.offset, 0, GetEntryLabel());
-    } else {
-      __ Tst(target.offset, size - 1u);
-      __ B(GetEntryLabel(), ne);
+    // 64 bit ARM allows unaligned non-atomic accesses.
+    if (!IsPlainAccess()) {
+      // Alignment check. For unaligned access, go to the runtime.
+      DCHECK(IsPowerOfTwo(size));
+      if (size == 2u) {
+        __ Tbnz(target.offset, 0, GetEntryLabel());
+      } else {
+        __ Tst(target.offset, size - 1u);
+        __ B(GetEntryLabel(), ne);
+      }
     }
 
     // Byte order check. For native byte order return to the main path.

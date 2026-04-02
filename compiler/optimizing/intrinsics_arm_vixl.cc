@@ -2794,7 +2794,8 @@ static void GenerateIntrinsicGet(HInvoke* invoke,
     CHECK(!atomic);
     CHECK(order == std::memory_order_relaxed);
     CHECK_EQ(type, DataType::Type::kInt64);
-    CHECK_EQ(invoke->GetIntrinsic(), Intrinsics::kJdkUnsafeGetLongUnaligned);
+    CHECK(invoke->GetIntrinsic() == Intrinsics::kJdkUnsafeGetLongUnaligned ||
+          invoke->GetIntrinsic() == Intrinsics::kVarHandleGet);
   }
 
   ArmVIXLAssembler* assembler = codegen->GetAssembler();
@@ -4506,6 +4507,13 @@ class VarHandleSlowPathARMVIXL : public IntrinsicSlowPathARMVIXL {
     get_and_update_op_ = get_and_update_op;
   }
 
+  bool IsPlainAccess() {
+    mirror::VarHandle::AccessMode access_mode =
+        mirror::VarHandle::GetAccessModeByIntrinsic(GetInvoke()->GetIntrinsic());
+    return access_mode == mirror::VarHandle::AccessMode::kGet ||
+           access_mode == mirror::VarHandle::AccessMode::kSet;
+  }
+
   void EmitNativeCode(CodeGenerator* codegen_in) override {
     if (GetByteArrayViewCheckLabel()->IsReferenced()) {
       EmitByteArrayViewCode(codegen_in);
@@ -4980,6 +4988,14 @@ static void GenerateVarHandleGet(HInvoke* invoke,
                                  bool byte_swap = false) {
   DataType::Type type = invoke->GetType();
   DCHECK_NE(type, DataType::Type::kVoid);
+  size_t coordinates_count = GetExpectedVarHandleCoordinatesCount(invoke);
+  // Unaligned access is needed for ByteArrayViewVarHandle only, but the latter uses the main path
+  // in the little-endian case. Hence treating them both as unaligned.
+  bool unaligned = invoke->GetType() == DataType::Type::kInt64 &&
+                   invoke->GetIntrinsic() == Intrinsics::kVarHandleGet &&
+                   coordinates_count == 2;
+  DCHECK_IMPLIES(unaligned, !atomic);
+  DCHECK_IMPLIES(unaligned, order == std::memory_order_relaxed);
 
   LocationSummary* locations = invoke->GetLocations();
   ArmVIXLAssembler* assembler = codegen->GetAssembler();
@@ -5043,7 +5059,7 @@ static void GenerateVarHandleGet(HInvoke* invoke,
                        load_type,
                        order,
                        atomic,
-                       /*unaligned=*/ false,
+                       unaligned,
                        target.object,
                        target.offset,
                        loaded_value,
@@ -5140,6 +5156,15 @@ static void GenerateVarHandleSet(HInvoke* invoke,
                                  bool byte_swap = false) {
   uint32_t value_index = invoke->GetNumberOfArguments() - 1;
   DataType::Type value_type = GetDataTypeFromShorty(invoke, value_index);
+  size_t coordinates_count = GetExpectedVarHandleCoordinatesCount(invoke);
+  // Unaligned access is needed for ByteArrayViewVarHandle only, but the latter uses the main path
+  // in the little-endian and zero-bit pattern big-endian cases. Hence treating them both as
+  // unaligned.
+  bool unaligned = value_type == DataType::Type::kInt64 &&
+                   invoke->GetIntrinsic() == Intrinsics::kVarHandleSet &&
+                   coordinates_count == 2;
+  DCHECK_IMPLIES(unaligned, !atomic);
+  DCHECK_IMPLIES(unaligned, order == std::memory_order_relaxed);
 
   ArmVIXLAssembler* assembler = codegen->GetAssembler();
   LocationSummary* locations = invoke->GetLocations();
@@ -5212,7 +5237,7 @@ static void GenerateVarHandleSet(HInvoke* invoke,
                        value_type,
                        order,
                        atomic,
-                       /*unaligned=*/ false,
+                       unaligned,
                        target.object,
                        target.offset,
                        value,
@@ -6086,10 +6111,13 @@ void VarHandleSlowPathARMVIXL::EmitByteArrayViewCode(CodeGenerator* codegen_in) 
     // Construct the target.
     __ Add(target.offset, index, data_offset.Int32Value());  // Note: `temp` cannot be used below.
 
-    // Alignment check. For unaligned access, go to the runtime.
-    DCHECK(IsPowerOfTwo(size));
-    __ Tst(target.offset, dchecked_integral_cast<int32_t>(size - 1u));
-    __ B(ne, GetEntryLabel());
+    // Fast path handles unaligned plain accesses.
+    if (!IsPlainAccess()) {
+      // Alignment check. For unaligned access, go to the runtime.
+      DCHECK(IsPowerOfTwo(size));
+      __ Tst(target.offset, dchecked_integral_cast<int32_t>(size - 1u));
+      __ B(ne, GetEntryLabel());
+    }
 
     // Byte order check. For native byte order return to the main path.
     if (access_mode_template == mirror::VarHandle::AccessModeTemplate::kSet) {

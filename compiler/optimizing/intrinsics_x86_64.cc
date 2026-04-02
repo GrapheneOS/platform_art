@@ -3638,6 +3638,13 @@ class VarHandleSlowPathX86_64 : public IntrinsicSlowPathX86_64 {
     return mirror::VarHandle::GetAccessModeTemplateByIntrinsic(GetInvoke()->GetIntrinsic());
   }
 
+  bool IsPlainAccess() const {
+    mirror::VarHandle::AccessMode access_mode =
+        mirror::VarHandle::GetAccessModeByIntrinsic(GetInvoke()->GetIntrinsic());
+    return access_mode == mirror::VarHandle::AccessMode::kGet ||
+           access_mode == mirror::VarHandle::AccessMode::kSet;
+  }
+
   void EmitByteArrayViewCode(CodeGeneratorX86_64* codegen);
 
   Label byte_array_view_check_label_;
@@ -5460,10 +5467,13 @@ void VarHandleSlowPathX86_64::EmitByteArrayViewCode(CodeGeneratorX86_64* codegen
   // Construct the target.
   __ leal(CpuRegister(target.offset), Address(index, TIMES_1, data_offset.Int32Value()));
 
-  // Alignment check. For unaligned access, go to the runtime.
-  DCHECK(IsPowerOfTwo(size));
-  __ testl(CpuRegister(target.offset), Immediate(size - 1u));
-  __ j(kNotZero, GetEntryLabel());
+  // x86-64 allows non-atomic unaligned access.
+  if (!IsPlainAccess()) {
+    // Alignment check. For unaligned access, go to the runtime.
+    DCHECK(IsPowerOfTwo(size));
+    __ testl(CpuRegister(target.offset), Immediate(size - 1u));
+    __ j(kNotZero, GetEntryLabel());
+  }
 
   // Byte order check. For native byte order return to the main path.
   if (access_mode_template == mirror::VarHandle::AccessModeTemplate::kSet &&
