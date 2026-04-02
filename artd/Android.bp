@@ -87,6 +87,7 @@ art_cc_defaults {
         "artd_test.cc",
         "file_utils_test.cc",
         "path_utils_test.cc",
+        "secure_compilation_test.cc",
     ],
     device_common_data: [
         ":art-gtest-jars-Main",

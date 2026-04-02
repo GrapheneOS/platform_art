@@ -35,6 +35,13 @@
 namespace art {
 namespace artd {
 
+// Constants for special FD values used during verification.
+// -1 indicates a placeholder that an input file should be loaded from the path rather than an FD.
+constexpr int kUseFilePathInsteadOfFd = -1;
+// -2 indicates a missing output file (which can be ignored if all outputs for the flag are
+// missing).
+constexpr int kMissingOutputFd = -2;
+
 class ArtdInjector;
 // A class that creates a new file that will eventually be committed to the given path. The new file
 // is created at a temporary location. It will not overwrite the file at the given path until
@@ -225,6 +232,25 @@ class FileHolderForCompilation : public FileHolderInterface {
 
   size_t size_before_bytes_{0};
   size_t size_after_bytes_{0};
+};
+
+class FileHolderForVerification : public FileHolderInterface {
+ public:
+  FileHolderForVerification() = default;
+  android::base::Result<FileInfo> OpenTemporaryOutputFile(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission) override;
+  android::base::Result<FileInfo> OpenOutputFileForCommit(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission,
+      bool maybe_enable_verity = false) override;
+  android::base::Result<FileInfo> OpenInputFile(const std::string& path) override;
+  void AddInputFiles(std::vector<std::unique_ptr<File>>&& files) override;
+  void MarkFileForDeletion(const std::string& /*path*/) override {}
+  FdLogger* GetFdLogger() override { return nullptr; }
+
+ private:
+  std::vector<std::unique_ptr<File>> files_;
 };
 
 // Opens a file for reading.

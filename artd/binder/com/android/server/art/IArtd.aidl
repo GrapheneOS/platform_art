@@ -56,6 +56,19 @@ interface IArtd {
             @nullable @utf8InCpp String classLoaderContext);
 
     /**
+     * Verifies the signatures of the dexopt artifacts to ensure they haven't been tampered with.
+     *
+     * Not supported in Pre-reboot Dexopt mode.
+     *
+     * Throws fatal and non-fatal errors.
+     */
+    boolean verifyDexoptArtifacts(
+            in com.android.server.art.ArtifactsPath artifactsPath,
+            @utf8InCpp String dexFile, @utf8InCpp String instructionSet,
+            @nullable @utf8InCpp String classLoaderContext,
+            in com.android.server.art.VerificationOptions verificationOptions);
+
+    /**
      * Returns true if the profile exists and contains entries for the given dex file.
      *
      * Throws fatal and non-fatal errors.
