@@ -423,27 +423,10 @@ jmethodID JniIdManager::EncodeMethodId(ReflectiveHandle<ArtMethod> method) {
   return res;
 }
 
-void JniIdManager::VisitRoots(RootVisitor *visitor) {
-  pointer_marker_.VisitRootIfNonNull(visitor, RootInfo(kRootVMInternal));
+void JniIdManager::VisitRoots([[maybe_unused]] RootVisitor *visitor) {
 }
 
-void JniIdManager::Init(Thread* self) {
-  // When compiling we don't want to have anything to do with any of this, which is fine since JNI
-  // ids won't be created during AOT compilation. This also means we don't need to do any
-  // complicated stuff with the image-writer.
-  if (!Runtime::Current()->IsAotCompiler()) {
-    // Allocate the marker
-    StackHandleScope<3> hs(self);
-    Handle<mirror::Object> marker_obj(
-        hs.NewHandle(GetClassRoot<mirror::Object>()->AllocObject(self)));
-    CHECK(!marker_obj.IsNull());
-    pointer_marker_ = GcRoot<mirror::Object>(marker_obj.Get());
-    // Manually mark class-ext as having all pointer-ids to avoid any annoying loops.
-    Handle<mirror::Class> class_ext_class(hs.NewHandle(GetClassRoot<mirror::ClassExt>()));
-    mirror::Class::EnsureExtDataPresent(class_ext_class, self);
-    Handle<mirror::ClassExt> class_ext_ext(hs.NewHandle(class_ext_class->GetExtData()));
-    class_ext_ext->SetIdsArraysForClassExtExtData(marker_obj.Get());
-  }
+void JniIdManager::Init([[maybe_unused]] Thread* self) {
 }
 
 void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
@@ -460,9 +443,6 @@ void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
       ObjPtr<mirror::ClassExt> old_ext_data(old_class->GetExtData());
       ObjPtr<mirror::ClassExt> new_ext_data(new_class->GetExtData());
       if (!old_ext_data.IsNull()) {
-        CHECK(!old_ext_data->HasInstanceFieldPointerIdMarker() &&
-              !old_ext_data->HasStaticFieldPointerIdMarker())
-            << old_class->PrettyClass();
         // Clear the old field mapping.
         size_t old_off = ArraySlice<ArtField>(old_class->GetFieldsPtr()).OffsetOf(old_field);
         ObjPtr<mirror::PointerArray> array(old_field->IsStatic()
@@ -473,9 +453,6 @@ void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
         }
       }
       if (!new_ext_data.IsNull()) {
-        CHECK(!new_ext_data->HasInstanceFieldPointerIdMarker() &&
-              !new_ext_data->HasStaticFieldPointerIdMarker())
-            << new_class->PrettyClass();
         // Set the new field mapping.
         size_t new_off = ArraySlice<ArtField>(new_class->GetFieldsPtr()).OffsetOf(new_field);
         ObjPtr<mirror::PointerArray> array(new_field->IsStatic()
@@ -499,7 +476,6 @@ void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
       ObjPtr<mirror::ClassExt> old_ext_data(old_class->GetExtData());
       ObjPtr<mirror::ClassExt> new_ext_data(new_class->GetExtData());
       if (!old_ext_data.IsNull()) {
-        CHECK(!old_ext_data->HasMethodPointerIdMarker()) << old_class->PrettyClass();
         // Clear the old method mapping.
         size_t old_off = ArraySlice<ArtMethod>(old_class->GetMethodsPtr()).OffsetOf(old_method);
         ObjPtr<mirror::PointerArray> old_methods(old_ext_data->GetJMethodIDsPointerArray());
@@ -508,7 +484,6 @@ void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
         }
       }
       if (!new_ext_data.IsNull()) {
-        CHECK(!new_ext_data->HasMethodPointerIdMarker()) << new_class->PrettyClass();
         // Set the new method mapping.
         size_t new_off = ArraySlice<ArtMethod>(new_class->GetMethodsPtr()).OffsetOf(new_method);
         ObjPtr<mirror::PointerArray> new_methods(new_ext_data->GetJMethodIDsPointerArray());
@@ -538,10 +513,6 @@ ArtMethod* JniIdManager::DecodeMethodId(jmethodID method) {
 
 ArtField* JniIdManager::DecodeFieldId(jfieldID field) {
   return DecodeGenericId<ArtField>(reinterpret_cast<uintptr_t>(field));
-}
-
-ObjPtr<mirror::Object> JniIdManager::GetPointerMarker() {
-  return pointer_marker_.Read();
 }
 
 // This whole defer system is an annoying requirement to allow us to generate IDs during heap-walks

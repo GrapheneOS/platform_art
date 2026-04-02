@@ -304,6 +304,9 @@ class EXPORT MANAGED Class final : public Object {
   ALWAYS_INLINE void SetHasDuplicateMethods() REQUIRES_SHARED(Locks::mutator_lock_);
   ALWAYS_INLINE bool HasDuplicateMethods() REQUIRES_SHARED(Locks::mutator_lock_);
 
+  ALWAYS_INLINE void SetHasFieldIdOrMethodId() REQUIRES_SHARED(Locks::mutator_lock_);
+  ALWAYS_INLINE bool HasFieldIdOrMethodId() REQUIRES_SHARED(Locks::mutator_lock_);
+
   ALWAYS_INLINE void SetFinalizable() REQUIRES_SHARED(Locks::mutator_lock_) {
     uint32_t flags = GetField32(OFFSET_OF_OBJECT_MEMBER(Class, access_flags_));
     SetAccessFlagsDuringLinking(flags | kAccClassIsFinalizable);

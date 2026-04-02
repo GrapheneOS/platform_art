@@ -75,7 +75,7 @@ extern "C" JNICALL jobject JNIEXPORT Java_Main_NativeFieldScopeCheck(JNIEnv* env
   // TODO Modify this to work for when run doesn't cause a change.
   CHECK_NE(pre_ptr, rf.Get()) << "pre_ptr: " << pre_ptr->PrettyField()
                               << " rf: " << rf->PrettyField();
-  CHECK_EQ(fid, jni::EncodeArtField(rf));
+  CHECK_EQ(fid, jni::EncodeArtField(rf.Get()));
   return soa.AddLocalReference<jobject>(mhi.Get());
 }
 

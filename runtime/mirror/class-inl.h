@@ -1356,6 +1356,16 @@ inline bool Class::HasDuplicateMethods() {
   return (flags & kAccHasDuplicateMethods) != 0u;
 }
 
+inline void Class::SetHasFieldIdOrMethodId() {
+  uint32_t flags = GetField32(OFFSET_OF_OBJECT_MEMBER(Class, access_flags_));
+  SetAccessFlags(flags | kAccHasFieldIdOrMethodId);
+}
+
+inline bool Class::HasFieldIdOrMethodId() {
+  uint32_t flags = GetField32(OFFSET_OF_OBJECT_MEMBER(Class, access_flags_));
+  return (flags & kAccHasFieldIdOrMethodId) != 0u;
+}
+
 inline void Class::ClearFinalizable() {
   // We're clearing the finalizable flag only for `Object` and `Enum`
   // during early setup without the boot image.

@@ -65,6 +65,10 @@ static constexpr uint32_t kAccHasTypeChecksFailure = 0x00800000;  // class (runt
 // We do not reject classes with duplicate methods in their definition. To
 // simplify method lookup, we flag such classes.
 static constexpr uint32_t kAccHasDuplicateMethods = 0x01000000;  // class (runtime)
+// Set when a jfieldID or jmethodID is returned as a pointer to JNI code. Only
+// used when the runtime is in a state that could allow redefinition (zygote or
+// debuggable).
+static constexpr uint32_t kAccHasFieldIdOrMethodId = 0x02000000;  // class (runtime)
 // This is set by the class linker during LinkInterfaceMethods. It is used by a method
 // to represent that it was copied from its declaring class into another class.
 // We need copies of the original method because the method may end up in different

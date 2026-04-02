@@ -807,11 +807,11 @@ class JvmtiMethodTraceListener final : public art::instrumentation::Instrumentat
       RunEventCallback<ArtJvmtiEvent::kFieldAccess>(event_handler_,
                                                     self,
                                                     jnienv,
-                                                    art::jni::EncodeArtMethod(method),
+                                                    art::jni::EncodeArtMethod(method.Get()),
                                                     static_cast<jlocation>(dex_pc),
                                                     static_cast<jclass>(fklass.get()),
                                                     this_ref.get(),
-                                                    art::jni::EncodeArtField(field));
+                                                    art::jni::EncodeArtField(field.Get()));
     }
   }
 
@@ -839,11 +839,11 @@ class JvmtiMethodTraceListener final : public art::instrumentation::Instrumentat
           event_handler_,
           self,
           jnienv,
-          art::jni::EncodeArtMethod(method),
+          art::jni::EncodeArtMethod(method.Get()),
           static_cast<jlocation>(dex_pc),
           static_cast<jclass>(fklass.get()),
           field->IsStatic() ? nullptr :  this_ref.get(),
-          art::jni::EncodeArtField(field),
+          art::jni::EncodeArtField(field.Get()),
           'L',  // type_char
           val);
     }
@@ -876,13 +876,13 @@ class JvmtiMethodTraceListener final : public art::instrumentation::Instrumentat
           event_handler_,
           self,
           jnienv,
-          art::jni::EncodeArtMethod(method),
+          art::jni::EncodeArtMethod(method.Get()),
           static_cast<jlocation>(dex_pc),
           static_cast<jclass>(fklass.get()),
           field->IsStatic() ? nullptr :  this_ref.get(),  // nb static field modification get given
                                                           // the class as this_object for some
                                                           // reason.
-          art::jni::EncodeArtField(field),
+          art::jni::EncodeArtField(field.Get()),
           type_char,
           val);
     }

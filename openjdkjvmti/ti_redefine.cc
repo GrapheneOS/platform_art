@@ -468,21 +468,7 @@ jvmtiError Redefiner::CanRedefineClass(art::Handle<art::mirror::Class> klass,
           "safe to structurally redefine it.";
       return ERR(UNMODIFIABLE_CLASS);
     }
-    auto has_pointer_marker =
-        [](art::ObjPtr<art::mirror::Class> k) REQUIRES_SHARED(art::Locks::mutator_lock_) {
-          // Check for fields/methods which were returned before moving to index jni id type.
-          // TODO We might want to rework how this is done. Once full redefinition is implemented we
-          // will need to check any subtypes too.
-          art::ObjPtr<art::mirror::ClassExt> ext(k->GetExtData());
-          if (!ext.IsNull()) {
-            if (ext->HasInstanceFieldPointerIdMarker() || ext->HasMethodPointerIdMarker() ||
-                ext->HasStaticFieldPointerIdMarker()) {
-              return true;
-            }
-          }
-          return false;
-        };
-    if (has_pointer_marker(klass.Get())) {
+    if (klass->HasFieldIdOrMethodId()) {
       *error_msg =
           StringPrintf("%s has active pointer jni-ids and cannot be redefined structurally",
                        klass->PrettyClass().c_str());
@@ -494,7 +480,7 @@ jvmtiError Redefiner::CanRedefineClass(art::Handle<art::mirror::Class> klass,
         // if there is any class 'K' that is a subtype (i.e. extends) klass and has pointer-jni-ids
         // we cannot structurally redefine the class 'k' since we would structurally redefine the
         // subtype.
-        if (k->IsLoaded() && klass->IsAssignableFrom(k) && has_pointer_marker(k)) {
+        if (k->IsLoaded() && klass->IsAssignableFrom(k) && k->HasFieldIdOrMethodId()) {
           *error_msg = StringPrintf(
               "%s has active pointer jni-ids from subtype %s and cannot be redefined structurally",
               klass->PrettyClass().c_str(),

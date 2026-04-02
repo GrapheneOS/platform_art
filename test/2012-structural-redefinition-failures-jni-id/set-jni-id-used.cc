@@ -38,11 +38,7 @@ namespace Test2012SetJniIdUsed {
 extern "C" JNIEXPORT void JNICALL Java_Main_SetPointerIdsUsed(
     JNIEnv* env, [[maybe_unused]] jclass klass, jclass target) {
   ScopedObjectAccess soa(env);
-  StackHandleScope<1> hs(soa.Self());
-  Handle<mirror::Class> h(hs.NewHandle(soa.Decode<mirror::Class>(target)));
-  ObjPtr<mirror::ClassExt> ext(h->EnsureExtDataPresent(h, soa.Self()));
-  CHECK(!ext.IsNull());
-  ext->SetIdsArraysForClassExtExtData(Runtime::Current()->GetJniIdManager()->GetPointerMarker());
+  soa.Decode<mirror::Class>(target)->SetHasFieldIdOrMethodId();
 }
 
 }  // namespace Test2012SetJniIdUsed

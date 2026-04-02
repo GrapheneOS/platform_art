@@ -16,6 +16,7 @@
 
 #include "reflection.h"
 
+#include "art_method-inl.h"
 #include "base/macros.h"
 #include "class_linker.h"
 #include "common_compiler_test.h"

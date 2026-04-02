@@ -23,6 +23,7 @@
 #include "art_field.h"
 #include "base/locks.h"
 #include "base/macros.h"
+#include "mirror/class.h"
 #include "reflective_handle.h"
 #include "reflective_handle_scope.h"
 #include "runtime.h"
@@ -114,53 +115,47 @@ static inline ArtField* DecodeArtField(jfieldID fid) REQUIRES_SHARED(Locks::muta
 }
 
 template <bool kEnableIndexIds = true>
-ALWAYS_INLINE static inline jfieldID EncodeArtField(ReflectiveHandle<ArtField> field)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeFieldId(field);
-  } else {
-    return EncodeArtFieldInternal(field.Get());
-  }
-}
-
-template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
 static inline jfieldID EncodeArtField(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_)  {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeFieldId(field);
-  } else {
-    return EncodeArtFieldInternal(field);
+  if (kEnableIndexIds && field != nullptr && !field->GetDeclaringClass()->HasFieldIdOrMethodId()) {
+    switch (Runtime::Current()->GetJniIdType()) {
+      case JniIdType::kIndices:
+        return Runtime::Current()->GetJniIdManager()->EncodeFieldId(field);
+      case JniIdType::kSwapablePointer:
+        field->GetDeclaringClass()->SetHasFieldIdOrMethodId();
+        break;
+      case JniIdType::kPointer:
+        break;
+    }
   }
-}
-
-template <bool kEnableIndexIds = true>
-ALWAYS_INLINE
-static inline jmethodID EncodeArtMethod(ReflectiveHandle<ArtMethod> art_method)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeMethodId(art_method);
-  } else if (art_method == nullptr ||
-             !art_method->IsCopied() ||
-             art_method->IsDefaultConflicting()) {
-    return reinterpret_cast<jmethodID>(art_method.Get());
-  } else {
-    return reinterpret_cast<jmethodID>(art_method->GetCanonicalMethod());
-  }
+  return EncodeArtFieldInternal(field);
 }
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
 static inline jmethodID EncodeArtMethod(ArtMethod* art_method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeMethodId(art_method);
-  } else if (art_method == nullptr ||
-             !art_method->IsCopied() ||
-             art_method->IsDefaultConflicting()) {
-    return reinterpret_cast<jmethodID>(art_method);
-  } else {
-    return reinterpret_cast<jmethodID>(art_method->GetCanonicalMethod());
+  if (kEnableIndexIds &&
+      art_method != nullptr &&
+      !art_method->GetDeclaringClass()->HasFieldIdOrMethodId()) {
+    switch (Runtime::Current()->GetJniIdType()) {
+      case JniIdType::kIndices:
+        return Runtime::Current()->GetJniIdManager()->EncodeMethodId(art_method);
+      case JniIdType::kSwapablePointer:
+        art_method->GetDeclaringClass()->SetHasFieldIdOrMethodId();
+        break;
+      case JniIdType::kPointer:
+        break;
+    }
   }
+
+  if (art_method == nullptr ||
+      !art_method->IsCopied() ||
+      art_method->IsDefaultConflicting()) {
+    return reinterpret_cast<jmethodID>(art_method);
+  }
+
+  return reinterpret_cast<jmethodID>(art_method->GetCanonicalMethod());
 }
 
 template <bool kEnableIndexIds = true>
