@@ -169,7 +169,7 @@ class OatWriter {
       File&& dex_file_fd,
       const char* location);
   // Add dex file source from raw memory.
-  bool AddRawDexFileSource(const std::shared_ptr<DexFileContainer>& container,
+  bool AddRawDexFileSource(const std::shared_ptr<DexStorage>& storage,
                            const uint8_t* dex_file_begin,
                            const char* location,
                            uint32_t location_checksum);

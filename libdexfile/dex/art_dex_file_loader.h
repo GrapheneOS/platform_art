@@ -28,7 +28,7 @@
 namespace art {
 
 class DexFile;
-class DexFileContainer;
+class DexStorage;
 class MemMap;
 class OatDexFile;
 class ZipArchive;

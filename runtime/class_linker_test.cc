@@ -27,6 +27,7 @@
 #include "class_linker-inl.h"
 #include "class_root-inl.h"
 #include "common_runtime_test.h"
+#include "dex/dex_file_loader.h"
 #include "dex/dex_file_types.h"
 #include "dex/signature-inl.h"
 #include "dex/standard_dex_file.h"
@@ -1552,10 +1553,9 @@ TEST_F(ClassLinkerTest, RegisterDexFileName) {
   const DexFile* old_dex_file = dex_cache->GetDexFile();
   class_linker->RemoveDexFromCaches(*old_dex_file);
 
-  auto container =
-      std::make_shared<MemoryDexFileContainer>(old_dex_file->Begin(), old_dex_file->Size());
+  auto storage = DexFileLoader::CreateMemoryDexStorage(old_dex_file->Begin(), old_dex_file->Size());
   std::unique_ptr<DexFile> dex_file(new StandardDexFile(
-      old_dex_file->Begin(), location->ToModifiedUtf8(), 0u, nullptr, std::move(container)));
+      old_dex_file->Begin(), location->ToModifiedUtf8(), 0u, nullptr, std::move(storage)));
   // Make a copy of the dex cache with changed name.
   dex_cache.Assign(class_linker->AllocAndInitializeDexCache(Thread::Current(),
                                                             *dex_file,
