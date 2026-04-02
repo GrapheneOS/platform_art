@@ -4481,6 +4481,7 @@ class HInvokeInterface final : public HInvoke {
                 enable_intrinsic_opt),
         imt_index_(imt_index),
         hidden_argument_load_kind_(load_kind) {
+    SetPackedFlag<kFlagNeedsSharedSlowPath>(false);
   }
 
   static bool NeedsCurrentMethod(MethodLoadKind load_kind) {
@@ -4508,6 +4509,9 @@ class HInvokeInterface final : public HInvoke {
   uint32_t GetImtIndex() const { return imt_index_; }
   MethodLoadKind GetHiddenArgumentLoadKind() const { return hidden_argument_load_kind_; }
 
+  void SetNeedsSharedSlowPath(bool value) { SetPackedFlag<kFlagNeedsSharedSlowPath>(value); }
+  bool NeedsSharedSlowPath() const { return GetPackedFlag<kFlagNeedsSharedSlowPath>(); }
+
   DECLARE_INSTRUCTION(InvokeInterface);
 
  protected:
@@ -4519,6 +4523,11 @@ class HInvokeInterface final : public HInvoke {
 
   // How the hidden argument (the interface method) is being loaded.
   const MethodLoadKind hidden_argument_load_kind_;
+
+  static constexpr size_t kFlagNeedsSharedSlowPath = kNumberOfInvokePackedBits;
+  static constexpr size_t kNumberOfInvokeInterfacePackedBits = kFlagNeedsSharedSlowPath + 1;
+  static_assert(kNumberOfInvokeInterfacePackedBits <= kMaxNumberOfPackedBits,
+                "Too many packed fields.");
 };
 
 class HNeg final : public HUnaryOperation {

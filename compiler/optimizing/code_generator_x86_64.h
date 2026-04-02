@@ -554,6 +554,7 @@ class CodeGeneratorX86_64 : public CodeGenerator {
       HInvokeStaticOrDirect* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
   void GenerateVirtualCall(
       HInvokeVirtual* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
+  void GenerateInvokeInterfaceCall(HInvokeInterface* invoke, bool branch_with_call);
 
   void RecordBootImageIntrinsicPatch(uint32_t intrinsic_data);
   void RecordBootImageRelRoPatch(uint32_t boot_image_offset);

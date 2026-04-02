@@ -143,6 +143,51 @@ class DivRemMinusOneSlowPathX86 : public SlowPathCode {
   DISALLOW_COPY_AND_ASSIGN(DivRemMinusOneSlowPathX86);
 };
 
+class SharedInvokeInterfaceSlowPathX86 : public SlowPathCode {
+ public:
+  // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
+  // the constructor.
+  explicit SharedInvokeInterfaceSlowPathX86(HInvokeInterface* invoke) : SlowPathCode(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    __ Bind(GetEntryLabel());
+    // Adjust CFA for this code to account for the pushed return address.
+    __ cfi().AdjustCFAOffset(kX86WordSize);
+    CodeGeneratorX86* x86_codegen = down_cast<CodeGeneratorX86*>(codegen);
+    HInvokeInterface* invoke = instruction_->AsInvokeInterface();
+    x86_codegen->GenerateInvokeInterfaceCall(invoke, /*branch_with_call=*/ false);
+    __ cfi().AdjustCFAOffset(-static_cast<int>(kX86WordSize));
+  }
+
+  void CheckTempConstraints() {
+    if (!kIsDebugBuild) {
+      return;
+    }
+
+    // The first temp is the method register.
+    Register method_reg = instruction_->GetLocations()->GetTemp(0).AsCoreRegister<Register>();
+    DCHECK(Location::CoreRegister(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorX86().GetMethodLocation()))
+        << Location::CoreRegister(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorX86().GetMethodLocation();
+
+    // XMM7 will be used as the hidden argument for runtime calls.
+    bool is_runtime_call = instruction_->AsInvokeInterface()->GetHiddenArgumentLoadKind() ==
+                           MethodLoadKind::kRuntimeCall;
+    if (is_runtime_call) {
+      XmmRegister hidden_reg =
+          instruction_->GetLocations()->GetTemp(1).AsFpuRegister<XmmRegister>();
+      DCHECK(Location::FpuRegister(hidden_reg).Equals(Location::FpuRegister(XMM7)))
+          << Location::FpuRegister(hidden_reg) << " vs " << Location::FpuRegister(XMM7);
+    }
+  }
+
+  const char* GetDescription() const override { return "SharedInvokeInterfaceSlowPathX86"; }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathX86);
+};
+
 class BoundsCheckSlowPathX86 : public SlowPathCode {
  public:
   explicit BoundsCheckSlowPathX86(HBoundsCheck* instruction) : SlowPathCode(instruction) {}
@@ -2937,6 +2982,33 @@ void CodeGeneratorX86::MaybeGenerateInlineCacheCheck(HInstruction* instruction, 
   }
 }
 
+void CodeGeneratorX86::GenerateInvokeInterfaceCall(HInvokeInterface* invoke,
+                                                   bool branch_with_call) {
+  const MethodLoadKind kind = invoke->GetHiddenArgumentLoadKind();
+  const bool is_runtime_call = kind == MethodLoadKind::kRuntimeCall;
+  LocationSummary* locations = invoke->GetLocations();
+  Register method_reg = locations->GetTemp(0).AsCoreRegister<Register>();
+  // Load IMT base
+  __ movl(method_reg,
+          Address(method_reg, mirror::Class::ImtPtrOffset(kX86PointerSize).Uint32Value()));
+  // Load ArtMethod* from IMT
+  uint32_t method_offset =
+      static_cast<uint32_t>(ImTable::OffsetOfElement(invoke->GetImtIndex(), kX86PointerSize));
+  __ movl(method_reg, Address(method_reg, method_offset));
+
+  if (is_runtime_call) {
+    XmmRegister hidden_reg = locations->GetTemp(1).AsFpuRegister<XmmRegister>();
+    __ movd(hidden_reg, method_reg);
+  }
+
+  int32_t offset = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kX86PointerSize).Int32Value();
+  if (branch_with_call) {
+    __ call(Address(method_reg, offset));
+  } else {
+    __ jmp(Address(method_reg, offset));
+  }
+}
+
 void InstructionCodeGeneratorX86::VisitInvokeInterface(HInvokeInterface* invoke) {
   // TODO: b/18116999, our IMTs can miss an IncompatibleClassChangeError.
   LocationSummary* locations = invoke->GetLocations();
@@ -2944,6 +3016,9 @@ void InstructionCodeGeneratorX86::VisitInvokeInterface(HInvokeInterface* invoke)
   XmmRegister hidden_reg = locations->GetTemp(1).AsFpuRegister<XmmRegister>();
   Location receiver = locations->InAt(0);
   uint32_t class_offset = mirror::Object::ClassOffset().Int32Value();
+
+  // TODO(solanes): Since x86 loads the hidden reg here using a core register, it is hard to move
+  // this to the shared slow path. Figure out a way to share it.
 
   // Set the hidden argument. This is safe to do this here, as XMM7
   // won't be modified thereafter, before the `call` instruction.
@@ -2976,22 +3051,14 @@ void InstructionCodeGeneratorX86::VisitInvokeInterface(HInvokeInterface* invoke)
 
   codegen_->MaybeGenerateInlineCacheCheck(invoke, temp);
 
-  // temp = temp->GetAddressOfIMT()
-  __ movl(temp,
-      Address(temp, mirror::Class::ImtPtrOffset(kX86PointerSize).Uint32Value()));
-  // temp = temp->GetImtEntryAt(method_offset);
-  uint32_t method_offset = static_cast<uint32_t>(ImTable::OffsetOfElement(
-      invoke->GetImtIndex(), kX86PointerSize));
-  __ movl(temp, Address(temp, method_offset));
-  if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
-    // We pass the method from the IMT in case of a conflict. This will ensure
-    // we go into the runtime to resolve the actual method.
-    __ movd(hidden_reg, temp);
+  if (invoke->NeedsSharedSlowPath()) {
+    SharedInvokeInterfaceSlowPathX86* slow_path =
+        codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathX86>(invoke);
+    slow_path->CheckTempConstraints();
+    __ call(slow_path->GetEntryLabel());
+  } else {
+    codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_call=*/ true);
   }
-  // call temp->GetEntryPoint();
-  __ call(Address(temp,
-                  ArtMethod::EntryPointFromQuickCompiledCodeOffset(kX86PointerSize).Int32Value()));
-
   DCHECK(!codegen_->IsLeafMethod());
   codegen_->RecordPcInfo(invoke);
 }

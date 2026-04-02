@@ -407,6 +407,39 @@ class DivZeroCheckSlowPathARMVIXL : public SlowPathCodeARMVIXL {
   DISALLOW_COPY_AND_ASSIGN(DivZeroCheckSlowPathARMVIXL);
 };
 
+class SharedInvokeInterfaceSlowPathARMVIXL : public SlowPathCodeARMVIXL {
+ public:
+  // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
+  // the constructor.
+  explicit SharedInvokeInterfaceSlowPathARMVIXL(HInvokeInterface* invoke)
+      : SlowPathCodeARMVIXL(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    __ Bind(GetEntryLabel());
+    CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
+    HInvokeInterface* invoke = instruction_->AsInvokeInterface();
+    arm_codegen->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/false);
+  }
+
+  void CheckTempConstraints() {
+    if (!kIsDebugBuild) {
+      return;
+    }
+
+    // The first temp is the method register.
+    vixl32::Register method_reg = RegisterFrom(instruction_->GetLocations()->GetTemp(0));
+    DCHECK(LocationFrom(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation()))
+        << LocationFrom(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override { return "SharedInvokeInterfaceSlowPathARMVIXL"; }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathARMVIXL);
+};
+
 class SuspendCheckSlowPathARMVIXL : public SlowPathCodeARMVIXL {
  public:
   SuspendCheckSlowPathARMVIXL(HSuspendCheck* instruction, HBasicBlock* successor)
@@ -3786,6 +3819,78 @@ void CodeGeneratorARMVIXL::MaybeGenerateInlineCacheCheck(HInstruction* instructi
   }
 }
 
+void CodeGeneratorARMVIXL::GenerateInvokeInterfaceCall(HInvokeInterface* invoke,
+                                                       bool branch_with_link) {
+  const MethodLoadKind kind = invoke->GetHiddenArgumentLoadKind();
+  const bool is_runtime_call = kind == MethodLoadKind::kRuntimeCall;
+  LocationSummary* locations = invoke->GetLocations();
+  vixl32::Register method_reg = RegisterFrom(invoke->GetLocations()->GetTemp(0));
+  Location hidden_reg = Location::CoreRegister(r12.GetCode());
+  // Set the hidden (in r12) argument.
+  // The VIXL macro assembler may clobber any of the scratch registers that are available to it,
+  // so it checks if the application is using them (by passing them to the macro assembler
+  // methods). The following application of UseScratchRegisterScope corrects VIXL's notion of
+  // what is available, and is the opposite of the standard usage: Instead of requesting a
+  // temporary location, it imposes an external constraint (i.e. a specific register is reserved
+  // for the hidden argument). Note that this works even if VIXL needs a scratch register itself
+  // (to materialize the constant), since the destination register becomes available for such
+  // use internally for the duration of the macro instruction.
+  UseScratchRegisterScope temps(GetVIXLAssembler());
+  temps.Exclude(RegisterFrom(hidden_reg));
+  if (kind == MethodLoadKind::kRecursive) {
+    Location current_method = locations->InAt(invoke->GetNumberOfArguments() - 1);
+    if (current_method.IsStackSlot()) {
+      GetAssembler()->LoadFromOffset(
+          kLoadWord, RegisterFrom(hidden_reg), sp, current_method.GetStackIndex());
+    } else {
+      __ Mov(RegisterFrom(hidden_reg), RegisterFrom(current_method));
+    }
+  } else if (is_runtime_call) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    // This is handled later so that the slow path can share it.
+  } else {
+    LoadMethod(kind, hidden_reg, invoke);
+  }
+
+  GetAssembler()->LoadFromOffset(kLoadWord,
+                                 method_reg,
+                                 method_reg,
+                                 mirror::Class::ImtPtrOffset(kArmPointerSize).Uint32Value());
+
+  uint32_t method_offset =
+      static_cast<uint32_t>(ImTable::OffsetOfElement(invoke->GetImtIndex(), kArmPointerSize));
+  // method_reg = method_reg->GetImtEntryAt(method_offset);
+  GetAssembler()->LoadFromOffset(kLoadWord, method_reg, method_reg, method_offset);
+  uint32_t entry_point =
+      ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArmPointerSize).Int32Value();
+  // jump_reg = method_reg->GetEntryPoint();
+  // Use r4 as a temp register for the shared slow path
+  DCHECK(!kCoreCalleeSaves.Includes(r4));
+  vixl32::Register jump_reg = branch_with_link ? vixl32::Register(lr) : vixl32::Register(r4);
+  GetAssembler()->LoadFromOffset(kLoadWord, jump_reg, method_reg, entry_point);
+
+  if (is_runtime_call) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    CHECK_NE(method_reg.GetCode(), jump_reg.GetCode());
+    __ Mov(RegisterFrom(hidden_reg), method_reg);
+  }
+
+  if (branch_with_link) {
+    // Ensure the pc position is recorded immediately after the `blx` instruction.
+    // blx in T32 has only 16bit encoding that's why a stricter check for the scope is used.
+    ExactAssemblyScope aas(GetVIXLAssembler(),
+                           vixl32::k16BitT32InstructionSizeInBytes,
+                           CodeBufferCheckScope::kExactSize);
+    // LR();
+    __ blx(jump_reg);
+    RecordPcInfo(invoke);
+  } else {
+    __ Bx(jump_reg);
+  }
+}
+
 void InstructionCodeGeneratorARMVIXL::VisitInvokeInterface(HInvokeInterface* invoke) {
   // TODO: b/18116999, our IMTs can miss an IncompatibleClassChangeError.
   LocationSummary* locations = invoke->GetLocations();
@@ -3811,67 +3916,25 @@ void InstructionCodeGeneratorARMVIXL::VisitInvokeInterface(HInvokeInterface* inv
   // concurrent copying collector keeps the from-space memory
   // intact/accessible until the end of the marking phase (the
   // concurrent copying collector may not in the future).
-  GetAssembler()->MaybeUnpoisonHeapReference(temp);
+  codegen_->GetAssembler()->MaybeUnpoisonHeapReference(temp);
 
   // If we're compiling baseline, update the inline cache.
   codegen_->MaybeGenerateInlineCacheCheck(invoke, temp);
 
-  GetAssembler()->LoadFromOffset(kLoadWord,
-                                 temp,
-                                 temp,
-                                 mirror::Class::ImtPtrOffset(kArmPointerSize).Uint32Value());
-
-  uint32_t method_offset = static_cast<uint32_t>(ImTable::OffsetOfElement(
-      invoke->GetImtIndex(), kArmPointerSize));
-  // temp = temp->GetImtEntryAt(method_offset);
-  GetAssembler()->LoadFromOffset(kLoadWord, temp, temp, method_offset);
-  uint32_t entry_point =
-      ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArmPointerSize).Int32Value();
-  // LR = temp->GetEntryPoint();
-  GetAssembler()->LoadFromOffset(kLoadWord, lr, temp, entry_point);
-
-  {
-    // Set the hidden (in r12) argument. It is done here, right before a BLX to prevent other
-    // instruction from clobbering it as they might use r12 as a scratch register.
-    Location hidden_reg = Location::CoreRegister(r12.GetCode());
-    // The VIXL macro assembler may clobber any of the scratch registers that are available to it,
-    // so it checks if the application is using them (by passing them to the macro assembler
-    // methods). The following application of UseScratchRegisterScope corrects VIXL's notion of
-    // what is available, and is the opposite of the standard usage: Instead of requesting a
-    // temporary location, it imposes an external constraint (i.e. a specific register is reserved
-    // for the hidden argument). Note that this works even if VIXL needs a scratch register itself
-    // (to materialize the constant), since the destination register becomes available for such use
-    // internally for the duration of the macro instruction.
-    UseScratchRegisterScope temps(GetVIXLAssembler());
-    temps.Exclude(RegisterFrom(hidden_reg));
-    if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRecursive) {
-      Location current_method = locations->InAt(invoke->GetNumberOfArguments() - 1);
-      if (current_method.IsStackSlot()) {
-        GetAssembler()->LoadFromOffset(
-            kLoadWord, RegisterFrom(hidden_reg), sp, current_method.GetStackIndex());
-      } else {
-        __ Mov(RegisterFrom(hidden_reg), RegisterFrom(current_method));
-      }
-    } else if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
-      // We pass the method from the IMT in case of a conflict. This will ensure
-      // we go into the runtime to resolve the actual method.
-      CHECK_NE(temp.GetCode(), lr.GetCode());
-      __ Mov(RegisterFrom(hidden_reg), temp);
-    } else {
-      codegen_->LoadMethod(invoke->GetHiddenArgumentLoadKind(), hidden_reg, invoke);
-    }
-  }
-  {
-    // Ensure the pc position is recorded immediately after the `blx` instruction.
-    // blx in T32 has only 16bit encoding that's why a stricter check for the scope is used.
+  if (invoke->NeedsSharedSlowPath()) {
+    SharedInvokeInterfaceSlowPathARMVIXL* slow_path =
+        codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathARMVIXL>(invoke);
+    slow_path->CheckTempConstraints();
+    // Ensure the pc position is recorded immediately after the `bl` instruction.
     ExactAssemblyScope aas(GetVIXLAssembler(),
-                           vixl32::k16BitT32InstructionSizeInBytes,
+                           vixl32::k32BitT32InstructionSizeInBytes,
                            CodeBufferCheckScope::kExactSize);
-    // LR();
-    __ blx(lr);
+    __ bl(slow_path->GetEntryLabel());
     codegen_->RecordPcInfo(invoke);
-    DCHECK(!codegen_->IsLeafMethod());
+  } else {
+    codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/true);
   }
+  DCHECK(!codegen_->IsLeafMethod());
 
   codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ 8);
 }

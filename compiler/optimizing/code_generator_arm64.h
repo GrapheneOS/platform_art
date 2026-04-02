@@ -17,6 +17,7 @@
 #ifndef ART_COMPILER_OPTIMIZING_CODE_GENERATOR_ARM64_H_
 #define ART_COMPILER_OPTIMIZING_CODE_GENERATOR_ARM64_H_
 
+#include "base/arena_containers.h"
 #include "base/bit_field.h"
 #include "base/macros.h"
 #include "class_root.h"
@@ -840,6 +841,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
       HInvokeStaticOrDirect* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
   void GenerateVirtualCall(
       HInvokeVirtual* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
+  void GenerateInvokeInterfaceCall(HInvokeInterface* invoke, bool branch_with_link);
 
   void MoveFromReturnRegister(Location trg, DataType::Type type) override;
 
