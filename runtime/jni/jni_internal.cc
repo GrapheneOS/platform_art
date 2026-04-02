@@ -174,7 +174,6 @@ class NewStringUTFVisitor {
     // Avoid AsString as object is not yet in live bitmap or allocation stack.
     ObjPtr<mirror::String> string = ObjPtr<mirror::String>::DownCast(obj);
     string->SetCount(count_);
-    DCHECK_IMPLIES(string->IsCompressed(), mirror::kUseStringCompression);
     if (string->IsCompressed()) {
       uint8_t* value_compressed = string->GetValueCompressed();
       auto good = [&](const char* ptr, size_t length) {
@@ -210,8 +209,7 @@ class NewStringUTFVisitor {
         *value++ = kBadUtf8ReplacementChar;
       };
       VisitUtf8Chars(utf_, utf8_length_, good, bad);
-      DCHECK_IMPLIES(mirror::kUseStringCompression,
-                     !mirror::String::AllASCII(string->GetValue(), string->GetLength()));
+      DCHECK(!mirror::String::AllASCII(string->GetValue(), string->GetLength()));
     }
   }
 
@@ -2137,29 +2135,27 @@ class JNI {
     // We do not perform full validation, only as much as necessary to avoid reading
     // beyond the terminating null character. CheckJNI performs stronger validation.
     size_t utf8_length = strlen(utf);
-    bool compressible = mirror::kUseStringCompression;
+    bool compressible = true;
     bool has_bad_char = false;
     size_t utf16_length = VisitUtf8Chars(
         utf,
         utf8_length,
         /*good=*/ [&compressible](const char* ptr, size_t length) {
-          if (mirror::kUseStringCompression) {
-            switch (length) {
-              case 1:
-                DCHECK(mirror::String::IsASCII(*ptr));
-                break;
-              case 2:
-              case 3:
-                if (!mirror::String::IsASCII(DecodeModifiedUtf8Character(ptr, length))) {
-                  compressible = false;
-                }
-                break;
-              default:
-                // 4-byte sequences lead to uncompressible surroate pairs.
-                DCHECK_EQ(length, 4u);
+          switch (length) {
+            case 1:
+              DCHECK(mirror::String::IsASCII(*ptr));
+              break;
+            case 2:
+            case 3:
+              if (!mirror::String::IsASCII(DecodeModifiedUtf8Character(ptr, length))) {
                 compressible = false;
-                break;
-            }
+              }
+              break;
+            default:
+              // 4-byte sequences lead to uncompressible surroate pairs.
+              DCHECK_EQ(length, 4u);
+              compressible = false;
+              break;
           }
         },
         /*bad=*/ [&has_bad_char]() {

@@ -532,11 +532,7 @@ void IntrinsicLocationsBuilderARMVIXL::VisitStringCompareTo(HInvoke* invoke) {
       kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RequiresCoreRegister());
-  locations->AddRegisterTemps(3);
-  // Need temporary registers for String compression's feature.
-  if (mirror::kUseStringCompression) {
-    locations->AddTemp(Location::RequiresCoreRegister());
-  }
+  locations->AddRegisterTemps(4);
   locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
 }
 
@@ -562,10 +558,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringCompareTo(HInvoke* invoke) {
   const vixl32::Register temp0 = RegisterFrom(locations->GetTemp(0));
   const vixl32::Register temp1 = RegisterFrom(locations->GetTemp(1));
   const vixl32::Register temp2 = RegisterFrom(locations->GetTemp(2));
-  vixl32::Register temp3;
-  if (mirror::kUseStringCompression) {
-    temp3 = RegisterFrom(locations->GetTemp(3));
-  }
+  vixl32::Register temp3 = RegisterFrom(locations->GetTemp(3));
 
   vixl32::Label end;
   vixl32::Label different_compression;
@@ -589,22 +582,15 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringCompareTo(HInvoke* invoke) {
   __ Subs(out, str, arg);
   __ B(eq, &end);
 
-  if (mirror::kUseStringCompression) {
-    // Load `count` fields of this and argument strings.
-    __ Ldr(temp3, MemOperand(str, count_offset));
-    __ Ldr(temp2, MemOperand(arg, count_offset));
-    // Extract lengths from the `count` fields.
-    __ Lsr(temp0, temp3, 1u);
-    __ Lsr(temp1, temp2, 1u);
-  } else {
-    // Load lengths of this and argument strings.
-    __ Ldr(temp0, MemOperand(str, count_offset));
-    __ Ldr(temp1, MemOperand(arg, count_offset));
-  }
+  // Load `count` fields of this and argument strings.
+  __ Ldr(temp3, MemOperand(str, count_offset));
+  __ Ldr(temp2, MemOperand(arg, count_offset));
+  // Extract lengths from the `count` fields.
+  __ Lsr(temp0, temp3, 1u);
+  __ Lsr(temp1, temp2, 1u);
   // out = length diff.
   __ Subs(out, temp0, temp1);
   // temp0 = min(len(str), len(arg)).
-
   {
     ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
                            2 * kMaxInstructionSizeInBytes,
@@ -615,19 +601,18 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringCompareTo(HInvoke* invoke) {
   }
 
   // Shorter string is empty?
-  // Note that mirror::kUseStringCompression==true introduces lots of instructions,
+  // Note that string compression introduces lots of instructions,
   // which makes &end label far away from this branch and makes it not 'CBZ-encodable'.
-  __ CompareAndBranchIfZero(temp0, &end, mirror::kUseStringCompression);
+  __ CompareAndBranchIfZero(temp0, &end, /* is_far_target= */ true);
 
-  if (mirror::kUseStringCompression) {
-    // Check if both strings using same compression style to use this comparison loop.
-    __ Eors(temp2, temp2, temp3);
-    __ Lsrs(temp2, temp2, 1u);
-    __ B(cs, &different_compression);
-    // For string compression, calculate the number of bytes to compare (not chars).
-    // This could in theory exceed INT32_MAX, so treat temp0 as unsigned.
-    __ Lsls(temp3, temp3, 31u);  // Extract purely the compression flag.
-
+  // Check if both strings are using the same compression style to use this comparison loop.
+  __ Eors(temp2, temp2, temp3);
+  __ Lsrs(temp2, temp2, 1u);
+  __ B(cs, &different_compression);
+  // Calculate the number of bytes to compare (not chars).
+  // This could in theory exceed INT32_MAX, so treat temp0 as unsigned.
+  __ Lsls(temp3, temp3, 31u);  // Extract purely the compression flag.
+  {
     ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
                            2 * kMaxInstructionSizeInBytes,
                            CodeBufferCheckScope::kMaximumSize);
@@ -659,10 +644,7 @@ static void GenerateStringCompareToLoop(ArmVIXLAssembler* assembler,
   const vixl32::Register temp0 = RegisterFrom(locations->GetTemp(0));
   const vixl32::Register temp1 = RegisterFrom(locations->GetTemp(1));
   const vixl32::Register temp2 = RegisterFrom(locations->GetTemp(2));
-  vixl32::Register temp3;
-  if (mirror::kUseStringCompression) {
-    temp3 = RegisterFrom(locations->GetTemp(3));
-  }
+  vixl32::Register temp3 = RegisterFrom(locations->GetTemp(3));
 
   vixl32::Label loop;
   vixl32::Label find_char_diff;
@@ -696,20 +678,13 @@ static void GenerateStringCompareToLoop(ArmVIXLAssembler* assembler,
   __ Cmp(temp_reg, temp2);
   __ B(ne, &find_char_diff_2nd_cmp, /* is_far_target= */ false);
   __ Add(temp1, temp1, char_size * 2);
-  // With string compression, we have compared 8 bytes, otherwise 4 chars.
-  __ Subs(temp0, temp0, (mirror::kUseStringCompression ? 8 : 4));
+  __ Subs(temp0, temp0, 8);  // We have compared 8 bytes.
   __ B(hi, &loop, /* is_far_target= */ false);
   __ B(end);
 
   __ Bind(&find_char_diff_2nd_cmp);
-  if (mirror::kUseStringCompression) {
-    __ Subs(temp0, temp0, 4);  // 4 bytes previously compared.
-    __ B(ls, end, /* is_far_target= */ false);  // Was the second comparison fully beyond the end?
-  } else {
-    // Without string compression, we can start treating temp0 as signed
-    // and rely on the signed comparison below.
-    __ Sub(temp0, temp0, 2);
-  }
+  __ Subs(temp0, temp0, 4);  // 4 bytes previously compared.
+  __ B(ls, end, /* is_far_target= */ false);  // Was the second comparison fully beyond the end?
 
   // Find the single character difference.
   __ Bind(&find_char_diff);
@@ -718,108 +693,87 @@ static void GenerateStringCompareToLoop(ArmVIXLAssembler* assembler,
   __ Rbit(temp1, temp1);
   __ Clz(temp1, temp1);
 
-  // temp0 = number of characters remaining to compare.
-  // (Without string compression, it could be < 1 if a difference is found by the second CMP
-  // in the comparison loop, and after the end of the shorter string data).
-
-  // Without string compression (temp1 >> 4) = character where difference occurs between the last
-  // two words compared, in the interval [0,1].
-  // (0 for low half-word different, 1 for high half-word different).
-  // With string compression, (temp1 << 3) = byte where the difference occurs,
-  // in the interval [0,3].
-
-  // If temp0 <= (temp1 >> (kUseStringCompression ? 3 : 4)), the difference occurs outside
-  // the remaining string data, so just return length diff (out).
-  // The comparison is unsigned for string compression, otherwise signed.
-  __ Cmp(temp0, Operand(temp1, vixl32::LSR, (mirror::kUseStringCompression ? 3 : 4)));
-  __ B((mirror::kUseStringCompression ? ls : le), end, /* is_far_target= */ false);
+  // If the number of bytes remaining <= the byte where the difference occurs (0-3), then
+  // the difference occurs outside the remaining string data, so just return length diff (out).
+  __ Cmp(temp0, Operand(temp1, vixl32::LSR, 3));
+  __ B(ls, end, /* is_far_target= */ false);
 
   // Extract the characters and calculate the difference.
-  if (mirror::kUseStringCompression) {
-    // For compressed strings we need to clear 0x7 from temp1, for uncompressed we need to clear
-    // 0xf. We also need to prepare the character extraction mask `uncompressed ? 0xffffu : 0xffu`.
-    // The compression flag is now in the highest bit of temp3, so let's play some tricks.
-    __ Orr(temp3, temp3, 0xffu << 23);                  // uncompressed ? 0xff800000u : 0x7ff80000u
-    __ Bic(temp1, temp1, Operand(temp3, vixl32::LSR, 31 - 3));  // &= ~(uncompressed ? 0xfu : 0x7u)
-    __ Asr(temp3, temp3, 7u);                           // uncompressed ? 0xffff0000u : 0xff0000u.
-    __ Lsr(temp2, temp2, temp1);                        // Extract second character.
-    __ Lsr(temp3, temp3, 16u);                          // uncompressed ? 0xffffu : 0xffu
-    __ Lsr(out, temp_reg, temp1);                       // Extract first character.
-    __ And(temp2, temp2, temp3);
-    __ And(out, out, temp3);
-  } else {
-    __ Bic(temp1, temp1, 0xf);
-    __ Lsr(temp2, temp2, temp1);
-    __ Lsr(out, temp_reg, temp1);
-    __ Movt(temp2, 0);
-    __ Movt(out, 0);
-  }
+  // For compressed strings we need to clear 0x7 from temp1, for uncompressed we need to clear
+  // 0xf. We also need to prepare the character extraction mask `uncompressed ? 0xffffu : 0xffu`.
+  // The compression flag is now in the highest bit of temp3, so let's play some tricks.
+  __ Orr(temp3, temp3, 0xffu << 23);                  // uncompressed ? 0xff800000u : 0x7ff80000u
+  __ Bic(temp1, temp1, Operand(temp3, vixl32::LSR, 31 - 3));  // &= ~(uncompressed ? 0xfu : 0x7u)
+  __ Asr(temp3, temp3, 7u);                           // uncompressed ? 0xffff0000u : 0xff0000u.
+  __ Lsr(temp2, temp2, temp1);                        // Extract second character.
+  __ Lsr(temp3, temp3, 16u);                          // uncompressed ? 0xffffu : 0xffu
+  __ Lsr(out, temp_reg, temp1);                       // Extract first character.
+  __ And(temp2, temp2, temp3);
+  __ And(out, out, temp3);
 
   __ Sub(out, out, temp2);
   temps.Release(temp_reg);
+  __ B(end);
 
-  if (mirror::kUseStringCompression) {
-    __ B(end);
-    __ Bind(different_compression);
+  __ Bind(different_compression);
 
-    // Comparison for different compression style.
-    const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
-    DCHECK_EQ(c_char_size, 1u);
+  // Comparison for different compression style.
+  const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
+  DCHECK_EQ(c_char_size, 1u);
 
-    // We want to free up the temp3, currently holding `str.count`, for comparison.
-    // So, we move it to the bottom bit of the iteration count `temp0` which we tnen
-    // need to treat as unsigned. Start by freeing the bit with an ADD and continue
-    // further down by a LSRS+SBC which will flip the meaning of the flag but allow
-    // `subs temp0, #2; bhi different_compression_loop` to serve as the loop condition.
-    __ Add(temp0, temp0, temp0);              // Unlike LSL, this ADD is always 16-bit.
-    // `temp1` will hold the compressed data pointer, `temp2` the uncompressed data pointer.
-    __ Mov(temp1, str);
-    __ Mov(temp2, arg);
-    __ Lsrs(temp3, temp3, 1u);                // Continue the move of the compression flag.
-    {
-      ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
-                             3 * kMaxInstructionSizeInBytes,
-                             CodeBufferCheckScope::kMaximumSize);
-      __ itt(cs);                             // Interleave with selection of temp1 and temp2.
-      __ mov(cs, temp1, arg);                 // Preserves flags.
-      __ mov(cs, temp2, str);                 // Preserves flags.
-    }
-    __ Sbc(temp0, temp0, 0);                  // Complete the move of the compression flag.
-
-    // Adjust temp1 and temp2 from string pointers to data pointers.
-    __ Add(temp1, temp1, value_offset);
-    __ Add(temp2, temp2, value_offset);
-
-    vixl32::Label different_compression_loop;
-    vixl32::Label different_compression_diff;
-
-    // Main loop for different compression.
-    temp_reg = temps.Acquire();
-    __ Bind(&different_compression_loop);
-    __ Ldrb(temp_reg, MemOperand(temp1, c_char_size, PostIndex));
-    __ Ldrh(temp3, MemOperand(temp2, char_size, PostIndex));
-    __ Cmp(temp_reg, temp3);
-    __ B(ne, &different_compression_diff, /* is_far_target= */ false);
-    __ Subs(temp0, temp0, 2);
-    __ B(hi, &different_compression_loop, /* is_far_target= */ false);
-    __ B(end);
-
-    // Calculate the difference.
-    __ Bind(&different_compression_diff);
-    __ Sub(out, temp_reg, temp3);
-    temps.Release(temp_reg);
-    // Flip the difference if the `arg` is compressed.
-    // `temp0` contains inverted `str` compression flag, i.e the same as `arg` compression flag.
-    __ Lsrs(temp0, temp0, 1u);
-    static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
-                  "Expecting 0=compressed, 1=uncompressed");
-
+  // We want to free up the temp3, currently holding `str.count`, for comparison.
+  // So, we move it to the bottom bit of the iteration count `temp0` which we tnen
+  // need to treat as unsigned. Start by freeing the bit with an ADD and continue
+  // further down by a LSRS+SBC which will flip the meaning of the flag but allow
+  // `subs temp0, #2; bhi different_compression_loop` to serve as the loop condition.
+  __ Add(temp0, temp0, temp0);              // Unlike LSL, this ADD is always 16-bit.
+  // `temp1` will hold the compressed data pointer, `temp2` the uncompressed data pointer.
+  __ Mov(temp1, str);
+  __ Mov(temp2, arg);
+  __ Lsrs(temp3, temp3, 1u);                // Continue the move of the compression flag.
+  {
     ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
-                           2 * kMaxInstructionSizeInBytes,
+                           3 * kMaxInstructionSizeInBytes,
                            CodeBufferCheckScope::kMaximumSize);
-    __ it(cc);
-    __ rsb(cc, out, out, 0);
+    __ itt(cs);                             // Interleave with selection of temp1 and temp2.
+    __ mov(cs, temp1, arg);                 // Preserves flags.
+    __ mov(cs, temp2, str);                 // Preserves flags.
   }
+  __ Sbc(temp0, temp0, 0);                  // Complete the move of the compression flag.
+
+  // Adjust temp1 and temp2 from string pointers to data pointers.
+  __ Add(temp1, temp1, value_offset);
+  __ Add(temp2, temp2, value_offset);
+
+  vixl32::Label different_compression_loop;
+  vixl32::Label different_compression_diff;
+
+  // Main loop for different compression.
+  temp_reg = temps.Acquire();
+  __ Bind(&different_compression_loop);
+  __ Ldrb(temp_reg, MemOperand(temp1, c_char_size, PostIndex));
+  __ Ldrh(temp3, MemOperand(temp2, char_size, PostIndex));
+  __ Cmp(temp_reg, temp3);
+  __ B(ne, &different_compression_diff, /* is_far_target= */ false);
+  __ Subs(temp0, temp0, 2);
+  __ B(hi, &different_compression_loop, /* is_far_target= */ false);
+  __ B(end);
+
+  // Calculate the difference.
+  __ Bind(&different_compression_diff);
+  __ Sub(out, temp_reg, temp3);
+  temps.Release(temp_reg);
+  // Flip the difference if the `arg` is compressed.
+  // `temp0` contains inverted `str` compression flag, i.e. the same as `arg` compression flag.
+  __ Lsrs(temp0, temp0, 1u);
+  static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
+                "Expecting 0=compressed, 1=uncompressed");
+
+  ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
+                         2 * kMaxInstructionSizeInBytes,
+                         CodeBufferCheckScope::kMaximumSize);
+  __ it(cc);
+  __ rsb(cc, out, out, 0);
 }
 
 // The cut off for unrolling the loop in String.equals() intrinsic for const strings.
@@ -856,7 +810,6 @@ void IntrinsicLocationsBuilderARMVIXL::VisitStringEquals(HInvoke* invoke) {
     const_string = GetConstString(invoke->InputAt(1), &const_string_length);
   }
   bool is_compressed =
-      mirror::kUseStringCompression &&
       const_string != nullptr &&
       mirror::String::DexFileStringAllASCII(const_string, const_string_length);
   if (const_string == nullptr || const_string_length > (is_compressed ? 4u : 2u)) {
@@ -933,7 +886,6 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringEquals(HInvoke* invoke) {
     }
   }
   bool is_compressed =
-      mirror::kUseStringCompression &&
       const_string != nullptr &&
       mirror::String::DexFileStringAllASCII(const_string, const_string_length);
 
@@ -991,10 +943,10 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringEquals(HInvoke* invoke) {
                   "Expecting 0=compressed, 1=uncompressed");
     __ CompareAndBranchIfZero(temp, &return_true, /* is_far_target= */ false);
 
-    if (mirror::kUseStringCompression) {
-      // For string compression, calculate the number of bytes to compare (not chars).
-      // This could in theory exceed INT32_MAX, so treat temp as unsigned.
-      __ Lsrs(temp, temp, 1u);                        // Extract length and check compression flag.
+    // Calculate the number of bytes to compare (not chars).
+    // This could in theory exceed INT32_MAX, so treat temp as unsigned.
+    __ Lsrs(temp, temp, 1u);  // Extract length and check compression flag.
+    {
       ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
                              2 * kMaxInstructionSizeInBytes,
                              CodeBufferCheckScope::kMaximumSize);
@@ -1016,8 +968,7 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringEquals(HInvoke* invoke) {
     __ Add(temp1, temp1, Operand::From(sizeof(uint32_t)));
     __ Cmp(out, temp2);
     __ B(ne, &return_false, /* is_far_target= */ false);
-    // With string compression, we have compared 4 bytes, otherwise 2 chars.
-    __ Subs(temp, temp, mirror::kUseStringCompression ? 4 : 2);
+    __ Subs(temp, temp, 4);  // We have compared 4 bytes.
     __ B(hi, &loop, /* is_far_target= */ false);
   }
 
@@ -2428,16 +2379,14 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringGetCharsNoCheck(HInvoke* invoke) 
   UseScratchRegisterScope temps(assembler->GetVIXLAssembler());
   vixl32::Register temp;
   vixl32::Label compressed_string_preloop;
-  if (mirror::kUseStringCompression) {
-    // Location of count in string.
-    const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
-    temp = temps.Acquire();
-    // String's length.
-    __ Ldr(temp, MemOperand(srcObj, count_offset));
-    __ Tst(temp, 1);
-    temps.Release(temp);
-    __ B(eq, &compressed_string_preloop, /* is_far_target= */ false);
-  }
+  // Location of count in string.
+  const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
+  temp = temps.Acquire();
+  // Check for compressed string.
+  __ Ldr(temp, MemOperand(srcObj, count_offset));
+  __ Tst(temp, 1);
+  temps.Release(temp);
+  __ B(eq, &compressed_string_preloop, /* is_far_target= */ false);
   __ Add(src_ptr, src_ptr, Operand(srcBegin, vixl32::LSL, 1));
 
   // Do the copy.
@@ -2475,23 +2424,20 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringGetCharsNoCheck(HInvoke* invoke) 
   __ Strh(temp, MemOperand(dst_ptr, char_size, PostIndex));
   temps.Release(temp);
   __ B(gt, &remainder, /* is_far_target= */ false);
+  __ B(final_label);
 
-  if (mirror::kUseStringCompression) {
-    __ B(final_label);
-
-    const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
-    DCHECK_EQ(c_char_size, 1u);
-    // Copy loop for compressed src, copying 1 character (8-bit) to (16-bit) at a time.
-    __ Bind(&compressed_string_preloop);
-    __ Add(src_ptr, src_ptr, srcBegin);
-    __ Bind(&compressed_string_loop);
-    temp = temps.Acquire();
-    __ Ldrb(temp, MemOperand(src_ptr, c_char_size, PostIndex));
-    __ Strh(temp, MemOperand(dst_ptr, char_size, PostIndex));
-    temps.Release(temp);
-    __ Subs(num_chr, num_chr, 1);
-    __ B(gt, &compressed_string_loop, /* is_far_target= */ false);
-  }
+  const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
+  DCHECK_EQ(c_char_size, 1u);
+  // Copy loop for compressed src, copying 1 character (8-bit) to (16-bit) at a time.
+  __ Bind(&compressed_string_preloop);
+  __ Add(src_ptr, src_ptr, srcBegin);
+  __ Bind(&compressed_string_loop);
+  temp = temps.Acquire();
+  __ Ldrb(temp, MemOperand(src_ptr, c_char_size, PostIndex));
+  __ Strh(temp, MemOperand(dst_ptr, char_size, PostIndex));
+  temps.Release(temp);
+  __ Subs(num_chr, num_chr, 1);
+  __ B(gt, &compressed_string_loop, /* is_far_target= */ false);
 
   if (done.IsReferenced()) {
     __ Bind(&done);

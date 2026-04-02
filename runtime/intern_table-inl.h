@@ -70,7 +70,7 @@ inline bool InternTable::StringEquals::operator()(const GcRoot<mirror::String>& 
     // not on extended ASCII which is up to 0xff.
     return b.GetUtf8Data()[a_length] == 0 &&
            memcmp(b.GetUtf8Data(), a_string->GetValueCompressed(), a_length * sizeof(uint8_t)) == 0;
-  } else if (mirror::kUseStringCompression && b.GetUtf8Data()[a_length] == 0) {
+  } else if (b.GetUtf8Data()[a_length] == 0) {
     // ASCII string `b` cannot equal non-ASCII `a_string`.
     return false;
   } else {

@@ -259,11 +259,11 @@ void InstructionSimplifierArmVisitor::VisitArrayGet(HArrayGet* instruction) {
   size_t data_offset = CodeGenerator::GetArrayDataOffset(instruction);
   DataType::Type type = instruction->GetType();
 
-  // TODO: Implement reading (length + compression) for String compression feature from
+  // TODO: Implement reading (length + compression) from
   // negative offset (count_offset - data_offset). Thumb2Assembler (now removed) did
   // not support T4 encoding of "LDR (immediate)", but ArmVIXLMacroAssembler might.
   // Don't move array pointer if it is charAt because we need to take the count first.
-  if (mirror::kUseStringCompression && instruction->IsStringCharAt()) {
+  if (instruction->IsStringCharAt()) {
     return;
   }
 

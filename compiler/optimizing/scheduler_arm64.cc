@@ -440,9 +440,7 @@ void SchedulingLatencyVisitorARM64::VisitVecLoad(HVecLoad* instr) {
   last_visited_internal_latency_ = 0;
   size_t size = DataType::Size(instr->GetPackedType());
 
-  if (instr->GetPackedType() == DataType::Type::kUint16
-      && mirror::kUseStringCompression
-      && instr->IsStringCharAt()) {
+  if (instr->GetPackedType() == DataType::Type::kUint16 && instr->IsStringCharAt()) {
     // Set latencies for the uncompressed case.
     last_visited_internal_latency_ += kArm64MemoryLoadLatency + kArm64BranchLatency;
     HandleVecAddress(instr, size);

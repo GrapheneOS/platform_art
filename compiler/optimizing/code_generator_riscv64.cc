@@ -2877,8 +2877,7 @@ void InstructionCodeGeneratorRISCV64::VisitArrayGet(HArrayGet* instruction) {
   Location index = locations->InAt(1);
   uint32_t data_offset = CodeGenerator::GetArrayDataOffset(instruction);
   DataType::Type type = instruction->GetType();
-  const bool maybe_compressed_char_at =
-      mirror::kUseStringCompression && instruction->IsStringCharAt();
+  const bool maybe_compressed_char_at = instruction->IsStringCharAt();
 
   Riscv64Label string_char_at_done;
   if (maybe_compressed_char_at) {
@@ -2986,7 +2985,7 @@ void InstructionCodeGeneratorRISCV64::VisitArrayLength(HArrayLength* instruction
   __ Loadwu(out, obj, offset);  // Unsigned for string length; does not matter for other arrays.
   codegen_->MaybeRecordImplicitNullCheck(instruction);
   // Mask out compression flag from String's array length.
-  if (mirror::kUseStringCompression && instruction->IsStringLength()) {
+  if (instruction->IsStringLength()) {
     __ Srli(out, out, 1u);
   }
 }

@@ -39,7 +39,6 @@ class StubTest_ReadBarrierForRoot_Test;
 namespace mirror {
 
 // String Compression
-static constexpr bool kUseStringCompression = true;
 enum class StringCompressionFlag : uint32_t {
     kCompressed = 0u,
     kUncompressed = 1u
@@ -77,7 +76,7 @@ class MANAGED String final : public Object {
   static size_t SizeOf(int32_t count) {
     size_t size = sizeof(String);
     int32_t len = GetLengthFromCount(count);
-    if (kUseStringCompression && IsCompressed(count)) {
+    if (IsCompressed(count)) {
       size += sizeof(uint8_t) * len;
     } else {
       size += sizeof(uint16_t) * len;
@@ -244,7 +243,7 @@ class MANAGED String final : public Object {
 
   template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
   bool IsCompressed() REQUIRES_SHARED(Locks::mutator_lock_) {
-    return kUseStringCompression && IsCompressed(GetCount());
+    return IsCompressed(GetCount());
   }
 
   bool IsValueNull() REQUIRES_SHARED(Locks::mutator_lock_);
@@ -259,22 +258,18 @@ class MANAGED String final : public Object {
   }
 
   ALWAYS_INLINE static StringCompressionFlag GetCompressionFlagFromCount(int32_t count) {
-    return kUseStringCompression
-        ? static_cast<StringCompressionFlag>(static_cast<uint32_t>(count) & 1u)
-        : StringCompressionFlag::kUncompressed;
+    return static_cast<StringCompressionFlag>(static_cast<uint32_t>(count) & 1u);
   }
 
   ALWAYS_INLINE static int32_t GetLengthFromCount(int32_t count) {
-    return kUseStringCompression ? static_cast<int32_t>(static_cast<uint32_t>(count) >> 1) : count;
+    return static_cast<int32_t>(static_cast<uint32_t>(count) >> 1);
   }
 
   ALWAYS_INLINE static int32_t GetFlaggedCount(int32_t length, bool compressible) {
-    return kUseStringCompression
-        ? static_cast<int32_t>((static_cast<uint32_t>(length) << 1) |
-                               (static_cast<uint32_t>(compressible
-                                                          ? StringCompressionFlag::kCompressed
-                                                          : StringCompressionFlag::kUncompressed)))
-        : length;
+    return static_cast<int32_t>(
+        (static_cast<uint32_t>(length) << 1) |
+        (static_cast<uint32_t>(compressible ? StringCompressionFlag::kCompressed
+                                            : StringCompressionFlag::kUncompressed)));
   }
 
   // Returns a human-readable equivalent of 'descriptor'. So "I" would be "int",

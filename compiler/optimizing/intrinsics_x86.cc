@@ -1116,17 +1116,16 @@ void IntrinsicCodeGeneratorX86::VisitStringEquals(HInvoke* invoke) {
                 "Expecting 0=compressed, 1=uncompressed");
   __ jecxz(&return_true);
 
-  if (mirror::kUseStringCompression) {
-    NearLabel string_uncompressed;
-    // Extract length and differentiate between both compressed or both uncompressed.
-    // Different compression style is cut above.
-    __ shrl(ecx, Immediate(1));
-    __ j(kCarrySet, &string_uncompressed);
-    // Divide string length by 2, rounding up, and continue as if uncompressed.
-    __ addl(ecx, Immediate(1));
-    __ shrl(ecx, Immediate(1));
-    __ Bind(&string_uncompressed);
-  }
+  NearLabel string_uncompressed;
+  // Extract length and differentiate between both compressed or both uncompressed.
+  // Different compression style is cut above.
+  __ shrl(ecx, Immediate(1));
+  __ j(kCarrySet, &string_uncompressed);
+  // Divide string length by 2, rounding up, and continue as if uncompressed.
+  __ addl(ecx, Immediate(1));
+  __ shrl(ecx, Immediate(1));
+  __ Bind(&string_uncompressed);
+
   // Load starting addresses of string values into ESI/EDI as required for repe_cmpsl instruction.
   __ leal(esi, Address(str, value_offset));
   __ leal(edi, Address(arg, value_offset));
@@ -1178,12 +1177,8 @@ static void CreateStringIndexOfLocations(HInvoke* invoke,
 
   // repne scasw uses ECX as the counter.
   locations->AddTemp(Location::CoreRegister(ECX));
-  // Need another temporary to be able to compute the result.
-  locations->AddTemp(Location::RequiresCoreRegister());
-  if (mirror::kUseStringCompression) {
-    // Need another temporary to be able to save unflagged string length.
-    locations->AddTemp(Location::RequiresCoreRegister());
-  }
+  // Need additional temporaries to be able to compute the result and save unflagged string length.
+  locations->AddRegisterTemps(2u);
 }
 
 static void GenerateStringIndexOf(HInvoke* invoke,
@@ -1199,9 +1194,8 @@ static void GenerateStringIndexOf(HInvoke* invoke,
   Register search_value = locations->InAt(1).AsCoreRegister<Register>();
   Register counter = locations->GetTemp(0).AsCoreRegister<Register>();
   Register string_length = locations->GetTemp(1).AsCoreRegister<Register>();
+  Register string_length_flagged = locations->GetTemp(2).AsCoreRegister<Register>();
   Register out = locations->Out().AsCoreRegister<Register>();
-  // Only used when string compression feature is on.
-  Register string_length_flagged;
 
   // Check our assumptions for registers.
   DCHECK_EQ(string_obj, EDI);
@@ -1248,12 +1242,9 @@ static void GenerateStringIndexOf(HInvoke* invoke,
   __ testl(string_length, string_length);
   __ j(kEqual, &not_found_label);
 
-  if (mirror::kUseStringCompression) {
-    string_length_flagged = locations->GetTemp(2).AsCoreRegister<Register>();
-    __ movl(string_length_flagged, string_length);
-    // Extract the length and shift out the least significant bit used as compression flag.
-    __ shrl(string_length, Immediate(1));
-  }
+  __ movl(string_length_flagged, string_length);
+  // Extract the length and shift out the least significant bit used as compression flag.
+  __ shrl(string_length, Immediate(1));
 
   if (start_at_zero) {
     // Number of chars to scan is the same as the string length.
@@ -1273,50 +1264,42 @@ static void GenerateStringIndexOf(HInvoke* invoke,
     __ cmpl(start_index, Immediate(0));
     __ cmovl(kGreater, counter, start_index);
 
-    if (mirror::kUseStringCompression) {
-      NearLabel modify_counter, offset_uncompressed_label;
-      __ testl(string_length_flagged, Immediate(1));
-      __ j(kNotZero, &offset_uncompressed_label);
-      // Move to the start of the string: string_obj + value_offset + start_index.
-      __ leal(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_1, value_offset));
-      __ jmp(&modify_counter);
+    NearLabel modify_counter, offset_uncompressed_label;
+    __ testl(string_length_flagged, Immediate(1));
+    __ j(kNotZero, &offset_uncompressed_label);
+    // Move to the start of the string: string_obj + value_offset + start_index.
+    __ leal(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_1, value_offset));
+    __ jmp(&modify_counter);
 
-      // Move to the start of the string: string_obj + value_offset + 2 * start_index.
-      __ Bind(&offset_uncompressed_label);
-      __ leal(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_2, value_offset));
+    // Move to the start of the string: string_obj + value_offset + 2 * start_index.
+    __ Bind(&offset_uncompressed_label);
+    __ leal(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_2, value_offset));
 
-      // Now update ecx (the repne scasw work counter). We have string.length - start_index left to
-      // compare.
-      __ Bind(&modify_counter);
-    } else {
-      __ leal(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_2, value_offset));
-    }
+    // Now update ecx (the repne scasw work counter). We have string.length - start_index left to
+    // compare.
+    __ Bind(&modify_counter);
     __ negl(counter);
     __ leal(counter, Address(string_length, counter, ScaleFactor::TIMES_1, 0));
   }
 
-  if (mirror::kUseStringCompression) {
-    NearLabel uncompressed_string_comparison;
-    NearLabel comparison_done;
-    __ testl(string_length_flagged, Immediate(1));
-    __ j(kNotZero, &uncompressed_string_comparison);
+  NearLabel uncompressed_string_comparison;
+  NearLabel comparison_done;
+  __ testl(string_length_flagged, Immediate(1));
+  __ j(kNotZero, &uncompressed_string_comparison);
 
-    // Check if EAX (search_value) is ASCII.
-    __ cmpl(search_value, Immediate(127));
-    __ j(kGreater, &not_found_label);
-    // Comparing byte-per-byte.
-    __ repne_scasb();
-    __ jmp(&comparison_done);
+  // Check if EAX (search_value) is ASCII.
+  __ cmpl(search_value, Immediate(127));
+  __ j(kGreater, &not_found_label);
+  // Comparing byte-per-byte.
+  __ repne_scasb();
+  __ jmp(&comparison_done);
 
-    // Everything is set up for repne scasw:
-    //   * Comparison address in EDI.
-    //   * Counter in ECX.
-    __ Bind(&uncompressed_string_comparison);
-    __ repne_scasw();
-    __ Bind(&comparison_done);
-  } else {
-    __ repne_scasw();
-  }
+  // Everything is set up for repne scasw:
+  //   * Comparison address in EDI.
+  //   * Counter in ECX.
+  __ Bind(&uncompressed_string_comparison);
+  __ repne_scasw();
+  __ Bind(&comparison_done);
   // Did we find a match?
   __ j(kNotEqual, &not_found_label);
 
@@ -1477,38 +1460,36 @@ void IntrinsicCodeGeneratorX86::VisitStringGetCharsNoCheck(HInvoke* invoke) {
   }
 
   NearLabel done;
-  if (mirror::kUseStringCompression) {
-    // Location of count in string
-    const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
-    const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
-    DCHECK_EQ(c_char_size, 1u);
-    __ pushl(EAX);
-    __ cfi().AdjustCFAOffset(stack_adjust);
+  // Location of count in string
+  const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
+  const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
+  DCHECK_EQ(c_char_size, 1u);
+  __ pushl(EAX);
+  __ cfi().AdjustCFAOffset(stack_adjust);
 
-    NearLabel copy_loop, copy_uncompressed;
-    __ testl(Address(obj, count_offset), Immediate(1));
-    static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
-                  "Expecting 0=compressed, 1=uncompressed");
-    __ j(kNotZero, &copy_uncompressed);
-    // Compute the address of the source string by adding the number of chars from
-    // the source beginning to the value offset of a string.
-    __ leal(ESI, CodeGeneratorX86::ArrayAddress(obj, srcBegin, TIMES_1, value_offset));
+  NearLabel copy_loop, copy_uncompressed;
+  __ testl(Address(obj, count_offset), Immediate(1));
+  static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
+                "Expecting 0=compressed, 1=uncompressed");
+  __ j(kNotZero, &copy_uncompressed);
+  // Compute the address of the source string by adding the number of chars from
+  // the source beginning to the value offset of a string.
+  __ leal(ESI, CodeGeneratorX86::ArrayAddress(obj, srcBegin, TIMES_1, value_offset));
 
-    // Start the loop to copy String's value to Array of Char.
-    __ leal(EDI, Address(dst, dstBegin, ScaleFactor::TIMES_2, data_offset));
-    __ Bind(&copy_loop);
-    __ jecxz(&done);
-    // Use EAX temporary (convert byte from ESI to word).
-    // TODO: Use LODSB/STOSW (not supported by X86Assembler) with AH initialized to 0.
-    __ movzxb(EAX, Address(ESI, 0));
-    __ movw(Address(EDI, 0), EAX);
-    __ leal(EDI, Address(EDI, char_size));
-    __ leal(ESI, Address(ESI, c_char_size));
-    // TODO: Add support for LOOP to X86Assembler.
-    __ subl(ECX, Immediate(1));
-    __ jmp(&copy_loop);
-    __ Bind(&copy_uncompressed);
-  }
+  // Start the loop to copy String's value to Array of Char.
+  __ leal(EDI, Address(dst, dstBegin, ScaleFactor::TIMES_2, data_offset));
+  __ Bind(&copy_loop);
+  __ jecxz(&done);
+  // Use EAX temporary (convert byte from ESI to word).
+  // TODO: Use LODSB/STOSW (not supported by X86Assembler) with AH initialized to 0.
+  __ movzxb(EAX, Address(ESI, 0));
+  __ movw(Address(EDI, 0), EAX);
+  __ leal(EDI, Address(EDI, char_size));
+  __ leal(ESI, Address(ESI, c_char_size));
+  // TODO: Add support for LOOP to X86Assembler.
+  __ subl(ECX, Immediate(1));
+  __ jmp(&copy_loop);
+  __ Bind(&copy_uncompressed);
 
   // Do the copy for uncompressed string.
   // Compute the address of the destination buffer.
@@ -1517,11 +1498,9 @@ void IntrinsicCodeGeneratorX86::VisitStringGetCharsNoCheck(HInvoke* invoke) {
   __ rep_movsw();
 
   __ Bind(&done);
-  if (mirror::kUseStringCompression) {
-    // Restore EAX.
-    __ popl(EAX);
-    __ cfi().AdjustCFAOffset(-stack_adjust);
-  }
+  // Restore EAX.
+  __ popl(EAX);
+  __ cfi().AdjustCFAOffset(-stack_adjust);
   // Restore ECX.
   __ popl(ECX);
   __ cfi().AdjustCFAOffset(-stack_adjust);

@@ -1291,18 +1291,17 @@ void IntrinsicCodeGeneratorX86_64::VisitStringEquals(HInvoke* invoke) {
                 "Expecting 0=compressed, 1=uncompressed");
   __ jrcxz(&return_true);
 
-  if (mirror::kUseStringCompression) {
-    NearLabel string_uncompressed;
-    // Extract length and differentiate between both compressed or both uncompressed.
-    // Different compression style is cut above.
-    __ shrl(rcx, Immediate(1));
-    __ j(kCarrySet, &string_uncompressed);
-    // Divide string length by 2, rounding up, and continue as if uncompressed.
-    // Merge clearing the compression flag with +1 for rounding.
-    __ addl(rcx, Immediate(1));
-    __ shrl(rcx, Immediate(1));
-    __ Bind(&string_uncompressed);
-  }
+  NearLabel string_uncompressed;
+  // Extract length and differentiate between both compressed or both uncompressed.
+  // Different compression style is cut above.
+  __ shrl(rcx, Immediate(1));
+  __ j(kCarrySet, &string_uncompressed);
+  // Divide string length by 2, rounding up, and continue as if uncompressed.
+  // Merge clearing the compression flag with +1 for rounding.
+  __ addl(rcx, Immediate(1));
+  __ shrl(rcx, Immediate(1));
+  __ Bind(&string_uncompressed);
+
   // Load starting addresses of string values into RSI/RDI as required for repe_cmpsq instruction.
   __ leal(rsi, Address(str, value_offset));
   __ leal(rdi, Address(arg, value_offset));
@@ -1416,12 +1415,10 @@ static void GenerateStringIndexOf(HInvoke* invoke,
   __ testl(string_length, string_length);
   __ j(kEqual, &not_found_label);
 
-  if (mirror::kUseStringCompression) {
-    // Use TMP to keep string_length_flagged.
-    __ movl(CpuRegister(TMP), string_length);
-    // Mask out first bit used as compression flag.
-    __ shrl(string_length, Immediate(1));
-  }
+  // Use TMP to keep the `count` field's value for checking the compression flag.
+  __ movl(CpuRegister(TMP), string_length);
+  // Mask out first bit used as compression flag.
+  __ shrl(string_length, Immediate(1));
 
   if (start_at_zero) {
     // Number of chars to scan is the same as the string length.
@@ -1440,44 +1437,38 @@ static void GenerateStringIndexOf(HInvoke* invoke,
     __ cmpl(start_index, Immediate(0));
     __ cmov(kGreater, counter, start_index, /* is64bit= */ false);  // 32-bit copy is enough.
 
-    if (mirror::kUseStringCompression) {
-      NearLabel modify_counter, offset_uncompressed_label;
-      __ testl(CpuRegister(TMP), Immediate(1));
-      __ j(kNotZero, &offset_uncompressed_label);
-      __ leaq(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_1, value_offset));
-      __ jmp(&modify_counter);
-      // Move to the start of the string: string_obj + value_offset + 2 * start_index.
-      __ Bind(&offset_uncompressed_label);
-      __ leaq(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_2, value_offset));
-      __ Bind(&modify_counter);
-    } else {
-      __ leaq(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_2, value_offset));
-    }
+    NearLabel modify_counter, offset_uncompressed_label;
+    __ testl(CpuRegister(TMP), Immediate(1));
+    __ j(kNotZero, &offset_uncompressed_label);
+    __ leaq(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_1, value_offset));
+    __ jmp(&modify_counter);
+    // Move to the start of the string: string_obj + value_offset + 2 * start_index.
+    __ Bind(&offset_uncompressed_label);
+    __ leaq(string_obj, Address(string_obj, counter, ScaleFactor::TIMES_2, value_offset));
+    __ Bind(&modify_counter);
+
     // Now update ecx, the work counter: it's gonna be string.length - start_index.
     __ negq(counter);  // Needs to be 64-bit negation, as the address computation is 64-bit.
     __ leaq(counter, Address(string_length, counter, ScaleFactor::TIMES_1, 0));
   }
 
-  if (mirror::kUseStringCompression) {
-    NearLabel uncompressed_string_comparison;
-    NearLabel comparison_done;
-    __ testl(CpuRegister(TMP), Immediate(1));
-    __ j(kNotZero, &uncompressed_string_comparison);
-    // Check if RAX (search_value) is ASCII.
-    __ cmpl(search_value, Immediate(127));
-    __ j(kGreater, &not_found_label);
-    // Comparing byte-per-byte.
-    __ repne_scasb();
-    __ jmp(&comparison_done);
-    // Everything is set up for repne scasw:
-    //   * Comparison address in RDI.
-    //   * Counter in ECX.
-    __ Bind(&uncompressed_string_comparison);
-    __ repne_scasw();
-    __ Bind(&comparison_done);
-  } else {
-    __ repne_scasw();
-  }
+  NearLabel uncompressed_string_comparison;
+  NearLabel comparison_done;
+  __ testl(CpuRegister(TMP), Immediate(1));
+  __ j(kNotZero, &uncompressed_string_comparison);
+  // Check if RAX (search_value) is ASCII.
+  __ cmpl(search_value, Immediate(127));
+  __ j(kGreater, &not_found_label);
+  // Comparing byte-per-byte.
+  __ repne_scasb();
+  __ jmp(&comparison_done);
+  // Everything is set up for repne scasw:
+  //   * Comparison address in RDI.
+  //   * Counter in ECX.
+  __ Bind(&uncompressed_string_comparison);
+  __ repne_scasw();
+  __ Bind(&comparison_done);
+
   // Did we find a match?
   __ j(kNotEqual, &not_found_label);
 
@@ -1632,39 +1623,37 @@ void IntrinsicCodeGeneratorX86_64::VisitStringGetCharsNoCheck(HInvoke* invoke) {
     DCHECK(srcBegin.IsCoreRegister());
     __ subl(CpuRegister(RCX), srcBegin.AsCoreRegister<CpuRegister>());
   }
-  if (mirror::kUseStringCompression) {
-    NearLabel copy_uncompressed, copy_loop;
-    const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
-    DCHECK_EQ(c_char_size, 1u);
-    // Location of count in string.
-    const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
 
-    __ testl(Address(obj, count_offset), Immediate(1));
-    static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
-                  "Expecting 0=compressed, 1=uncompressed");
-    __ j(kNotZero, &copy_uncompressed);
-    // Compute the address of the source string by adding the number of chars from
-    // the source beginning to the value offset of a string.
-    __ leaq(CpuRegister(RSI),
-            CodeGeneratorX86_64::ArrayAddress(obj, srcBegin, TIMES_1, value_offset));
-    // Start the loop to copy String's value to Array of Char.
-    __ leaq(CpuRegister(RDI), Address(dst, dstBegin, ScaleFactor::TIMES_2, data_offset));
+  NearLabel copy_uncompressed, copy_loop;
+  const size_t c_char_size = DataType::Size(DataType::Type::kInt8);
+  DCHECK_EQ(c_char_size, 1u);
+  // Location of count in string.
+  const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
 
-    __ Bind(&copy_loop);
-    __ jrcxz(&done);
-    // Use TMP as temporary (convert byte from RSI to word).
-    // TODO: Selecting RAX as the temporary and using LODSB/STOSW.
-    __ movzxb(CpuRegister(TMP), Address(CpuRegister(RSI), 0));
-    __ movw(Address(CpuRegister(RDI), 0), CpuRegister(TMP));
-    __ leaq(CpuRegister(RDI), Address(CpuRegister(RDI), char_size));
-    __ leaq(CpuRegister(RSI), Address(CpuRegister(RSI), c_char_size));
-    // TODO: Add support for LOOP to X86_64Assembler.
-    __ subl(CpuRegister(RCX), Immediate(1));
-    __ jmp(&copy_loop);
+  __ testl(Address(obj, count_offset), Immediate(1));
+  static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
+                "Expecting 0=compressed, 1=uncompressed");
+  __ j(kNotZero, &copy_uncompressed);
+  // Compute the address of the source string by adding the number of chars from
+  // the source beginning to the value offset of a string.
+  __ leaq(CpuRegister(RSI),
+          CodeGeneratorX86_64::ArrayAddress(obj, srcBegin, TIMES_1, value_offset));
+  // Start the loop to copy String's value to Array of Char.
+  __ leaq(CpuRegister(RDI), Address(dst, dstBegin, ScaleFactor::TIMES_2, data_offset));
 
-    __ Bind(&copy_uncompressed);
-  }
+  __ Bind(&copy_loop);
+  __ jrcxz(&done);
+  // Use TMP as temporary (convert byte from RSI to word).
+  // TODO: Selecting RAX as the temporary and using LODSB/STOSW.
+  __ movzxb(CpuRegister(TMP), Address(CpuRegister(RSI), 0));
+  __ movw(Address(CpuRegister(RDI), 0), CpuRegister(TMP));
+  __ leaq(CpuRegister(RDI), Address(CpuRegister(RDI), char_size));
+  __ leaq(CpuRegister(RSI), Address(CpuRegister(RSI), c_char_size));
+  // TODO: Add support for LOOP to X86_64Assembler.
+  __ subl(CpuRegister(RCX), Immediate(1));
+  __ jmp(&copy_loop);
 
+  __ Bind(&copy_uncompressed);
   __ leaq(CpuRegister(RSI),
           CodeGeneratorX86_64::ArrayAddress(obj, srcBegin, TIMES_2, value_offset));
   // Compute the address of the destination buffer.

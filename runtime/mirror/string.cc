@@ -83,7 +83,6 @@ ObjPtr<String> String::DoReplace(Thread* self, Handle<String> src, uint16_t old_
              ? ContainsElement(ArrayRef<uint8_t>(src->value_compressed_, length), old_c)
              : ContainsElement(ArrayRef<uint16_t>(src->value_, length), old_c));
   bool compressible =
-      kUseStringCompression &&
       IsASCII(new_c) &&
       (src->IsCompressed() || (!IsASCII(old_c) && AllASCIIExcept(src->value_, length, old_c)));
   gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
@@ -103,7 +102,7 @@ ObjPtr<String> String::DoReplace(Thread* self, Handle<String> src, uint16_t old_
       } else {
         std::transform(src->value_, src->value_ + length, out, replace);
       }
-      DCHECK(kUseStringCompression && AllASCII(out, length));
+      DCHECK(AllASCII(out, length));
     } else {
       auto replace = [old_c, new_c](uint16_t c) {
         return (old_c != c) ? c : new_c;
@@ -114,7 +113,7 @@ ObjPtr<String> String::DoReplace(Thread* self, Handle<String> src, uint16_t old_
       } else {
         std::transform(src->value_, src->value_ + length, out, replace);
       }
-      DCHECK_IMPLIES(kUseStringCompression, !AllASCII(out, length));
+      DCHECK(!AllASCII(out, length));
     }
   };
   return Alloc(self, length_with_flag, allocator_type, visitor);
@@ -124,8 +123,7 @@ ObjPtr<String> String::DoConcat(Thread* self, Handle<String> h_this, Handle<Stri
   int32_t length_this = h_this->GetLength();
   int32_t length_arg = h_arg->GetLength();
   gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
-  const bool compressible =
-      kUseStringCompression && (h_this->IsCompressed() && h_arg->IsCompressed());
+  const bool compressible = (h_this->IsCompressed() && h_arg->IsCompressed());
   const int32_t length_with_flag = String::GetFlaggedCount(length_this + length_arg, compressible);
 
   auto visitor = [=](ObjPtr<Object> obj, size_t usable_size) REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -190,7 +188,7 @@ ObjPtr<String> String::DoRepeat(Thread* self, Handle<String> h_this, int32_t cou
   DCHECK_GT(count, 1);
   DCHECK_LE(length_this, std::numeric_limits<int32_t>::max() / count);
   gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
-  const bool compressible = kUseStringCompression && (h_this->IsCompressed());
+  const bool compressible = h_this->IsCompressed();
   const int32_t length_with_flag = String::GetFlaggedCount(length_this * count, compressible);
 
   auto visitor = [=](ObjPtr<Object> obj, size_t usable_size) REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -212,8 +210,7 @@ ObjPtr<String> String::AllocFromUtf16(Thread* self,
                                       const uint16_t* utf16_data_in) {
   CHECK_IMPLIES(utf16_data_in == nullptr, utf16_length == 0);
   gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
-  const bool compressible = kUseStringCompression &&
-                            String::AllASCII<uint16_t>(utf16_data_in, utf16_length);
+  const bool compressible = String::AllASCII<uint16_t>(utf16_data_in, utf16_length);
   int32_t length_with_flag = String::GetFlaggedCount(utf16_length, compressible);
 
   auto visitor = [=](ObjPtr<Object> obj, size_t usable_size) REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -250,7 +247,7 @@ ObjPtr<String> String::AllocFromModifiedUtf8(Thread* self,
                                              const char* utf8_data_in,
                                              int32_t utf8_length) {
   gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
-  const bool compressible = kUseStringCompression && (utf16_length == utf8_length);
+  const bool compressible = (utf16_length == utf8_length);
   const int32_t length_with_flag = String::GetFlaggedCount(utf16_length, compressible);
 
   auto visitor = [=](ObjPtr<Object> obj, size_t usable_size) REQUIRES_SHARED(Locks::mutator_lock_) {

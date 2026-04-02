@@ -319,13 +319,8 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
         ObjPtr<mirror::String> converted = ebtab_image_field->GetObj<mirror::String>(converter);
         DCHECK(converted != nullptr);
         length = converted->GetLength();
-        if (mirror::kUseStringCompression) {
-          DCHECK(converted->IsCompressed());
-          memcpy(converted_fp_args_[fp_arg_index], converted->GetValueCompressed(), length);
-        } else {
-          DCHECK(mirror::String::AllASCII(converted->GetValue(), length));
-          std::copy_n(converted->GetValue(), length, converted_fp_args_[fp_arg_index]);
-        }
+        DCHECK(converted->IsCompressed());
+        memcpy(converted_fp_args_[fp_arg_index], converted->GetValueCompressed(), length);
       }
       converted_fp_arg_lengths_[fp_arg_index] = length;
       fp_args_length += length;
@@ -339,7 +334,7 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
 
 inline int32_t StringBuilderAppend::Builder::CalculateLengthWithFlag() {
   static_assert(static_cast<size_t>(Argument::kEnd) == 0u, "kEnd must be 0.");
-  bool compressible = mirror::kUseStringCompression;
+  bool compressible = true;
   uint64_t length = 0u;
   bool has_fp_args = false;
   const uint32_t* current_arg = args_;

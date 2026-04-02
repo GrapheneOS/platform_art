@@ -260,7 +260,7 @@ class BoundsCheckSlowPathX86_64 : public SlowPathCodeX86_64 {
         x86_64_codegen->Move(index_arg, index_loc);
         __ movl(length_arg.AsCoreRegister<CpuRegister>(), CpuRegister(TMP));
       }
-      if (mirror::kUseStringCompression && array_length->IsStringLength()) {
+      if (array_length->IsStringLength()) {
         __ shrl(length_arg.AsCoreRegister<CpuRegister>(), Immediate(1));
       }
     } else {
@@ -5966,9 +5966,7 @@ void InstructionCodeGeneratorX86_64::VisitArrayGet(HArrayGet* instruction) {
       }
     }
   } else {
-    if (type == DataType::Type::kUint16
-        && mirror::kUseStringCompression
-        && instruction->IsStringCharAt()) {
+    if (type == DataType::Type::kUint16 && instruction->IsStringCharAt()) {
       // Branch cases into compressed and uncompressed for each index's type.
       CpuRegister out = out_loc.AsCoreRegister<CpuRegister>();
       uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
@@ -6287,7 +6285,7 @@ void InstructionCodeGeneratorX86_64::VisitArrayLength(HArrayLength* instruction)
   __ movl(out, Address(obj, offset));
   codegen_->MaybeRecordImplicitNullCheck(instruction);
   // Mask out most significant bit in case the array is String's array of char.
-  if (mirror::kUseStringCompression && instruction->IsStringLength()) {
+  if (instruction->IsStringLength()) {
     __ shrl(out, Immediate(1));
   }
 }
@@ -6340,7 +6338,7 @@ void InstructionCodeGeneratorX86_64::VisitBoundsCheck(HBoundsCheck* instruction)
       uint32_t len_offset = CodeGenerator::GetArrayLengthOffset(array_length->AsArrayLength());
       Location array_loc = array_length->GetLocations()->InAt(0);
       Address array_len(array_loc.AsCoreRegister<CpuRegister>(), len_offset);
-      if (mirror::kUseStringCompression && instruction->IsStringCharAt()) {
+      if (instruction->IsStringCharAt()) {
         // TODO: if index_loc.IsConstant(), compare twice the index (to compensate for
         // the string compression flag) with the in-memory length and avoid the temporary.
         CpuRegister length_reg = CpuRegister(TMP);

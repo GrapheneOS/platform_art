@@ -1217,13 +1217,11 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringEquals(HInvoke* invoke) {
                 "Expecting 0=compressed, 1=uncompressed");
   __ Beqz(temp, &return_true);
 
-  if (mirror::kUseStringCompression) {
-    // For string compression, calculate the number of bytes to compare (not chars).
-    // This could in theory exceed INT32_MAX, so treat temp as unsigned.
-    __ Andi(temp1, temp, 1);     // Extract compression flag.
-    __ Srliw(temp, temp, 1u);    // Extract length.
-    __ Sllw(temp, temp, temp1);  // Calculate number of bytes to compare.
-  }
+  // Calculate the number of bytes to compare (not chars).
+  // This could in theory exceed INT32_MAX, so treat temp as unsigned.
+  __ Andi(temp1, temp, 1);     // Extract compression flag.
+  __ Srliw(temp, temp, 1u);    // Extract length.
+  __ Sllw(temp, temp, temp1);  // Calculate number of bytes to compare.
 
   // Store offset of string value in preparation for comparison loop
   __ Li(temp1, value_offset);
@@ -1237,8 +1235,7 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringEquals(HInvoke* invoke) {
   __ Ld(temp2, temp2, 0);
   __ Addi(temp1, temp1, sizeof(uint64_t));
   __ Bne(out, temp2, &return_false);
-  // With string compression, we have compared 8 bytes, otherwise 4 chars.
-  __ Addi(temp, temp, mirror::kUseStringCompression ? -8 : -4);
+  __ Addi(temp, temp, -8);  // We have compared 8 bytes.
   __ Bgt(temp, Zero, &loop);
 
   // Return true and exit the function.
@@ -3216,11 +3213,7 @@ void IntrinsicLocationsBuilderRISCV64::VisitStringCompareTo(HInvoke* invoke) {
       kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RequiresCoreRegister());
-  locations->AddRegisterTemps(3);
-  // Need temporary registers for String compression's feature.
-  if (mirror::kUseStringCompression) {
-    locations->AddTemp(Location::RequiresCoreRegister());
-  }
+  locations->AddRegisterTemps(4);
   locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
 }
 
@@ -3236,10 +3229,7 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringCompareTo(HInvoke* invoke) {
   XRegister temp0 = locations->GetTemp(0).AsCoreRegister<XRegister>();
   XRegister temp1 = locations->GetTemp(1).AsCoreRegister<XRegister>();
   XRegister temp2 = locations->GetTemp(2).AsCoreRegister<XRegister>();
-  XRegister temp3 = kNoXRegister;
-  if (mirror::kUseStringCompression) {
-    temp3 = locations->GetTemp(3).AsCoreRegister<XRegister>();
-  }
+  XRegister temp3 = locations->GetTemp(3).AsCoreRegister<XRegister>();
 
   Riscv64Label loop;
   Riscv64Label find_char_diff;
@@ -3266,18 +3256,12 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringCompareTo(HInvoke* invoke) {
   __ Sub(out, str, arg);
   __ Beqz(out, &end);
 
-  if (mirror::kUseStringCompression) {
-    // Load `count` fields of this and argument strings.
-    __ Loadwu(temp3, str, count_offset);
-    __ Loadwu(temp2, arg, count_offset);
-    // Clean out compression flag from lengths.
-    __ Srliw(temp0, temp3, 1u);
-    __ Srliw(temp1, temp2, 1u);
-  } else {
-    // Load lengths of this and argument strings.
-    __ Loadwu(temp0, str, count_offset);
-    __ Loadwu(temp1, arg, count_offset);
-  }
+  // Load `count` fields of this and argument strings.
+  __ Loadwu(temp3, str, count_offset);
+  __ Loadwu(temp2, arg, count_offset);
+  // Clean out compression flag from lengths.
+  __ Srliw(temp0, temp3, 1u);
+  __ Srliw(temp1, temp2, 1u);
   // out = length diff.
   __ Subw(out, temp0, temp1);
 
@@ -3286,18 +3270,14 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringCompareTo(HInvoke* invoke) {
   // Shorter string is empty?
   __ Beqz(temp0, &end);
 
-  if (mirror::kUseStringCompression) {
-    // Extract both compression flags
-    __ Andi(temp3, temp3, 1);
-    __ Andi(temp2, temp2, 1);
-    __ Bne(temp2, temp3, &different_compression);
-  }
+  // Extract both compression flags
+  __ Andi(temp3, temp3, 1);
+  __ Andi(temp2, temp2, 1);
+  __ Bne(temp2, temp3, &different_compression);
   // Store offset of string value in preparation for comparison loop.
   __ Li(temp1, value_offset);
-  if (mirror::kUseStringCompression) {
-    // For string compression, calculate the number of bytes to compare (not chars).
-    __ Sll(temp0, temp0, temp3);
-  }
+  // Calculate the number of bytes to compare (not chars).
+  __ Sll(temp0, temp0, temp3);
 
   // Assertions that must hold in order to compare strings 8 bytes at a time.
   DCHECK_ALIGNED(value_offset, 8);
@@ -3317,8 +3297,7 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringCompareTo(HInvoke* invoke) {
   __ Ld(temp2, temp2, 0);
   __ Bne(temp4, temp2, &find_char_diff);
   __ Addi(temp1, temp1, char_size * 4);
-  // With string compression, we have compared 8 bytes, otherwise 4 chars.
-  __ Addi(temp0, temp0, (mirror::kUseStringCompression) ? -8 : -4);
+  __ Addi(temp0, temp0, -8);  // We have compared 8 bytes.
   __ Bgtz(temp0, &loop);
   __ J(&end);
 
@@ -3328,79 +3307,70 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringCompareTo(HInvoke* invoke) {
   __ Xor(temp1, temp2, temp4);
   __ Ctz(temp1, temp1);
 
-  // If the number of chars remaining <= the index where the difference occurs (0-3), then
+  // If the number of bytes remaining <= the index where the difference occurs (0-7), then
   // the difference occurs outside the remaining string data, so just return length diff (out).
-  __ Srliw(temp1, temp1, (mirror::kUseStringCompression) ? 3 : 4);
+  __ Srliw(temp1, temp1, 3);
   __ Ble(temp0, temp1, &end);
 
   // Extract the characters and calculate the difference.
-  __ Slliw(temp1, temp1, (mirror::kUseStringCompression) ? 3 : 4);
-  if (mirror:: kUseStringCompression) {
-    __ Slliw(temp3, temp3, 3u);
-    __ Andn(temp1, temp1, temp3);
-  }
+  __ Slliw(temp1, temp1, 3);
+  __ Slliw(temp3, temp3, 3);
+  __ Andn(temp1, temp1, temp3);
   __ Srl(temp2, temp2, temp1);
   __ Srl(temp4, temp4, temp1);
-  if (mirror::kUseStringCompression) {
-    __ Li(temp0, -256);           // ~0xff
-    __ Sllw(temp0, temp0, temp3);  // temp3 = 0 or 8, temp0 := ~0xff or ~0xffff
-    __ Andn(temp4, temp4, temp0);  // Extract 8 or 16 bits.
-    __ Andn(temp2, temp2, temp0);  // Extract 8 or 16 bits.
-  } else {
-    __ ZextH(temp4, temp4);
-    __ ZextH(temp2, temp2);
-  }
+  __ Li(temp0, -256);            // ~0xff
+  __ Sllw(temp0, temp0, temp3);  // temp3 = 0 or 8, temp0 := ~0xff or ~0xffff
+  __ Andn(temp4, temp4, temp0);  // Extract 8 or 16 bits.
+  __ Andn(temp2, temp2, temp0);  // Extract 8 or 16 bits.
 
   __ Subw(out, temp4, temp2);
+  __ J(&end);
 
-  if (mirror::kUseStringCompression) {
-    __ J(&end);
-    __ Bind(&different_compression);
+  __ Bind(&different_compression);
 
-    // Comparison for different compression style.
-    constexpr size_t c_char_size = DataType::Size(DataType::Type::kInt8);
-    static_assert(c_char_size == 1u, "Compressed char expected to be 1 byte wide");
+  // Comparison for different compression style.
+  constexpr size_t c_char_size = DataType::Size(DataType::Type::kInt8);
+  static_assert(c_char_size == 1u, "Compressed char expected to be 1 byte wide");
 
-    // `temp1` will hold the compressed data pointer, `temp2` the uncompressed data pointer.
-    __ Xor(temp4, str, arg);
-    __ Addi(temp3, temp3, -1);    // -1 if str is compressed, 0 otherwise
-    __ And(temp2, temp4, temp3);  // str^arg if str is compressed, 0 otherwise
-    __ Xor(temp1, temp2, arg);    // str if str is compressed, arg otherwise
-    __ Xor(temp2, temp2, str);    // arg if str is compressed, str otherwise
+  // `temp1` will hold the compressed data pointer, `temp2` the uncompressed data pointer.
+  __ Xor(temp4, str, arg);
+  __ Addi(temp3, temp3, -1);    // -1 if str is compressed, 0 otherwise
+  __ And(temp2, temp4, temp3);  // str^arg if str is compressed, 0 otherwise
+  __ Xor(temp1, temp2, arg);    // str if str is compressed, arg otherwise
+  __ Xor(temp2, temp2, str);    // arg if str is compressed, str otherwise
 
-    // We want to free up the temp3, currently holding `str` compression flag, for comparison.
-    // So, we move it to the bottom bit of the iteration count `temp0` which we then need to treat
-    // as unsigned. This will allow `addi temp0, temp0, -2; bgtz different_compression_loop`
-    // to serve as the loop condition.
-    __ Sh1Add(temp0, temp0, temp3);
+  // We want to free up the temp3, currently holding `str` compression flag, for comparison.
+  // So, we move it to the bottom bit of the iteration count `temp0` which we then need to treat
+  // as unsigned. This will allow `addi temp0, temp0, -2; bgtz different_compression_loop`
+  // to serve as the loop condition.
+  __ Sh1Add(temp0, temp0, temp3);
 
-    // Adjust temp1 and temp2 from string pointers to data pointers.
-    __ Addi(temp1, temp1, value_offset);
-    __ Addi(temp2, temp2, value_offset);
+  // Adjust temp1 and temp2 from string pointers to data pointers.
+  __ Addi(temp1, temp1, value_offset);
+  __ Addi(temp2, temp2, value_offset);
 
-    Riscv64Label different_compression_loop;
-    Riscv64Label different_compression_diff;
+  Riscv64Label different_compression_loop;
+  Riscv64Label different_compression_diff;
 
-    __ Bind(&different_compression_loop);
-    __ Lbu(temp4, temp1, 0);
-    __ Addiw(temp1, temp1, c_char_size);
-    __ Lhu(temp3, temp2, 0);
-    __ Addi(temp2, temp2, char_size);
-    __ Sub(temp4, temp4, temp3);
-    __ Bnez(temp4, &different_compression_diff);
-    __ Addi(temp0, temp0, -2);
-    __ Bgtz(temp0, &different_compression_loop);
-    __ J(&end);
+  __ Bind(&different_compression_loop);
+  __ Lbu(temp4, temp1, 0);
+  __ Addiw(temp1, temp1, c_char_size);
+  __ Lhu(temp3, temp2, 0);
+  __ Addi(temp2, temp2, char_size);
+  __ Sub(temp4, temp4, temp3);
+  __ Bnez(temp4, &different_compression_diff);
+  __ Addi(temp0, temp0, -2);
+  __ Bgtz(temp0, &different_compression_loop);
+  __ J(&end);
 
-    // Calculate the difference.
-    __ Bind(&different_compression_diff);
-    static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
-                  "Expecting 0=compressed, 1=uncompressed");
-    __ Andi(temp0, temp0, 1);
-    __ Addi(temp0, temp0, -1);
-    __ Xor(out, temp4, temp0);
-    __ Sub(out, out, temp0);
-  }
+  // Calculate the difference.
+  __ Bind(&different_compression_diff);
+  static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
+                "Expecting 0=compressed, 1=uncompressed");
+  __ Andi(temp0, temp0, 1);
+  __ Addi(temp0, temp0, -1);
+  __ Xor(out, temp4, temp0);
+  __ Sub(out, out, temp0);
 
   __ Bind(&end);
 
@@ -5545,19 +5515,16 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringGetCharsNoCheck(HInvoke* invoke) 
 
   // Information about whether the string is compressed or not is located
   // in the area intended for storing the length of the string.
-  // The least significant bit of the string's length is used
-  // as the compression flag if STRING_COMPRESSION_ENABLED.
-  if (mirror::kUseStringCompression) {
-    // Location of count in string.
-    const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
-    // String's length.
-    __ Loadwu(tmp, source_string_object, count_offset);
+  // The least significant bit of the string's `count` is used as the compression flag.
+  // Location of count in string.
+  const uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
+  // Load the string's `count` field.
+  __ Loadwu(tmp, source_string_object, count_offset);
 
-    // Checking the string for compression.
-    // If so, move to the "compressed_string_preloop".
-    __ Andi(tmp, tmp, 0x1);
-    __ Beqz(tmp, &compressed_string_preloop);
-  }
+  // Checking the string for compression.
+  // If so, move to the "compressed_string_preloop".
+  __ Andi(tmp, tmp, 0x1);
+  __ Beqz(tmp, &compressed_string_preloop);
 
   // Continue preparing the source register:
   // proceed similarly to what was done for the destination register.
@@ -5609,35 +5576,33 @@ void IntrinsicCodeGeneratorRISCV64::VisitStringGetCharsNoCheck(HInvoke* invoke) 
   __ Addi(number_of_chars, number_of_chars, -1);
   __ Bgtz(number_of_chars, &remainder_loop);
 
+  __ J(&done);
+
+  // Below is the copying under the string compression circumstance mentioned above.
+  // Every character in the source string occupies only one byte (instead of two).
+  constexpr size_t compressed_char_size = DataType::Size(DataType::Type::kInt8);
+  static_assert(compressed_char_size == 1u);
+
+  __ Bind(&compressed_string_preloop);
+
+  // Continue preparing the source register:
+  // proceed identically to what was done for the destination register,
+  // yet take into account that only one byte yields for every source character,
+  // hence we need to extend it to two ones when copying it to the destination address.
+  // Against this background scaling for source_begin_index is not needed.
+  __ Add(source_ptr, source_ptr, source_begin_index);
+
+  // Copy loop for compressed strings. Copying one 8-bit character to 16-bit one at a time.
   Riscv64Label compressed_string_loop;
-  if (mirror::kUseStringCompression) {
-    __ J(&done);
+  __ Bind(&compressed_string_loop);
 
-    // Below is the copying under the string compression circumstance mentioned above.
-    // Every character in the source string occupies only one byte (instead of two).
-    constexpr size_t compressed_char_size = DataType::Size(DataType::Type::kInt8);
-    static_assert(compressed_char_size == 1u);
+  __ Loadbu(tmp, source_ptr, 0);
+  __ Addi(source_ptr, source_ptr, compressed_char_size);
+  __ Storeh(tmp, destination_ptr, 0);
+  __ Addi(destination_ptr, destination_ptr, char_size);
 
-    __ Bind(&compressed_string_preloop);
-
-    // Continue preparing the source register:
-    // proceed identically to what was done for the destination register,
-    // yet take into account that only one byte yields for every source character,
-    // hence we need to extend it to two ones when copying it to the destination address.
-    // Against this background scaling for source_begin_index is not needed.
-    __ Add(source_ptr, source_ptr, source_begin_index);
-
-    // Copy loop for compressed strings. Copying one 8-bit character to 16-bit one at a time.
-    __ Bind(&compressed_string_loop);
-
-    __ Loadbu(tmp, source_ptr, 0);
-    __ Addi(source_ptr, source_ptr, compressed_char_size);
-    __ Storeh(tmp, destination_ptr, 0);
-    __ Addi(destination_ptr, destination_ptr, char_size);
-
-    __ Addi(number_of_chars, number_of_chars, -1);
-    __ Bgtz(number_of_chars, &compressed_string_loop);
-  }
+  __ Addi(number_of_chars, number_of_chars, -1);
+  __ Bgtz(number_of_chars, &compressed_string_loop);
 
   __ Bind(&done);
 }

@@ -192,7 +192,7 @@ class BoundsCheckSlowPathX86 : public SlowPathCode {
         __ movl(length_arg.AsCoreRegister<Register>(),
                 Address(length_arg.AsCoreRegister<Register>(), len_offset));
       }
-      if (mirror::kUseStringCompression && array_length->IsStringLength()) {
+      if (array_length->IsStringLength()) {
         __ shrl(length_arg.AsCoreRegister<Register>(), Immediate(1));
       }
     } else {
@@ -6621,9 +6621,7 @@ void InstructionCodeGeneratorX86::VisitArrayGet(HArrayGet* instruction) {
             instruction, out_loc, out_loc, obj_loc, data_offset, index);
       }
     }
-  } else if (type == DataType::Type::kUint16
-      && mirror::kUseStringCompression
-      && instruction->IsStringCharAt()) {
+  } else if (type == DataType::Type::kUint16 && instruction->IsStringCharAt()) {
     // Branch cases into compressed and uncompressed for each index's type.
     Register out = out_loc.AsCoreRegister<Register>();
     uint32_t count_offset = mirror::String::CountOffset().Uint32Value();
@@ -6949,7 +6947,7 @@ void InstructionCodeGeneratorX86::VisitArrayLength(HArrayLength* instruction) {
   __ movl(out, Address(obj, offset));
   codegen_->MaybeRecordImplicitNullCheck(instruction);
   // Mask out most significant bit in case the array is String's array of char.
-  if (mirror::kUseStringCompression && instruction->IsStringLength()) {
+  if (instruction->IsStringLength()) {
     __ shrl(out, Immediate(1));
   }
 }
@@ -6966,14 +6964,13 @@ void LocationsBuilderX86::VisitBoundsCheck(HBoundsCheck* instruction) {
     locations->SetInAt(1, Location::RegisterOrConstant(instruction->InputAt(1)));
   }
   // Need register to see array's length.
-  if (mirror::kUseStringCompression && instruction->IsStringCharAt()) {
+  if (instruction->IsStringCharAt()) {
     locations->AddTemp(Location::RequiresCoreRegister());
   }
 }
 
 void InstructionCodeGeneratorX86::VisitBoundsCheck(HBoundsCheck* instruction) {
-  const bool is_string_compressed_char_at =
-      mirror::kUseStringCompression && instruction->IsStringCharAt();
+  const bool is_string_compressed_char_at = instruction->IsStringCharAt();
   LocationSummary* locations = instruction->GetLocations();
   Location index_loc = locations->InAt(0);
   Location length_loc = locations->InAt(1);

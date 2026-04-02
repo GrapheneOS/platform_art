@@ -742,8 +742,7 @@ void SchedulingLatencyVisitorARM::VisitMultiplyAccumulate([[maybe_unused]] HMult
 
 void SchedulingLatencyVisitorARM::VisitArrayGet(HArrayGet* instruction) {
   DataType::Type type = instruction->GetType();
-  const bool maybe_compressed_char_at =
-      mirror::kUseStringCompression && instruction->IsStringCharAt();
+  const bool maybe_compressed_char_at = instruction->IsStringCharAt();
   HInstruction* array_instr = instruction->GetArray();
   bool has_intermediate_address = array_instr->IsIntermediateAddress();
   HInstruction* index = instruction->InputAt(1);
@@ -837,7 +836,7 @@ void SchedulingLatencyVisitorARM::VisitArrayGet(HArrayGet* instruction) {
 
 void SchedulingLatencyVisitorARM::VisitArrayLength(HArrayLength* instruction) {
   last_visited_latency_ = kArmMemoryLoadLatency;
-  if (mirror::kUseStringCompression && instruction->IsStringLength()) {
+  if (instruction->IsStringLength()) {
     last_visited_internal_latency_ = kArmMemoryLoadLatency;
     last_visited_latency_ = kArmIntegerOpLatency;
   }

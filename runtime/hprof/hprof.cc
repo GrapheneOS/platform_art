@@ -1527,8 +1527,7 @@ void Hprof::DumpHeapInstanceObject(mirror::Object* obj,
         __ AddU2(f->GetShort(obj));
         break;
       case hprof_basic_int:
-        if (mirror::kUseStringCompression &&
-            klass->IsStringClass() &&
+        if (klass->IsStringClass() &&
             f->GetOffset().SizeValue() == mirror::String::CountOffset().SizeValue()) {
           // Store the string length instead of the raw count field with compression flag.
           __ AddU4(obj->AsString()->GetLength());
