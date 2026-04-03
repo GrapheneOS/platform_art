@@ -207,11 +207,13 @@ Result<RawArtifactsPath> BuildArtifactsPath(const ArtifactsPath& artifacts_path)
       BuildOatPath(artifacts_path.dexPath, artifacts_path.isa, artifacts_path.isInDalvikCache));
   path.vdex_path = ReplaceFileExtension(path.oat_path, kVdexExtension);
   path.art_path = ReplaceFileExtension(path.oat_path, kArtExtension);
+  path.compos_manifest_path = ReplaceFileExtension(path.oat_path, kComposManifestExtension);
 
   if (artifacts_path.isPreReboot) {
     path.oat_path += kPreRebootSuffix;
     path.vdex_path += kPreRebootSuffix;
     path.art_path += kPreRebootSuffix;
+    path.compos_manifest_path = kPreRebootSuffix;
   }
 
   return path;

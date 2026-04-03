@@ -83,17 +83,23 @@
 #include "exec_utils.h"
 #include "file_utils.h"
 #include "fstab/fstab.h"
+#include "oat/oat.h"
+#include "oat/oat_file.h"
 #include "oat/oat_file_assistant.h"
 #include "oat/oat_file_assistant_context.h"
 #include "oat/sdc_file.h"
 #include "odrefresh/odrefresh.h"
 #include "path_utils.h"
 #include "profman/profman_result.h"
+#include "secure_compilation.h"
 #include "selinux/android.h"
 #include "service.h"
 #include "tools/binder_utils.h"
 #include "tools/cmdline_builder.h"
 #include "tools/tools.h"
+#ifdef ART_TARGET_ANDROID
+#include <linux/fsverity.h>
+#endif
 
 namespace art {
 namespace artd {
@@ -134,6 +140,7 @@ using ::android::base::ParseInt;
 using ::android::base::ParseUint;
 using ::android::base::ReadFileToString;
 using ::android::base::Result;
+using ::android::base::ScopedLockAssertion;
 using ::android::base::Split;
 using ::android::base::Tokenize;
 using ::android::base::Trim;
@@ -144,6 +151,7 @@ using ::android::fs_mgr::FstabEntry;
 using ::art::service::FlattenAndValidateClassLoaderContext;
 using ::art::service::ValidateDexPath;
 using ::art::tools::CmdlineBuilder;
+using ::art::tools::CmdlineBuilderBase;
 using ::art::tools::Fatal;
 using ::art::tools::GetProcMountsAncestorsOfPath;
 using ::art::tools::NonFatal;
@@ -151,6 +159,7 @@ using ::ndk::ScopedAStatus;
 using ::ndk::ScopedFileDescriptor;
 
 using DexoptComparator = DexoptTrigger::DexoptComparator;
+using FileInfo = FileHolderInterface::FileInfo;
 using PrimaryCurProfilePath = ProfilePath::PrimaryCurProfilePath;
 using TmpProfilePath = ProfilePath::TmpProfilePath;
 using WritableProfilePath = ProfilePath::WritableProfilePath;
@@ -168,18 +177,9 @@ constexpr int kShortTimeoutSec = 60;  // 1 minute.
 // would take down the system server.
 constexpr int kLongTimeoutSec = 570;  // 9.5 minutes.
 
-std::optional<int64_t> GetSize(std::string_view path) {
-  std::error_code ec;
-  int64_t size = std::filesystem::file_size(path, ec);
-  if (ec) {
-    // It is okay if the file does not exist. We don't have to log it.
-    if (ec.value() != ENOENT) {
-      LOG(ERROR) << ART_FORMAT("Failed to get the file size of '{}': {}", path, ec.message());
-    }
-    return std::nullopt;
-  }
-  return size;
-}
+// Timeout for short operations, such as creating a secure compilation context
+// which involves finding the compos binder service.
+constexpr int kSecureCompilationTimeoutSec = 15;  // 15 seconds.
 
 bool DeleteFile(const std::string& path) {
   std::error_code ec;
@@ -515,33 +515,6 @@ Result<File> ExtractEmbeddedProfileToFd(const std::string& dex_path) {
   return memfd_readonly;
 }
 
-class FdLogger {
- public:
-  void Add(const NewFile& file) { fd_mapping_.emplace_back(file.Fd(), file.TempPath()); }
-  void Add(const File& file) { fd_mapping_.emplace_back(file.Fd(), file.GetPath()); }
-
-  std::string GetFds() {
-    std::vector<int> fds;
-    fds.reserve(fd_mapping_.size());
-    for (const auto& [fd, path] : fd_mapping_) {
-      fds.push_back(fd);
-    }
-    return Join(fds, ':');
-  }
-
- private:
-  std::vector<std::pair<int, std::string>> fd_mapping_;
-
-  friend std::ostream& operator<<(std::ostream& os, const FdLogger& fd_logger);
-};
-
-std::ostream& operator<<(std::ostream& os, const FdLogger& fd_logger) {
-  for (const auto& [fd, path] : fd_logger.fd_mapping_) {
-    os << fd << ":" << path << ' ';
-  }
-  return os;
-}
-
 // A helper class for handling the Pre-reboot staged metadata file.
 //
 // An older version of ART may access this file, but it doesn't need to understand its content.
@@ -662,10 +635,10 @@ class PreRebootStagedMetadata {
 #define RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(arg, log_name) \
   RETURN_FATAL_IF_ARG_IS_PRE_REBOOT_IMPL(false, arg, log_name)
 
-Result<struct stat> ArtdInjector::Fstat(const File& file) {
+Result<struct stat> ArtdInjector::Fstat(const FileInfo& file_info) {
   struct stat st;
-  if (Fstat(file.Fd(), &st) != 0) {
-    return ErrnoErrorf("Unable to fstat file '{}'", file.GetPath());
+  if (Fstat(file_info.Fd(), &st) != 0) {
+    return ErrnoErrorf("Unable to fstat file '{}'", file_info.GetPath());
   }
   return st;
 }
@@ -703,6 +676,19 @@ Result<std::unique_ptr<tools::SystemProperties>> ArtdInjector::GetPreRebootBuild
 
 Result<std::string> ArtdInjector::GetApexVersions(Artd* artd) {
   return OR_RETURN(artd->GetOatFileAssistantContext())->GetApexVersions();
+}
+
+Result<void> ArtdInjector::EnableFsVerity(const File& file) {
+#ifdef ART_TARGET_ANDROID
+  struct fsverity_enable_arg arg{
+      .version = 1, .hash_algorithm = FS_VERITY_HASH_ALG_SHA256, .block_size = 4096};
+  if (ioctl(file.Fd(), FS_IOC_ENABLE_VERITY, &arg) < 0) {
+    return ErrnoErrorf("Failed to enable verity on file '{}'", file.GetPath());
+  }
+#else
+  LOG(INFO) << "fs-verity not supported on this platform, skipping for " << file.GetPath();
+#endif
+  return {};
 }
 
 ScopedAStatus Artd::isAlive(bool* _aidl_return) {
@@ -806,7 +792,8 @@ ndk::ScopedAStatus Artd::isProfileUsable(const ProfilePath& in_profile,
   args.Add("--apk-fd=%d", dex_file->Fd());
   fd_logger.Add(*dex_file);
 
-  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--").Concat(std::move(args));
+  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--");
+  art_exec_args.Concat(std::move(args));
 
   LOG(INFO) << "Running profman: " << Join(art_exec_args.Get(), /*separator=*/" ")
             << "\nOpened FDs: " << fd_logger;
@@ -854,7 +841,8 @@ ndk::ScopedAStatus Artd::CopyAndRewriteProfileImpl(File src,
   args.Add("--reference-profile-file-fd=%d", dst->Fd());
   fd_logger.Add(*dst);
 
-  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--").Concat(std::move(args));
+  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--");
+  art_exec_args.Concat(std::move(args));
 
   LOG(INFO) << "Running profman: " << Join(art_exec_args.Get(), /*separator=*/" ")
             << "\nOpened FDs: " << fd_logger;
@@ -1083,7 +1071,8 @@ ndk::ScopedAStatus Artd::mergeProfiles(const std::vector<ProfilePath>& in_profil
         .AddIf(in_options.forBootImage, "--boot-image-merge");
   }
 
-  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--").Concat(std::move(args));
+  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--");
+  art_exec_args.Concat(std::move(args));
 
   LOG(INFO) << "Running profman: " << Join(art_exec_args.Get(), /*separator=*/" ")
             << "\nOpened FDs: " << fd_logger;
@@ -1233,11 +1222,151 @@ ndk::ScopedAStatus Artd::dexopt(
     const ScopedFileDescriptor& in_loggingFd,
     ArtdDexoptResult* _aidl_return) {
   _aidl_return->cancelled = false;
-
+  ArtdCancellationSignal* cancellation_signal =
+      OR_RETURN_FATAL(ToArtdCancellationSignal(in_cancellationSignal.get()));
   RETURN_FATAL_IF_PRE_REBOOT_MISMATCH(options_, in_outputArtifacts, "outputArtifacts");
   ArtLogger logger =
       in_loggingFd.get() >= 0 ? ArtLogger::FromFd(in_loggingFd.get()) : ArtLogger::Default();
+  CmdlineBuilder art_exec_args = OR_RETURN_FATAL(GetArtExecCmdlineBuilder());
+  FileHolderForCompilation file_holder(injector_.get(),
+                                       /*use_compos=*/in_dexoptOptions.useCompOS);
 
+  std::unique_ptr<CmdlineBuilderBase> args;
+  if (in_dexoptOptions.useCompOS) {
+    args = std::make_unique<GuestCmdlineBuilder>();
+    args->Add("dex2oat64");
+  } else {
+    args = std::make_unique<CmdlineBuilder>();
+    args->Add(OR_RETURN_FATAL(GetDex2Oat()));
+  }
+
+  RETURN_IF_ERROR(BuildDex2OatArgs(in_outputArtifacts,
+                                   in_dexFile,
+                                   in_instructionSet,
+                                   in_classLoaderContext,
+                                   in_compilerFilter,
+                                   in_profile,
+                                   in_inputVdex,
+                                   in_dmFile,
+                                   in_priorityClass,
+                                   in_dexoptOptions,
+                                   /*only_generate_args=*/false,
+                                   &file_holder,
+                                   args.get(),
+                                   &art_exec_args));
+
+  // Local compilation.
+  if (!in_dexoptOptions.useCompOS) {
+    if (in_loggingFd.get() >= 0) {
+      if (fcntl(in_loggingFd.get(), F_SETFD, 0) < 0) {
+        PLOG(ERROR) << "Failed to F_SETFD for log redirection";
+      } else {
+        art_exec_args.Add("--redirect-stderr-to-fd=%d", in_loggingFd.get());
+        args->AddRuntime("-Xuse-stderr-logger");
+      }
+    }
+    FdLogger* fd_logger = file_holder.GetFdLogger();
+    DCHECK_NE(fd_logger, nullptr);
+    art_exec_args.Add("--keep-fds=%s", fd_logger->GetFds()).Add("--");
+    art_exec_args.Concat(std::move(*static_cast<CmdlineBuilder*>(args.get())));
+
+    LOG_TO(logger, INFO) << "Running dex2oat: " << Join(art_exec_args.Get(), /*separator=*/" ")
+                         << "\nOpened FDs: " << *fd_logger;
+
+    ProcessStat process_stat;
+    std::string error_msg;
+    ExecResult result = exec_utils_->ExecAndReturnResult(art_exec_args.Get(),
+                                                         kLongTimeoutSec,
+                                                         cancellation_signal->CreateExecCallbacks(),
+                                                         /*new_process_group=*/true,
+                                                         &process_stat,
+                                                         &error_msg);
+    _aidl_return->wallTimeMs = process_stat.wall_time_ms;
+    _aidl_return->cpuTimeMs = process_stat.cpu_time_ms;
+
+    auto result_info = ART_FORMAT("[status={},exit_code={},signal={}]",
+                                  static_cast<int>(result.status),
+                                  result.exit_code,
+                                  result.signal);
+    if (result.status != ExecResult::kExited) {
+      if (cancellation_signal->IsCancelled()) {
+        _aidl_return->cancelled = true;
+        return ScopedAStatus::ok();
+      }
+      return NonFatal(ART_FORMAT("Failed to run dex2oat: {} {}", error_msg, result_info));
+    }
+    LOG_TO(logger, INFO) << ART_FORMAT("dex2oat returned code {}", result.exit_code);
+
+    if (result.exit_code != 0) {
+      return NonFatal(
+          ART_FORMAT("dex2oat returned an unexpected code: {} {}", result.exit_code, result_info));
+    }
+  } else {  // use CompOS to run dex2oat.
+    auto compos_args = static_cast<GuestCmdlineBuilder*>(args.get());
+    // Use CompOS to run dex2oat.
+    std::unique_ptr<compos::SecureCompilationContextInterface> compilation_context =
+        OR_RETURN_NON_FATAL(
+            injector_->CreateSecureCompilationContext(kSecureCompilationTimeoutSec));
+    OR_RETURN_FATAL(compos_args->AddArgumentsToCompilationContext(compilation_context.get()));
+    std::unique_ptr<SecureCompilationResultBarrier> barrier =
+        std::make_unique<SecureCompilationResultBarrier>(std::move(compilation_context));
+    RawArtifactsPath artifacts_path =
+        OR_RETURN_NON_FATAL(BuildArtifactsPath(in_outputArtifacts.artifactsPath));
+    const FsPermission manifest_fs_permission{
+        .uid = in_outputArtifacts.permissionSettings.odexFileFsPermission.uid,
+        .gid = in_outputArtifacts.permissionSettings.odexFileFsPermission.gid,
+        .isOtherReadable = false,
+        .isOtherExecutable = false};
+    FileInfo compos_manifest_info = OR_RETURN_NON_FATAL(file_holder.OpenOutputFileForCommit(
+        artifacts_path.compos_manifest_path, manifest_fs_permission));
+    // A compilation completion (success or failure) or a cancellation will unblock
+    // the barrier.
+    // The underlying CompOS API guarantees that cancellation and completions (failure or success)
+    // will not race against each other.
+    OR_RETURN_NON_FATAL(barrier->StartCompilation(compos_manifest_info.Fd(), kLongTimeoutSec));
+
+    // Delegate cancellation to the barrier, if a cancellation has already happened
+    // then this closure will be called immediately and the compilation will be cancelled.
+    int64_t cancel_id = OR_RETURN_FATAL(
+        cancellation_signal->RegisterCancelClosure(std::nullopt, [raw_barrier = barrier.get()]() {
+          raw_barrier->cancel();
+          return ScopedAStatus::ok();
+        }));
+    android::base::ScopeGuard guard([&cancellation_signal, cancel_id]() {
+      cancellation_signal->UnregisterCancelClosure(cancel_id);
+    });
+    SecureCompilationResultBarrier::CompilationResult result =
+        OR_RETURN_NON_FATAL(barrier->WaitForCompilationResult());
+    _aidl_return->wallTimeMs = result.wall_time_ms;
+    _aidl_return->cpuTimeMs = result.cpu_time_ms;
+    if (result.is_cancelled) {
+      _aidl_return->cancelled = true;
+      return ScopedAStatus::ok();
+    }
+  }
+
+  OR_RETURN_NON_FATAL(file_holder.CommitAllOrAbandon());
+  OR_RETURN_NON_FATAL(file_holder.MaybeEnableVerityOnCommittedFiles());
+
+  _aidl_return->sizeBytes = file_holder.GetSizeBytesAfterCommit();
+  _aidl_return->sizeBeforeBytes = file_holder.GetSizeBytesBeforeCommit();
+  return ScopedAStatus::ok();
+}
+
+ndk::ScopedAStatus Artd::BuildDex2OatArgs(const OutputArtifacts& in_outputArtifacts,
+                                          const std::string& in_dexFile,
+                                          const std::string& in_instructionSet,
+                                          const std::optional<std::string>& in_classLoaderContext,
+                                          const std::string& in_compilerFilter,
+                                          const std::optional<ProfilePath>& in_profile,
+                                          const std::optional<VdexPath>& in_inputVdex,
+                                          const std::optional<DexMetadataPath>& in_dmFile,
+                                          PriorityClass in_priorityClass,
+                                          const DexoptOptions& in_dexoptOptions,
+                                          bool only_generate_args,
+                                          /*out*/ FileHolderInterface* file_holder,
+                                          /*out*/ tools::CmdlineBuilderBase* args,
+                                          /*out*/ tools::CmdlineBuilderBase* art_exec_args) {
   RawArtifactsPath artifacts_path =
       OR_RETURN_FATAL(BuildArtifactsPath(in_outputArtifacts.artifactsPath));
   OR_RETURN_FATAL(ValidateDexPath(in_dexFile));
@@ -1246,9 +1375,6 @@ ndk::ScopedAStatus Artd::dexopt(
       in_profile.has_value()
           ? std::make_optional(OR_RETURN_FATAL(BuildProfileOrDmPath(in_profile.value())))
           : std::nullopt;
-  ArtdCancellationSignal* cancellation_signal =
-      OR_RETURN_FATAL(ToArtdCancellationSignal(in_cancellationSignal.get()));
-
   std::unique_ptr<ClassLoaderContext> context = nullptr;
   if (in_classLoaderContext.has_value()) {
     context = ClassLoaderContext::Create(in_classLoaderContext.value());
@@ -1259,7 +1385,7 @@ ndk::ScopedAStatus Artd::dexopt(
   }
 
   std::string oat_dir_path;  // For restorecon, can be empty if the artifacts are in dalvik-cache.
-  if (!in_outputArtifacts.artifactsPath.isInDalvikCache) {
+  if (!only_generate_args && !in_outputArtifacts.artifactsPath.isInDalvikCache) {
     OR_RETURN_NON_FATAL(PrepareArtifactsDirs(in_outputArtifacts.artifactsPath.dexPath,
                                              in_outputArtifacts.artifactsPath.isa,
                                              in_outputArtifacts.permissionSettings.dirFsPermission,
@@ -1272,82 +1398,68 @@ ndk::ScopedAStatus Artd::dexopt(
         oat_dir_path, in_outputArtifacts.permissionSettings.seContext, /*recurse=*/true));
   }
 
-  FdLogger fd_logger;
-
-  CmdlineBuilder art_exec_args = OR_RETURN_FATAL(GetArtExecCmdlineBuilder());
-
-  CmdlineBuilder args;
-  args.Add(OR_RETURN_FATAL(GetDex2Oat()));
-
   const FsPermission& odex_fs_permission =
       in_outputArtifacts.permissionSettings.odexFileFsPermission;
   const FsPermission& vdex_fs_permission =
       in_outputArtifacts.permissionSettings.vdexFileFsPermission;
 
-  std::unique_ptr<File> dex_file = OR_RETURN_NON_FATAL(OpenFileForReading(in_dexFile));
-  args.Add("--zip-fd=%d", dex_file->Fd()).Add("--zip-location=%s", in_dexFile);
-  fd_logger.Add(*dex_file);
-  // Check if the dex file is other-readable compared to the given fs_permission.
-  struct stat dex_st = OR_RETURN_NON_FATAL(injector_->Fstat(*dex_file));
-  for (const auto& fs_permission : {odex_fs_permission, vdex_fs_permission}) {
-    if ((dex_st.st_mode & S_IROTH) == 0) {
-      if (fs_permission.isOtherReadable) {
-        return NonFatal(ART_FORMAT(
-            "Outputs cannot be other-readable because the dex file '{}' is not other-readable",
-            dex_file->GetPath()));
-      }
-      // Negative numbers mean no `chown`. 0 means root.
-      // Note: this check is more strict than it needs to be. For example, it doesn't allow the
-      // outputs to belong to a group that is a subset of the dex file's group. This is for
-      // simplicity, and it's okay as we don't have to handle such complicated cases in practice.
-      if ((fs_permission.uid > 0 && static_cast<uid_t>(fs_permission.uid) != dex_st.st_uid) ||
-          (fs_permission.gid > 0 && static_cast<gid_t>(fs_permission.gid) != dex_st.st_uid &&
-           static_cast<gid_t>(fs_permission.gid) != dex_st.st_gid)) {
-        return NonFatal(ART_FORMAT(
-            "Outputs' owner doesn't match the dex file '{}' (outputs: {}:{}, dex file: {}:{})",
-            dex_file->GetPath(),
-            fs_permission.uid,
-            fs_permission.gid,
-            dex_st.st_uid,
-            dex_st.st_gid));
+  FileInfo dex_file_info = OR_RETURN_NON_FATAL(file_holder->OpenInputFile(in_dexFile));
+  args->AddFd("--zip-fd=%D", dex_file_info.Fd()).Add("--zip-location=%s", in_dexFile);
+
+  if (!only_generate_args) {
+    // Check if the dex file is other-readable compared to the given fs_permission.
+    struct stat dex_st = OR_RETURN_NON_FATAL(injector_->Fstat(dex_file_info));
+
+    for (const auto& fs_permission : {odex_fs_permission, vdex_fs_permission}) {
+      if ((dex_st.st_mode & S_IROTH) == 0) {
+        if (fs_permission.isOtherReadable) {
+          return NonFatal(ART_FORMAT(
+              "Outputs cannot be other-readable because the dex file '{}' is not other-readable",
+              dex_file_info.GetPath()));
+        }
+        // Negative numbers mean no `chown`. 0 means root.
+        // Note: this check is more strict than it needs to be. For example, it doesn't allow the
+        // outputs to belong to a group that is a subset of the dex file's group. This is for
+        // simplicity, and it's okay as we don't have to handle such complicated cases in practice.
+        if ((fs_permission.uid > 0 && static_cast<uid_t>(fs_permission.uid) != dex_st.st_uid) ||
+            (fs_permission.gid > 0 && static_cast<gid_t>(fs_permission.gid) != dex_st.st_uid &&
+             static_cast<gid_t>(fs_permission.gid) != dex_st.st_gid)) {
+          return NonFatal(ART_FORMAT(
+              "Outputs' owner doesn't match the dex file '{}' (outputs: {}:{}, dex file: {}:{})",
+              dex_file_info.GetPath(),
+              fs_permission.uid,
+              fs_permission.gid,
+              dex_st.st_uid,
+              dex_st.st_gid));
+        }
       }
     }
   }
 
-  std::unique_ptr<NewFile> oat_file =
-      OR_RETURN_NON_FATAL(NewFile::Create(artifacts_path.oat_path, odex_fs_permission));
-  args.Add("--oat-fd=%d", oat_file->Fd()).Add("--oat-location=%s", artifacts_path.oat_path);
-  fd_logger.Add(*oat_file);
+  FileInfo oat_file_info = OR_RETURN_NON_FATAL(file_holder->OpenOutputFileForCommit(
+      artifacts_path.oat_path, odex_fs_permission, /*maybe_enable_verity=*/true));
+  args->AddFd("--oat-fd=%D", oat_file_info.Fd()).Add("--oat-location=%s", artifacts_path.oat_path);
 
-  std::unique_ptr<NewFile> vdex_file =
-      OR_RETURN_NON_FATAL(NewFile::Create(artifacts_path.vdex_path, vdex_fs_permission));
-  args.Add("--output-vdex-fd=%d", vdex_file->Fd());
-  fd_logger.Add(*vdex_file);
+  FileInfo vdex_file_info = OR_RETURN_NON_FATAL(file_holder->OpenOutputFileForCommit(
+      artifacts_path.vdex_path, vdex_fs_permission, /*maybe_enable_verity=*/true));
+  args->AddFd("--output-vdex-fd=%D", vdex_file_info.Fd());
 
-  std::vector<NewFile*> files_to_commit{oat_file.get(), vdex_file.get()};
-  std::vector<std::string_view> files_to_delete;
-
-  std::unique_ptr<NewFile> art_file = nullptr;
   if (in_dexoptOptions.generateAppImage) {
-    art_file = OR_RETURN_NON_FATAL(NewFile::Create(artifacts_path.art_path, odex_fs_permission));
-    args.Add("--app-image-fd=%d", art_file->Fd());
-    args.AddIfNonEmpty("--image-format=%s", props_->GetOrEmpty("dalvik.vm.appimageformat"));
-    fd_logger.Add(*art_file);
-    files_to_commit.push_back(art_file.get());
+    FileInfo art_file = OR_RETURN_NON_FATAL(file_holder->OpenOutputFileForCommit(
+        artifacts_path.art_path, odex_fs_permission, /*maybe_enable_verity=*/true));
+    args->AddFd("--app-image-fd=%D", art_file.Fd());
+    args->AddIfNonEmpty("--image-format=%s", props_->GetOrEmpty("dalvik.vm.appimageformat"));
   } else {
-    files_to_delete.push_back(artifacts_path.art_path);
+    file_holder->MarkFileForDeletion(artifacts_path.art_path);
   }
 
-  std::unique_ptr<NewFile> swap_file = nullptr;
   if (ShouldCreateSwapFileForDexopt()) {
     std::string swap_file_path = ART_FORMAT("{}.swap", artifacts_path.oat_path);
-    swap_file =
-        OR_RETURN_NON_FATAL(NewFile::Create(swap_file_path, FsPermission{.uid = -1, .gid = -1}));
-    args.Add("--swap-fd=%d", swap_file->Fd());
-    fd_logger.Add(*swap_file);
+    FileInfo swap_file_info = OR_RETURN_NON_FATAL(
+        file_holder->OpenTemporaryOutputFile(swap_file_path, FsPermission{.uid = -1, .gid = -1}));
+    args->AddFd("--swap-fd=%D", swap_file_info.Fd());
   }
 
-  std::vector<std::unique_ptr<File>> context_files;
   if (context != nullptr) {
     std::vector<std::string> flattened_context = context->FlattenDexPaths();
     std::string dex_dir = Dirname(in_dexFile);
@@ -1355,43 +1467,43 @@ ndk::ScopedAStatus Artd::dexopt(
     for (const std::string& context_element : flattened_context) {
       std::string context_path = std::filesystem::path(dex_dir).append(context_element);
       OR_RETURN_FATAL(ValidateDexPath(context_path));
-      std::unique_ptr<File> context_file = OR_RETURN_NON_FATAL(OpenFileForReading(context_path));
-      context_fds.push_back(context_file->Fd());
-      fd_logger.Add(*context_file);
-      context_files.push_back(std::move(context_file));
+      FileInfo context_file_info = OR_RETURN_NON_FATAL(file_holder->OpenInputFile(context_path));
+      context_fds.push_back(context_file_info.Fd());
     }
-    args.AddIfNonEmpty("--class-loader-context-fds=%s", Join(context_fds, /*separator=*/':'))
-        .Add("--class-loader-context=%s", in_classLoaderContext.value())
+    if (!context_fds.empty()) {
+      args->AddFds("--class-loader-context-fds=%D", context_fds, ":");
+    }
+    args->Add("--class-loader-context=%s", in_classLoaderContext.value())
         .Add("--classpath-dir=%s", dex_dir);
   }
 
-  std::unique_ptr<File> input_vdex_file = nullptr;
-  if (in_inputVdex.has_value()) {
+  // Input vdex provenance can not be verified and may contain dex code so prevent its use
+  // when perform a secure compilation.
+  if (in_inputVdex.has_value() && !in_dexoptOptions.useCompOS) {
     RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(in_inputVdex.value(), "inputVdex");
     std::string input_vdex_path = OR_RETURN_FATAL(BuildVdexPath(in_inputVdex.value()));
-    input_vdex_file = OR_RETURN_NON_FATAL(OpenFileForReading(input_vdex_path));
-    args.Add("--input-vdex-fd=%d", input_vdex_file->Fd());
-    fd_logger.Add(*input_vdex_file);
+    FileInfo input_vdex_file_info =
+        OR_RETURN_NON_FATAL(file_holder->OpenInputFile(input_vdex_path));
+    args->AddFd("--input-vdex-fd=%D", input_vdex_file_info.Fd());
   }
 
-  std::unique_ptr<File> dm_file = nullptr;
   if (in_dmFile.has_value()) {
     std::string dm_path = OR_RETURN_FATAL(BuildDexMetadataPath(in_dmFile.value()));
-    dm_file = OR_RETURN_NON_FATAL(OpenFileForReading(dm_path));
-    args.Add("--dm-fd=%d", dm_file->Fd());
-    fd_logger.Add(*dm_file);
+    FileInfo dm_file_info = OR_RETURN_NON_FATAL(file_holder->OpenInputFile(dm_path));
+    args->AddFd("--dm-fd=%D", dm_file_info.Fd());
   }
 
-  std::unique_ptr<File> profile_file = nullptr;
   if (profile_path.has_value()) {
-    profile_file = OR_RETURN_NON_FATAL(OpenFileForReading(profile_path.value()));
-    args.Add("--profile-file-fd=%d", profile_file->Fd());
-    fd_logger.Add(*profile_file);
-    struct stat profile_st = OR_RETURN_NON_FATAL(injector_->Fstat(*profile_file));
-    if (odex_fs_permission.isOtherReadable && (profile_st.st_mode & S_IROTH) == 0) {
-      return NonFatal(ART_FORMAT(
-          "Odex file cannot be other-readable because the profile '{}' is not other-readable",
-          profile_file->GetPath()));
+    FileInfo profile_file_info =
+        OR_RETURN_NON_FATAL(file_holder->OpenInputFile(profile_path.value()));
+    args->AddFd("--profile-file-fd=%D", profile_file_info.Fd());
+    if (!only_generate_args) {
+      struct stat profile_st = OR_RETURN_NON_FATAL(injector_->Fstat(profile_file_info));
+      if (odex_fs_permission.isOtherReadable && (profile_st.st_mode & S_IROTH) == 0) {
+        return NonFatal(ART_FORMAT(
+            "Odex file cannot be other-readable because the profile '{}' is not other-readable",
+            profile_file_info.GetPath()));
+      }
     }
     // TODO(b/260228411): Check uid and gid.
   }
@@ -1402,86 +1514,27 @@ ndk::ScopedAStatus Artd::dexopt(
   // restorecon every file so that they have the right MLS label. If the files are in dalvik-cache,
   // there's no need to restorecon because they inherits the SELinux context of the dalvik-cache
   // directory and they don't need to have MLS labels.
-  if (!in_outputArtifacts.artifactsPath.isInDalvikCache) {
+  if (!only_generate_args && !in_outputArtifacts.artifactsPath.isInDalvikCache) {
     OR_RETURN_NON_FATAL(injector_->Restorecon(
         oat_dir_path, in_outputArtifacts.permissionSettings.seContext, /*recurse=*/true));
   }
 
-  AddBootImageFlags(args);
-  AddCompilerConfigFlags(in_instructionSet, in_compilerFilter, in_dexoptOptions, args);
-  AddPerfConfigFlags(in_priorityClass, art_exec_args, args);
+  RETURN_IF_ERROR(AddBcpAndBootImageFlags(in_instructionSet, file_holder, *args));
+
+  AddCompilerConfigFlags(in_instructionSet, in_compilerFilter, in_dexoptOptions, *args);
+  AddPerfConfigFlags(in_priorityClass, *art_exec_args, *args);
 
   // For being surfaced in crash reports on crashes.
-  args.Add("--comments=%s", in_dexoptOptions.comments);
+  args->Add("--comments=%s", in_dexoptOptions.comments);
 
-  if (in_loggingFd.get() >= 0) {
-    if (fcntl(in_loggingFd.get(), F_SETFD, 0) < 0) {
-      PLOG(ERROR) << "Failed to F_SETFD for log redirection";
-    } else {
-      art_exec_args.Add("--redirect-stderr-to-fd=%d", in_loggingFd.get());
-      args.AddRuntime("-Xuse-stderr-logger");
-    }
-  }
-
-  art_exec_args.Add("--keep-fds=%s", fd_logger.GetFds()).Add("--").Concat(std::move(args));
-
-  LOG_TO(logger, INFO) << "Running dex2oat: " << Join(art_exec_args.Get(), /*separator=*/" ")
-                       << "\nOpened FDs: " << fd_logger;
-
-  ProcessStat stat;
-  std::string error_msg;
-  ExecResult result = exec_utils_->ExecAndReturnResult(art_exec_args.Get(),
-                                                       kLongTimeoutSec,
-                                                       cancellation_signal->CreateExecCallbacks(),
-                                                       /*new_process_group=*/true,
-                                                       &stat,
-                                                       &error_msg);
-  _aidl_return->wallTimeMs = stat.wall_time_ms;
-  _aidl_return->cpuTimeMs = stat.cpu_time_ms;
-
-  auto result_info = ART_FORMAT("[status={},exit_code={},signal={}]",
-                                static_cast<int>(result.status),
-                                result.exit_code,
-                                result.signal);
-  if (result.status != ExecResult::kExited) {
-    if (cancellation_signal->IsCancelled()) {
-      _aidl_return->cancelled = true;
-      return ScopedAStatus::ok();
-    }
-    return NonFatal(ART_FORMAT("Failed to run dex2oat: {} {}", error_msg, result_info));
-  }
-
-  LOG_TO(logger, INFO) << ART_FORMAT("dex2oat returned code {}", result.exit_code);
-
-  if (result.exit_code != 0) {
-    return NonFatal(
-        ART_FORMAT("dex2oat returned an unexpected code: {} {}", result.exit_code, result_info));
-  }
-
-  int64_t size_bytes = 0;
-  int64_t size_before_bytes = 0;
-  for (const NewFile* file : files_to_commit) {
-    size_bytes += GetSize(file->TempPath()).value_or(0);
-    size_before_bytes += GetSize(file->FinalPath()).value_or(0);
-  }
-  for (std::string_view path : files_to_delete) {
-    size_before_bytes += GetSize(path).value_or(0);
-  }
-  OR_RETURN_NON_FATAL(NewFile::CommitAllOrAbandon(files_to_commit, files_to_delete));
-
-  _aidl_return->sizeBytes = size_bytes;
-  _aidl_return->sizeBeforeBytes = size_before_bytes;
   return ScopedAStatus::ok();
 }
 
 ScopedAStatus ArtdCancellationSignal::cancel() {
   std::lock_guard<std::mutex> lock(mu_);
   is_cancelled_ = true;
-  for (pid_t pid : pids_) {
-    int res = injector_->Kill(pid, SIGKILL);
-    DCHECK_EQ(res, 0);
-    // Kill the whole process group.
-    injector_->Kill(-pid, SIGKILL);
+  for (const auto& [id, on_cancel] : cancel_closures_) {
+    on_cancel();
   }
   return ScopedAStatus::ok();
 }
@@ -1494,24 +1547,16 @@ ScopedAStatus ArtdCancellationSignal::getType(int64_t* _aidl_return) {
 ExecCallbacks ArtdCancellationSignal::CreateExecCallbacks() {
   return {
       .on_start =
-          [&](pid_t pid) {
-            std::lock_guard<std::mutex> lock(mu_);
-            pids_.insert(pid);
-            // Handle cancellation signals sent before the process starts.
-            if (is_cancelled_) {
-              // Kill the whole process and then kill process group since there is no knowledge if
-              // there yet exist one forked process or already created process group.
+          [this](pid_t pid) {
+            RegisterCancelClosure(pid, [this, pid]() {
               int res = injector_->Kill(pid, SIGKILL);
               DCHECK_EQ(res, 0);
+              // Kill the whole process group.
               injector_->Kill(-pid, SIGKILL);
-            }
+              return ScopedAStatus::ok();
+            });
           },
-      .on_end =
-          [&](pid_t pid) {
-            std::lock_guard<std::mutex> lock(mu_);
-            // The pid should no longer receive kill signals sent by `cancellation_signal`.
-            pids_.erase(pid);
-          },
+      .on_end = [&](pid_t pid) { UnregisterCancelClosure(pid); },
   };
 }
 
@@ -2017,7 +2062,16 @@ Result<BootClasspathFds> Artd::OpenBootClasspathFds(const std::vector<std::strin
     if (jar.starts_with("/apex/")) {
       result.fds.push_back(-1);
     } else {
-      std::unique_ptr<File> jar_file = OR_RETURN(OpenFileForReading(jar.c_str()));
+      std::string actual_jar = jar;
+      // In a test ANDROID_ROOT can be changed to point at some other directory.
+      if (jar.starts_with("/system/")) {
+        std::string error_msg;
+        std::string android_root = GetAndroidRootSafe(&error_msg);
+        if (error_msg.empty()) {
+          actual_jar = android_root + jar.substr(strlen("/system"));
+        }
+      }
+      std::unique_ptr<File> jar_file = OR_RETURN(OpenFileForReading(actual_jar.c_str()));
       result.fds.push_back(jar_file->Fd());
       result.files.push_back(std::move(jar_file));
     }
@@ -2115,7 +2169,6 @@ Result<CmdlineBuilder> Artd::GetArtExecCmdlineBuilder() {
       art_exec_path = std::move(compat_art_exec_path);
     }
   }
-
   CmdlineBuilder args;
   args.Add(art_exec_path)
       .Add("--drop-capabilities")
@@ -2144,18 +2197,10 @@ bool Artd::ShouldCreateSwapFileForDexopt() {
   return props_->GetBool("dalvik.vm.dex2oat-swap", /*default_value=*/true);
 }
 
-void Artd::AddBootImageFlags(/*out*/ CmdlineBuilder& args) {
-  if (UseJitZygote()) {
-    args.Add("--force-jit-zygote");
-  } else {
-    args.AddIfNonEmpty("--boot-image=%s", GetUserDefinedBootImageLocations());
-  }
-}
-
 void Artd::AddCompilerConfigFlags(const std::string& instruction_set,
                                   const std::string& compiler_filter,
                                   const DexoptOptions& dexopt_options,
-                                  /*out*/ CmdlineBuilder& args) {
+                                  /*out*/ CmdlineBuilderBase& args) {
   args.Add("--instruction-set=%s", instruction_set);
   std::string features_prop = ART_FORMAT("dalvik.vm.isa.{}.features", instruction_set);
   args.AddIfNonEmpty("--instruction-set-features=%s", props_->GetOrEmpty(features_prop));
@@ -2198,8 +2243,8 @@ void Artd::AddCompilerConfigFlags(const std::string& instruction_set,
 }
 
 void Artd::AddPerfConfigFlags(PriorityClass priority_class,
-                              /*out*/ CmdlineBuilder& art_exec_args,
-                              /*out*/ CmdlineBuilder& dex2oat_args) {
+                              /*out*/ CmdlineBuilderBase& art_exec_args,
+                              /*out*/ CmdlineBuilderBase& dex2oat_args) {
   // CPU set and number of threads.
   std::string default_cpu_set_prop = "dalvik.vm.dex2oat-cpu-set";
   std::string default_threads_prop = "dalvik.vm.dex2oat-threads";
@@ -2239,6 +2284,38 @@ void Artd::AddPerfConfigFlags(PriorityClass priority_class,
        Tokenize(props_->GetOrEmpty("dalvik.vm.dex2oat-flags"), /*delimiters=*/" ")) {
     dex2oat_args.AddIfNonEmpty("%s", flag);
   }
+}
+
+ndk::ScopedAStatus Artd::AddBcpAndBootImageFlags(const std::string& instruction_set,
+                                                 /*out*/ FileHolderInterface* file_holder,
+                                                 /*out*/ art::tools::CmdlineBuilderBase& args) {
+  const std::vector<std::string>& boot_classpath = *OR_RETURN_NON_FATAL(GetBootClassPath());
+  args.AddRuntime("-Xbootclasspath:%s", Join(boot_classpath, ":"));
+  struct BootClasspathFds bcp = OR_RETURN_NON_FATAL(OpenBootClasspathFds(boot_classpath));
+  file_holder->AddInputFiles(std::move(bcp.files));
+  args.AddRuntimeFds("-Xbootclasspathfds:%D", bcp.fds, ":");
+
+  if (UseJitZygote()) {
+    args.Add("--force-jit-zygote");
+  } else {
+    InstructionSet isa = GetInstructionSetFromString(instruction_set.c_str());
+    std::string error_msg;
+    std::vector<std::string> boot_image_locations = *OR_RETURN_NON_FATAL(GetBootImageLocations());
+    DCHECK(!boot_image_locations.empty());
+    args.Add("--boot-image=%s", Join(boot_image_locations, ':'));
+    struct CompiledBootClasspathFds compiled_bcp;
+    if (!OpenCompiledBootClasspathFdsIfAny(
+            boot_classpath, isa, boot_image_locations, &compiled_bcp, &error_msg)) {
+      return NonFatal("Failed to open compiled boot classpath: " + error_msg);
+    }
+    if (!compiled_bcp.image_fds.empty()) {
+      args.AddRuntimeFds("-Xbootclasspathimagefds:%D", compiled_bcp.image_fds, ":");
+      args.AddRuntimeFds("-Xbootclasspathoatfds:%D", compiled_bcp.oat_fds, ":");
+      args.AddRuntimeFds("-Xbootclasspathvdexfds:%D", compiled_bcp.vdex_fds, ":");
+      file_holder->AddInputFiles(std::move(compiled_bcp.files));
+    }
+  }
+  return ScopedAStatus::ok();
 }
 
 Result<int> Artd::ExecAndReturnCode(const std::vector<std::string>& args,

@@ -904,23 +904,39 @@ bool OpenCompiledBootClasspathFdsIfAny(const std::vector<std::string>& bcp_jars,
                                        std::string* error_msg) {
   DCHECK(class_path_fds != nullptr);
   CompiledBootClasspathFds& result = *class_path_fds;
+  std::string first_location = boot_image_locations[0];
+  size_t bang_pos = first_location.find('!');
+  if (bang_pos != std::string::npos) {
+    first_location = first_location.substr(0, bang_pos);
+  }
+  std::string first_basename = android::base::Basename(first_location);
   std::string artifact_dir;
   for (size_t i = 0; i < bcp_jars.size(); i++) {
     const std::string& jar = bcp_jars[i];
-    std::string basename = "boot.art";
+    std::string basename = first_basename;
     if (i != 0) {
       std::string jar_name = android::base::Basename(jar);
-      basename = "boot-" + ReplaceFileExtension(jar_name, ".art");
+      std::string first_stem = first_basename;
+      size_t dot_pos = first_stem.find_last_of('.');
+      if (dot_pos != std::string::npos) {
+        first_stem.resize(dot_pos);
+      }
+      basename = first_stem + "-" + ReplaceFileExtension(jar_name, ".art");
     }
     // If there is an entry in `boot_image_locations` for the current jar, update `artifact_dir` for
     // the current jar and the subsequent jars.
     for (const std::string& location : boot_image_locations) {
-      if (android::base::Basename(location) == basename) {
-        artifact_dir = android::base::Dirname(location);
+      std::string loc = location;
+      size_t bang = loc.find('!');
+      if (bang != std::string::npos) {
+        loc = loc.substr(0, bang);
+      }
+      if (android::base::Basename(loc) == basename) {
+        artifact_dir = android::base::Dirname(loc);
         break;
       }
     }
-    CHECK(!artifact_dir.empty());
+    DCHECK(!artifact_dir.empty());
     std::string image_path = ART_FORMAT("{}/{}", artifact_dir, basename);
     image_path = GetSystemImageFilename(image_path.c_str(), isa);
     std::unique_ptr<File> image_file(OS::OpenFileForReading(image_path.c_str()));

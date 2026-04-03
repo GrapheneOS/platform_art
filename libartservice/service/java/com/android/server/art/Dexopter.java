@@ -18,8 +18,10 @@ package com.android.server.art;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.Flags;
 import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.RemoteException;
@@ -523,6 +525,8 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
         // image. Otherwise, the app image will be nearly empty.
         dexoptOptions.generateAppImage = isProfileGuidedFilter && isAppImageEnabled();
         dexoptOptions.hiddenApiPolicyEnabled = isHiddenApiPolicyEnabled();
+        // Enable ComPOS if the package is a system app and should verify compilation artifacts.
+        dexoptOptions.useCompOS = shouldUseCompOS();
         dexoptOptions.comments =
                 String.format("app-name:%s,app-version-name:%s,app-version-code:%d,art-version:%d",
                         mPkgState.getPackageName(), mPkg.getVersionName(),
@@ -530,6 +534,15 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
         dexoptOptions.verboseLogTags =
                 mParams.getVerboseLogTags() != null ? mParams.getVerboseLogTags() : "";
         return dexoptOptions;
+    }
+
+    @NonNull
+    // TODO: b/506137532 - Remove lint suppression when the shouldVerifyCompilationArtifacts
+    // API is finalized in an API bump and add a SdkLevel.isAtLeast check.
+    @SuppressLint("NewApi")
+    private boolean shouldUseCompOS() {
+        return Flags.verifiedDexopt() && mPkgState.shouldVerifyCompilationArtifacts()
+                && isCompOsAllowed();
     }
 
     private boolean isAlwaysDebuggable() {
@@ -786,6 +799,9 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
      * should be passed.
      */
     @Nullable protected abstract DexMetadataPath buildDmPath(@NonNull DexInfoType dexInfo);
+
+    /** Returns whether CompOs is allowed for the artifacts. */
+    protected abstract boolean isCompOsAllowed();
 
     /**
      * Called at an early stage during dexopt of every dex file, even before dexopt is skipped by

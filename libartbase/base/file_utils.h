@@ -38,6 +38,7 @@ static constexpr const char* kOatExtension = ".oat";
 static constexpr const char* kOdexExtension = ".odex";
 static constexpr const char* kVdexExtension = ".vdex";
 static constexpr const char* kArtExtension = ".art";
+static constexpr const char* kComposManifestExtension = ".compos_manifest";
 static constexpr const char* kDmExtension = ".dm";
 static constexpr const char* kSdmExtension = ".sdm";
 static constexpr const char* kSdcExtension = ".sdc";

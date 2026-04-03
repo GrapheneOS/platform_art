@@ -188,6 +188,11 @@ public class PrimaryDexopter extends Dexopter<DetailedPrimaryDexInfo> {
     }
 
     @Override
+    protected boolean isCompOsAllowed() {
+        return true;
+    }
+
+    @Override
     protected void onDexoptStart(@NonNull DetailedPrimaryDexInfo dexInfo) throws RemoteException {
         if (!mInjector.isPreReboot() && SdkLevel.isAtLeastB()) {
             boolean isInDalvikCache = isInDalvikCache();

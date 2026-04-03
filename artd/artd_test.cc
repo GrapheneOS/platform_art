@@ -147,7 +147,6 @@ using PrimaryCurProfilePath = ProfilePath::PrimaryCurProfilePath;
 using PrimaryRefProfilePath = ProfilePath::PrimaryRefProfilePath;
 using TmpProfilePath = ProfilePath::TmpProfilePath;
 using WritableProfilePath = ProfilePath::WritableProfilePath;
-
 using std::literals::operator""s;  // NOLINT
 
 // User build is missing the SELinux permission for the test process (run as `shell`) to reopen
@@ -224,6 +223,10 @@ ACTION_P(ClearAndWriteToFdFlag, flag, content) {
   WriteToFdFlagImpl(arg0, flag, content, /*assume_empty=*/false);
 }
 
+MATCHER_P(PathIs, path_matcher, "") {
+  return ExplainMatchResult(path_matcher, arg.GetPath(), result_listener);
+}
+
 // Matches a flag that starts with `flag` and whose value matches `matcher`.
 MATCHER_P2(Flag, flag, matcher, "") {
   std::string_view value(arg);
@@ -294,7 +297,9 @@ MATCHER_P(HasKeepFdsForImpl, fd_flags, "") {
   for (std::string_view fd_flag : fd_flags) {
     for (const std::string& fd_flag_value : OR_MISMATCH(GetFlagValues(tail, fd_flag))) {
       for (std::string& fd : Split(fd_flag_value, ":")) {
-        fd_flag_values.push_back(std::move(fd));
+        if (fd != "-1") {
+          fd_flag_values.push_back(std::move(fd));
+        }
       }
     }
   }
@@ -373,6 +378,7 @@ class MockArtdInjector : public ArtdInjector {
               (),
               (override));
   MOCK_METHOD(Result<std::string>, GetApexVersions, (Artd * artd), (override));
+  MOCK_METHOD(Result<void>, EnableFsVerity, (const File& file), (override));
 };
 
 class ArtdTest : public CommonArtTest {
@@ -399,9 +405,13 @@ class ArtdTest : public CommonArtTest {
     // Remove the trailing '/';
     scratch_path_.resize(scratch_path_.length() - 1);
 
+    EXPECT_CALL(*mock_props_, GetProperty("dalvik.vm.boot-image"))
+        .WillRepeatedly(Return(scratch_path_ + "/system/framework/boot.art"));
+
     TestOnlySetListRootDir(scratch_path_);
 
     ON_CALL(*mock_injector_, Fstat).WillByDefault(fstat);
+    ON_CALL(*mock_injector_, EnableFsVerity).WillByDefault(Return(Result<void>()));
 
     // Use an arbitrary existing directory as ART root.
     art_root_ = scratch_path_ + "/com.android.art";
@@ -421,6 +431,9 @@ class ArtdTest : public CommonArtTest {
 
     dex_file_ = scratch_path_ + "/a/b.apk";
     isa_ = "arm64";
+
+    SetUpBcp();
+
     artifacts_path_ = ArtifactsPath{
         .dexPath = dex_file_,
         .isa = isa_,
@@ -467,7 +480,6 @@ class ArtdTest : public CommonArtTest {
     dm_path_ = DexMetadataPath{.dexPath = dex_file_};
     std::filesystem::create_directories(
         std::filesystem::path(OR_FATAL(BuildFinalProfilePath(tmp_profile_path_))).parent_path());
-
     sdm_sdc_paths_ = {
         .dexPath = dex_file_,
         .isa = isa_,
@@ -511,6 +523,7 @@ class ArtdTest : public CommonArtTest {
                                               cancellation_signal,
                                               ndk::ScopedFileDescriptor(),
                                               &aidl_return);
+    LOG(INFO) << "status: " << status.getMessage();
     ASSERT_THAT(status, std::move(status_matcher)) << status.getMessage();
     if (status.isOk()) {
       ASSERT_THAT(aidl_return, std::move(aidl_return_matcher));
@@ -584,6 +597,39 @@ class ArtdTest : public CommonArtTest {
     ASSERT_EQ(writer.Finish(), 0);
   }
 
+  void SetUpBcp() {
+    std::vector<std::string> bcp_jars = {
+        "/system/framework/core-oj.jar",
+        "/system/framework/core-libart.jar",
+        "/system/framework/okhttp.jar",
+        "/system/framework/bouncycastle.jar",
+        "/system/framework/apache-xml.jar",
+    };
+
+    std::string android_root = scratch_path_ + "/system";
+
+    CreateJars(bcp_jars);
+    // Create a minimal boot image.
+    std::string image_dir = android_root + "/framework";
+    std::filesystem::create_directories(image_dir + "/" + isa_);
+    CreateFile(image_dir + "/" + isa_ + "/boot.art");
+    CreateFile(image_dir + "/" + isa_ + "/boot.oat");
+    CreateFile(image_dir + "/" + isa_ + "/boot.vdex");
+
+    setenv("BOOTCLASSPATH", android::base::Join(bcp_jars, ":").c_str(), 1);
+    setenv("DEX2OATBOOTCLASSPATH", android::base::Join(bcp_jars, ":").c_str(), 1);
+    setenv("ANDROID_ROOT", android_root.c_str(), 1);
+  }
+
+  void CreateJars(const std::vector<std::string>& jars) {
+    for (const std::string& jar : jars) {
+      std::string full_path = scratch_path_ + jar;
+      if (!std::filesystem::exists(full_path)) {
+        CreateZipWithSingleEntry(full_path, "classes.dex", "dex\n035\0");
+      }
+    }
+  }
+
   std::shared_ptr<Artd> artd_;
   std::unique_ptr<ScratchDir> scratch_dir_;
   std::string scratch_path_;
@@ -595,6 +641,11 @@ class ArtdTest : public CommonArtTest {
   ScopedUnsetEnvironmentVariable android_data_env_ = ScopedUnsetEnvironmentVariable("ANDROID_DATA");
   ScopedUnsetEnvironmentVariable android_expand_env_ =
       ScopedUnsetEnvironmentVariable("ANDROID_EXPAND");
+  ScopedUnsetEnvironmentVariable android_root_env_ = ScopedUnsetEnvironmentVariable("ANDROID_ROOT");
+  ScopedUnsetEnvironmentVariable bootclasspath_env_ =
+      ScopedUnsetEnvironmentVariable("BOOTCLASSPATH");
+  ScopedUnsetEnvironmentVariable dex2oatbootclasspath_env_ =
+      ScopedUnsetEnvironmentVariable("DEX2OATBOOTCLASSPATH");
   MockArtdInjector* mock_injector_;
   MockSystemProperties* mock_props_;
   MockExecUtils* mock_exec_utils_;
@@ -834,31 +885,72 @@ TEST_F(ArtdTest, dexopt) {
   EXPECT_CALL(
       *mock_exec_utils_,
       DoExecAndReturnCode(
-          AllOf(WhenSplitBy(
-                    "--",
-                    AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
-                    AllOf(Contains(art_root_ + "/bin/dex2oat32"),
-                          Contains(Flag("--zip-fd=", FdOf(dex_file_))),
-                          Contains(Flag("--zip-location=", dex_file_)),
-                          Contains(Flag("--oat-location=", scratch_path_ + "/a/oat/arm64/b.odex")),
-                          Contains(Flag("--instruction-set=", "arm64")),
-                          Contains(Flag("--compiler-filter=", "speed")),
-                          Contains(Flag(
-                              "--profile-file-fd=",
-                              FdOf(android_data_ +
-                                   "/misc/profiles/ref/com.android.foo/primary.prof.12345.tmp"))),
-                          Contains(Flag("--input-vdex-fd=",
-                                        FdOf(scratch_path_ + "/a/oat/arm64/b.vdex"))),
-                          Contains(Flag("--dm-fd=", FdOf(scratch_path_ + "/a/b.dm"))))),
-                HasKeepFdsFor("--zip-fd=",
-                              "--profile-file-fd=",
-                              "--input-vdex-fd=",
-                              "--dm-fd=",
-                              "--oat-fd=",
-                              "--output-vdex-fd=",
-                              "--app-image-fd=",
-                              "--class-loader-context-fds=",
-                              "--swap-fd=")),
+          AllOf(
+              WhenSplitBy(
+                  "--",
+                  AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
+                  AllOf(Contains(art_root_ + "/bin/dex2oat32"),
+                        Contains(Flag("--zip-fd=", FdOf(dex_file_))),
+                        Contains(Flag("--zip-location=", dex_file_)),
+                        Contains(Flag("--oat-location=", scratch_path_ + "/a/oat/arm64/b.odex")),
+                        Contains(Flag("--instruction-set=", "arm64")),
+                        Contains(Flag("--compiler-filter=", "speed")),
+                        Contains(Flag(
+                            "--profile-file-fd=",
+                            FdOf(android_data_ +
+                                 "/misc/profiles/ref/com.android.foo/primary.prof.12345.tmp"))),
+                        Contains(
+                            Flag("--input-vdex-fd=", FdOf(scratch_path_ + "/a/oat/arm64/b.vdex"))),
+                        Contains(Flag("--dm-fd=", FdOf(scratch_path_ + "/a/b.dm"))),
+                        Contains(ListFlag(
+                            "-Xbootclasspathfds:",
+                            ElementsAre(FdOf(scratch_path_ + "/system/framework/core-oj.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/core-libart.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/okhttp.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/bouncycastle.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/apache-xml.jar")))),
+                        Contains(
+                            Flag("-Xbootclasspath:",
+                                 "/system/framework/core-oj.jar:/system/framework/core-libart.jar:"
+                                 "/system/framework/okhttp.jar:/system/framework/bouncycastle.jar:"
+                                 "/system/framework/apache-xml.jar")),
+                        Contains(ListFlag("-Xbootclasspathimagefds:",
+                                          ElementsAre(FdOf(scratch_path_ + "/system/framework/" +
+                                                           isa_ + "/boot.art"),
+                                                      "-1",
+                                                      "-1",
+                                                      "-1",
+                                                      "-1"))),
+                        Contains(ListFlag("-Xbootclasspathoatfds:",
+                                          ElementsAre(FdOf(scratch_path_ + "/system/framework/" +
+                                                           isa_ + "/boot.oat"),
+                                                      "-1",
+                                                      "-1",
+                                                      "-1",
+                                                      "-1"))),
+                        Contains(ListFlag("-Xbootclasspathvdexfds:",
+                                          ElementsAre(FdOf(scratch_path_ + "/system/framework/" +
+                                                           isa_ + "/boot.vdex"),
+                                                      "-1",
+                                                      "-1",
+                                                      "-1",
+                                                      "-1"))),
+                        Contains(
+                            ListFlag("--boot-image=",
+                                     ElementsAre(scratch_path_ + "/system/framework/boot.art"))))),
+              HasKeepFdsFor("--zip-fd=",
+                            "--profile-file-fd=",
+                            "--input-vdex-fd=",
+                            "--dm-fd=",
+                            "--oat-fd=",
+                            "--output-vdex-fd=",
+                            "--app-image-fd=",
+                            "--class-loader-context-fds=",
+                            "--swap-fd=",
+                            "-Xbootclasspathfds:",
+                            "-Xbootclasspathimagefds:",
+                            "-Xbootclasspathoatfds:",
+                            "-Xbootclasspathvdexfds:")),
           _,
           _))
       .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("--oat-fd=", "oat")),
@@ -866,6 +958,14 @@ TEST_F(ArtdTest, dexopt) {
                       WithArg<0>(WriteToFdFlag("--app-image-fd=", "art")),
                       SetArgPointee<2>(ProcessStat{.wall_time_ms = 100, .cpu_time_ms = 400}),
                       Return(0)));
+
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.odex")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.vdex")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.art")))
+      .Times(0);
+
   RunDexopt(
       EX_NONE,
       AllOf(Field(&ArtdDexoptResult::cancelled, false),
@@ -1046,6 +1146,18 @@ TEST_F(ArtdTest, dexoptDexoptOptions2) {
 TEST_F(ArtdTest, dexoptDefaultFlagsWhenNoSystemProps) {
   dexopt_options_.generateAppImage = true;
 
+  // Set up environment such that GetFirstMainlineFrameworkLibraryFilename finds an APEX jar,
+  // preventing a fatal crash when falling back to default boot image location.
+  // We make DEX2OATBOOTCLASSPATH a prefix of BOOTCLASSPATH, with the remainder being the apex jar.
+  // We use an existing jar (/system/framework/core-oj.jar) from SetUpBcp to avoid "No such file or
+  // directory" errors.
+  setenv("BOOTCLASSPATH",
+         "/system/framework/core-oj.jar:/apex/com.android.runtime/javalib/runtime.jar",
+         1);
+  setenv("DEX2OATBOOTCLASSPATH", "/system/framework/core-oj.jar", 1);
+
+  EXPECT_CALL(*mock_props_, GetProperty("dalvik.vm.boot-image")).WillOnce(Return(""));
+
   EXPECT_CALL(*mock_exec_utils_,
               DoExecAndReturnCode(
                   WhenSplitBy("--",
@@ -1066,8 +1178,7 @@ TEST_F(ArtdTest, dexoptDefaultFlagsWhenNoSystemProps) {
                                     Not(Contains("--compile-individually")),
                                     Not(Contains(Flag("--image-format=", _))),
                                     Not(Contains(Flag("--assume-value=", _))),
-                                    Not(Contains("--force-jit-zygote")),
-                                    Not(Contains(Flag("--boot-image=", _))))),
+                                    Not(Contains("--force-jit-zygote")))),
                   _,
                   _))
       .WillOnce(Return(0));
@@ -3167,17 +3278,22 @@ class ArtdPreRebootTest : public ArtdTest {
 
     ON_CALL(*mock_injector_, Fstat).WillByDefault(fstat);
     ON_CALL(*mock_injector_, Restorecon).WillByDefault(Return(Result<void>()));
+    ON_CALL(*mock_injector_, EnableFsVerity).WillByDefault(Return(Result<void>()));
 
     constexpr const char* kInitEnvironRcTmpl = R"(
       on early-init
           export ANDROID_ART_ROOT {}
           export ANDROID_DATA {}
+          export ANDROID_ROOT {}
     )";
-    ASSERT_TRUE(WriteStringToFile(ART_FORMAT(kInitEnvironRcTmpl, art_root_, android_data_),
-                                  init_environ_rc_path_));
+    ASSERT_TRUE(WriteStringToFile(
+        ART_FORMAT(kInitEnvironRcTmpl, art_root_, android_data_, scratch_path_ + "/system"),
+        init_environ_rc_path_));
 
     tmp_profile_path_.finalPath.get<WritableProfilePath::forPrimary>().isPreReboot = true;
     output_artifacts_.artifactsPath.isPreReboot = true;
+
+    CreateJars({"/system/framework/foo.jar", "/system/framework/bar.jar"});
   }
 
   void SetUpDefaultsForInit() {
@@ -3186,7 +3302,10 @@ class ArtdPreRebootTest : public ArtdTest {
         DoExecAndReturnCode(Contains("/apex/com.android.sdkext/bin/derive_classpath"), _, _))
         .Times(AtMost(1))
         .WillOnce(
-            DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/", "export BOOTCLASSPATH /foo:/bar")),
+            DoAll(WithArg<0>(WriteToFdFlag(
+                      "/proc/self/fd/",
+                      "export BOOTCLASSPATH /system/framework/foo.jar:/system/framework/bar.jar\n"
+                      "export DEX2OATBOOTCLASSPATH /system/framework/foo.jar")),
                   Return(0)));
 
     EXPECT_CALL(*mock_injector_, Mount).Times(AtMost(2)).WillRepeatedly(Return(0));
@@ -3259,7 +3378,9 @@ TEST_F(ArtdPreRebootTest, preRebootInit) {
                 HasKeepFdsFor("/proc/self/fd/")),
           _,
           _))
-      .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/", "export BOOTCLASSPATH /foo:/bar")),
+      .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/",
+                                               "export BOOTCLASSPATH /foo:/bar\n"
+                                               "export DEX2OATBOOTCLASSPATH /foo")),
                       Return(0)));
 
   EXPECT_CALL(*mock_injector_,
@@ -3304,13 +3425,15 @@ TEST_F(ArtdPreRebootTest, preRebootInit) {
   EXPECT_EQ(getenv("ANDROID_ART_ROOT"), art_root_);
   EXPECT_EQ(getenv("ANDROID_DATA"), android_data_);
   EXPECT_STREQ(getenv("BOOTCLASSPATH"), "/foo:/bar");
-  EXPECT_EQ(env_var_count(), 3);
+  EXPECT_STREQ(getenv("DEX2OATBOOTCLASSPATH"), "/foo");
+  EXPECT_EQ(env_var_count(), 5);
   EXPECT_TRUE(std::filesystem::exists(pre_reboot_tmp_dir_ + "/preparation_done"));
 
   // Color the env vars again to simulate that artd died and restarted.
   ASSERT_EQ(setenv("ANDROID_ART_ROOT", "old_value", /*replace=*/1), 0);
   ASSERT_EQ(setenv("ANDROID_DATA", "old_value", /*replace=*/1), 0);
   ASSERT_EQ(setenv("BOOTCLASSPATH", "old_value", /*replace=*/1), 0);
+  ASSERT_EQ(setenv("DEX2OATBOOTCLASSPATH", "old_value", /*replace=*/1), 0);
 
   // Calling again will not involve `mount`, `derive_classpath`, or `odrefresh` but only restore env
   // vars.
@@ -3320,7 +3443,8 @@ TEST_F(ArtdPreRebootTest, preRebootInit) {
   EXPECT_EQ(getenv("ANDROID_ART_ROOT"), art_root_);
   EXPECT_EQ(getenv("ANDROID_DATA"), android_data_);
   EXPECT_STREQ(getenv("BOOTCLASSPATH"), "/foo:/bar");
-  EXPECT_EQ(env_var_count(), 3);
+  EXPECT_STREQ(getenv("DEX2OATBOOTCLASSPATH"), "/foo");
+  EXPECT_EQ(env_var_count(), 5);
 }
 
 TEST_F(ArtdPreRebootTest, preRebootInitFailed) {
@@ -3419,6 +3543,14 @@ TEST_F(ArtdPreRebootTest, dexopt) {
                       WithArg<0>(WriteToFdFlag("--output-vdex-fd=", "vdex")),
                       WithArg<0>(WriteToFdFlag("--app-image-fd=", "art")),
                       Return(0)));
+
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.odex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.vdex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.art.staged")))
+      .Times(0);
+
   RunDexopt();
 
   CheckContent(scratch_path_ + "/a/oat/arm64/b.odex.staged", "oat");
@@ -3445,6 +3577,14 @@ TEST_F(ArtdPreRebootTest, dexoptPreRebootProfile) {
                       WithArg<0>(WriteToFdFlag("--output-vdex-fd=", "vdex")),
                       WithArg<0>(WriteToFdFlag("--app-image-fd=", "art")),
                       Return(0)));
+
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.odex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.vdex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.art.staged")))
+      .Times(0);
+
   RunDexopt();
 
   CheckContent(scratch_path_ + "/a/oat/arm64/b.odex.staged", "oat");

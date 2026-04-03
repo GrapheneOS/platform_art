@@ -33,6 +33,7 @@ struct RawArtifactsPath {
   std::string oat_path;
   std::string vdex_path;
   std::string art_path;
+  std::string compos_manifest_path;
 };
 
 android::base::Result<std::string> GetAndroidDataOrError();

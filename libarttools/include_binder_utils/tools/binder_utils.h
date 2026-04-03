@@ -79,4 +79,9 @@ static std::string EscapeErrorMessage(const std::string& message) {
     ASSERT_TRUE(__assert_status_ok_status.isOk()) << __assert_status_ok_status.getMessage(); \
   })
 
+#define RETURN_IF_ERROR(expr)                       \
+  if (auto&& __status = (expr); !__status.isOk()) { \
+    return __status;                                \
+  }
+
 #endif  // ART_LIBARTTOOLS_INCLUDE_BINDER_UTILS_TOOLS_BINDER_UTILS_H_

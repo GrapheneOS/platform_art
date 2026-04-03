@@ -154,6 +154,11 @@ public class SecondaryDexopter extends Dexopter<CheckedSecondaryDexInfo> {
         return null;
     }
 
+    @Override
+    protected boolean isCompOsAllowed() {
+        return false;
+    }
+
     private int getUid(@NonNull CheckedSecondaryDexInfo dexInfo) {
         return dexInfo.userHandle().getUid(mPkgState.getAppId());
     }

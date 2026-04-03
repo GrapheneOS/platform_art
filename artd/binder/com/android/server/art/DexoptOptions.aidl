@@ -43,4 +43,6 @@ parcelable DexoptOptions {
     @utf8InCpp String comments;
     /** -verbose */
     @utf8InCpp String verboseLogTags;
+    /** Whether or not the compilation should be done using CompOS. */
+    boolean useCompOS;
 }
