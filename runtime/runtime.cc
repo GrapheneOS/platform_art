@@ -635,14 +635,18 @@ struct AbortState {
     // Dump all threads first and then the aborting thread. While this is counter the logical flow,
     // it improves the chance of relevant data surviving in the Android logs.
 
-    DumpAllThreads(os, self);
+    bool locks_available = DumpAllThreads(os, self);
 
     if (self == nullptr) {
       os << "(Aborting thread was not attached to runtime!)\n";
       DumpNativeStack(os, GetTid(), "  native: ", nullptr);
+    } else if (!locks_available) {
+      os << "(Cannot dump Java stack due to held mutex(es))\n";
+      DumpNativeStack(os, GetTid(), "  native: ", nullptr);
     } else {
       os << "Aborting thread:\n";
       if (Locks::mutator_lock_->IsExclusiveHeld(self) || Locks::mutator_lock_->IsSharedHeld(self)) {
+        art::Locks::mutator_lock_->AssertSharedHeld(self);
         DumpThread(os, self);
       } else {
         if (Locks::mutator_lock_->SharedTryLock(self)) {
@@ -654,7 +658,7 @@ struct AbortState {
   }
 
   // No thread-safety analysis as we do explicitly test for holding the mutator lock.
-  void DumpThread(std::ostream& os, Thread* self) const NO_THREAD_SAFETY_ANALYSIS {
+  void DumpThread(std::ostream& os, Thread* self) const REQUIRES_SHARED(art::Locks::mutator_lock_) {
     DCHECK(Locks::mutator_lock_->IsExclusiveHeld(self) || Locks::mutator_lock_->IsSharedHeld(self));
     self->Dump(os);
     if (self->IsExceptionPending()) {
@@ -663,7 +667,8 @@ struct AbortState {
     }
   }
 
-  void DumpAllThreads(std::ostream& os, Thread* self) const {
+  // Returns false if we hold locks that make it impossible to even dump the current thread.
+  bool DumpAllThreads(std::ostream& os, Thread* self) const {
     Runtime* runtime = Runtime::Current();
     if (runtime != nullptr) {
       ThreadList* thread_list = runtime->GetThreadList();
@@ -674,17 +679,17 @@ struct AbortState {
         //                    acquiring the locks.
         bool tll_already_held = Locks::thread_list_lock_->IsExclusiveHeld(self);
         bool tscl_already_held = Locks::thread_suspend_count_lock_->IsExclusiveHeld(self);
-        if (tll_already_held || tscl_already_held) {
+        bool wgl_already_held = Locks::jni_weak_globals_lock_->IsExclusiveHeld(self);
+        bool critical_lock_held = tll_already_held || tscl_already_held || wgl_already_held;
+        bool ml_already_excl_held = Locks::mutator_lock_->IsExclusiveHeld(self);
+        if (critical_lock_held || ml_already_excl_held) {
           os << "Skipping all-threads dump as locks are held:"
-             << (tll_already_held ? "" : " thread_list_lock")
-             << (tscl_already_held ? "" : " thread_suspend_count_lock")
-             << "\n";
-          return;
-        }
-        bool ml_already_exlusively_held = Locks::mutator_lock_->IsExclusiveHeld(self);
-        if (ml_already_exlusively_held) {
-          os << "Skipping all-threads dump as mutator lock is exclusively held.";
-          return;
+             << (tll_already_held ? " thread_list_lock" : "")
+             << (tscl_already_held ? " thread_suspend_count_lock" : "")
+             << (wgl_already_held ? " jni_weak_globals_lock" : "")
+             << (ml_already_excl_held ? " mutator_lock (exclusively)" : "") << "\n";
+          return !critical_lock_held;
+          // If we hold mutator lock exclusively, we should still dump the current thread.
         }
         bool ml_already_held = Locks::mutator_lock_->IsSharedHeld(self);
         if (!ml_already_held) {
@@ -694,6 +699,7 @@ struct AbortState {
         thread_list->Dump(os);
       }
     }
+    return true;
   }
 
   // For recursive aborts.
