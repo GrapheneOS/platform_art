@@ -787,6 +787,7 @@ std::optional<std::string> ThreadList::WaitForSuspendBarrier(Thread* self,
                                                              pid_t t,
                                                              int attempt_of_4) {
   const uint64_t start_time = NanoTime();
+  // Total timeout for this call to WaitForSuspendBarrier, in nanoseconds.
   uint64_t timeout_ns =
       attempt_of_4 == 0 ? thread_suspend_timeout_ns_ : thread_suspend_timeout_ns_ / 4;
   static bool is_user_build = (android::base::GetProperty("ro.build.type", "") == "user");
@@ -870,9 +871,12 @@ std::optional<std::string> ThreadList::WaitForSuspendBarrier(Thread* self,
     if (last_sigquit_nanotime.has_value() && i < kSuspendBarrierIters) {
       // Adjust dump_adjustment_ns to reflect the number of iterations we have left and how long
       // ago we started dumping threads.
-      uint64_t new_unscaled_adj = kDumpWaitNSecs + last_sigquit_nanotime.value() - NanoTime();
-      // Scale by the fraction of iterations still remaining.
-      dump_adjustment_ns = new_unscaled_adj * kSuspendBarrierIters / kSuspendBarrierIters - i;
+      uint64_t new_unscaled_adj =
+          UnsignedDifference(last_sigquit_nanotime.value() + kDumpWaitNSecs, NanoTime());
+      // Scale by the fraction of iterations still remaining. E.g. for the last iteration, we
+      // should wait for the entire remaining time. We thus multiply by kSuspendBarriers here,
+      // since WaitOnceForSuspendBarrier expects a timeout for all iterations combined.
+      dump_adjustment_ns = new_unscaled_adj * kSuspendBarrierIters / (kSuspendBarrierIters - i);
     }
     // Keep the old dump_adjustment_ns if SigQuitNanoTime() was cleared.
   }

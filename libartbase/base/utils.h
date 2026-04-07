@@ -17,14 +17,14 @@
 #ifndef ART_LIBARTBASE_BASE_UTILS_H_
 #define ART_LIBARTBASE_BASE_UTILS_H_
 
+#include <android-base/logging.h>
+#include <android-base/parseint.h>
 #include <pthread.h>
 #include <stdlib.h>
 
+#include <concepts>
 #include <random>
 #include <string>
-
-#include <android-base/logging.h>
-#include <android-base/parseint.h>
 
 #include "casts.h"
 #include "globals.h"
@@ -41,6 +41,16 @@ static inline uint32_t PointerToLowMemUInt32(const void* p) {
   uintptr_t intp = reinterpret_cast<uintptr_t>(p);
   DCHECK_LE(intp, 0xFFFFFFFFU);
   return intp & 0xFFFFFFFFU;
+}
+
+// Saturating arithmetic, usually on size_t
+template <std::unsigned_integral U>
+static ALWAYS_INLINE U UnsignedDifference(U x, U y) {
+  return x > y ? x - y : 0;
+}
+template <std::unsigned_integral U>
+static ALWAYS_INLINE U UnsignedSum(U x, U y) {
+  return x + y >= x ? x + y : std::numeric_limits<U>::max();
 }
 
 // Returns a human-readable size string such as "1MB".
