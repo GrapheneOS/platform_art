@@ -87,6 +87,10 @@ enum VerifyError : uint32_t {
                                              // be punted to the interpreter with access checks.
   VERIFY_ERROR_RUNTIME_THROW =     1 << 12,  // The interpreter found an instruction that will
                                              // throw. Used for app compatibility for apps < T.
+  VERIFY_ERROR_VALUE_CLASS_SYNC =  1 << 13,  // Synchronization on a value class is just as bad as
+                                             // synchronization on a primitive. Can't make it hard
+                                             // failure while system image apps are not updated
+                                             // (See b/493488794 and b/500280280).
 };
 std::ostream& operator<<(std::ostream& os, VerifyError rhs);
 

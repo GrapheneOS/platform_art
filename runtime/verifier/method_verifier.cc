@@ -65,6 +65,7 @@
 #include "stack.h"
 #include "vdex_file.h"
 #include "verifier/method_verifier.h"
+#include "verifier/verifier_enums.h"
 #include "verifier_compiler_binding.h"
 #include "verifier_deps.h"
 
@@ -3129,6 +3130,25 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
         Fail(VERIFY_ERROR_BAD_CLASS_HARD) << "monitor-enter on non-object (" << reg_type << ")";
         return false;
       }
+      if (com::android::art::flags::value_classes() && reg_type.IsReference()) {
+        std::string descriptor = std::string(reg_type.GetDescriptor());
+        auto linker = Runtime::Current()->GetClassLinker();
+        StackHandleScope<1u> hs(self_);
+        ObjPtr<mirror::ClassLoader> null_cl = nullptr;
+        ObjPtr<mirror::Class> clazz =
+            linker->FindClass(self_,
+                              descriptor.c_str(),
+                              descriptor.size(),
+                              /*class_loader=*/ hs.NewHandle(null_cl));
+        if (clazz == nullptr) {
+          self_->ClearException();
+        } else if (clazz->IsValueClass()) {
+          Fail(VERIFY_ERROR_VALUE_CLASS_SYNC) << "monitor-enter on value-class ("
+                                              << descriptor
+                                              << ")";
+        }
+      }
+
       work_line_->PushMonitor(this, vreg, reg_type, work_insn_idx_);
       // Check whether the previous instruction is a move-object with vAA as a source, creating
       // untracked lock aliasing.
@@ -3218,6 +3238,25 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
         Fail(VERIFY_ERROR_BAD_CLASS_HARD) << "monitor-exit on non-object (" << reg_type << ")";
         return false;
       }
+      if (com::android::art::flags::value_classes() && reg_type.IsReference()) {
+        std::string descriptor = std::string(reg_type.GetDescriptor());
+        auto linker = Runtime::Current()->GetClassLinker();
+        StackHandleScope<1u> hs(self_);
+        ObjPtr<mirror::ClassLoader> null_cl = nullptr;
+        ObjPtr<mirror::Class> clazz =
+            linker->FindClass(self_,
+                              descriptor.c_str(),
+                              descriptor.size(),
+                              /*class_loader=*/ hs.NewHandle(null_cl));
+        if (clazz == nullptr) {
+          self_->ClearException();
+        } else if (clazz->IsValueClass()) {
+          Fail(VERIFY_ERROR_VALUE_CLASS_SYNC) << "monitor-exit on value-class ("
+                                              << descriptor
+                                              << ")";
+        }
+      }
+
       work_line_->PopMonitor(this, vreg, reg_type);
       break;
     }
@@ -6057,7 +6096,8 @@ std::ostream& MethodVerifier::Fail(VerifyError error, bool pending_exc) {
       case VERIFY_ERROR_ACCESS_METHOD:
       case VERIFY_ERROR_INSTANTIATION:
       case VERIFY_ERROR_FILLED_NEW_ARRAY:
-      case VERIFY_ERROR_CLASS_CHANGE: {
+      case VERIFY_ERROR_CLASS_CHANGE:
+      case VERIFY_ERROR_VALUE_CLASS_SYNC: {
         PotentiallyMarkRuntimeThrow();
         break;
       }
