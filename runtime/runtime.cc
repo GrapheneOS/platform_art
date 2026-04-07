@@ -3316,6 +3316,9 @@ void Runtime::AddSystemWeakHolder(gc::AbstractSystemWeakHolder* holder) {
   gc::ScopedGCCriticalSection gcs(Thread::Current(),
                                   gc::kGcCauseAddRemoveSystemWeakHolder,
                                   gc::kCollectorTypeAddRemoveSystemWeakHolder);
+  // We expect the holder is not a nullptr. We use the holder without doing any null checks.
+  // It is the responsibility of the owner to remove it from this list before deleting the holder.
+  DCHECK_NE(holder, nullptr);
   // Note: The ScopedGCCriticalSection also ensures that the rest of the function is in
   //       a critical section.
   system_weak_holders_.push_back(holder);
