@@ -831,13 +831,14 @@ void CodeGenerator::CreateLoadMethodTypeRuntimeCallLocationSummary(
   LocationSummary* locations =
       LocationSummary::Create(allocator, method_type, LocationSummary::kCallOnMainOnly);
   locations->SetInAt(0, Location::NoLocation());
-  locations->AddTemp(runtime_proto_index_location);
+  if (runtime_proto_index_location.IsValid()) {
+    locations->AddTemp(runtime_proto_index_location);
+  }
   locations->SetOut(runtime_return_location);
 }
 
-void CodeGenerator::GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type) {
-  LocationSummary* locations = method_type->GetLocations();
-  MoveConstant(locations->GetTemp(0), method_type->GetProtoIndex().index_);
+void CodeGenerator::GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type, Location temp) {
+  MoveConstant(temp, method_type->GetProtoIndex().index_);
   CheckEntrypointTypes<kQuickResolveMethodType, void*, uint32_t>();
   InvokeRuntime(kQuickResolveMethodType, method_type);
 }

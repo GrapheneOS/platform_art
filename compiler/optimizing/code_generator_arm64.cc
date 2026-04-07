@@ -5993,9 +5993,10 @@ void InstructionCodeGeneratorARM64::VisitLoadMethodHandle(HLoadMethodHandle* loa
 
 void LocationsBuilderARM64::VisitLoadMethodType(HLoadMethodType* load) {
   if (load->GetLoadKind() == HLoadMethodType::LoadKind::kRuntimeCall) {
-    InvokeRuntimeCallingConvention calling_convention;
-    Location location = LocationFrom(calling_convention.GetRegisterAt(0));
-    CodeGenerator::CreateLoadMethodTypeRuntimeCallLocationSummary(load, location, location);
+    // Custom calling convention: ip1 is used as argument and return register, all registers saved.
+    // We shall move the result to a non-scratch core register after the runtime call.
+    CodeGenerator::CreateLoadMethodTypeRuntimeCallLocationSummary(
+        load, Location::NoLocation(), Location::RequiresCoreRegister());
   } else {
     LocationSummary* locations =
         LocationSummary::Create(allocator_, load, LocationSummary::kCallOnSlowPath);
@@ -6053,7 +6054,8 @@ void InstructionCodeGeneratorARM64::VisitLoadMethodType(HLoadMethodType* load) {
     }
     default:
       DCHECK_EQ(load->GetLoadKind(), HLoadMethodType::LoadKind::kRuntimeCall);
-      codegen_->GenerateLoadMethodTypeRuntimeCall(load);
+      codegen_->GenerateLoadMethodTypeRuntimeCall(load, LocationFrom(ip1));
+      __ Mov(out, ip1.W());
       break;
   }
 }

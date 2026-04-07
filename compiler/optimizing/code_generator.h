@@ -720,7 +720,12 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   static void CreateLoadMethodTypeRuntimeCallLocationSummary(HLoadMethodType* method_type,
                                                              Location runtime_type_index_location,
                                                              Location runtime_return_location);
-  void GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type);
+
+  void GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type, Location temp);
+
+  void GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type) {
+    GenerateLoadMethodTypeRuntimeCall(method_type, method_type->GetLocations()->GetTemp(0));
+  }
 
   static uint32_t GetBootImageOffset(ObjPtr<mirror::Object> object)
       REQUIRES_SHARED(Locks::mutator_lock_);
