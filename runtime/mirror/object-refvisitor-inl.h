@@ -61,6 +61,7 @@ static void CheckNormalClass(ObjPtr<mirror::Class> klass)
 }
 
 template <bool kVisitNativeRoots,
+          bool kVisitDeclaringClass,
           VerifyObjectFlags kVerifyFlags,
           ReadBarrierOption kReadBarrierOption,
           typename Visitor,
@@ -98,6 +99,7 @@ inline void Object::FastVisitReferences(const Visitor& visitor,
     ObjPtr<Class> as_klass = AsClass<kVerifyNone>();
     as_klass->VisitReferences<kVisitNativeRoots,
                               /*kVisitInstanceFieldsRefs=*/false,
+                              kVisitDeclaringClass,
                               kVerifyFlags,
                               kReadBarrierOption>(klass, visitor);
     return;

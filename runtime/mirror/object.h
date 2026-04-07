@@ -658,7 +658,8 @@ class EXPORT MANAGED LOCKABLE Object {
 
   // TODO fix thread safety analysis broken by the use of template. This should be
   // REQUIRES_SHARED(Locks::mutator_lock_).
-  template <bool kVisitNativeRoots = true,
+  template <bool kVisitNativeRoots,
+            bool kVisitDeclaringClass,
             VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
             typename Visitor,
@@ -672,8 +673,13 @@ class EXPORT MANAGED LOCKABLE Object {
             typename Visitor,
             typename JavaLangRefVisitor = VoidFunctor>
   void VisitReferences(const Visitor& visitor, const JavaLangRefVisitor& ref_visitor) {
-    return FastVisitReferences<kVisitNativeRoots, kVerifyFlags, kReadBarrierOption>(visitor,
-                                                                                    ref_visitor);
+    // For backward compatibility we visit declaring-class if kVisitNativeRoots
+    // is true. This is required for GCs which use VisitReferences for updating
+    // declaring-class as well.
+    return FastVisitReferences<kVisitNativeRoots,
+                               kVisitNativeRoots,
+                               kVerifyFlags,
+                               kReadBarrierOption>(visitor, ref_visitor);
   }
 
   ArtField* FindFieldByOffset(MemberOffset offset) REQUIRES_SHARED(Locks::mutator_lock_);

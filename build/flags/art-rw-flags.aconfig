@@ -187,3 +187,10 @@ flag {
   description: "Flag to collect bitmap metadata (e.g. dimensions) while collecting a perfetto heap dump."
   bug: "493745993"
 }
+
+flag {
+  name: "reduce_immune_space_zram_reads"
+  namespace: "art_performance"
+  description: "Optimizing immune space access to reduce zram reads"
+  bug: "469158682"
+}

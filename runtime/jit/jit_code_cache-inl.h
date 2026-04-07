@@ -32,10 +32,6 @@ namespace jit {
 
 template<typename RootVisitorType>
 EXPORT void JitCodeCache::VisitRootTables(ArtMethod* method, RootVisitorType& visitor) {
-  if (method->IsNative()) {
-    return;
-  }
-
   Thread* self = Thread::Current();
   ScopedDebugDisallowReadBarriers sddrb(self);
   ReaderMutexLock mu(self, *Locks::jit_mutator_lock_);
@@ -44,7 +40,7 @@ EXPORT void JitCodeCache::VisitRootTables(ArtMethod* method, RootVisitorType& vi
   if (code_ptrs_it == method_code_map_reversed_.end()) {
     return;
   }
-
+  DCHECK(!method->IsNative());
   const std::vector<const void*>& code_ptrs = code_ptrs_it->second;
 
   for (const void* code_ptr : code_ptrs) {

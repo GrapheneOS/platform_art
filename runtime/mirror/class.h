@@ -1225,11 +1225,12 @@ class EXPORT MANAGED Class final : public Object {
 
   // Visit native roots visits roots which are keyed off the native pointers such as ArtFields and
   // ArtMethods.
-  template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
-           bool kVisitProxyMethod = true,
-           class Visitor>
+  template <bool kVisitDeclaringClass,
+            ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
+            bool kVisitProxyMethod = true,
+            class Visitor>
   void VisitNativeRoots(Visitor& visitor, PointerSize pointer_size)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit obsolete dex caches possibly stored in ext_data_
   template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
@@ -1490,11 +1491,12 @@ class EXPORT MANAGED Class final : public Object {
 
   template <bool kVisitNativeRoots,
             bool kVisitInstanceFieldsRefs,
+            bool kVisitDeclaringClass,
             VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
             typename Visitor>
   void VisitReferences(ObjPtr<Class> klass, const Visitor& visitor)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Helper to set the status without any validity cheks.
   void SetStatusInternal(ClassStatus new_status)
