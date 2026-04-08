@@ -61,7 +61,7 @@ enum class Domain : char;
 // It might also include surrounding non-dex data (e.g. it might represent vdex file).
 class DexFileContainer {
  public:
-  DexFileContainer() { }
+  DexFileContainer() {}
   virtual ~DexFileContainer() {}
 
   virtual bool IsReadOnly() const = 0;
@@ -84,21 +84,7 @@ class DexFileContainer {
   DISALLOW_COPY_AND_ASSIGN(DexFileContainer);
 };
 
-class MemoryDexFileContainer : public DexFileContainer {
- public:
-  MemoryDexFileContainer(const uint8_t* begin, const uint8_t* end) : begin_(begin), end_(end) {}
-  MemoryDexFileContainer(const uint8_t* begin, size_t size) : begin_(begin), end_(begin + size) {}
-  bool IsReadOnly() const override { return true; }
-  bool EnableWrite() override { return false; }
-  bool DisableWrite() override { return false; }
-  const uint8_t* Begin() const override { return begin_; }
-  const uint8_t* End() const override { return end_; }
-
- private:
-  const uint8_t* const begin_;
-  const uint8_t* const end_;
-  DISALLOW_COPY_AND_ASSIGN(MemoryDexFileContainer);
-};
+using DexStorage = DexFileContainer;
 
 // Dex file is the API that exposes native dex files (ordinary dex files).
 // The dex file format used by ART is mostly the same as APKs, but this
@@ -812,7 +798,7 @@ class DexFile {
 
   size_t SizeIncludingSharedData() const { return GetDexContainerRange().end() - Begin(); }
 
-  static ArrayRef<const uint8_t> GetDataRange(const uint8_t* data, DexFileContainer* container);
+  static ArrayRef<const uint8_t> GetDataRange(const uint8_t* data, DexStorage* storage);
 
   const uint8_t* DataBegin() const { return data_.data(); }
 
@@ -885,7 +871,7 @@ class DexFile {
     return DataBegin() <= addr && addr < DataBegin() + DataSize();
   }
 
-  const std::shared_ptr<DexFileContainer>& GetContainer() const { return container_; }
+  const std::shared_ptr<DexStorage>& GetStorage() const { return storage_; }
 
   IterationRange<ClassIterator> GetClasses() const;
 
@@ -926,11 +912,11 @@ class DexFile {
           const std::string& location,
           uint32_t location_checksum,
           const OatDexFile* oat_dex_file,
-          // Shared since several dex files may be stored in the same logical container.
-          std::shared_ptr<DexFileContainer> container);
+          // Shared since several dex files may be stored in the same logical storage.
+          std::shared_ptr<DexStorage> storage);
 
   template <typename T>
-  const T* GetSection(const uint32_t* offset, DexFileContainer* container);
+  const T* GetSection(const uint32_t* offset, DexStorage* storage);
 
   // Top-level initializer that calls other Init methods.
   bool Init(std::string* error_msg);
@@ -1020,7 +1006,7 @@ class DexFile {
   mutable const OatDexFile* oat_dex_file_;
 
   // Manages the underlying memory allocation.
-  std::shared_ptr<DexFileContainer> container_;
+  std::shared_ptr<DexStorage> storage_;
 
   // The domain this dex file belongs to for hidden API access checks.
   // It is decleared `mutable` because the domain is assigned after the DexFile

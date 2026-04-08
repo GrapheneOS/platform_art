@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "dex/dex_file_loader.h"
 #include "dex/standard_dex_file.h"
 #include "fuzzer_common.h"
 #include "gc/heap.h"
@@ -61,7 +62,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
                           /*location=*/"fuzz.dex",
                           /*location_checksum=*/0,
                           /*oat_dex_file=*/nullptr,
-                          std::make_shared<MemoryDexFileContainer>(new_data, size)));
+                          DexFileLoader::CreateMemoryDexStorage(new_data, size)));
   StandardDexFile* dex_file = dex_files_to_delete.back().get();
 
   Runtime* runtime = Runtime::Current();

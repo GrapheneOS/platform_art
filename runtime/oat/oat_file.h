@@ -648,7 +648,7 @@ class OatDexFile final {
              DexFile::Magic dex_file_magic,
              uint32_t dex_file_checksum,
              DexFile::Sha1 dex_file_sha1,
-             const std::shared_ptr<DexFileContainer>& dex_file_container_,
+             const std::shared_ptr<DexStorage>& dex_file_storage_,
              const uint8_t* dex_file_pointer,
              const uint8_t* lookup_table_data,
              const OatFile::BssMappingInfo& bss_mapping_info,
@@ -659,7 +659,7 @@ class OatDexFile final {
   // Create an OatDexFile wrapping an existing DexFile. Will set the OatDexFile
   // pointer in the DexFile.
   OatDexFile(const OatFile* oat_file,
-             const std::shared_ptr<DexFileContainer>& dex_file_container_,
+             const std::shared_ptr<DexStorage>& dex_file_storage_,
              const uint8_t* dex_file_pointer,
              DexFile::Magic dex_file_magic,
              uint32_t dex_file_checksum,
@@ -684,7 +684,7 @@ class OatDexFile final {
   // Note that several boot jar files might be represented by a single vdex file,
   // so this mapping might be non-trivial (not just the multidex location suffix).
   const std::optional<uint32_t> vdex_index_;
-  const std::shared_ptr<DexFileContainer> dex_file_container_;
+  const std::shared_ptr<DexStorage> dex_file_storage_;
   const uint8_t* const dex_file_pointer_ = nullptr;
   const uint8_t* const lookup_table_data_ = nullptr;
   const OatFile::BssMappingInfo bss_mapping_info_;

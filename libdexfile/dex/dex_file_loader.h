@@ -73,7 +73,7 @@ class DexFileLoader {
   // index == 0, and dex_location + multi-dex-separator + GetMultiDexZipEntryName(index) else.
   static std::string GetMultiDexLocation(const char* dex_location, size_t index);
 
-  // Returns the multidex location and the checksum for each dex file in a zip or a dex container.
+  // Return the multidex location and the checksum for each dex file in a zip or a dex container.
   //
   // This uses the source path provided to DexFileLoader constructor.
   //
@@ -81,6 +81,10 @@ class DexFileLoader {
   bool GetMultiDexChecksums(/*out*/ std::vector<uint32_t>* checksums,
                             /*out*/ std::string* error_msg,
                             /*out*/ bool* only_contains_uncompressed_dex = nullptr);
+
+  static std::shared_ptr<DexStorage> CreateMemoryDexStorage(const uint8_t* begin, size_t size);
+  static std::shared_ptr<DexStorage> CreateMemoryDexStorage(const uint8_t* begin,
+                                                            const uint8_t* end);
 
   // Returns combined checksum of one or more dex files (one checksum for the whole multidex set).
   //
@@ -166,9 +170,9 @@ class DexFileLoader {
     CHECK(file != nullptr);  // Must be non-null, but may be invalid.
   }
 
-  DexFileLoader(std::shared_ptr<DexFileContainer> container, const std::string& location)
-      : root_container_(std::move(container)), location_(location) {
-    CHECK(root_container_ != nullptr);
+  DexFileLoader(std::shared_ptr<DexStorage> storage, const std::string& location)
+      : root_storage_(std::move(storage)), location_(location) {
+    CHECK(root_storage_ != nullptr);
   }
 
   DexFileLoader(const uint8_t* base, size_t size, const std::string& location);
@@ -191,8 +195,8 @@ class DexFileLoader {
 
   virtual ~DexFileLoader() {}
 
-  // Open singe dex file at the given offset within the container (usually 0).
-  // This intentionally ignores all other dex files in the container
+  // Open single dex file at the given offset within the storage (usually 0).
+  // This intentionally ignores all other dex files in the storage
   std::unique_ptr<const DexFile> OpenOne(size_t header_offset,
                                          uint32_t location_checksum,
                                          const OatDexFile* oat_dex_file,
@@ -200,7 +204,7 @@ class DexFileLoader {
                                          bool verify_checksum,
                                          std::string* error_msg);
 
-  // Open single dex file (starting at offset 0 of the container).
+  // Open single dex file (starting at offset 0 of the storage).
   // It expects only single dex file to be present and will fail otherwise.
   std::unique_ptr<const DexFile> Open(uint32_t location_checksum,
                                       const OatDexFile* oat_dex_file,
@@ -209,7 +213,7 @@ class DexFileLoader {
                                       std::string* error_msg) {
     std::unique_ptr<const DexFile> dex_file = OpenOne(
         /*header_offset=*/0, location_checksum, oat_dex_file, verify, verify_checksum, error_msg);
-    // This API returns only singe DEX file, so check there is just single dex in the container.
+    // This API returns only single DEX file, so check there is just single dex in the container.
     CHECK(dex_file == nullptr || dex_file->IsDexContainerLastEntry()) << location_;
     return dex_file;
   }
@@ -225,7 +229,7 @@ class DexFileLoader {
                 error_msg);
   }
 
-  // Opens all dex files, guessing the container format based on file magic.
+  // Opens all dex files, guessing the storage format based on file magic.
   bool Open(bool verify,
             bool verify_checksum,
             bool allow_no_dex_files,
@@ -273,11 +277,11 @@ class DexFileLoader {
 
   bool InitAndReadMagic(size_t header_offset, uint32_t* magic, std::string* error_msg);
 
-  // Ensure we have root container.  If we are backed by a file, memory-map it.
+  // Ensure we have root storage.  If we are backed by a file, memory-map it.
   // We can only do this for dex files since zip files might be too big to map.
-  bool MapRootContainer(std::string* error_msg);
+  bool MapRootStorage(std::string* error_msg);
 
-  static std::unique_ptr<DexFile> OpenCommon(std::shared_ptr<DexFileContainer> container,
+  static std::unique_ptr<DexFile> OpenCommon(std::shared_ptr<DexStorage> storage,
                                              const uint8_t* base,
                                              size_t size,
                                              const std::string& location,
@@ -325,12 +329,12 @@ class DexFileLoader {
                         /*out*/ std::string* error_msg,
                         /*out*/ std::vector<std::unique_ptr<const DexFile>>* dex_files) const;
 
-  // The DexFileLoader can be backed either by file or by memory (i.e. DexFileContainer).
+  // The DexFileLoader can be backed either by file or by memory (i.e. DexStorage).
   // We can not just mmap the file since APKs might be unreasonably large for 32-bit system.
   std::string filename_;
   const File* file_ = &kInvalidFile;
   std::optional<File> owned_file_;  // May be used as backing storage for 'file_'.
-  std::shared_ptr<DexFileContainer> root_container_;
+  std::shared_ptr<DexStorage> root_storage_;
 
   // The full absolute path to the dex file, if it was loaded from disk. See
   // DexFile.location_ for details.
