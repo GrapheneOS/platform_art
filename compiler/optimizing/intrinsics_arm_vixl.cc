@@ -938,15 +938,24 @@ void IntrinsicCodeGeneratorARMVIXL::VisitStringEquals(HInvoke* invoke) {
       __ B(ne, &return_false, /* is_far_target= */ false);
     }
   } else {
-    // Return true if both strings are empty. Even with string compression `count == 0` means empty.
-    static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
-                  "Expecting 0=compressed, 1=uncompressed");
-    __ CompareAndBranchIfZero(temp, &return_true, /* is_far_target= */ false);
+    if (const_string != nullptr) {
+      // Do not check for zero length. Zero-length constant string is handled above.
+      // Use the known compression flag for calculating the number of bytes to compare (not chars).
+      if (is_compressed) {
+        __ Lsr(temp, temp, 1u);           // Extract length in bytes.
+      } else {
+        __ Add(temp, temp, -1);           // Clear compression flag to get length in bytes.
+      }
+    } else {
+      // Return true if both strings are empty.
+      // Even with string compression `count == 0` means empty.
+      static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
+                    "Expecting 0=compressed, 1=uncompressed");
+      __ CompareAndBranchIfZero(temp, &return_true, /* is_far_target= */ false);
 
-    // Calculate the number of bytes to compare (not chars).
-    // This could in theory exceed INT32_MAX, so treat temp as unsigned.
-    __ Lsrs(temp, temp, 1u);  // Extract length and check compression flag.
-    {
+      // Calculate the number of bytes to compare (not chars).
+      // This could in theory exceed INT32_MAX, so treat temp as unsigned.
+      __ Lsrs(temp, temp, 1u);  // Extract length and check compression flag.
       ExactAssemblyScope aas(assembler->GetVIXLAssembler(),
                              2 * kMaxInstructionSizeInBytes,
                              CodeBufferCheckScope::kMaximumSize);

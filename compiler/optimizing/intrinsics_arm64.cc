@@ -2649,16 +2649,27 @@ void IntrinsicCodeGeneratorARM64::VisitStringEquals(HInvoke* invoke) {
       __ B(&return_false, ne);
     }
   } else {
-    // Return true if both strings are empty. Even with string compression `count == 0` means empty.
-    static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
-                  "Expecting 0=compressed, 1=uncompressed");
-    __ Cbz(temp, &return_true);
+    if (const_string != nullptr) {
+      // Do not check for zero length. Zero-length constant string is handled above.
+      // Use the known compression flag for calculating the number of bytes to compare (not chars).
+      if (is_compressed) {
+        __ Lsr(temp, temp, 1u);           // Extract length in bytes.
+      } else {
+        __ Bic(temp, temp, 1u);           // Clear compression flag to get length in bytes.
+      }
+    } else {
+      // Return true if both strings are empty.
+      // Even with string compression `count == 0` means empty.
+      static_assert(static_cast<uint32_t>(mirror::StringCompressionFlag::kCompressed) == 0u,
+                    "Expecting 0=compressed, 1=uncompressed");
+      __ Cbz(temp, &return_true);
 
-    // Calculate the number of bytes to compare (not chars).
-    // This could in theory exceed INT32_MAX, so treat temp as unsigned.
-    __ And(temp1, temp, Operand(1));    // Extract compression flag.
-    __ Lsr(temp, temp, 1u);             // Extract length.
-    __ Lsl(temp, temp, temp1);          // Calculate number of bytes to compare.
+      // Calculate the number of bytes to compare (not chars).
+      // This could in theory exceed INT32_MAX, so treat temp as unsigned.
+      __ And(temp1, temp, Operand(1));    // Extract compression flag.
+      __ Lsr(temp, temp, 1u);             // Extract length.
+      __ Lsl(temp, temp, temp1);          // Calculate number of bytes to compare.
+    }
 
     // Store offset of string value in preparation for comparison loop
     __ Mov(temp1, value_offset);
