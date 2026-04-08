@@ -666,9 +666,9 @@ bool OatFileBase::Setup(const std::vector<const DexFile*>& dex_files, std::strin
                                             error_msg)) {
       return false;
     }
-    // Create an OatDexFile and add it to the owning storage.
+    // Create an OatDexFile and add it to the owning container.
     OatDexFile* oat_dex_file = new OatDexFile(this,
-                                              dex_file->GetStorage(),
+                                              dex_file->GetContainer(),
                                               dex_file->Begin(),
                                               dex_file->GetHeader().magic_,
                                               dex_file->GetLocationChecksum(),
@@ -900,7 +900,7 @@ bool OatFileBase::Setup(int zip_fd,
                                DexSize());
       return false;
     }
-    std::shared_ptr<DexStorage> dex_file_storage;
+    std::shared_ptr<DexFileContainer> dex_file_container;
     const uint8_t* dex_file_pointer = nullptr;
     if (UNLIKELY(dex_file_offset == 0U)) {
       // Do not support mixed-mode oat files.
@@ -978,7 +978,7 @@ bool OatFileBase::Setup(int zip_fd,
         return false;
       }
       CHECK(dex_file_sha1 == external_dex_files_[i]->GetSha1());
-      dex_file_storage = external_dex_files_[i]->GetStorage();
+      dex_file_container = external_dex_files_[i]->GetContainer();
       dex_file_pointer = external_dex_files_[i]->Begin();
     } else {
       // Do not support mixed-mode oat files.
@@ -998,7 +998,7 @@ bool OatFileBase::Setup(int zip_fd,
                                  sizeof(DexFile::Header));
         return false;
       }
-      dex_file_storage = DexFileLoader::CreateMemoryDexStorage(DexBegin(), DexEnd());
+      dex_file_container = std::make_shared<MemoryDexFileContainer>(DexBegin(), DexEnd());
       dex_file_pointer = DexBegin() + dex_file_offset;
     }
 
@@ -1099,7 +1099,7 @@ bool OatFileBase::Setup(int zip_fd,
       return false;
     }
 
-    // Create the OatDexFile and add it to the owning storage.
+    // Create the OatDexFile and add it to the owning container.
     OatDexFile* oat_dex_file =
         new OatDexFile(this,
                        dex_file_location,
@@ -1107,7 +1107,7 @@ bool OatFileBase::Setup(int zip_fd,
                        dex_file_magic,
                        dex_file_checksum,
                        dex_file_sha1,
-                       dex_file_storage,
+                       dex_file_container,
                        dex_file_pointer,
                        lookup_table_data,
                        bss_mapping_info,
@@ -1832,8 +1832,8 @@ class OatFileBackedByVdex final : public OatFileBase {
     if (vdex_file->HasDexSection()) {
       uint32_t i = 0;
       const uint8_t* type_lookup_table_start = nullptr;
-      auto dex_file_storage =
-          DexFileLoader::CreateMemoryDexStorage(vdex_file->Begin(), vdex_file->End());
+      auto dex_file_container =
+          std::make_shared<MemoryDexFileContainer>(vdex_file->Begin(), vdex_file->End());
       for (const uint8_t* dex_file_start = vdex_file->GetNextDexFileData(nullptr, i);
            dex_file_start != nullptr;
            dex_file_start = vdex_file->GetNextDexFileData(dex_file_start, ++i)) {
@@ -1866,7 +1866,7 @@ class OatFileBackedByVdex final : public OatFileBase {
                            dex_location.c_str());
           return nullptr;
         }
-        // Create the OatDexFile and add it to the owning storage.
+        // Create the OatDexFile and add it to the owning container.
         std::string location = DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i);
         std::string canonical_location = DexFileLoader::GetDexCanonicalLocation(location.c_str());
         type_lookup_table_start = vdex_file->GetNextTypeLookupTableData(type_lookup_table_start, i);
@@ -1880,7 +1880,7 @@ class OatFileBackedByVdex final : public OatFileBase {
         }
 
         OatDexFile* oat_dex_file = new OatDexFile(oat_file.get(),
-                                                  dex_file_storage,
+                                                  dex_file_container,
                                                   dex_file_start,
                                                   header->magic_,
                                                   vdex_file->GetLocationChecksum(i),
@@ -2342,7 +2342,7 @@ OatDexFile::OatDexFile(const OatFile* oat_file,
                        DexFile::Magic dex_file_magic,
                        uint32_t dex_file_location_checksum,
                        DexFile::Sha1 dex_file_sha1,
-                       const std::shared_ptr<DexStorage>& dex_file_storage,
+                       const std::shared_ptr<DexFileContainer>& dex_file_container,
                        const uint8_t* dex_file_pointer,
                        const uint8_t* lookup_table_data,
                        const OatFile::BssMappingInfo& bss_mapping_info,
@@ -2356,7 +2356,7 @@ OatDexFile::OatDexFile(const OatFile* oat_file,
       dex_file_location_checksum_(dex_file_location_checksum),
       dex_file_sha1_(dex_file_sha1),
       vdex_index_(vdex_index),
-      dex_file_storage_(dex_file_storage),
+      dex_file_container_(dex_file_container),
       dex_file_pointer_(dex_file_pointer),
       lookup_table_data_(lookup_table_data),
       bss_mapping_info_(bss_mapping_info),
@@ -2388,7 +2388,7 @@ void OatDexFile::InitializeTypeLookupTable() {
 }
 
 OatDexFile::OatDexFile(const OatFile* oat_file,
-                       const std::shared_ptr<DexStorage>& dex_file_storage,
+                       const std::shared_ptr<DexFileContainer>& dex_file_container,
                        const uint8_t* dex_file_pointer,
                        DexFile::Magic dex_file_magic,
                        uint32_t dex_file_location_checksum,
@@ -2404,7 +2404,7 @@ OatDexFile::OatDexFile(const OatFile* oat_file,
       dex_file_location_checksum_(dex_file_location_checksum),
       dex_file_sha1_(dex_file_sha1),
       vdex_index_(vdex_index),
-      dex_file_storage_(dex_file_storage),
+      dex_file_container_(dex_file_container),
       dex_file_pointer_(dex_file_pointer),
       lookup_table_data_(lookup_table_data) {
   InitializeTypeLookupTable();
@@ -2430,8 +2430,8 @@ std::unique_ptr<const DexFile> OatDexFile::OpenDexFile(std::string* error_msg) c
   ScopedTrace trace(__PRETTY_FUNCTION__);
   static constexpr bool kVerify = false;
   static constexpr bool kVerifyChecksum = false;
-  ArtDexFileLoader dex_file_loader(dex_file_storage_, dex_file_location_);
-  return dex_file_loader.OpenOne(dex_file_pointer_ - dex_file_storage_->Begin(),
+  ArtDexFileLoader dex_file_loader(dex_file_container_, dex_file_location_);
+  return dex_file_loader.OpenOne(dex_file_pointer_ - dex_file_container_->Begin(),
                                  dex_file_location_checksum_,
                                  this,
                                  kVerify,
