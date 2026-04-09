@@ -92,7 +92,7 @@ func (s *artHostTestDataSingleton) GenerateBuildActions(ctx android.SingletonCon
 	}
 
 	for _, tool := range prebuiltToolsForTests {
-		src := config.ClangPath(ctx, tool).String()
+		src := filepath.Join(config.ClangPathString(ctx), tool)
 		srcPath := android.ExistentPathForSource(ctx, src)
 		if srcPath.Valid() {
 			collectedFiles = append(collectedFiles, collectedFileInfo{
