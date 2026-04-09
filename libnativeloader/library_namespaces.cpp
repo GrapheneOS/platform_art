@@ -343,7 +343,6 @@ Result<NativeLoaderNamespace*> LibraryNamespaces::Create(JNIEnv* env,
                                     permitted_path,
                                     parent_ns,
                                     is_shared,
-                                    target_sdk_version < 24 /* is_exempt_list_enabled */,
                                     also_used_as_anonymous);
   if (!app_ns.ok()) {
     return app_ns.error();

@@ -136,7 +136,6 @@ Result<NativeLoaderNamespace*> GetNativeloaderExtraLibsNamespace() REQUIRES(g_na
                                     /*permitted_paths=*/"",
                                     /*parent=*/nullptr,
                                     /*is_shared=*/false,
-                                    /*is_exempt_list_enabled=*/false,
                                     /*also_used_as_anonymous=*/false);
   if (!ns.ok()) {
     return ns.error();
