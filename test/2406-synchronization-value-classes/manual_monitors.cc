@@ -26,4 +26,4 @@ extern "C" JNIEXPORT void JNICALL Java_Main_monitorExit(JNIEnv* env, jclass, job
     env->MonitorExit(obj);
 }
 
-} // namespace art
+}  // namespace art
