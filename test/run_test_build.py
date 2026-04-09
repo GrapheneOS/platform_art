@@ -575,7 +575,6 @@ def create_setup_script(bitness, isa):
     f"--oat-file={out}/{isa}/boot.oat",
   ]
   return [
-    "su root setenforce 0",
     f"rm -rf {out}/{isa}",
     f"mkdir -p {out}/{isa}",
     " ".join(cmd),
@@ -627,6 +626,7 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
   setup_script = [
     "#!/bin/sh",
     "set -e",
+    "su root setenforce 0" if root else "",
   ] + create_setup_script(bitness, isa)
   setup.write_text("\n".join(setup_script))
 
