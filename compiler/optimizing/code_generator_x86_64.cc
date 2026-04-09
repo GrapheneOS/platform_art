@@ -4069,15 +4069,14 @@ void LocationsBuilderX86_64::VisitAdd(HAdd* add) {
   switch (add->GetResultType()) {
     case DataType::Type::kInt32: {
       locations->SetInAt(0, Location::RequiresCoreRegister());
-      locations->SetInAt(1, Location::RegisterOrConstant(add->InputAt(1)));
+      locations->SetInAt(1, Location::Any());
       locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
 
     case DataType::Type::kInt64: {
       locations->SetInAt(0, Location::RequiresCoreRegister());
-      // We can use a leaq or addq if the constant can fit in an immediate.
-      locations->SetInAt(1, Location::RegisterOrInt32Constant(add->InputAt(1)));
+      locations->SetInAt(1, Location::Any());
       locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
@@ -4103,59 +4102,57 @@ void InstructionCodeGeneratorX86_64::VisitAdd(HAdd* add) {
 
   switch (add->GetResultType()) {
     case DataType::Type::kInt32: {
-      if (second.IsCoreRegister()) {
-        if (out.AsCoreRegister<Register>() == first.AsCoreRegister<Register>()) {
-          __ addl(out.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-        } else if (out.AsCoreRegister<Register>() == second.AsCoreRegister<Register>()) {
-          __ addl(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
-        } else {
+      if (out.Equals(second)) {
+        __ addl(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
+      } else if (out.AsCoreRegister<Register>() != first.AsCoreRegister<Register>() &&
+                 !second.IsStackSlot()) {
+        if (second.IsCoreRegister()) {
           __ leal(out.AsCoreRegister<CpuRegister>(),
                   Address(first.AsCoreRegister<CpuRegister>(),
                           second.AsCoreRegister<CpuRegister>(),
                           TIMES_1,
                           0));
-        }
-      } else if (second.IsConstant()) {
-        if (out.AsCoreRegister<Register>() == first.AsCoreRegister<Register>()) {
-          __ addl(out.AsCoreRegister<CpuRegister>(),
-                  Immediate(second.GetConstant()->AsIntConstant()->GetValue()));
         } else {
+          DCHECK(second.IsConstant());
           __ leal(out.AsCoreRegister<CpuRegister>(),
                   Address(first.AsCoreRegister<CpuRegister>(),
                           second.GetConstant()->AsIntConstant()->GetValue()));
         }
       } else {
-        DCHECK(first.Equals(locations->Out()));
-        __ addl(first.AsCoreRegister<CpuRegister>(),
-                Address(CpuRegister(RSP), second.GetStackIndex()));
+        if (out.AsCoreRegister<Register>() != first.AsCoreRegister<Register>()) {
+          __ movl(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
+        }
+        detail::GenerateBinOpInt32(add, [&](CpuRegister lhs, auto&& rhs) { __ addl(lhs, rhs); });
       }
       break;
     }
 
     case DataType::Type::kInt64: {
-      if (second.IsCoreRegister()) {
-        if (out.AsCoreRegister<Register>() == first.AsCoreRegister<Register>()) {
-          __ addq(out.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-        } else if (out.AsCoreRegister<Register>() == second.AsCoreRegister<Register>()) {
-          __ addq(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
-        } else {
+      if (out.Equals(second)) {
+        __ addq(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
+      } else if (out.AsCoreRegister<Register>() != first.AsCoreRegister<Register>() &&
+                 (second.IsCoreRegister() ||
+                  (second.IsConstant() &&
+                   IsInt<32>(second.GetConstant()->AsLongConstant()->GetValue())))) {
+        if (second.IsCoreRegister()) {
           __ leaq(out.AsCoreRegister<CpuRegister>(),
                   Address(first.AsCoreRegister<CpuRegister>(),
                           second.AsCoreRegister<CpuRegister>(),
                           TIMES_1,
                           0));
+        } else {
+          DCHECK(second.IsConstant());
+          __ leaq(out.AsCoreRegister<CpuRegister>(),
+                  Address(first.AsCoreRegister<CpuRegister>(),
+                          dchecked_integral_cast<int32_t>(
+                              second.GetConstant()->AsLongConstant()->GetValue())));
         }
       } else {
-        DCHECK(second.IsConstant());
-        int64_t value = second.GetConstant()->AsLongConstant()->GetValue();
-        int32_t int32_value = Low32Bits(value);
-        DCHECK_EQ(int32_value, value);
-        if (out.AsCoreRegister<Register>() == first.AsCoreRegister<Register>()) {
-          __ addq(out.AsCoreRegister<CpuRegister>(), Immediate(int32_value));
-        } else {
-          __ leaq(out.AsCoreRegister<CpuRegister>(), Address(
-              first.AsCoreRegister<CpuRegister>(), int32_value));
+        if (out.AsCoreRegister<Register>() != first.AsCoreRegister<Register>()) {
+          __ movq(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
         }
+        detail::GenerateBinOpInt64(
+            add, codegen_, [&](CpuRegister lhs, auto&& rhs) { __ addq(lhs, rhs); });
       }
       break;
     }
@@ -4188,7 +4185,7 @@ void LocationsBuilderX86_64::VisitSub(HSub* sub) {
     }
     case DataType::Type::kInt64: {
       locations->SetInAt(0, Location::RequiresCoreRegister());
-      locations->SetInAt(1, Location::RegisterOrInt32Constant(sub->InputAt(1)));
+      locations->SetInAt(1, Location::Any());
       locations->SetOut(Location::SameAsFirstInput());
       break;
     }
@@ -4207,7 +4204,6 @@ void LocationsBuilderX86_64::VisitSub(HSub* sub) {
 void InstructionCodeGeneratorX86_64::VisitSub(HSub* sub) {
   LocationSummary* locations = sub->GetLocations();
   Location first = locations->InAt(0);
-  Location second = locations->InAt(1);
   DCHECK(first.Equals(locations->Out()));
   switch (sub->GetResultType()) {
     case DataType::Type::kInt32:
@@ -4215,8 +4211,6 @@ void InstructionCodeGeneratorX86_64::VisitSub(HSub* sub) {
       break;
 
     case DataType::Type::kInt64:
-      DCHECK_IMPLIES(second.IsConstant(),
-                     IsInt<32>(second.GetConstant()->AsLongConstant()->GetValue()));
       detail::GenerateBinOpInt64(
           sub, codegen_, [&](CpuRegister lhs, auto&& rhs) { __ subq(lhs, rhs); });
       break;
