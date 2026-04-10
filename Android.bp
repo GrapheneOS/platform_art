@@ -67,8 +67,8 @@ genrule {
     srcs: [
         "**/*.h",
         "**/*.cc",
-        "CPPLINT.cfg",
+        "**/CPPLINT.cfg",
     ],
     out: ["cpplint_output.txt"],
-    cmd: "$(location cpplint) --quiet art/**/*.h art/**/*.cc > $(out)",
+    cmd: "$(location cpplint) --recursive art/ > $(out)",
 }
