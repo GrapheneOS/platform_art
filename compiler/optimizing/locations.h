@@ -629,7 +629,7 @@ class LocationSummary : public ArenaObject<kArenaAllocLocationSummary> {
     temps_.push_back(location);
   }
 
-  void AddRegisterTemps(size_t count) {
+  void AddCoreRegisterTemps(size_t count) {
     for (size_t i = 0; i < count; ++i) {
       AddTemp(Location::RequiresCoreRegister());
     }

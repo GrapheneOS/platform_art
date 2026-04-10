@@ -1885,7 +1885,7 @@ void IntrinsicLocationsBuilderARM64::VisitJdkUnsafeCompareAndSetReference(HInvok
     // We need two non-scratch temporary registers for read barrier.
     LocationSummary* locations = invoke->GetLocations();
     if (kUseBakerReadBarrier) {
-      locations->AddRegisterTemps(2);
+      locations->AddCoreRegisterTemps(2);
     } else {
       // To preserve the old value across the non-Baker read barrier
       // slow path, use a fixed callee-save register.
@@ -2314,7 +2314,7 @@ void IntrinsicLocationsBuilderARM64::VisitStringCompareTo(HInvoke* invoke) {
       kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RequiresCoreRegister());
-  locations->AddRegisterTemps(4);
+  locations->AddCoreRegisterTemps(4);
   locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
 }
 
@@ -3051,7 +3051,7 @@ void IntrinsicLocationsBuilderARM64::VisitStringGetCharsNoCheck(HInvoke* invoke)
   locations->SetInAt(3, Location::RequiresCoreRegister());
   locations->SetInAt(4, Location::RequiresCoreRegister());
 
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void IntrinsicCodeGeneratorARM64::VisitStringGetCharsNoCheck(HInvoke* invoke) {
@@ -5563,7 +5563,7 @@ static void CreateVarHandleCompareAndSetOrExchangeLocations(HInvoke* invoke,
       size_t temps_needed = /* pointer, old value, store result */ 3u - available_scratch_registers;
       // We can reuse the declaring class (if present) and offset temporary.
       if (temps_needed > old_temp_count) {
-        locations->AddRegisterTemps(temps_needed - old_temp_count);
+        locations->AddCoreRegisterTemps(temps_needed - old_temp_count);
       }
     } else if ((value_type != DataType::Type::kReference && DataType::Size(value_type) != 1u) &&
                !IsZeroBitPattern(invoke->InputAt(number_of_arguments - 2u)) &&
@@ -6314,7 +6314,7 @@ void IntrinsicLocationsBuilderARM64::VisitMethodHandleInvokeExact(HInvoke* invok
   }
 
   locations->AddTemp(calling_convention.GetMethodLocation());
-  locations->AddRegisterTemps(4);
+  locations->AddCoreRegisterTemps(4);
 
   if (!receiver_mh_loc.IsCoreRegister()) {
     locations->AddTemp(Location::RequiresCoreRegister());

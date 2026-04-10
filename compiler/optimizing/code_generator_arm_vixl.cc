@@ -2274,7 +2274,7 @@ void LocationsBuilderARMVIXL::VisitMethodExitHook(HMethodExitHook* method_hook) 
   locations->SetInAt(0, parameter_visitor_.GetReturnLocation(method_hook->InputAt(0)->GetType()));
   // We need three temporary registers, two to load the timestamp counter (64-bit value) and one to
   // compute the address to store the timestamp counter.
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void InstructionCodeGeneratorARMVIXL::GenerateMethodEntryExitHook(HInstruction* instruction) {
@@ -2370,7 +2370,7 @@ void LocationsBuilderARMVIXL::VisitMethodEntryHook(HMethodEntryHook* method_hook
       LocationSummary::Create(allocator_, method_hook, LocationSummary::kCallOnSlowPath);
   // We need three temporary registers, two to load the timestamp counter (64-bit value) and one to
   // compute the address to store the timestamp counter.
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitMethodEntryHook(HMethodEntryHook* instruction) {
@@ -4842,7 +4842,7 @@ void LocationsBuilderARMVIXL::VisitDiv(HDiv* div) {
           // The "out" register is used as a temporary, so it overlaps with the inputs.
           out_overlaps = Location::kOutputOverlap;
         } else {
-          locations->AddRegisterTemps(2);
+          locations->AddCoreRegisterTemps(2);
         }
         locations->SetOut(Location::RequiresCoreRegister(), out_overlaps);
       } else if (codegen_->GetInstructionSetFeatures().HasDivideInstruction()) {
@@ -4957,7 +4957,7 @@ void LocationsBuilderARMVIXL::VisitRem(HRem* rem) {
           // The "out" register is used as a temporary, so it overlaps with the inputs.
           out_overlaps = Location::kOutputOverlap;
         } else {
-          locations->AddRegisterTemps(2);
+          locations->AddCoreRegisterTemps(2);
         }
         locations->SetOut(Location::RequiresCoreRegister(), out_overlaps);
       } else if (codegen_->GetInstructionSetFeatures().HasDivideInstruction()) {
@@ -5546,10 +5546,10 @@ void LocationsBuilderARMVIXL::HandleRotate(HBinaryOperation* rotate) {
         locations->SetInAt(1, Location::RequiresCoreRegister());
 
         if (rotate->IsRor()) {
-          locations->AddRegisterTemps(2);
+          locations->AddCoreRegisterTemps(2);
         } else {
           DCHECK(rotate->IsRol());
-          locations->AddRegisterTemps(3);
+          locations->AddCoreRegisterTemps(3);
         }
       }
       locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
@@ -6124,7 +6124,7 @@ void LocationsBuilderARMVIXL::HandleFieldSet(HInstruction* instruction,
   // Temporary registers for the write barrier.
   // TODO: consider renaming StoreNeedsWriteBarrier to StoreNeedsGCMark.
   if (needs_write_barrier || check_gc_card) {
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
   } else if (generate_volatile) {
     // ARM encoding have some additional constraints for ldrexd/strexd:
     // - registers need to be consecutive
@@ -6132,7 +6132,7 @@ void LocationsBuilderARMVIXL::HandleFieldSet(HInstruction* instruction,
     // We don't test for ARM yet, and the assertion makes sure that we
     // revisit this if we ever enable ARM encoding.
     DCHECK_EQ(InstructionSet::kThumb2, codegen_->GetInstructionSet());
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
     if (field_type == DataType::Type::kFloat64) {
       // For doubles we need two more registers to copy the value.
       locations->AddTemp(LocationFrom(r2));
@@ -6313,7 +6313,7 @@ void LocationsBuilderARMVIXL::HandleFieldGet(HInstruction* instruction,
     // We don't test for ARM yet, and the assertion makes sure that we
     // revisit this if we ever enable ARM encoding.
     DCHECK_EQ(InstructionSet::kThumb2, codegen_->GetInstructionSet());
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
   } else if (object_field_get_with_read_barrier && kUseBakerReadBarrier) {
     // We need a temporary register for the read barrier load in
     // CodeGeneratorARMVIXL::GenerateFieldLoadWithBakerReadBarrier()
@@ -7041,7 +7041,7 @@ void LocationsBuilderARMVIXL::VisitArraySet(HArraySet* instruction) {
   if (needs_write_barrier || check_gc_card || instruction->NeedsTypeCheck()) {
     // Temporary registers for type checking, write barrier, checking the dirty bit, or register
     // poisoning.
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
   } else if (kPoisonHeapReferences && value_type == DataType::Type::kReference) {
     locations->AddTemp(Location::RequiresCoreRegister());
   }
@@ -8315,7 +8315,7 @@ void LocationsBuilderARMVIXL::VisitInstanceOf(HInstanceOf* instruction) {
   // The "out" register is used as a temporary, so it overlaps with the inputs.
   // Note that TypeCheckSlowPathARM uses this register too.
   locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
-  locations->AddRegisterTemps(
+  locations->AddCoreRegisterTemps(
       NumberOfInstanceOfTemps(codegen_->EmitReadBarrier(), type_check_kind));
 }
 
@@ -8654,7 +8654,7 @@ void LocationsBuilderARMVIXL::VisitCheckCast(HCheckCast* instruction) {
   } else {
     locations->SetInAt(1, Location::RequiresCoreRegister());
   }
-  locations->AddRegisterTemps(
+  locations->AddCoreRegisterTemps(
       NumberOfCheckCastTemps(codegen_->EmitReadBarrier(), type_check_kind));
 }
 

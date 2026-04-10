@@ -3213,7 +3213,7 @@ void IntrinsicLocationsBuilderRISCV64::VisitStringCompareTo(HInvoke* invoke) {
       kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RequiresCoreRegister());
-  locations->AddRegisterTemps(4);
+  locations->AddCoreRegisterTemps(4);
   locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
 }
 
@@ -4172,7 +4172,7 @@ static void CreateVarHandleCompareAndSetOrExchangeLocations(HInvoke* invoke,
       ((!return_success && is_fp) ? 2u : 1u);
   size_t scratch_registers_available = 2u;  // TMP(T6) and TMP2(T5).
   if (temps_needed > old_temp_count + scratch_registers_available) {
-    locations->AddRegisterTemps(temps_needed - (old_temp_count + scratch_registers_available));
+    locations->AddCoreRegisterTemps(temps_needed - (old_temp_count + scratch_registers_available));
   }
 }
 
@@ -4596,7 +4596,7 @@ static void CreateVarHandleGetAndUpdateLocations(HInvoke* invoke,
   size_t old_temp_count = locations->GetTempCount();
   DCHECK_EQ(old_temp_count, (arg_index == 1u) ? 2u : 1u);
   if (temps_needed > old_temp_count + scratch_registers_available) {
-    locations->AddRegisterTemps(temps_needed - (old_temp_count + scratch_registers_available));
+    locations->AddCoreRegisterTemps(temps_needed - (old_temp_count + scratch_registers_available));
   }
 
   // Request another temporary register for methods that don't return a value.
@@ -5455,7 +5455,7 @@ void IntrinsicLocationsBuilderRISCV64::VisitStringGetCharsNoCheck(HInvoke* invok
   locations->SetInAt(3, Location::RequiresCoreRegister());
   locations->SetInAt(4, Location::RequiresCoreRegister());
 
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void IntrinsicCodeGeneratorRISCV64::VisitStringGetCharsNoCheck(HInvoke* invoke) {
@@ -5725,7 +5725,7 @@ void IntrinsicLocationsBuilderRISCV64::VisitMethodHandleInvokeExact(HInvoke* inv
   }
 
   locations->AddTemp(calling_convention.GetMethodLocation());
-  locations->AddRegisterTemps(2);
+  locations->AddCoreRegisterTemps(2);
 
   if (!receiver_mh_loc.IsCoreRegister()) {
     locations->AddTemp(Location::RequiresCoreRegister());

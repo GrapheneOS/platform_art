@@ -532,7 +532,7 @@ void IntrinsicLocationsBuilderARMVIXL::VisitStringCompareTo(HInvoke* invoke) {
       kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RequiresCoreRegister());
-  locations->AddRegisterTemps(4);
+  locations->AddCoreRegisterTemps(4);
   locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
 }
 
@@ -2343,7 +2343,7 @@ void IntrinsicLocationsBuilderARMVIXL::VisitStringGetCharsNoCheck(HInvoke* invok
   locations->SetInAt(4, Location::RequiresCoreRegister());
 
   // Temporary registers to store lengths of strings and for calculations.
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void IntrinsicCodeGeneratorARMVIXL::VisitStringGetCharsNoCheck(HInvoke* invoke) {
@@ -4338,7 +4338,7 @@ static void CreateUnsafeGetAndUpdateLocations(HInvoke* invoke,
       locations->UpdateOut(LocationFrom(r0, r1));
     }
   }
-  locations->AddRegisterTemps(num_temps);
+  locations->AddCoreRegisterTemps(num_temps);
 }
 
 static void GenUnsafeGetAndUpdate(HInvoke* invoke,
@@ -4986,7 +4986,7 @@ static void CreateVarHandleGetLocations(HInvoke* invoke,
     // declaring class (if present) and offset temporary.
     DCHECK_EQ(locations->GetTempCount(),
               (GetExpectedVarHandleCoordinatesCount(invoke) == 0) ? 2u : 1u);
-    locations->AddRegisterTemps(3u - locations->GetTempCount());
+    locations->AddCoreRegisterTemps(3u - locations->GetTempCount());
   }
 }
 
@@ -5148,7 +5148,7 @@ static void CreateVarHandleSetLocations(HInvoke* invoke,
       size_t temps_needed = has_reverse_bytes_slow_path
           ? 4u
           : ((value_type == DataType::Type::kFloat64) ? 3u : 2u);
-      locations->AddRegisterTemps(temps_needed - locations->GetTempCount());
+      locations->AddCoreRegisterTemps(temps_needed - locations->GetTempCount());
     } else if (has_reverse_bytes_slow_path) {
       // We need 2 temps for the value with reversed bytes in the byte array view slow path.
       // We can reuse the offset temporary.
@@ -5349,7 +5349,7 @@ static void CreateVarHandleCompareAndSetOrExchangeLocations(HInvoke* invoke,
     size_t temps_needed = (value_type == DataType::Type::kFloat64)
         ? (return_success ? 5u : 7u)
         : (return_success ? 3u : 4u);
-    locations->AddRegisterTemps(temps_needed - locations->GetTempCount());
+    locations->AddCoreRegisterTemps(temps_needed - locations->GetTempCount());
   } else if (GetExpectedVarHandleCoordinatesCount(invoke) == 2u) {
     // Add temps for the byte-reversed `expected` and `new_value` in the byte array view slow path.
     DCHECK_EQ(locations->GetTempCount(), 1u);
@@ -5357,7 +5357,7 @@ static void CreateVarHandleCompareAndSetOrExchangeLocations(HInvoke* invoke,
       // We would ideally add 4 temps for Int64 but that would simply run out of registers,
       // so we instead need to reverse bytes in actual arguments and undo it at the end.
     } else {
-      locations->AddRegisterTemps(2u);
+      locations->AddCoreRegisterTemps(2u);
     }
   }
   if (value_type == DataType::Type::kReference && codegen->EmitReadBarrier()) {
@@ -5670,7 +5670,7 @@ static void CreateVarHandleGetAndUpdateLocations(HInvoke* invoke,
     if (DataType::IsFloatingPointType(value_type)) {
       // Add temps needed to do the GenerateGetAndUpdate() with core registers.
       size_t temps_needed = (value_type == DataType::Type::kFloat64) ? 5u : 3u;
-      locations->AddRegisterTemps(temps_needed - locations->GetTempCount());
+      locations->AddCoreRegisterTemps(temps_needed - locations->GetTempCount());
     } else if (value_type == DataType::Type::kReference && codegen->EmitNonBakerReadBarrier()) {
       // We need to preserve the declaring class (if present) and offset for read barrier
       // slow paths, so we must use a separate temporary for the exclusive store result.
@@ -5678,7 +5678,7 @@ static void CreateVarHandleGetAndUpdateLocations(HInvoke* invoke,
     } else if (GetExpectedVarHandleCoordinatesCount(invoke) == 2u) {
       // Add temps for the byte-reversed `arg` in the byte array view slow path.
       DCHECK_EQ(locations->GetTempCount(), 1u);
-      locations->AddRegisterTemps((value_type == DataType::Type::kInt64) ? 2u : 1u);
+      locations->AddCoreRegisterTemps((value_type == DataType::Type::kInt64) ? 2u : 1u);
     }
   } else {
     // We need temporaries for the new value and exclusive store result.
@@ -5693,7 +5693,7 @@ static void CreateVarHandleGetAndUpdateLocations(HInvoke* invoke,
         temps_needed += 1u;
       }
     }
-    locations->AddRegisterTemps(temps_needed - locations->GetTempCount());
+    locations->AddCoreRegisterTemps(temps_needed - locations->GetTempCount());
     if (DataType::IsFloatingPointType(value_type)) {
       // Note: This shall allocate a D register. There is no way to request an S register.
       locations->AddTemp(Location::RequiresFpuRegister());

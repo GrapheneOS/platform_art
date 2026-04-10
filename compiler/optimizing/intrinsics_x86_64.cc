@@ -2723,7 +2723,7 @@ void IntrinsicLocationsBuilderX86_64::VisitJdkUnsafeGetAndSetReference(HInvoke* 
   }
 
   CreateUnsafeGetAndUpdateLocations(allocator_, invoke, codegen_);
-  invoke->GetLocations()->AddRegisterTemps(3);
+  invoke->GetLocations()->AddCoreRegisterTemps(3);
 }
 
 enum class GetAndUpdateOp {
@@ -2898,7 +2898,7 @@ void IntrinsicLocationsBuilderX86_64::VisitLongReverse(HInvoke* invoke) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, invoke, kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetOut(Location::SameAsFirstInput());
-  locations->AddRegisterTemps(2);
+  locations->AddCoreRegisterTemps(2);
 }
 
 static void SwapBits64(CpuRegister reg, CpuRegister temp, CpuRegister temp_mask,
@@ -4509,7 +4509,7 @@ static void CreateVarHandleCompareAndSetOrExchangeLocations(HInvoke* invoke,
     locations->SetInAt(new_value_index, Location::RequiresCoreRegister());
     if (expected_type == DataType::Type::kReference) {
       // Need two temporaries for MarkGCCard.
-      locations->AddRegisterTemps(2);
+      locations->AddCoreRegisterTemps(2);
       if (codegen->EmitReadBarrier()) {
         // Need three temporaries for GenerateReferenceLoadWithBakerReadBarrier.
         DCHECK(kUseBakerReadBarrier);
@@ -4659,7 +4659,7 @@ static void CreateVarHandleGetAndSetLocations(HInvoke* invoke, const CodeGenerat
     locations->SetInAt(new_value_index, Location::CoreRegister(RAX));
     if (value_type == DataType::Type::kReference) {
       // Need two temporaries for MarkGCCard.
-      locations->AddRegisterTemps(2);
+      locations->AddCoreRegisterTemps(2);
       if (codegen->EmitReadBarrier()) {
         // Need a third temporary for GenerateReferenceLoadWithBakerReadBarrier.
         DCHECK(kUseBakerReadBarrier);
@@ -5004,7 +5004,7 @@ static void CreateVarHandleGetAndAddLocations(HInvoke* invoke, const CodeGenerat
       // case we need two temporary registers: one to hold value instead of RAX (which may get
       // clobbered by repeated CMPXCHG) and one for performing the operation. At compile time we
       // cannot distinguish this case from arrays or native-endian byte array views.
-      locations->AddRegisterTemps(2);
+      locations->AddCoreRegisterTemps(2);
     }
     // Only set the `out` register if it's needed. In the void case we can still use RAX in the
     // same manner as it is marked as a temp register.

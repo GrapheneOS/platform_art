@@ -1178,7 +1178,7 @@ static void CreateStringIndexOfLocations(HInvoke* invoke,
   // repne scasw uses ECX as the counter.
   locations->AddTemp(Location::CoreRegister(ECX));
   // Need additional temporaries to be able to compute the result and save unflagged string length.
-  locations->AddRegisterTemps(2u);
+  locations->AddCoreRegisterTemps(2u);
 }
 
 static void GenerateStringIndexOf(HInvoke* invoke,
@@ -4352,7 +4352,7 @@ static void CreateVarHandleGetAndSetLocations(HInvoke* invoke, const CodeGenerat
   ArenaAllocator* allocator = codegen->GetGraph()->GetAllocator();
   LocationSummary* locations =
       LocationSummary::Create(allocator, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
-  locations->AddRegisterTemps(2);
+  locations->AddCoreRegisterTemps(2);
   // We use this temporary for the card, so we need a byte register
   locations->AddTemp(Location::CoreRegister(EBX));
   locations->SetInAt(0, Location::RequiresCoreRegister());
@@ -4554,7 +4554,7 @@ static void CreateVarHandleCompareAndSetOrExchangeLocations(HInvoke* invoke,
   ArenaAllocator* allocator = codegen->GetGraph()->GetAllocator();
   LocationSummary* locations =
       LocationSummary::Create(allocator, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
-  locations->AddRegisterTemps(2);
+  locations->AddCoreRegisterTemps(2);
   // We use this temporary for the card, so we need a byte register
   locations->AddTemp(Location::CoreRegister(EBX));
   locations->SetInAt(0, Location::RequiresCoreRegister());
@@ -4735,7 +4735,7 @@ static void CreateVarHandleGetAndAddLocations(HInvoke* invoke, const CodeGenerat
   ArenaAllocator* allocator = codegen->GetGraph()->GetAllocator();
   LocationSummary* locations =
       LocationSummary::Create(allocator, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
-  locations->AddRegisterTemps(2);
+  locations->AddCoreRegisterTemps(2);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   size_t expected_coordinates_count = GetExpectedVarHandleCoordinatesCount(invoke);
   if (expected_coordinates_count == 1u) {

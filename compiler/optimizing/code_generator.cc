@@ -1759,7 +1759,7 @@ LocationSummary* CodeGenerator::CreateSystemArrayCopyLocationSummary(
   locations->SetInAt(4, Location::RegisterOrConstant(invoke->InputAt(4)));
 
   if (num_temps != 0u) {
-    locations->AddRegisterTemps(num_temps);
+    locations->AddCoreRegisterTemps(num_temps);
   }
   return locations;
 }
