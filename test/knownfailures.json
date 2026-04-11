@@ -1,5 +1,11 @@
 [
     {
+        "tests": "071-dexfile-map-clean",
+        "description": ["Fails on host because the temporary directory is typically a tmpfs, ",
+                        "which always reports file-backed memory as dirty."],
+        "variant": "host"
+    },
+    {
         "tests": "626-checker-arm64-scratch-register",
         "description": ["Disable 626-checker until we assses whether to keep it"]
     },
