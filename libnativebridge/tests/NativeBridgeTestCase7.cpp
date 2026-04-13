@@ -41,19 +41,19 @@ extern "C" void* native_bridge7_getTrampoline(void* /* handle */,
 
 extern "C" void* native_bridge7_getTrampoline2(void* /* handle */,
                                                const char* /* name */,
-                                               const char* /* shorty */,
+                                               const char* shorty,
                                                uint32_t /* len */,
                                                android::JNICallType jni_call_type) {
-  android::SetGetTrampoline2Called(jni_call_type);
+  android::SetGetTrampoline2Called(jni_call_type, shorty);
   return nullptr;
 }
 
 extern "C" void* native_bridge7_getTrampolineForFunctionPointer(
     const void* /* method */,
-    const char* /* shorty */,
+    const char* shorty,
     uint32_t /* len */,
     android::JNICallType jni_call_type) {
-  android::SetGetTrampolineFnPtrCalled(jni_call_type);
+  android::SetGetTrampolineFnPtrCalled(jni_call_type, shorty);
   return nullptr;
 }
 

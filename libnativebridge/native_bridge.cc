@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <string>
 
 #include "android-base/macros.h"
 #include "log/log.h"
@@ -37,6 +38,57 @@
 namespace android {
 
 extern "C" {
+
+static bool TranslateGenericToShorty(const char* signature, std::string* shorty) {
+  if (signature == nullptr) {
+    return false;
+  }
+  shorty->clear();
+  const char* p = signature;
+  while (*p) {
+    char type = *p++;
+    switch (type) {
+      case 'v':
+        // Has to be the first letter.
+        if (p != (signature + 1)) {
+          return false;
+        }
+        [[fallthrough]];
+      case 'z':
+      case 'b':
+      case 's':
+      case 'c':
+      case 'i':
+      case 'l':
+      case 'f':
+      case 'd':
+        *shorty += static_cast<char>(type - 0x20);
+        break;
+      case 'p':
+        *shorty += 'L';
+        if (*p == '{') {
+          p = strchr(p + 1, '}');
+          if (p == nullptr) {
+            return false;
+          }
+          p++;
+        }
+        break;
+      default:
+        return false;
+    }
+  }
+  return !shorty->empty();
+}
+
+static bool IsSpecialFunction(const char* name) {
+  if (name == nullptr) {
+    return false;
+  }
+  return strcmp(name, "JNI_OnLoad") == 0 || strcmp(name, "Agent_OnLoad") == 0 ||
+         strcmp(name, "Agent_OnAttach") == 0 || strcmp(name, "Agent_OnUnload") == 0 ||
+         strcmp(name, "ANativeActivity_onCreate") == 0;
+}
 
 void* OpenSystemLibrary(const char* path, int flags) {
 #ifdef ART_TARGET_ANDROID
@@ -129,6 +181,8 @@ enum NativeBridgeImplementationVersion {
   CRITICAL_NATIVE_SUPPORT_VERSION = 7,
   // The version with native bridge detection fallback for function pointers
   IDENTIFY_NATIVELY_BRIDGED_FUNCTION_POINTERS_VERSION = 8,
+  // The version with generic trampolines
+  GENERIC_TRAMPOLINE_VERSION = 9,
 };
 
 // Whether we had an error at some point.
@@ -642,6 +696,29 @@ bool NativeBridgeIsNativeBridgeFunctionPointer(const void* method) {
     }
   }
   return false;
+}
+
+void* NativeBridgeGetTrampolineGeneric(void* handle, const char* name, const char* signature) {
+  if (NativeBridgeInitialized()) {
+    if (isCompatibleWith(GENERIC_TRAMPOLINE_VERSION)) {
+      return g_callbacks->getTrampolineGeneric(handle, name, signature);
+    } else {
+      const char* shorty_ptr = nullptr;
+      uint32_t shorty_len = 0;
+      std::string shorty;
+      if (IsSpecialFunction(name)) {
+        // shorty_ptr is already nullptr, shorty_len is 0.
+      } else if (TranslateGenericToShorty(signature, &shorty)) {
+        shorty_ptr = shorty.c_str();
+        shorty_len = shorty.length();
+      } else {
+        return nullptr;
+      }
+      return NativeBridgeGetTrampoline2(
+          handle, name, shorty_ptr, shorty_len, kJNICallTypeCriticalNative);
+    }
+  }
+  return nullptr;
 }
 
 }  // extern "C"
