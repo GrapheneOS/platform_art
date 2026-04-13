@@ -1730,6 +1730,86 @@ static constexpr bool kIsIntrinsicUnimplemented[] = {
 #undef IS_UNIMPLEMENTED
 };
 
+// Generate a 32-bit integer binary operation on the output register of `binop`.
+// The caller must ensure that the first operand is present in the output register. The second
+// operand, based on the second input of `binop`, can have different types and it shall be
+// passed to the template `emit` which must accept `CpuRegister`, `Immediate` and `Address`.
+static void GenerateBinOpInt32(HBinaryOperation* binop, auto&& emit) {
+  DCHECK_EQ(binop->GetResultType(), DataType::Type::kInt32);
+  CpuRegister out = binop->GetLocations()->Out().AsCoreRegister<CpuRegister>();
+  Location second = binop->GetLocations()->InAt(1);
+  if (second.IsCoreRegister()) {
+    emit(out, second.AsCoreRegister<CpuRegister>());
+  } else if (second.IsConstant()) {
+    emit(out, Immediate(second.GetConstant()->AsIntConstant()->GetValue()));
+  } else {
+    emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  }
+}
+
+// Generate a 64-bit integer binary operation on the output register of `binop`.
+// See `GenerateBinOpInt32()` for details.
+static void GenerateBinOpInt64(HBinaryOperation* binop, CodeGeneratorX86_64* codegen, auto&& emit) {
+  DCHECK_EQ(binop->GetResultType(), DataType::Type::kInt64);
+  CpuRegister out = binop->GetLocations()->Out().AsCoreRegister<CpuRegister>();
+  Location second = binop->GetLocations()->InAt(1);
+  if (second.IsConstant()) {
+    int64_t value = second.GetConstant()->AsLongConstant()->GetValue();
+    if (IsInt<32>(value)) {
+      emit(out, Immediate(static_cast<int32_t>(value)));
+    } else {
+      emit(out, codegen->LiteralInt64Address(value));
+    }
+  } else if (second.IsDoubleStackSlot()) {
+    emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  } else {
+    emit(out, second.AsCoreRegister<CpuRegister>());
+  }
+}
+
+// Generate a 32-bit FP binary operation on the output register of `binop`.
+// See `GenerateBinOpInt32()` for details.
+static void GenerateBinOpFloat32(
+    HBinaryOperation* binop, CodeGeneratorX86_64* codegen, auto&& emit) {
+  DCHECK_EQ(binop->GetResultType(), DataType::Type::kFloat32);
+  XmmRegister out = binop->GetLocations()->Out().AsFpuRegister<XmmRegister>();
+  Location second = binop->GetLocations()->InAt(1);
+  if (second.IsConstant()) {
+    emit(out, codegen->LiteralFloatAddress(second.GetConstant()->AsFloatConstant()->GetValue()));
+  } else if (second.IsStackSlot()) {
+    emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  } else {
+    emit(out, second.AsFpuRegister<XmmRegister>());
+  }
+}
+
+// Generate a 64-bit FP binary operation on the output register of `binop`.
+// See `GenerateBinOpInt32()` for details.
+static void GenerateBinOpFloat64(
+    HBinaryOperation* binop, CodeGeneratorX86_64* codegen, auto&& emit) {
+  DCHECK_EQ(binop->GetResultType(), DataType::Type::kFloat64);
+  XmmRegister out = binop->GetLocations()->Out().AsFpuRegister<XmmRegister>();
+  Location second = binop->GetLocations()->InAt(1);
+  if (second.IsConstant()) {
+    emit(out, codegen->LiteralDoubleAddress(second.GetConstant()->AsDoubleConstant()->GetValue()));
+  } else if (second.IsDoubleStackSlot()) {
+    emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  } else {
+    emit(out, second.AsFpuRegister<XmmRegister>());
+  }
+}
+
+static void GenerateBitwiseBinOp(
+    HBinaryOperation* binop, CodeGeneratorX86_64* codegen, auto&& emit32, auto&& emit64) {
+  DCHECK(binop->GetLocations()->Out().Equals(binop->GetLocations()->InAt(0)));
+  if (binop->GetResultType() == DataType::Type::kInt32) {
+    GenerateBinOpInt32(binop, emit32);
+  } else {
+    DCHECK_EQ(binop->GetResultType(), DataType::Type::kInt64);
+    GenerateBinOpInt64(binop, codegen, emit64);
+  }
+}
+
 }  // namespace detail
 
 // Use a fake return address register to mimic Quick.
@@ -4080,35 +4160,17 @@ void InstructionCodeGeneratorX86_64::VisitAdd(HAdd* add) {
       break;
     }
 
-    case DataType::Type::kFloat32: {
-      if (second.IsFpuRegister()) {
-        __ addss(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ addss(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralFloatAddress(
-                     second.GetConstant()->AsFloatConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsStackSlot());
-        __ addss(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kFloat32:
+      DCHECK(first.Equals(out));
+      detail::GenerateBinOpFloat32(
+          add, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ addss(lhs, rhs); });
       break;
-    }
 
-    case DataType::Type::kFloat64: {
-      if (second.IsFpuRegister()) {
-        __ addsd(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ addsd(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralDoubleAddress(
-                     second.GetConstant()->AsDoubleConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsDoubleStackSlot());
-        __ addsd(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kFloat64:
+      DCHECK(first.Equals(out));
+      detail::GenerateBinOpFloat64(
+          add, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ addsd(lhs, rhs); });
       break;
-    }
 
     default:
       LOG(FATAL) << "Unexpected add type " << add->GetResultType();
@@ -4148,58 +4210,26 @@ void InstructionCodeGeneratorX86_64::VisitSub(HSub* sub) {
   Location second = locations->InAt(1);
   DCHECK(first.Equals(locations->Out()));
   switch (sub->GetResultType()) {
-    case DataType::Type::kInt32: {
-      if (second.IsCoreRegister()) {
-        __ subl(first.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-      } else if (second.IsConstant()) {
-        Immediate imm(second.GetConstant()->AsIntConstant()->GetValue());
-        __ subl(first.AsCoreRegister<CpuRegister>(), imm);
-      } else {
-        __ subl(first.AsCoreRegister<CpuRegister>(),
-                Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kInt32:
+      detail::GenerateBinOpInt32(sub, [&](CpuRegister lhs, auto&& rhs) { __ subl(lhs, rhs); });
       break;
-    }
-    case DataType::Type::kInt64: {
-      if (second.IsConstant()) {
-        int64_t value = second.GetConstant()->AsLongConstant()->GetValue();
-        DCHECK(IsInt<32>(value));
-        __ subq(first.AsCoreRegister<CpuRegister>(), Immediate(static_cast<int32_t>(value)));
-      } else {
-        __ subq(first.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-      }
-      break;
-    }
 
-    case DataType::Type::kFloat32: {
-      if (second.IsFpuRegister()) {
-        __ subss(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ subss(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralFloatAddress(
-                     second.GetConstant()->AsFloatConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsStackSlot());
-        __ subss(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kInt64:
+      DCHECK_IMPLIES(second.IsConstant(),
+                     IsInt<32>(second.GetConstant()->AsLongConstant()->GetValue()));
+      detail::GenerateBinOpInt64(
+          sub, codegen_, [&](CpuRegister lhs, auto&& rhs) { __ subq(lhs, rhs); });
       break;
-    }
 
-    case DataType::Type::kFloat64: {
-      if (second.IsFpuRegister()) {
-        __ subsd(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ subsd(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralDoubleAddress(
-                     second.GetConstant()->AsDoubleConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsDoubleStackSlot());
-        __ subsd(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kFloat32:
+      detail::GenerateBinOpFloat32(
+          sub, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ subss(lhs, rhs); });
       break;
-    }
+
+    case DataType::Type::kFloat64:
+      detail::GenerateBinOpFloat64(
+          sub, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ subsd(lhs, rhs); });
+      break;
 
     default:
       LOG(FATAL) << "Unexpected sub type " << sub->GetResultType();
@@ -4292,37 +4322,17 @@ void InstructionCodeGeneratorX86_64::VisitMul(HMul* mul) {
       break;
     }
 
-    case DataType::Type::kFloat32: {
+    case DataType::Type::kFloat32:
       DCHECK(first.Equals(out));
-      if (second.IsFpuRegister()) {
-        __ mulss(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ mulss(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralFloatAddress(
-                     second.GetConstant()->AsFloatConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsStackSlot());
-        __ mulss(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+      detail::GenerateBinOpFloat32(
+          mul, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ mulss(lhs, rhs); });
       break;
-    }
 
-    case DataType::Type::kFloat64: {
+    case DataType::Type::kFloat64:
       DCHECK(first.Equals(out));
-      if (second.IsFpuRegister()) {
-        __ mulsd(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ mulsd(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralDoubleAddress(
-                     second.GetConstant()->AsDoubleConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsDoubleStackSlot());
-        __ mulsd(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+      detail::GenerateBinOpFloat64(
+          mul, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ mulsd(lhs, rhs); });
       break;
-    }
 
     default:
       LOG(FATAL) << "Unexpected mul type " << mul->GetResultType();
@@ -4741,11 +4751,6 @@ void LocationsBuilderX86_64::VisitDiv(HDiv* div) {
 }
 
 void InstructionCodeGeneratorX86_64::VisitDiv(HDiv* div) {
-  LocationSummary* locations = div->GetLocations();
-  Location first = locations->InAt(0);
-  Location second = locations->InAt(1);
-  DCHECK(first.Equals(locations->Out()));
-
   DataType::Type type = div->GetResultType();
   switch (type) {
     case DataType::Type::kInt32:
@@ -4754,38 +4759,20 @@ void InstructionCodeGeneratorX86_64::VisitDiv(HDiv* div) {
       break;
     }
 
-    case DataType::Type::kFloat32: {
-      if (second.IsFpuRegister()) {
-        __ divss(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ divss(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralFloatAddress(
-                     second.GetConstant()->AsFloatConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsStackSlot());
-        __ divss(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kFloat32:
+      DCHECK(div->GetLocations()->Out().Equals(div->GetLocations()->InAt(0)));
+      detail::GenerateBinOpFloat32(
+          div, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ divss(lhs, rhs); });
       break;
-    }
 
-    case DataType::Type::kFloat64: {
-      if (second.IsFpuRegister()) {
-        __ divsd(first.AsFpuRegister<XmmRegister>(), second.AsFpuRegister<XmmRegister>());
-      } else if (second.IsConstant()) {
-        __ divsd(first.AsFpuRegister<XmmRegister>(),
-                 codegen_->LiteralDoubleAddress(
-                     second.GetConstant()->AsDoubleConstant()->GetValue()));
-      } else {
-        DCHECK(second.IsDoubleStackSlot());
-        __ divsd(first.AsFpuRegister<XmmRegister>(),
-                 Address(CpuRegister(RSP), second.GetStackIndex()));
-      }
+    case DataType::Type::kFloat64:
+      DCHECK(div->GetLocations()->Out().Equals(div->GetLocations()->InAt(0)));
+      detail::GenerateBinOpFloat64(
+          div, codegen_, [&](XmmRegister lhs, auto&& rhs) { __ divsd(lhs, rhs); });
       break;
-    }
 
     default:
-      LOG(FATAL) << "Unexpected div type " << div->GetResultType();
+      LOG(FATAL) << "Unexpected div type " << type;
   }
 }
 
@@ -8047,114 +8034,34 @@ void LocationsBuilderX86_64::VisitAnd(HAnd* instruction) { HandleBitwiseOperatio
 void LocationsBuilderX86_64::VisitOr(HOr* instruction) { HandleBitwiseOperation(instruction); }
 void LocationsBuilderX86_64::VisitXor(HXor* instruction) { HandleBitwiseOperation(instruction); }
 
-void LocationsBuilderX86_64::HandleBitwiseOperation(HBinaryOperation* instruction) {
-  LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instruction);
-  DCHECK(instruction->GetResultType() == DataType::Type::kInt32
-         || instruction->GetResultType() == DataType::Type::kInt64);
+void LocationsBuilderX86_64::HandleBitwiseOperation(HBinaryOperation* binop) {
+  LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, binop);
+  DCHECK(binop->GetResultType() == DataType::Type::kInt32 ||
+         binop->GetResultType() == DataType::Type::kInt64);
   locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::Any());
   locations->SetOut(Location::SameAsFirstInput());
 }
 
 void InstructionCodeGeneratorX86_64::VisitAnd(HAnd* instruction) {
-  HandleBitwiseOperation(instruction);
+  detail::GenerateBitwiseBinOp(instruction,
+                               codegen_,
+                               [&](CpuRegister lhs, auto&& rhs) { __ andl(lhs, rhs); },
+                               [&](CpuRegister lhs, auto&& rhs) { __ andq(lhs, rhs); });
 }
 
 void InstructionCodeGeneratorX86_64::VisitOr(HOr* instruction) {
-  HandleBitwiseOperation(instruction);
+  detail::GenerateBitwiseBinOp(instruction,
+                               codegen_,
+                               [&](CpuRegister lhs, auto&& rhs) { __ orl(lhs, rhs); },
+                               [&](CpuRegister lhs, auto&& rhs) { __ orq(lhs, rhs); });
 }
 
 void InstructionCodeGeneratorX86_64::VisitXor(HXor* instruction) {
-  HandleBitwiseOperation(instruction);
-}
-
-void InstructionCodeGeneratorX86_64::HandleBitwiseOperation(HBinaryOperation* instruction) {
-  LocationSummary* locations = instruction->GetLocations();
-  Location first = locations->InAt(0);
-  Location second = locations->InAt(1);
-  DCHECK(first.Equals(locations->Out()));
-
-  if (instruction->GetResultType() == DataType::Type::kInt32) {
-    if (second.IsCoreRegister()) {
-      if (instruction->IsAnd()) {
-        __ andl(first.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-      } else if (instruction->IsOr()) {
-        __ orl(first.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-      } else {
-        DCHECK(instruction->IsXor());
-        __ xorl(first.AsCoreRegister<CpuRegister>(), second.AsCoreRegister<CpuRegister>());
-      }
-    } else if (second.IsConstant()) {
-      Immediate imm(second.GetConstant()->AsIntConstant()->GetValue());
-      if (instruction->IsAnd()) {
-        __ andl(first.AsCoreRegister<CpuRegister>(), imm);
-      } else if (instruction->IsOr()) {
-        __ orl(first.AsCoreRegister<CpuRegister>(), imm);
-      } else {
-        DCHECK(instruction->IsXor());
-        __ xorl(first.AsCoreRegister<CpuRegister>(), imm);
-      }
-    } else {
-      Address address(CpuRegister(RSP), second.GetStackIndex());
-      if (instruction->IsAnd()) {
-        __ andl(first.AsCoreRegister<CpuRegister>(), address);
-      } else if (instruction->IsOr()) {
-        __ orl(first.AsCoreRegister<CpuRegister>(), address);
-      } else {
-        DCHECK(instruction->IsXor());
-        __ xorl(first.AsCoreRegister<CpuRegister>(), address);
-      }
-    }
-  } else {
-    DCHECK_EQ(instruction->GetResultType(), DataType::Type::kInt64);
-    CpuRegister first_reg = first.AsCoreRegister<CpuRegister>();
-    bool second_is_constant = false;
-    int64_t value = 0;
-    if (second.IsConstant()) {
-      second_is_constant = true;
-      value = second.GetConstant()->AsLongConstant()->GetValue();
-    }
-    bool is_int32_value = IsInt<32>(value);
-
-    if (instruction->IsAnd()) {
-      if (second_is_constant) {
-        if (is_int32_value) {
-          __ andq(first_reg, Immediate(static_cast<int32_t>(value)));
-        } else {
-          __ andq(first_reg, codegen_->LiteralInt64Address(value));
-        }
-      } else if (second.IsDoubleStackSlot()) {
-        __ andq(first_reg, Address(CpuRegister(RSP), second.GetStackIndex()));
-      } else {
-        __ andq(first_reg, second.AsCoreRegister<CpuRegister>());
-      }
-    } else if (instruction->IsOr()) {
-      if (second_is_constant) {
-        if (is_int32_value) {
-          __ orq(first_reg, Immediate(static_cast<int32_t>(value)));
-        } else {
-          __ orq(first_reg, codegen_->LiteralInt64Address(value));
-        }
-      } else if (second.IsDoubleStackSlot()) {
-        __ orq(first_reg, Address(CpuRegister(RSP), second.GetStackIndex()));
-      } else {
-        __ orq(first_reg, second.AsCoreRegister<CpuRegister>());
-      }
-    } else {
-      DCHECK(instruction->IsXor());
-      if (second_is_constant) {
-        if (is_int32_value) {
-          __ xorq(first_reg, Immediate(static_cast<int32_t>(value)));
-        } else {
-          __ xorq(first_reg, codegen_->LiteralInt64Address(value));
-        }
-      } else if (second.IsDoubleStackSlot()) {
-        __ xorq(first_reg, Address(CpuRegister(RSP), second.GetStackIndex()));
-      } else {
-        __ xorq(first_reg, second.AsCoreRegister<CpuRegister>());
-      }
-    }
-  }
+  detail::GenerateBitwiseBinOp(instruction,
+                               codegen_,
+                               [&](CpuRegister lhs, auto&& rhs) { __ xorl(lhs, rhs); },
+                               [&](CpuRegister lhs, auto&& rhs) { __ xorq(lhs, rhs); });
 }
 
 void InstructionCodeGeneratorX86_64::GenerateReferenceLoadOneRegister(

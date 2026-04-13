@@ -247,7 +247,7 @@ class LocationsBuilderX86_64 : public HGraphVisitor {
 
  private:
   void HandleInvoke(HInvoke* invoke);
-  void HandleBitwiseOperation(HBinaryOperation* operation);
+  void HandleBitwiseOperation(HBinaryOperation* binop);
   void HandleCondition(HCondition* condition);
   void HandleShift(HBinaryOperation* operation);
   void HandleRotate(HBinaryOperation* rotate);
@@ -328,7 +328,6 @@ class InstructionCodeGeneratorX86_64 : public InstructionCodeGenerator {
   void GenerateSuspendCheck(HSuspendCheck* instruction, HBasicBlock* successor);
   void GenerateClassInitializationCheck(SlowPathCodeX86_64* slow_path, CpuRegister class_reg);
   void GenerateBitstringTypeCheckCompare(HTypeCheckInstruction* check, CpuRegister temp);
-  void HandleBitwiseOperation(HBinaryOperation* operation);
   void GenerateRemFP(HRem* rem);
   void DivRemOneOrMinusOne(HBinaryOperation* instruction);
   void DivByPowerOfTwo(HDiv* instruction);
