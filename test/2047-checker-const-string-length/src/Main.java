@@ -17,9 +17,6 @@
 // Note that the empty string is present in the BootImage but the other one is a BSS string. We are
 // testing both AOT LoadString kinds.
 
-// TODO: Due to missing flagging support in checker, checker tests for
-// `com::android::art::flags::weak_const_string()` are disabled.
-// Enable them when we implement flagging support or during the flag cleanup.
 public class Main {
     public static void main(String[] args) {
         $noinline$testLength();
@@ -81,7 +78,9 @@ public class Main {
     /// CHECK:                  Return [<<Const32>>]
 
     /// CHECK-START: int Main.$noinline$testLengthBssString() dead_code_elimination$initial (after)
-    // CHECK-NOT: LoadString
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static int $noinline$testLengthBssString() {
         String str = "2047-checker-const-string-length";
@@ -98,7 +97,9 @@ public class Main {
     /// CHECK:                  Return [<<Const32>>]
 
     /// CHECK-START: int Main.$noinline$testLengthBssStringWithInline() dead_code_elimination$after_inlining (after)
-    // CHECK-NOT: LoadString
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static int $noinline$testLengthBssStringWithInline() {
         String str = "2047-checker-const-string-length";
@@ -170,7 +171,9 @@ public class Main {
     /// CHECK:                 Return [<<Const0>>]
 
     /// CHECK-START: boolean Main.$noinline$testIsEmptyBssString() dead_code_elimination$initial (after)
-    // CHECK-NOT: LoadString
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static boolean $noinline$testIsEmptyBssString() {
         String str = "2047-checker-const-string-length";
@@ -189,7 +192,9 @@ public class Main {
     /// CHECK:                 Return [<<Const0>>]
 
     /// CHECK-START: boolean Main.$noinline$testIsEmptyBssStringWithInline() dead_code_elimination$after_inlining (after)
-    // CHECK-NOT: LoadString
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static boolean $noinline$testIsEmptyBssStringWithInline() {
         String str = "2047-checker-const-string-length";
