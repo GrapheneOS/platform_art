@@ -646,8 +646,8 @@ std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(std::string_view ba
                                                              std::string_view entry_name) {
   DCHECK(!DexFileLoader::IsMultiDexLocation(base_location));
   std::string_view filename = GetLocationBasename(base_location);
-  if (entry_name.empty() || entry_name == "classes.dex") {
-    return std::string(filename);
+  if (entry_name.empty() || entry_name == "classes.dex" || entry_name == "0") {
+    return std::string(filename);  // No suffix for the first dex file. It is implicit.
   }
   return std::string(filename) + DexFileLoader::kMultiDexSeparator + std::string(entry_name);
 }

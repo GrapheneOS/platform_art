@@ -2172,7 +2172,7 @@ TEST_F(ProfileCompilationInfoTest, GetProfileDexFileBaseKey) {
             ProfileCompilationInfo::GetProfileDexFileBaseKey("/dir/base.apk", "classes2.dex"));
 
   // New multidex syntax (v41 container)
-  EXPECT_EQ("base.apk!0", ProfileCompilationInfo::GetProfileDexFileBaseKey("base.apk", "0"));
+  EXPECT_EQ("base.apk", ProfileCompilationInfo::GetProfileDexFileBaseKey("base.apk", "0"));
   EXPECT_EQ("base.apk!1", ProfileCompilationInfo::GetProfileDexFileBaseKey("/dir/base.apk", "1"));
   EXPECT_EQ("base.apk!10", ProfileCompilationInfo::GetProfileDexFileBaseKey("base.apk", "10"));
 }
