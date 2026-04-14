@@ -64,6 +64,16 @@ flag {
 }
 
 flag {
+  name: "collector_transition_threshold_skip_on_low_ram"
+  namespace: "system_performance"
+  description: "Allow to skip collector transitions on low ram devices."
+  bug: "502658825"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "enable_profile_code_rw"
   namespace: "art_performance"
   description: "Flag to control on-demand method tracing feature"

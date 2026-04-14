@@ -1607,13 +1607,20 @@ void Heap::DoPendingCollectorTransition() {
     // when the app was in background. If not then don't do TransitionGC.
     // num_bytes_allocated_since_gc should always be positive even if initially
     // num_bytes_alive_after_gc_ is coming from Zygote. This gives positive or zero value.
+    bool allow_skipping_transition_gc;
+    if (com::android::art::rw::flags::collector_transition_threshold_skip_on_low_ram()) {
+      allow_skipping_transition_gc = true;
+    } else {
+      allow_skipping_transition_gc = !IsLowMemoryMode();
+    }
+
     size_t num_bytes_allocated_since_gc =
         UnsignedDifference(GetBytesAllocated(), num_bytes_alive_after_gc_);
     if (num_bytes_allocated_since_gc <
         (UnsignedDifference(target_footprint_.load(std::memory_order_relaxed),
                             num_bytes_alive_after_gc_)/4)
         && !kStressCollectorTransition
-        && !IsLowMemoryMode()) {
+        && allow_skipping_transition_gc) {
       return;
     }
   }
