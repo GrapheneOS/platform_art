@@ -1337,7 +1337,8 @@
                   "2396-unmodifiable-final-fields",
                   "2398-method-trace-opt-code",
                   "2401-serialize-constructor",
-                  "2403-class-isinstance-constant-folding"],
+                  "2403-class-isinstance-constant-folding",
+                  "2280-address-of"],
         "variant": "jvm",
         "description": ["Doesn't run on RI."]
     },

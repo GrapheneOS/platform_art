@@ -46,6 +46,7 @@ extern "C" void android_set_application_target_sdk_version(uint32_t version);
 #include "gc/heap.h"
 #include "gc/space/dlmalloc_space.h"
 #include "gc/space/image_space.h"
+#include "gc/space/large_object_space.h"
 #include "gc/task_processor.h"
 #include "intern_table.h"
 #include "jit/jit.h"
@@ -117,12 +118,17 @@ static jobject VMRuntime_newNonMovableArray(JNIEnv* env, jobject, jclass javaEle
   if (UNLIKELY(array_class == nullptr)) {
     return nullptr;
   }
-  gc::AllocatorType allocator = runtime->GetHeap()->GetCurrentNonMovingAllocator();
-  ObjPtr<mirror::Array> result = mirror::Array::Alloc(soa.Self(),
-                                                      array_class,
-                                                      length,
-                                                      array_class->GetComponentSizeShift(),
-                                                      allocator);
+  gc::Heap* heap = runtime->GetHeap();
+  gc::AllocatorType allocator = heap->GetCurrentNonMovingAllocator();
+  ObjPtr<mirror::Array> result = mirror::Array::Alloc(
+      soa.Self(), array_class, length, array_class->GetComponentSizeShift(), allocator);
+  gc::space::LargeObjectSpace* los = heap->GetLargeObjectsSpace();
+  if (los != nullptr && los->Contains(result.Ptr())) {
+    // We cannot easily avoid this by leaving these in the NonMovable space.
+    // Empirically it is important to unmap these promptly once collected. (b/360363656)
+    heap->AddStrayNonMovableObject(result.Ptr());
+  }
+  // TODO (b/365184044) This fails to sample small objects in JHP?
   return soa.AddLocalReference<jobject>(result);
 }
 
@@ -169,10 +175,11 @@ static jlong VMRuntime_addressOf(JNIEnv* env, jobject, jobject javaArray) {
     ThrowIllegalArgumentException("not a primitive array");
     return 0;
   }
-  if (Runtime::Current()->GetHeap()->IsMovableObject(array)) {
+  if (!Runtime::Current()->GetHeap()->IsNonMovable(array)) {
     ThrowRuntimeException("Trying to get address of movable array object");
     return 0;
   }
+  DCHECK(!Runtime::Current()->GetHeap()->ObjectMayMove(array));
   return reinterpret_cast<uintptr_t>(array->GetRawData(array->GetClass()->GetComponentSize(), 0));
 }
 

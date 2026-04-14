@@ -286,13 +286,25 @@ class Heap {
       REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
                !*backtrace_lock_,
+               !stray_objects_lock_,
                !process_state_update_lock_,
                !Roles::uninterruptible_) {
+    bool checked_large_object = kIsDebugBuild && ShouldAllocLargeObject(klass, num_bytes);
+
     mirror::Object* obj = AllocObjectWithAllocator<kInstrumented>(self,
                                                                   klass,
                                                                   num_bytes,
                                                                   GetCurrentNonMovingAllocator(),
                                                                   pre_fence_visitor);
+    space::LargeObjectSpace* los = GetLargeObjectsSpace();
+    if (los != nullptr && los->Contains(obj)) {
+      // We cannot easily avoid this by leaving these in the NonMovable space.
+      // Empirically it is important to unmap these promptly once collected. (b/360363656)
+      DCHECK(checked_large_object);
+      AddStrayNonMovableObject(obj);
+    } else {
+      DCHECK(!checked_large_object || los == nullptr);
+    }
     ReportAllocationForJavaHeapProf(obj, num_bytes);
     return obj;
   }
@@ -399,8 +411,29 @@ class Heap {
                           bool sorted = false)
       REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_);
 
-  // Returns true if there is any chance that the object (obj) will move.
-  bool IsMovableObject(ObjPtr<mirror::Object> obj) const REQUIRES_SHARED(Locks::mutator_lock_);
+  // Approximates whether the object in question was explicitly requested to be nonmovable.
+  // May rarely err on the side of claiming immovability for objects that were allocated movable,
+  // but will not be moved.
+  // Returns true if and only if one of the following is true:
+  // 1) The object was allocated as nonmovable, whether or not it has been redirected to
+  //    ZygoteSpace or LargeObjectsSpace.
+  // 2) All objects are being allocated in a non-movable space.
+  // 3) The CC collector decided to spuriously allocate in non-moving space because it ran
+  //    out of memory at an inopportune time.
+  // This is used primarily to determine Object.clone() behavior, where (2)
+  // doesn't matter. (3) is unfortunate, but we can live with it.
+  // SHOULD NOT BE CALLED ON CLASS OBJECTS.
+  bool IsNonMovable(ObjPtr<mirror::Object> obj) const REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // The negation of the above, but resolves ambiguous cases in the direction of assuming
+  // movability. Used for partial error checking where an object must be movable.
+  EXPORT bool PossiblyAllocatedMovable(ObjPtr<mirror::Object> obj) const
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Returns true if there is any chance that the object (obj) will move. Returns false for image
+  // and zygote space, since we don't actually move objects in those spaces. Unlike the preceding
+  // function, the result here depends on whether the object was moved to zygote or image space.
+  bool ObjectMayMove(ObjPtr<mirror::Object> obj) const REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Enables us to compacting GC until objects are released.
   EXPORT void IncrementDisableMovingGC(Thread* self) REQUIRES(!gc_complete_lock_);
@@ -699,7 +732,7 @@ class Heap {
     return allocation_stack_.get();
   }
 
-  void PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS;
+  void PreZygoteFork();
 
   // Mark and empty stack.
   EXPORT void FlushAllocStack() REQUIRES_SHARED(Locks::mutator_lock_)
@@ -1043,6 +1076,18 @@ class Heap {
     return size < pud_size ? pmd_size : pud_size;
   }
 
+  // Add a reference to the set of preexisting zygote and LOS nonmovable objects.
+  void AddStrayNonMovableObject(mirror::Object* obj) REQUIRES(!stray_objects_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Remove a reference from the set of preexisting zygote and LOS nonmovable objects.  Do nothing
+  // if it was not present. The argument should no longer be accessible to the mutator or
+  // subsequent GCs.
+  void RemoveStrayNonMovableObject(mirror::Object* obj) REQUIRES(!stray_objects_lock_);
+
+  bool ShouldAllocLargeObject(ObjPtr<mirror::Class> c, size_t byte_count) const
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
  private:
   class ConcurrentGCTask;
   class CollectorTransitionTask;
@@ -1096,8 +1141,6 @@ class Heap {
         collector_type == kCollectorTypeCMCBackground ||
         collector_type == kCollectorTypeHomogeneousSpaceCompact;
   }
-  bool ShouldAllocLargeObject(ObjPtr<mirror::Class> c, size_t byte_count) const
-      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Checks whether we should garbage collect:
   enum NeedGc { kNoNeedGc, kNeedGc, kNeedGcThresholdCheck };
@@ -1378,7 +1421,7 @@ class Heap {
   std::array<space::ContinuousSpace*, 5> alloc_spaces_{};
 
   // A space where non-movable objects are allocated, when compaction is enabled it contains
-  // Classes, ArtMethods, ArtFields, and non moving objects.
+  // Classes, and non moving objects.
   space::MallocSpace* non_moving_space_;
 
   // Space which we use for the kAllocatorTypeROSAlloc.
@@ -1855,6 +1898,19 @@ class Heap {
   Atomic<GcPauseListener*> gc_pause_listener_;
 
   std::unique_ptr<Verification> verification_;
+
+  // Non-class immovable objects allocated in zygote space or LOS instead of the nonmovable object
+  // space.
+  // TODO: Try using HashSet instead of std::set. It now seems to start out small enough.
+  struct CRComparator {
+    bool operator()(mirror::CompressedReference<mirror::Object> x,
+                    mirror::CompressedReference<mirror::Object> y) const {
+      return x.AsVRegValue() < y.AsVRegValue();
+    }
+  };
+  std::set<mirror::CompressedReference<mirror::Object>, CRComparator> stray_non_movable_objects_
+      GUARDED_BY(stray_objects_lock_);
+  mutable Mutex stray_objects_lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
 
   friend class CollectorTransitionTask;
   friend class collector::GarbageCollector;

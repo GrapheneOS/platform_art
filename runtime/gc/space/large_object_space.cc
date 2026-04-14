@@ -16,11 +16,10 @@
 
 #include "large_object_space.h"
 
+#include <android-base/logging.h>
 #include <sys/mman.h>
 
 #include <memory>
-
-#include <android-base/logging.h>
 
 #include "base/macros.h"
 #include "base/memory_tool.h"
@@ -29,7 +28,7 @@
 #include "base/stl_util.h"
 #include "gc/accounting/heap_bitmap-inl.h"
 #include "gc/accounting/space_bitmap-inl.h"
-#include "gc/heap.h"
+#include "gc/heap-inl.h"
 #include "mirror/object-readbarrier-inl.h"
 #include "oat/image.h"
 #include "scoped_thread_state_change-inl.h"
@@ -80,6 +79,10 @@ class MemoryToolLargeObjectMapSpace final : public LargeObjectMapSpace {
   size_t Free(Thread* self, mirror::Object* obj) override REQUIRES_SHARED(Locks::mutator_lock_) {
     mirror::Object* object_with_rdz = ObjectWithRedzone(obj);
     MEMORY_TOOL_MAKE_UNDEFINED(object_with_rdz, AllocationSize(obj, nullptr));
+    // The Free call below will try to remove the object with redzone from the stray nonmovable
+    // objects list. That will silently fail, since registered it without the redzone. Explicitly
+    // unregister the without-redzone version.
+    Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(obj);
     return LargeObjectMapSpace::Free(self, object_with_rdz);
   }
 
@@ -200,6 +203,7 @@ size_t LargeObjectMapSpace::Free(Thread* self, mirror::Object* ptr) {
     Runtime::Current()->GetHeap()->DumpSpaces(LOG_STREAM(FATAL_WITHOUT_ABORT));
     LOG(FATAL) << "Attempted to free large object " << ptr << " which was not live";
   }
+  Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(ptr);
   const size_t map_size = it->second.mem_map.BaseSize();
   DCHECK_GE(num_bytes_allocated_, map_size);
   size_t allocation_size = map_size;
@@ -481,6 +485,8 @@ size_t FreeListSpace::Free(Thread* self, mirror::Object* obj) {
   const size_t allocation_size = info->ByteSize();
   DCHECK_GT(allocation_size, 0U);
   DCHECK_ALIGNED_PARAM(allocation_size, ObjectAlignment());
+
+  Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(obj);
 
   // madvise the pages without lock
   madvise(obj, allocation_size, MADV_DONTNEED);
