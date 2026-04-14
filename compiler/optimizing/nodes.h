@@ -956,8 +956,9 @@ class SideEffects final : public ValueObject {
     // record field read instructions are considered effectful.
     if (field != nullptr && field->IsMonotonic()) {
       ScopedObjectAccess soa(Thread::Current());
-      if (field->GetDeclaringClass()->IsBootStrapClassLoaded() &&
-          !field->GetDeclaringClass()->IsRecordClass()) {
+      if (!field->GetDeclaringClass()->IsRecordClass()) {
+        // Currently we only support non-record monotonic fields in BCP.
+        DCHECK(field->GetDeclaringClass()->IsBootStrapClassLoaded()) << field->PrettyField();
         return SideEffects::None();
       }
     }
