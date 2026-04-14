@@ -3987,6 +3987,97 @@ public class Main {
       return cond ? 2 : 10;
   }
 
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:j\d+>>   LongConstant 5
+  /// CHECK-DAG:     <<Const9:j\d+>>   LongConstant 9
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Const5>>,<<Const9>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:j\d+>>   LongConstant 5
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const2>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Const5>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLong(boolean cond) {
+      return cond ? 9L : 5L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLong(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:j\d+>>  LongConstant 10
+  /// CHECK-DAG:     <<Const2:j\d+>>   LongConstant 2
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Const10>>,<<Const2>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:j\d+>>  LongConstant 10
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const3>>]
+  /// CHECK-DAG:     <<Sub:j\d+>>      Sub [<<Const10>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLong(boolean cond) {
+      return cond ? 2L : 10L;
+  }
+
+  // As part of the instruction simplifier work we compute 9223372036854775807 - (-1) which
+  // overflows int64_t. These tests make sure we still emit the correct instructions.
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<M1:j\d+>>       LongConstant -1
+  /// CHECK-DAG:     <<Big:j\d+>>      LongConstant 9223372036854775807
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<M1>>,<<Big>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<M1:j\d+>>       LongConstant -1
+  /// CHECK-DAG:     <<Const63:i\d+>>  IntConstant 63
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const63>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<M1>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLongOverflow(boolean cond) {
+      return cond ? Long.MAX_VALUE : -1L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongOverflow(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<M1:j\d+>>       LongConstant -1
+  /// CHECK-DAG:     <<Big:j\d+>>      LongConstant 9223372036854775807
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Big>>,<<M1>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Big:j\d+>>      LongConstant 9223372036854775807
+  /// CHECK-DAG:     <<Const63:i\d+>>  IntConstant 63
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const63>>]
+  /// CHECK-DAG:     <<Sub:j\d+>>      Sub [<<Big>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLongOverflow(boolean cond) {
+      return cond ? -1L : Long.MAX_VALUE;
+  }
+
   public static void main(String[] args) throws Exception {
     Class smaliTests2 = Class.forName("SmaliTests2");
     Method $noinline$XorAllOnes = smaliTests2.getMethod("$noinline$XorAllOnes", int.class);
@@ -4435,9 +4526,18 @@ public class Main {
 
     assertIntEquals(9, $noinline$SelectShiftAdd(true));
     assertIntEquals(5, $noinline$SelectShiftAdd(false));
-
     assertIntEquals(2, $noinline$SelectShiftSub(true));
     assertIntEquals(10, $noinline$SelectShiftSub(false));
+
+    assertLongEquals(9L, $noinline$SelectShiftAddLong(true));
+    assertLongEquals(5L, $noinline$SelectShiftAddLong(false));
+    assertLongEquals(2L, $noinline$SelectShiftSubLong(true));
+    assertLongEquals(10L, $noinline$SelectShiftSubLong(false));
+
+    assertLongEquals(Long.MAX_VALUE, $noinline$SelectShiftAddLongOverflow(true));
+    assertLongEquals(-1L, $noinline$SelectShiftAddLongOverflow(false));
+    assertLongEquals(-1L, $noinline$SelectShiftSubLongOverflow(true));
+    assertLongEquals(Long.MAX_VALUE, $noinline$SelectShiftSubLongOverflow(false));
   }
 
   private static boolean $inline$true() { return true; }

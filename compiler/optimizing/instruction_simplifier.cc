@@ -1186,6 +1186,44 @@ void InstructionSimplifierVisitor::VisitSelect(HSelect* select) {
       replace_with = new (GetGraph()->GetAllocator())
           HTypeConversion(DataType::Type::kInt64, opposite, select->GetDexPc());
       select->GetBlock()->InsertInstructionBefore(replace_with, select);
+    } else {
+      // Transform `cond ? true_val : false_val` into `false_val + (cond << shift)`
+      // or `false_val - (cond << shift)` if the absolute difference is a power of two.
+      // For example:
+      //   `cond ? 9L : 5L`  -> `5L + (cond << 2)`
+      //   `cond ? 2L : 10L` -> `10L - (cond << 3)`
+      // TODO(solanes): This could be further improved for the case where the values are a multiple
+      // of the difference, as we could be able to embed more constants. i.e.
+      //    `cond ? ((a + 1) << n) : (a << n)` -> `(cond + a) << n`
+      //    `cond ? ((a - 1) << n) : (a << n)` -> `(a - cond) << n`
+      // Handle overflows carefully
+      int64_t sval_true = true_value->AsLongConstant()->GetValue();
+      int64_t sval_false = false_value->AsLongConstant()->GetValue();
+      uint64_t val_true = static_cast<uint64_t>(sval_true);
+      uint64_t val_false = static_cast<uint64_t>(sval_false);
+      bool is_positive_diff = sval_true > sval_false;
+      uint64_t abs_diff = is_positive_diff ? (val_true - val_false) : (val_false - val_true);
+      if (IsPowerOfTwo(abs_diff)) {
+        uint32_t shift = WhichPowerOf2(abs_diff);
+        replace_with = new (GetGraph()->GetAllocator())
+            HTypeConversion(DataType::Type::kInt64, select->GetCondition(), select->GetDexPc());
+        select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        if (shift != 0) {
+          HIntConstant* shift_const = GetGraph()->GetIntConstant(shift);
+          replace_with =
+              new (GetGraph()->GetAllocator()) HShl(select->GetType(), replace_with, shift_const);
+          select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        }
+        if (!is_positive_diff) {
+          replace_with =
+              new (GetGraph()->GetAllocator()) HSub(select->GetType(), false_value, replace_with);
+          select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        } else if (!false_value->AsLongConstant()->IsZeroBitPattern()) {
+          replace_with =
+              new (GetGraph()->GetAllocator()) HAdd(select->GetType(), false_value, replace_with);
+          select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        }
+      }
     }
   } else if (condition->IsCondition()) {
     IfCondition cmp = condition->AsCondition()->GetCondition();
