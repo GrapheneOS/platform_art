@@ -6251,6 +6251,18 @@ void MarkCompact::FinishPhase(bool performed_compaction) {
   TimingLogger::ScopedTiming t(__FUNCTION__, GetTimings());
   GetCurrentIteration()->SetScannedBytes(bytes_scanned_);
   bool is_zygote = Runtime::Current()->IsZygote();
+  if (performed_compaction) {
+    // Update the references cached in mod-union tables as they may have moved.
+    ReaderMutexLock mu(thread_running_gc_, *Locks::mutator_lock_);
+    for (const auto& space : immune_spaces_.GetSpaces()) {
+      DCHECK(space->IsZygoteSpace() || space->IsImageSpace()) << *space;
+      accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
+      if (table != nullptr) {
+        table->UpdateCachedReferences(this);
+      }
+    }
+  }
+
   compacting_ = false;
   marking_done_ = false;
   uint8_t* mark_bitmap_clear_end = black_dense_end_;
