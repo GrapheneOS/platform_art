@@ -88,16 +88,15 @@ class ModUnionAddToCardVectorVisitor {
   std::vector<uint8_t*>* const cleared_cards_;
 };
 
+template <typename MarkCondition>
 class ModUnionUpdateObjectReferencesVisitor {
  public:
   ModUnionUpdateObjectReferencesVisitor(MarkObjectVisitor* visitor,
-                                        space::ContinuousSpace* from_space,
-                                        space::ContinuousSpace* immune_space,
+                                        MarkCondition& mark_condition,
                                         bool* contains_reference_to_other_space)
-    : visitor_(visitor),
-      from_space_(from_space),
-      immune_space_(immune_space),
-      contains_reference_to_other_space_(contains_reference_to_other_space) {}
+      : visitor_(visitor),
+        mark_condition_(mark_condition),
+        contains_reference_to_other_space_(contains_reference_to_other_space) {}
 
   // Extra parameters are required since we use this same visitor signature for checking objects.
   void operator()(mirror::Object* obj, MemberOffset offset, [[maybe_unused]] bool is_static) const
@@ -121,7 +120,7 @@ class ModUnionUpdateObjectReferencesVisitor {
       REQUIRES_SHARED(Locks::mutator_lock_) {
     // Only add the reference if it is non null and fits our criteria.
     mirror::Object* ref = obj_ptr->AsMirrorPtr();
-    if (ref != nullptr && !from_space_->HasAddress(ref) && !immune_space_->HasAddress(ref)) {
+    if (ref != nullptr && mark_condition_(ref)) {
       *contains_reference_to_other_space_ = true;
       mirror::Object* new_object = visitor_->MarkObject(ref);
       if (ref != new_object) {
@@ -131,44 +130,28 @@ class ModUnionUpdateObjectReferencesVisitor {
   }
 
   MarkObjectVisitor* const visitor_;
-  // Space which we are scanning
-  space::ContinuousSpace* const from_space_;
-  space::ContinuousSpace* const immune_space_;
+  MarkCondition& mark_condition_;
   // Set if we have any references to another space.
   bool* const contains_reference_to_other_space_;
 };
 
+template <typename MarkCondition>
 class ModUnionScanImageRootVisitor {
  public:
-  // Immune space is any other space which we don't care about references to. Currently this is
-  // the image space in the case of the zygote mod union table.
   ModUnionScanImageRootVisitor(MarkObjectVisitor* visitor,
-                               space::ContinuousSpace* from_space,
-                               space::ContinuousSpace* immune_space,
+                               MarkCondition& mark_condition,
                                bool* contains_reference_to_other_space)
-      : visitor_(visitor),
-        from_space_(from_space),
-        immune_space_(immune_space),
-        contains_reference_to_other_space_(contains_reference_to_other_space) {}
+      : ref_visitor_(visitor, mark_condition, contains_reference_to_other_space) {}
 
   void operator()(mirror::Object* root) const
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(root != nullptr);
-    ModUnionUpdateObjectReferencesVisitor ref_visitor(visitor_,
-                                                      from_space_,
-                                                      immune_space_,
-                                                      contains_reference_to_other_space_);
-    root->VisitReferences(ref_visitor, VoidFunctor());
+    root->VisitReferences(ref_visitor_, VoidFunctor());
   }
 
  private:
-  MarkObjectVisitor* const visitor_;
-  // Space which we are scanning
-  space::ContinuousSpace* const from_space_;
-  space::ContinuousSpace* const immune_space_;
-  // Set if we have any references to another space.
-  bool* const contains_reference_to_other_space_;
+  ModUnionUpdateObjectReferencesVisitor<MarkCondition> ref_visitor_;
 };
 
 void ModUnionTableReferenceCache::ProcessCards() {
@@ -515,40 +498,33 @@ ModUnionTableCardCache::ModUnionTableCardCache(const std::string& name,
       RoundUp(reinterpret_cast<uintptr_t>(space->Limit()), CardTable::kCardSize)));
 }
 
+template <typename MarkCondition>
 class CardBitVisitor {
  public:
   CardBitVisitor(MarkObjectVisitor* visitor,
-                 space::ContinuousSpace* space,
-                 space::ContinuousSpace* immune_space,
+                 MarkCondition& mark_condition,
+                 ContinuousSpaceBitmap* bitmap,
                  ModUnionTable::CardBitmap* card_bitmap)
-      : visitor_(visitor),
-        space_(space),
-        immune_space_(immune_space),
-        bitmap_(space->GetLiveBitmap()),
-        card_bitmap_(card_bitmap) {
-    DCHECK(immune_space_ != nullptr);
-  }
+      : scan_visitor_(visitor, mark_condition, &reference_to_other_space_),
+        bitmap_(bitmap),
+        card_bitmap_(card_bitmap) {}
 
   void operator()(size_t bit_index) const {
     const uintptr_t start = card_bitmap_->AddrFromBitIndex(bit_index);
-    DCHECK(space_->HasAddress(reinterpret_cast<mirror::Object*>(start)))
-        << start << " " << *space_;
-    bool reference_to_other_space = false;
-    ModUnionScanImageRootVisitor scan_visitor(visitor_, space_, immune_space_,
-                                              &reference_to_other_space);
-    bitmap_->VisitMarkedRange(start, start + CardTable::kCardSize, scan_visitor);
-    if (!reference_to_other_space) {
+    DCHECK(bitmap_->HasAddress(reinterpret_cast<mirror::Object*>(start))) << start;
+    reference_to_other_space_ = false;
+    bitmap_->VisitMarkedRange(start, start + CardTable::kCardSize, scan_visitor_);
+    if (!reference_to_other_space_) {
       // No non null reference to another space, clear the bit.
       card_bitmap_->ClearBit(bit_index);
     }
   }
 
  private:
-  MarkObjectVisitor* const visitor_;
-  space::ContinuousSpace* const space_;
-  space::ContinuousSpace* const immune_space_;
+  ModUnionScanImageRootVisitor<MarkCondition> scan_visitor_;
   ContinuousSpaceBitmap* const bitmap_;
   ModUnionTable::CardBitmap* const card_bitmap_;
+  mutable bool reference_to_other_space_;
 };
 
 void ModUnionTableCardCache::ProcessCards() {
@@ -564,13 +540,10 @@ void ModUnionTableCardCache::ClearTable() {
 
 // Mark all references to the alloc space(s).
 void ModUnionTableCardCache::UpdateAndMarkReferences(MarkObjectVisitor* visitor) {
-  // TODO: Needs better support for multi-images? b/26317072
-  space::ImageSpace* image_space =
-      heap_->GetBootImageSpaces().empty() ? nullptr : heap_->GetBootImageSpaces()[0];
-  // If we don't have an image space, just pass in space_ as the immune space. Pass in the same
-  // space_ instead of image_space to avoid a null check in ModUnionUpdateObjectReferencesVisitor.
-  CardBitVisitor bit_visitor(visitor, space_, image_space != nullptr ? image_space : space_,
-      card_bitmap_.get());
+  auto mark_condition = [&](mirror::Object* ref) REQUIRES_SHARED(Locks::mutator_lock_) {
+    return !space_->Contains(ref) && heap_->ObjectIsInAllocSpace(ref);
+  };
+  CardBitVisitor bit_visitor(visitor, mark_condition, space_->GetLiveBitmap(), card_bitmap_.get());
   card_bitmap_->VisitSetBits(
       0, RoundUp(space_->Size(), CardTable::kCardSize) / CardTable::kCardSize, bit_visitor);
 }

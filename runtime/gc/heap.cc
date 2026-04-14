@@ -2243,7 +2243,7 @@ size_t Heap::GetObjectsAllocated() const {
   ReaderMutexLock mu(self, *Locks::heap_bitmap_lock_);
   size_t total = 0;
   for (space::ContinuousSpace* space : continuous_spaces_) {
-    if (space->IsAllocSpace()) {
+    if (space->IsAllocSpace() || space->IsZygoteSpace()) {
       total += space->AsAllocSpace()->GetObjectsAllocated();
     }
   }

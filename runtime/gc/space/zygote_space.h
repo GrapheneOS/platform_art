@@ -44,6 +44,8 @@ class ZygoteSpace final : public ContinuousMemMapAllocSpace {
     return kSpaceTypeZygoteSpace;
   }
 
+  bool IsAllocSpace() const override { return false; }
+
   ZygoteSpace* AsZygoteSpace() override {
     return this;
   }
