@@ -638,7 +638,7 @@ public class Main {
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
   /// CHECK:     LessThanOrEqual
-  /// CHECK:     Select
+  /// CHECK:     DataProcWithShifterOp kind:Sub+LSL
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArraySet
   /// CHECK:     Add
@@ -646,9 +646,9 @@ public class Main {
   /// CHECK-START-{ARM,ARM64}: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
-  /// CHECK:     IntermediateAddress
   /// CHECK:     LessThanOrEqual
-  /// CHECK:     Select
+  /// CHECK:     IntermediateAddress
+  /// CHECK:     DataProcWithShifterOp kind:Sub+LSL
   /// CHECK:     ArraySet
   /// CHECK:     Add
   //

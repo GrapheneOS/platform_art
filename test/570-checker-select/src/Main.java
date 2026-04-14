@@ -515,23 +515,9 @@ public class Main {
 
   /// CHECK-START: int Main.$noinline$BoolCond_0_m1(boolean) register (after)
   /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-
-  /// CHECK-START-ARM64: int Main.$noinline$BoolCond_0_m1(boolean) disassembly (after)
-  /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-  /// CHECK-NEXT:                     cmp {{w\d+}}, #0x0 (0)
-  /// CHECK-NEXT:                     csetm {{w\d+}}, eq
-
-  /// CHECK-START-X86_64: int Main.$noinline$BoolCond_0_m1(boolean) disassembly (after)
-  /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/ne
-
-  /// CHECK-START-X86: int Main.$noinline$BoolCond_0_m1(boolean) disassembly (after)
-  /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/ne
+  /// CHECK:            <<M1:i\d+>>   IntConstant -1
+  /// CHECK:            <<Add:i\d+>>  Add [<<Cond>>,<<M1>>]
+  /// CHECK:                          Return [<<Add>>]
 
   public static int $noinline$BoolCond_0_m1(boolean cond) {
     return cond ? 0 : -1;
@@ -539,23 +525,8 @@ public class Main {
 
   /// CHECK-START: int Main.$noinline$BoolCond_m1_0(boolean) register (after)
   /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-
-  /// CHECK-START-ARM64: int Main.$noinline$BoolCond_m1_0(boolean) disassembly (after)
-  /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-  /// CHECK-NEXT:                     cmp {{w\d+}}, #0x0 (0)
-  /// CHECK-NEXT:                     csetm {{w\d+}}, ne
-
-  /// CHECK-START-X86_64: int Main.$noinline$BoolCond_m1_0(boolean) disassembly (after)
-  /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/ne
-
-  /// CHECK-START-X86: int Main.$noinline$BoolCond_m1_0(boolean) disassembly (after)
-  /// CHECK:            <<Cond:z\d+>> ParameterValue
-  /// CHECK:                          Select [{{i\d+}},{{i\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/ne
+  /// CHECK:            <<Neg:i\d+>>  Neg [<<Cond>>]
+  /// CHECK:                          Return [<<Neg>>]
 
   public static int $noinline$BoolCond_m1_0(boolean cond) {
     return cond ? -1 : 0;

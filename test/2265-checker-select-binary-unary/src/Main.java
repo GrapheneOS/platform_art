@@ -36,7 +36,7 @@ public class Main {
         assertIntEquals(8, $noinline$testTwoSelects_DifferentSelect_UpdateLeft(false));
         assertIntEquals(3, $noinline$testTwoSelects_DifferentSelect_UpdateLeft(true));
 
-        assertIntEquals(8, $noinline$testTwoSelects_DifferentSelect_UpdateRight(false));
+        assertIntEquals(32, $noinline$testTwoSelects_DifferentSelect_UpdateRight(false));
         assertIntEquals(3, $noinline$testTwoSelects_DifferentSelect_UpdateRight(true));
 
         assertIntEquals(
@@ -45,7 +45,7 @@ public class Main {
                 12, $noinline$testTwoSelects_DifferentSelect_UpdateLeft_MultipleRightUses(true));
 
         assertIntEquals(
-                12, $noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(false));
+                48, $noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(false));
         assertIntEquals(
                 4, $noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(true));
     }
@@ -195,21 +195,20 @@ public class Main {
 
     /// CHECK-START: int Main.$noinline$testTwoSelects_DifferentSelect_UpdateRight(boolean) constant_folding$after_gvn (before)
     /// CHECK-DAG: <<Const1:i\d+>>      IntConstant 1
-    /// CHECK-DAG: <<Const2:i\d+>>      IntConstant 2
     /// CHECK-DAG: <<Const3:i\d+>>      IntConstant 3
     /// CHECK-DAG: <<Const4:i\d+>>      IntConstant 4
-    /// CHECK-DAG: <<Sel1:i\d+>>        Select [<<Const2>>,<<Const1>>,<<Condition:z\d+>>]
-    /// CHECK-DAG: <<Sel2:i\d+>>        Select [<<Const4>>,<<Const3>>,<<Condition>>]
+    /// CHECK-DAG: <<Const8:i\d+>>      IntConstant 8
+    /// CHECK-DAG: <<Sel1:i\d+>>        Select [<<Const4>>,<<Const1>>,<<Condition:z\d+>>]
+    /// CHECK-DAG: <<Sel2:i\d+>>        Select [<<Const8>>,<<Const3>>,<<Condition>>]
     /// CHECK-DAG:                      Mul [<<Sel1>>,<<Sel2>>]
 
     /// CHECK-START: int Main.$noinline$testTwoSelects_DifferentSelect_UpdateRight(boolean) constant_folding$after_gvn (after)
     /// CHECK-DAG: <<Const1:i\d+>>      IntConstant 1
-    /// CHECK-DAG: <<Const2:i\d+>>      IntConstant 2
     /// CHECK-DAG: <<Const3:i\d+>>      IntConstant 3
     /// CHECK-DAG: <<Const4:i\d+>>      IntConstant 4
-    /// CHECK-DAG: <<Const8:i\d+>>      IntConstant 8
-    /// CHECK-DAG: <<Sel:i\d+>>         Select [<<Const8>>,<<Const3>>,<<Condition:z\d+>>]
-    /// CHECK-DAG:                      Select [<<Const2>>,<<Const1>>,<<Condition>>]
+    /// CHECK-DAG: <<Const32:i\d+>>     IntConstant 32
+    /// CHECK-DAG:                      Select [<<Const4>>,<<Const1>>,<<Condition:z\d+>>]
+    /// CHECK-DAG: <<Sel:i\d+>>         Select [<<Const32>>,<<Const3>>,<<Condition>>]
     /// CHECK-DAG:                      Return [<<Sel>>]
 
     /// CHECK-START: int Main.$noinline$testTwoSelects_DifferentSelect_UpdateRight(boolean) constant_folding$after_gvn (after)
@@ -220,9 +219,9 @@ public class Main {
     /// CHECK:                          Select
     /// CHECK:                          Select
     private static int $noinline$testTwoSelects_DifferentSelect_UpdateRight(boolean b) {
-        int x = b ? 1 : 2;
+        int x = b ? 1 : 4;
         $noinline$nop();
-        int y = b ? 3 : 4;
+        int y = b ? 3 : 8;
         return x * y;
     }
 
@@ -267,11 +266,11 @@ public class Main {
 
     /// CHECK-START: int Main.$noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(boolean) constant_folding$after_gvn (before)
     /// CHECK-DAG: <<Const1:i\d+>>      IntConstant 1
-    /// CHECK-DAG: <<Const2:i\d+>>      IntConstant 2
     /// CHECK-DAG: <<Const3:i\d+>>      IntConstant 3
     /// CHECK-DAG: <<Const4:i\d+>>      IntConstant 4
-    /// CHECK-DAG: <<Sel1:i\d+>>        Select [<<Const2>>,<<Const1>>,<<Condition:z\d+>>]
-    /// CHECK-DAG: <<Sel2:i\d+>>        Select [<<Const4>>,<<Const3>>,<<Condition>>]
+    /// CHECK-DAG: <<Const8:i\d+>>      IntConstant 8
+    /// CHECK-DAG: <<Sel1:i\d+>>        Select [<<Const4>>,<<Const1>>,<<Condition:z\d+>>]
+    /// CHECK-DAG: <<Sel2:i\d+>>        Select [<<Const8>>,<<Const3>>,<<Condition>>]
     /// CHECK-DAG: <<Mul1:i\d+>>        Mul [<<Sel1>>,<<Sel2>>]
     /// CHECK-DAG: <<Mul2:i\d+>>        Mul [<<Sel1>>,<<Sel1>>]
     /// CHECK-DAG:                      Add [<<Mul1>>,<<Mul2>>]
@@ -279,9 +278,10 @@ public class Main {
     /// CHECK-START: int Main.$noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(boolean) constant_folding$after_gvn (after)
     /// CHECK-DAG: <<Const1:i\d+>>      IntConstant 1
     /// CHECK-DAG: <<Const4:i\d+>>      IntConstant 4
-    /// CHECK-DAG: <<Const12:i\d+>>     IntConstant 12
-    /// CHECK-DAG: <<Sel1:i\d+>>        Select [<<Const4>>,<<Const1>>,<<Condition:z\d+>>]
-    /// CHECK-DAG: <<Sel2:i\d+>>        Select [<<Const12>>,<<Const4>>,<<Condition>>]
+    /// CHECK-DAG: <<Const16:i\d+>>     IntConstant 16
+    /// CHECK-DAG: <<Const48:i\d+>>     IntConstant 48
+    /// CHECK-DAG: <<Sel1:i\d+>>        Select [<<Const16>>,<<Const1>>,<<Condition:z\d+>>]
+    /// CHECK-DAG: <<Sel2:i\d+>>        Select [<<Const48>>,<<Const4>>,<<Condition>>]
     /// CHECK-DAG:                      Return [<<Sel2>>]
 
     /// CHECK-START: int Main.$noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(boolean) constant_folding$after_gvn (after)
@@ -296,8 +296,8 @@ public class Main {
     /// CHECK-NOT:                      Select
     private static int $noinline$testTwoSelects_DifferentSelect_UpdateRight_MultipleLeftUses(
             boolean b) {
-        int x = b ? 1 : 2;
-        int y = b ? 3 : 4;
+        int x = b ? 1 : 4;
+        int y = b ? 3 : 8;
         return x * y + x * x;
     }
 

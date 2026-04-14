@@ -2694,8 +2694,8 @@ public class Main {
   /// CHECK-DAG:      <<Zero:i\d+>>     IntConstant 0
   /// CHECK-DAG:      <<Minus1:i\d+>>   IntConstant -1
   /// CHECK-DAG:      <<Eq:z\d+>>       Equal [<<Arg>>,<<x>>]
-  /// CHECK-DAG:      <<Select:i\d+>>   Select [<<Minus1>>,<<Zero>>,<<Eq>>]
-  /// CHECK-DAG:                        Return [<<Select>>]
+  /// CHECK-DAG:      <<Add:i\d+>>      Add [<<Minus1>>,<<Eq>>]
+  /// CHECK-DAG:                        Return [<<Add>>]
   public static int $noinline$singleCharStringIndexOf(int ch) {
     return "x".indexOf(ch);
   }
@@ -3945,6 +3945,48 @@ public class Main {
     return a;
   }
 
+  /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:i\d+>>   IntConstant 5
+  /// CHECK-DAG:     <<Const9:i\d+>>   IntConstant 9
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<Const5>>,<<Const9>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:i\d+>>   IntConstant 5
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const2>>]
+  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Const5>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftAdd(boolean cond) {
+      return cond ? 9 : 5;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSub(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:i\d+>>  IntConstant 10
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<Const10>>,<<Const2>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSub(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:i\d+>>  IntConstant 10
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const3>>]
+  /// CHECK-DAG:     <<Sub:i\d+>>      Sub [<<Const10>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSub(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftSub(boolean cond) {
+      return cond ? 2 : 10;
+  }
+
   public static void main(String[] args) throws Exception {
     Class smaliTests2 = Class.forName("SmaliTests2");
     Method $noinline$XorAllOnes = smaliTests2.getMethod("$noinline$XorAllOnes", int.class);
@@ -4390,6 +4432,12 @@ public class Main {
     for (int i = 0; i < len; i++) {
       assertIntEquals(a[i], i);
     }
+
+    assertIntEquals(9, $noinline$SelectShiftAdd(true));
+    assertIntEquals(5, $noinline$SelectShiftAdd(false));
+
+    assertIntEquals(2, $noinline$SelectShiftSub(true));
+    assertIntEquals(10, $noinline$SelectShiftSub(false));
   }
 
   private static boolean $inline$true() { return true; }

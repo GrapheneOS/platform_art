@@ -1139,6 +1139,38 @@ void InstructionSimplifierVisitor::VisitSelect(HSelect* select) {
     } else if (true_value->AsIntConstant()->IsFalse() && false_value->AsIntConstant()->IsTrue()) {
       // Replace (cond ? false : true) with (!cond).
       replace_with = InsertOppositeCondition(condition, select);
+    } else {
+      // Transform `cond ? true_val : false_val` into `false_val + (cond << shift)`
+      // or `false_val - (cond << shift)` if the absolute difference is a power of two.
+      // For example:
+      //   `cond ? 9 : 5`  -> `5 + (cond << 2)`
+      //   `cond ? 2 : 10` -> `10 - (cond << 3)`
+      // TODO(solanes): This could be further improved for the case where the values are a multiple
+      // of the difference, as we could be able to embed more constants. i.e.
+      //    `cond ? ((a + 1) << n) : (a << n)` -> `(cond + a) << n`
+      //    `cond ? ((a - 1) << n) : (a << n)` -> `(a - cond) << n`
+      int64_t diff = static_cast<int64_t>(true_value->AsIntConstant()->GetValue()) -
+                     static_cast<int64_t>(false_value->AsIntConstant()->GetValue());
+      uint64_t abs_diff = (diff > 0) ? diff : -diff;
+      if (IsPowerOfTwo(abs_diff)) {
+        uint32_t shift = WhichPowerOf2(abs_diff);
+        replace_with = select->GetCondition();
+        if (shift != 0) {
+          HIntConstant* shift_const = GetGraph()->GetIntConstant(shift);
+          replace_with =
+              new (GetGraph()->GetAllocator()) HShl(select->GetType(), replace_with, shift_const);
+          select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        }
+        if (diff < 0) {
+          replace_with =
+              new (GetGraph()->GetAllocator()) HSub(select->GetType(), false_value, replace_with);
+          select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        } else if (!false_value->AsIntConstant()->IsZeroBitPattern()) {
+          replace_with =
+              new (GetGraph()->GetAllocator()) HAdd(select->GetType(), false_value, replace_with);
+          select->GetBlock()->InsertInstructionBefore(replace_with, select);
+        }
+      }
     }
   } else if (condition->IsCondition()) {
     IfCondition cmp = condition->AsCondition()->GetCondition();
