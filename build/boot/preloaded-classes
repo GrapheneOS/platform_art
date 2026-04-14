@@ -32,6 +32,7 @@ android.system.Int32Ref
 android.system.Int64Ref
 android.system.NetlinkSocketAddress
 android.system.Os
+android.system.OsConstants$ErrnoNames
 android.system.OsConstants
 android.system.OsConstantsHolder
 android.system.PacketSocketAddress
@@ -56,11 +57,7 @@ android.system.StructUtsname
 android.system.SystemCleaner
 android.system.UnixSocketAddress
 android.system.VmSocketAddress
-com.android.art.flags.FeatureFlags
-com.android.art.flags.FeatureFlagsImpl
 com.android.art.flags.Flags
-com.android.libcore.FeatureFlags
-com.android.libcore.FeatureFlagsImpl
 com.android.libcore.Flags
 com.android.okhttp.Address$$ExternalSyntheticBUOutline0
 com.android.okhttp.Address
@@ -609,6 +606,7 @@ dalvik.system.VMRuntime$HiddenApiUsageLogger
 dalvik.system.VMRuntime$SdkVersionContainer
 dalvik.system.VMRuntime
 dalvik.system.VMStack
+dalvik.system.VirtualThreadContext$$ExternalSyntheticLambda0
 dalvik.system.VirtualThreadContext
 dalvik.system.VirtualThreadFrame
 dalvik.system.VirtualThreadParkedStates
@@ -2562,6 +2560,7 @@ java.util.stream.Nodes-IA
 java.util.stream.Nodes
 java.util.stream.PipelineHelper
 java.util.stream.ReduceOps$10
+java.util.stream.ReduceOps$10ReducingSink
 java.util.stream.ReduceOps$12
 java.util.stream.ReduceOps$12ReducingSink
 java.util.stream.ReduceOps$15
@@ -2574,10 +2573,12 @@ java.util.stream.ReduceOps$3ReducingSink
 java.util.stream.ReduceOps$5
 java.util.stream.ReduceOps$5ReducingSink
 java.util.stream.ReduceOps$6
+java.util.stream.ReduceOps$7ReducingSink
 java.util.stream.ReduceOps$8
 java.util.stream.ReduceOps$8ReducingSink
 java.util.stream.ReduceOps$AccumulatingSink
 java.util.stream.ReduceOps$Box
+java.util.stream.ReduceOps$CountingSink
 java.util.stream.ReduceOps$ReduceOp
 java.util.stream.ReduceOps
 java.util.stream.ReferencePipeline$$ExternalSyntheticLambda0
@@ -3294,6 +3295,7 @@ sun.security.x509.FreshestCRLExtension
 sun.security.x509.GeneralName
 sun.security.x509.GeneralNameInterface
 sun.security.x509.GeneralNames
+sun.security.x509.GeneralSubtrees
 sun.security.x509.IPAddressName
 sun.security.x509.InhibitAnyPolicyExtension
 sun.security.x509.IssuerAlternativeNameExtension
