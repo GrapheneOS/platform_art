@@ -68,7 +68,7 @@ android::base::Result<void> EnsureNoProcessInDir(const std::string& dir,
 #define OR_RETURN_WITH_CONTEXT(expr, msg_prefix)                                             \
   ({                                                                                         \
     decltype(expr)&& __or_return_with_context_tmp = (expr);                                  \
-    if (!__or_return_with_context_tmp.ok()) {                                                \
+    if (!__or_return_with_context_tmp.has_value()) {                                         \
       return android::base::ResultError(                                                     \
           std::format("{}: {}", msg_prefix, __or_return_with_context_tmp.error().message()), \
           __or_return_with_context_tmp.error().code());                                      \

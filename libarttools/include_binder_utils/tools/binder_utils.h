@@ -57,7 +57,7 @@ static std::string EscapeErrorMessage(const std::string& message) {
 #define OR_RETURN_ERROR(func, expr)                           \
   ({                                                          \
     decltype(expr)&& __or_return_error_tmp = (expr);          \
-    if (!__or_return_error_tmp.ok()) {                        \
+    if (!__or_return_error_tmp.has_value()) {                 \
       return (func)(__or_return_error_tmp.error().message()); \
     }                                                         \
     std::move(__or_return_error_tmp).value();                 \

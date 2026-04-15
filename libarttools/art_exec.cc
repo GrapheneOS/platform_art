@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (auto result = CloseFds(options.keep_fds); !result.ok()) {
+  if (auto result = CloseFds(options.keep_fds); !result.has_value()) {
     LOG(ERROR) << "Failed to close open FDs: " << result.error();
     return kErrorOther;
   }
@@ -231,7 +231,7 @@ int main(int argc, char** argv) {
   }
 
   if (options.drop_capabilities) {
-    if (auto result = DropInheritableCaps(); !result.ok()) {
+    if (auto result = DropInheritableCaps(); !result.has_value()) {
       LOG(ERROR) << "Failed to drop inheritable capabilities: " << result.error();
       return kErrorOther;
     }

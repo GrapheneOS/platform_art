@@ -39,7 +39,7 @@ bool ReadValues(const char* metrics_file,
                 /*out*/ OdrMetricsRecord* record,
                 /*out*/ std::string* error_msg) {
   const android::base::Result<void>& result = record->ReadFromFile(metrics_file);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     *error_msg = android::base::StringPrintf("Unable to open or parse metrics file %s (error: %s)",
                                              metrics_file,
                                              result.error().message().data());

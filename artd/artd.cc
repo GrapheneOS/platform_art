@@ -737,7 +737,7 @@ ScopedAStatus Artd::getDexoptStatus(const std::string& in_dexFile,
   RETURN_FATAL_IF_PRE_REBOOT(options_);
 
   Result<OatFileAssistantContext*> ofa_context = GetOatFileAssistantContext();
-  if (!ofa_context.ok()) {
+  if (!ofa_context.has_value()) {
     return NonFatal("Failed to get runtime options: " + ofa_context.error().message());
   }
 
@@ -791,7 +791,7 @@ ndk::ScopedAStatus Artd::isProfileUsable(const ProfilePath& in_profile,
   args.Add(OR_RETURN_FATAL(GetProfman()));
 
   Result<std::unique_ptr<File>> profile = OpenFileForReading(profile_path);
-  if (!profile.ok()) {
+  if (!profile.has_value()) {
     if (profile.error().code() == ENOENT) {
       *_aidl_return = false;
       return ScopedAStatus::ok();
@@ -812,7 +812,7 @@ ndk::ScopedAStatus Artd::isProfileUsable(const ProfilePath& in_profile,
             << "\nOpened FDs: " << fd_logger;
 
   Result<int> result = ExecAndReturnCode(art_exec_args.Get(), kShortTimeoutSec);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return NonFatal("Failed to run profman: " + result.error().message());
   }
 
@@ -860,7 +860,7 @@ ndk::ScopedAStatus Artd::CopyAndRewriteProfileImpl(File src,
             << "\nOpened FDs: " << fd_logger;
 
   Result<int> result = ExecAndReturnCode(art_exec_args.Get(), kShortTimeoutSec);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return NonFatal("Failed to run profman: " + result.error().message());
   }
 
@@ -893,7 +893,7 @@ ndk::ScopedAStatus Artd::copyAndRewriteProfile(const ProfilePath& in_src,
   std::string src_path = OR_RETURN_FATAL(BuildProfileOrDmPath(in_src));
 
   Result<std::unique_ptr<File>> src = OpenFileForReading(src_path);
-  if (!src.ok()) {
+  if (!src.has_value()) {
     if (src.error().code() == ENOENT) {
       _aidl_return->status = CopyAndRewriteProfileResult::Status::NO_PROFILE;
       return ScopedAStatus::ok();
@@ -911,7 +911,7 @@ ndk::ScopedAStatus Artd::copyAndRewriteEmbeddedProfile(OutputProfile* in_dst,
   OR_RETURN_FATAL(ValidateDexPath(in_dexFile));
 
   Result<File> src = ExtractEmbeddedProfileToFd(in_dexFile);
-  if (!src.ok()) {
+  if (!src.has_value()) {
     return NonFatal(ART_FORMAT(
         "Failed to extract profile from dex file '{}': {}", in_dexFile, src.error().message()));
   }
@@ -1020,7 +1020,7 @@ ndk::ScopedAStatus Artd::mergeProfiles(const std::vector<ProfilePath>& in_profil
   std::vector<std::unique_ptr<File>> profile_files;
   for (const std::string& profile_path : profile_paths) {
     Result<std::unique_ptr<File>> profile_file = OpenFileForReading(profile_path);
-    if (!profile_file.ok()) {
+    if (!profile_file.has_value()) {
       if (profile_file.error().code() == ENOENT) {
         // Skip non-existing file.
         continue;
@@ -1089,7 +1089,7 @@ ndk::ScopedAStatus Artd::mergeProfiles(const std::vector<ProfilePath>& in_profil
             << "\nOpened FDs: " << fd_logger;
 
   Result<int> result = ExecAndReturnCode(art_exec_args.Get(), kShortTimeoutSec);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return NonFatal("Failed to run profman: " + result.error().message());
   }
 
@@ -1123,7 +1123,7 @@ ndk::ScopedAStatus Artd::getDexoptNeeded(const std::string& in_dexFile,
                                          const ScopedFileDescriptor& in_loggingFd,
                                          GetDexoptNeededResult* _aidl_return) {
   Result<OatFileAssistantContext*> ofa_context = GetOatFileAssistantContext();
-  if (!ofa_context.ok()) {
+  if (!ofa_context.has_value()) {
     return NonFatal("Failed to get runtime options: " + ofa_context.error().message());
   }
 
@@ -1173,7 +1173,7 @@ ndk::ScopedAStatus Artd::maybeCreateSdc(const OutputSecureDexMetadataCompanion& 
   std::string sdc_path = OR_RETURN_FATAL(BuildSdcPath(in_outputSdc.sdcPath));
 
   Result<std::unique_ptr<File>> sdm_file = OpenFileForReading(sdm_path);
-  if (!sdm_file.ok()) {
+  if (!sdm_file.has_value()) {
     if (sdm_file.error().code() == ENOENT) {
       // No SDM file found. That's typical.
       return ScopedAStatus::ok();
@@ -1923,7 +1923,7 @@ ScopedAStatus Artd::checkPreRebootStagedFilesStatus(
 
   Result<PreRebootStagedFilesStatus> status = PreRebootStagedMetadata::Check(
       injector_.get(), staged_metadata_file_path, build_fingerprint, apex_timestamps);
-  if (!status.ok()) {
+  if (!status.has_value()) {
     if (status.error().code() == ENOENT) {
       *_aidl_return = std::nullopt;
       return ScopedAStatus::ok();
@@ -2400,7 +2400,7 @@ Result<void> Artd::PreRebootInitDeriveClasspath(const std::string& path) {
   LOG(INFO) << "Running derive_classpath: " << Join(args.Get(), /*separator=*/" ");
 
   Result<int> result = ExecAndReturnCode(args.Get(), kShortTimeoutSec);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return Errorf("Failed to run derive_classpath: {}", result.error().message());
   }
 
@@ -2442,7 +2442,7 @@ Result<bool> Artd::PreRebootInitBootImages(ArtdCancellationSignal* cancellation_
 
   Result<int> result =
       ExecAndReturnCode(args.Get(), kLongTimeoutSec, cancellation_signal->CreateExecCallbacks());
-  if (!result.ok()) {
+  if (!result.has_value()) {
     if (cancellation_signal->IsCancelled()) {
       return false;
     }
@@ -2462,7 +2462,7 @@ Result<bool> Artd::PreRebootInitBootImages(ArtdCancellationSignal* cancellation_
 ScopedAStatus Artd::validateDexPath(const std::string& in_dexFile,
                                     std::optional<std::string>* _aidl_return) {
   RETURN_FATAL_IF_NOT_PRE_REBOOT(options_);
-  if (Result<void> result = ValidateDexPath(in_dexFile); !result.ok()) {
+  if (Result<void> result = ValidateDexPath(in_dexFile); !result.has_value()) {
     *_aidl_return = result.error().message();
   } else {
     *_aidl_return = std::nullopt;
@@ -2476,7 +2476,7 @@ ScopedAStatus Artd::validateClassLoaderContext(const std::string& in_dexFile,
   RETURN_FATAL_IF_NOT_PRE_REBOOT(options_);
   if (Result<std::vector<std::string>> result =
           FlattenAndValidateClassLoaderContext(in_dexFile, in_classLoaderContext);
-      !result.ok()) {
+      !result.has_value()) {
     *_aidl_return = result.error().message();
   } else {
     *_aidl_return = std::nullopt;

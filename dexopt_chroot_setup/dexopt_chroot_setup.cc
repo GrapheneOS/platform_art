@@ -272,7 +272,7 @@ Result<void> BindMount(const std::string& source,
   }
   auto cleanup = make_scope_guard([&]() {
     Result<void> result = Unmount(*kBindMountTmpDir, /*logging=*/false);
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LOG(ERROR) << result.error().message();
     }
   });
@@ -320,7 +320,7 @@ Result<void> BindMountRecursive(const std::string& source, const std::string& ta
       continue;
     }
     if (Result<void> result = BindMount(entry.mount_point, std::string(target).append(sub_dir));
-        !result.ok()) {
+        !result.has_value()) {
       // Match paths for the "u:object_r:apk_tmp_file:s0" file context in
       // system/sepolicy/private/file_contexts.
       std::regex apk_tmp_file_re(R"re((/data|/mnt/expand/[^/]+)/app/vmdl[^/]+\.tmp(/.*)?)re");
@@ -491,7 +491,7 @@ Result<void> PrepareExternalLibDirs() {
   // We should bind-mount all existing lib dirs or none of them. Try the first one to decide what
   // to do next.
   Result<void> result = BindMount(existing_lib_dirs[0], PathInChroot(existing_lib_dirs[0]));
-  if (result.ok()) {
+  if (result.has_value()) {
     for (size_t i = 1; i < existing_lib_dirs.size(); ++i) {
       OR_RETURN(BindMount(existing_lib_dirs[i], PathInChroot(existing_lib_dirs[i])));
     }
@@ -530,7 +530,7 @@ Result<void> PrepareExternalLibDirs() {
   OR_RETURN(BindMount("/system_ext/etc", PathInChroot("/system_ext/etc")));
   OR_RETURN(BindMount("/product/etc", PathInChroot("/product/etc")));
   result = BindMount("/vendor/etc", PathInChroot("/vendor/etc"));
-  if (!result.ok()) {
+  if (!result.has_value()) {
     if (result.error().code() == EACCES) {
       // We don't have the permission to do so on V. That's fine because the V version of the
       // platform libraries are fine with the B version of /vendor/etc at the time of writing. Even

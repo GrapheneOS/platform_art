@@ -63,7 +63,7 @@ int main([[maybe_unused]] int argc, char* argv[]) {
 
   LOG(INFO) << "Starting artd";
 
-  if (auto ret = artd->Start(); !ret.ok()) {
+  if (auto ret = artd->Start(); !ret.has_value()) {
     LOG(ERROR) << "Unable to start artd: " << ret.error();
     exit(1);
   }

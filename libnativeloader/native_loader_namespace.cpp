@@ -70,11 +70,11 @@ Result<NativeLoaderNamespace> NativeLoaderNamespace::GetExportedNamespace(const 
 // "default" always exists.
 Result<NativeLoaderNamespace> NativeLoaderNamespace::GetSystemNamespace(bool is_bridged) {
   if (Result<NativeLoaderNamespace> ns = GetExportedNamespace(kSystemNamespaceName, is_bridged);
-      ns.ok()) {
+      ns.has_value()) {
     return ns;
   }
   if (Result<NativeLoaderNamespace> ns = GetExportedNamespace(kDefaultNamespaceName, is_bridged);
-      ns.ok()) {
+      ns.has_value()) {
     return ns;
   }
 
@@ -101,7 +101,7 @@ Result<NativeLoaderNamespace> NativeLoaderNamespace::Create(
 
   // Fall back to the system namespace if no parent is set.
   Result<NativeLoaderNamespace> system_ns = GetSystemNamespace(is_bridged);
-  if (!system_ns.ok()) {
+  if (!system_ns.has_value()) {
     return system_ns.error();
   }
   const NativeLoaderNamespace& effective_parent = parent != nullptr ? *parent : *system_ns;

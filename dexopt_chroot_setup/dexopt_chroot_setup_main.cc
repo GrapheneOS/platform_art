@@ -30,7 +30,7 @@ int main([[maybe_unused]] int argc, char* argv[]) {
 
   LOG(INFO) << "Starting dexopt_chroot_setup";
 
-  if (android::base::Result<void> ret = dexopt_chroot_setup->Start(); !ret.ok()) {
+  if (android::base::Result<void> ret = dexopt_chroot_setup->Start(); !ret.has_value()) {
     LOG(ERROR) << "Unable to start dexopt_chroot_setup: " << ret.error();
     exit(1);
   }

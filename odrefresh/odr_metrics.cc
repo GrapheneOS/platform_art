@@ -133,7 +133,7 @@ void OdrMetrics::WriteToFile(const std::string& path, const OdrMetrics* metrics)
   OdrMetricsRecord record = metrics->ToRecord();
 
   const android::base::Result<void>& result = record.WriteToFile(path);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     LOG(ERROR) << "Failed to report metrics to file: " << path
                << ", error: " << result.error().message();
   }

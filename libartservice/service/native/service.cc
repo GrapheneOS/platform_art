@@ -129,7 +129,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_android_server_art_ArtJni_validateDexPathNative(JNIEnv* env, jobject, jstring j_dex_path) {
   std::string dex_path(GET_UTF_OR_RETURN(env, j_dex_path));
 
-  if (Result<void> result = ValidateDexPath(dex_path); !result.ok()) {
+  if (Result<void> result = ValidateDexPath(dex_path); !result.has_value()) {
     return CREATE_UTF_OR_RETURN(env, result.error().message()).release();
   } else {
     return nullptr;
@@ -144,7 +144,7 @@ Java_com_android_server_art_ArtJni_validateClassLoaderContextNative(
 
   if (Result<std::vector<std::string>> result =
           FlattenAndValidateClassLoaderContext(dex_path, class_loader_context);
-      !result.ok()) {
+      !result.has_value()) {
     return CREATE_UTF_OR_RETURN(env, result.error().message()).release();
   } else {
     return nullptr;
@@ -178,7 +178,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_android_server_art_ArtJni_ensureNoPro
   }
   std::string dir(GET_UTF_OR_RETURN_VOID(env, j_dir));
   if (Result<void> result = tools::EnsureNoProcessInDir(dir, j_timeout_ms, /*try_kill=*/true);
-      !result.ok()) {
+      !result.has_value()) {
     jniThrowException(env, "java/io/IOException", result.error().message().c_str());
   }
 }
