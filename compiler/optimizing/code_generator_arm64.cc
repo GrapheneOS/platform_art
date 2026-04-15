@@ -639,7 +639,8 @@ class DeoptimizationSlowPathARM64 : public SlowPathCodeARM64 {
     CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
     __ Bind(GetEntryLabel());
 
-    if (codegen->GetCompilerOptions().GetFaultingSlowPaths()) {
+    // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
+    if ((false) && codegen->GetCompilerOptions().GetFaultingSlowPaths()) {
       // In faulting mode, we don't need to save any registers in the slow path, as all registers
       // will be saved by the corresponding runtime entrypoint.
       DCHECK_EQ(codegen->GetSlowPathSpills(instruction_->GetLocations()).GetNumberOfRegisters(),

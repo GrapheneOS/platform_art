@@ -1211,7 +1211,8 @@ TEST_F(CodegenTest, ARM64FaultingSlowPathDeduplication) {
           ASSERT_TRUE(instructions_with_slow_paths.contains(deopt_live_method)) << dump;
 
           // FIXME: `art_standalone_compiler_tests` run without the disassembler.
-          if (!instructions_with_slow_paths[deopt_live_method].empty()) {
+          // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
+          if ((false) && !instructions_with_slow_paths[deopt_live_method].empty()) {
             // UDF immediate operand is encoded in the 16 least significant bits.
             size_t udf_imm =
                 std::strtol(instructions_with_slow_paths[deopt_live_method].c_str(), nullptr, 16) &
