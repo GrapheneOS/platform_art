@@ -70,7 +70,7 @@ class SetStringCountAndBytesVisitor {
     if (string->IsCompressed()) {
       uint8_t* valueCompressed = string->GetValueCompressed();
       for (int i = 0; i < length; i++) {
-        memcpy(valueCompressed, src, length * sizeof(uint8_t));
+        valueCompressed[i] = (src[i] & 0xFF);
       }
     } else {
       uint16_t* value = string->GetValue();
