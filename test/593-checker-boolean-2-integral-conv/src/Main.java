@@ -87,13 +87,10 @@ public class Main {
   /// CHECK-DAG:     <<Sel:j\d+>>           Select [<<Zero>>,<<One>>,<<Arg>>]
   /// CHECK-DAG:                            Return [<<Sel>>]
 
-  // As of now, the code is not optimized any further than the above.
-  // TODO: Re-enable checks below after simplifier is updated to handle this pattern: b/63064517
-
-  // CHECK-START: long Main.booleanToLong(boolean) instruction_simplifier$before_codegen (after)
-  // CHECK:         <<Arg:z\d+>>           ParameterValue
-  // CHECK-DAG:     <<ZToJ:j\d+>>          TypeConversion [<<Arg>>]
-  // CHECK-DAG:                            Return [<<ZToJ>>]
+  /// CHECK-START: long Main.booleanToLong(boolean) instruction_simplifier$before_codegen (after)
+  /// CHECK:         <<Arg:z\d+>>           ParameterValue
+  /// CHECK-DAG:     <<ZToJ:j\d+>>          TypeConversion [<<Arg>>]
+  /// CHECK-DAG:                            Return [<<ZToJ>>]
 
   static long booleanToLong(boolean b) {
     return b ? 1 : 0;
@@ -128,12 +125,9 @@ public class Main {
   /// CHECK-DAG:     <<JToI:i\d+>>          TypeConversion [<<Sel>>]
   /// CHECK-DAG:                            Return [<<JToI>>]
 
-  // As of now, the code is not optimized any further than the above.
-  // TODO: Re-enable checks below after simplifier is updated to handle this pattern: b/63064517
-
-  // CHECK-START: int Main.longToIntOfBoolean() instruction_simplifier$before_codegen (after)
-  // CHECK-DAG:     <<Sget:z\d+>>          StaticFieldGet
-  // CHECK-DAG:                            Return [<<Sget>>]
+  /// CHECK-START: int Main.longToIntOfBoolean() instruction_simplifier$before_codegen (after)
+  /// CHECK-DAG:     <<Sget:z\d+>>          StaticFieldGet
+  /// CHECK-DAG:                            Return [<<Sget>>]
 
   static int longToIntOfBoolean() {
     long l = booleanToLong(booleanField);

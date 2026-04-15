@@ -1172,6 +1172,21 @@ void InstructionSimplifierVisitor::VisitSelect(HSelect* select) {
         }
       }
     }
+  } else if (true_value->IsLongConstant() && false_value->IsLongConstant()) {
+    if (true_value->AsLongConstant()->IsOne() &&
+        false_value->AsLongConstant()->IsArithmeticZero()) {
+      // Replace (cond ? 1L : 0L) with (cond) converted to long.
+      replace_with = new (GetGraph()->GetAllocator())
+          HTypeConversion(DataType::Type::kInt64, condition, select->GetDexPc());
+      select->GetBlock()->InsertInstructionBefore(replace_with, select);
+    } else if (true_value->AsLongConstant()->IsArithmeticZero() &&
+               false_value->AsLongConstant()->IsOne()) {
+      // Replace (cond ? 0L : 1L) with (!cond) converted to long.
+      HInstruction* opposite = InsertOppositeCondition(condition, select);
+      replace_with = new (GetGraph()->GetAllocator())
+          HTypeConversion(DataType::Type::kInt64, opposite, select->GetDexPc());
+      select->GetBlock()->InsertInstructionBefore(replace_with, select);
+    }
   } else if (condition->IsCondition()) {
     IfCondition cmp = condition->AsCondition()->GetCondition();
     HInstruction* a = condition->InputAt(0);

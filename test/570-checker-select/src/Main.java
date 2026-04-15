@@ -261,11 +261,16 @@ public class Main {
     return a > b ? x : y;
   }
 
-  /// CHECK-START: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
+  /// CHECK-START-{X86,X86_64,ARM}: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{i\d+}},{{i\d+}}]
-  /// CHECK:            <<Sel1:j\d+>> Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:            <<Sel2:j\d+>> Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:                          Add [<<Sel2>>,<<Sel1>>]
+  /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
+  /// CHECK:            <<Conv:j\d+>> TypeConversion [<<Cond>>]
+  /// CHECK:                          Add [<<Sel>>,<<Conv>>]
+
+  /// CHECK-START-{ARM64}: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
+  /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{i\d+}},{{i\d+}}]
+  /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
+  /// CHECK:                          DataProcWithShifterOp [<<Sel>>,<<Cond>>] kind:Add+SXTB
 
   /// CHECK-START-ARM64: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) disassembly (after)
   /// CHECK:               LessThanOrEqual
@@ -278,17 +283,12 @@ public class Main {
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{i\d+}},{{i\d+}}]
   /// CHECK:                          Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK:                          cmovle/ngq
-  /// CHECK:                          Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/neq
 
   /// CHECK-START-X86: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) disassembly (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{i\d+}},{{i\d+}}]
   /// CHECK:                          Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK-NEXT:                     cmovle/ng
   /// CHECK-NEXT:                     cmovle/ng
-  /// CHECK:                          Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/ne
-  /// CHECK-NEXT:                     cmovnz/ne
 
   public static long $noinline$IntMatCond_LongVarVar(int a, int b, long x, long y) {
     long result = (a > b ? x : y);
@@ -396,11 +396,16 @@ public class Main {
     return a < 0 ? x : y;
   }
 
-  /// CHECK-START: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
+  /// CHECK-START-{X86,X86_64,ARM}: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{j\d+}},{{j\d+}}]
-  /// CHECK:            <<Sel1:j\d+>> Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:            <<Sel2:j\d+>> Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:                          Add [<<Sel2>>,<<Sel1>>]
+  /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
+  /// CHECK:            <<Conv:j\d+>> TypeConversion [<<Cond>>]
+  /// CHECK:                          Add [<<Sel>>,<<Conv>>]
+
+  /// CHECK-START-ARM64: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
+  /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{j\d+}},{{j\d+}}]
+  /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
+  /// CHECK:                          DataProcWithShifterOp [<<Sel>>,<<Cond>>] kind:Add+SXTB
 
   /// CHECK-START-ARM64: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) disassembly (after)
   /// CHECK:               LessThanOrEqual
@@ -413,8 +418,6 @@ public class Main {
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{j\d+}},{{j\d+}}]
   /// CHECK:                          Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK:                          cmovle/ngq
-  /// CHECK:                          Select [{{j\d+}},{{j\d+}},<<Cond>>]
-  /// CHECK:                          cmovnz/neq
 
   public static long $noinline$LongMatCond_LongVarVar(long a, long b, long x, long y) {
     long result = (a > b ? x : y);
