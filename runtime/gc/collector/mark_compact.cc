@@ -329,9 +329,6 @@ const bool gUseReadBarrier = !gUseUserfaultfd;
 #endif
 #ifdef ART_TARGET_ANDROID
 bool ShouldUseGenerationalGC() {
-  if (gUseUserfaultfd && !com::android::art::flags::use_generational_cmc()) {
-    return false;
-  }
   // Generational GC feature doesn't need a reboot. Any process (like dex2oat)
   // can pick a different values than zygote and will be able to execute.
   return GetBoolProperty("persist.device_config.runtime_native_boot.use_generational_gc", true);
