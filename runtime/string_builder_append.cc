@@ -102,12 +102,11 @@ class StringBuilderAppend::Builder {
   // References are moved to the handle scope during CalculateLengthWithFlag().
   StackHandleScope<kMaxArgs> hs_;
 
-  // We convert float/double values using jdk.internal.math.FloatingDecimal which uses
-  // a thread-local converter under the hood. As we may have more than one
+  // We convert float/double values using jdk.internal.math.FloatToDecimal and
+  // jdk.internal.math.DoubleToDecimal. As we may have more than one
   // float/double argument, we need to copy the data out of the converter.
-  // Maximum number of characters is 26. See BinaryToASCIIBuffer.buffer in FloatingDecimal.java .
-  // (This is more than enough for the `ExceptionalBinaryToASCIIBuffer` cases.)
-  static constexpr size_t kBinaryToASCIIBufferSize = 26;
+  // Maximum number of characters is 24. See FloatToDecimal.java and DoubleToDecimal.java.
+  static constexpr size_t kBinaryToASCIIBufferSize = 24;
   uint8_t converted_fp_args_[kMaxArgs][kBinaryToASCIIBufferSize];
   int32_t converted_fp_arg_lengths_[kMaxArgs];
 
@@ -241,7 +240,7 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
   for (uint32_t f = format_; f != 0u; f >>= kBitsPerArg) {
     DCHECK_LE(f & kArgMask, static_cast<uint32_t>(Argument::kLast));
     bool fp_arg = false;
-    ObjPtr<mirror::Object> converter;
+    ObjPtr<mirror::String> converted;
     switch (static_cast<Argument>(f & kArgMask)) {
       case Argument::kString:
       case Argument::kBoolean:
@@ -256,8 +255,9 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
       case Argument::kFloat: {
         fp_arg = true;
         float arg = bit_cast<float>(*current_arg);
-        converter = WellKnownClasses::jdk_internal_math_FloatingDecimal_getBinaryToASCIIConverter_F
-            ->InvokeStatic<'L', 'F'>(hs_.Self(), arg);
+        converted = ObjPtr<mirror::String>::DownCast(
+            WellKnownClasses::jdk_internal_math_FloatToDecimal_toString
+                ->InvokeStatic<'L', 'F'>(hs_.Self(), arg));
         break;
       }
       case Argument::kDouble: {
@@ -265,8 +265,9 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
         current_arg = AlignUp(current_arg, sizeof(int64_t));
         double arg = bit_cast<double>(
             static_cast<uint64_t>(current_arg[0]) + (static_cast<uint64_t>(current_arg[1]) << 32));
-        converter = WellKnownClasses::jdk_internal_math_FloatingDecimal_getBinaryToASCIIConverter_D
-            ->InvokeStatic<'L', 'D'>(hs_.Self(), arg);
+        converted = ObjPtr<mirror::String>::DownCast(
+            WellKnownClasses::jdk_internal_math_DoubleToDecimal_toString
+                ->InvokeStatic<'L', 'D'>(hs_.Self(), arg));
         ++current_arg;  // Skip the low word, let the common code skip the high word.
         break;
       }
@@ -285,43 +286,15 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
       // If we see an exception (presumably OOME or SOE), keep it as is, even
       // though it may be confusing to see the stack trace for FP argument
       // conversion continue at the StringBuilder.toString() invoke location.
-      DCHECK_EQ(converter == nullptr, hs_.Self()->IsExceptionPending());
-      if (UNLIKELY(converter == nullptr)) {
+      DCHECK_EQ(converted == nullptr, hs_.Self()->IsExceptionPending());
+      if (UNLIKELY(converted == nullptr)) {
         return -1;
       }
-      int32_t length;
-      if (converter->GetClass() ==
-            WellKnownClasses::jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer.Get()) {
-        // Call `converter.getChars(converter.buffer)`.
-        StackHandleScope<1u> hs2(hs_.Self());
-        ArtField* btab_buffer_field =
-            WellKnownClasses::jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer_buffer;
-        Handle<mirror::CharArray> buffer =
-            hs2.NewHandle(btab_buffer_field->GetObj<mirror::CharArray>(converter));
-        DCHECK(buffer != nullptr);
-        length = WellKnownClasses::jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer_getChars
-            ->InvokeInstance<'I', 'L'>(hs_.Self(), converter, buffer.Get());
-        if (UNLIKELY(hs_.Self()->IsExceptionPending())) {
-          return -1;
-        }
-        // The converted string is now at the front of the buffer.
-        DCHECK_GT(length, 0);
-        DCHECK_LE(length, buffer->GetLength());
-        DCHECK_LE(static_cast<size_t>(length), std::size(converted_fp_args_[0]));
-        DCHECK(mirror::String::AllASCII(buffer->GetData(), length));
-        std::copy_n(buffer->GetData(), length, converted_fp_args_[fp_arg_index]);
-      } else {
-        DCHECK(converter->GetClass() ==
-            WellKnownClasses::jdk_internal_math_FloatingDecimal_ExceptionalBinaryToASCIIBuffer
-                .Get());
-        ArtField* ebtab_image_field = WellKnownClasses::
-            jdk_internal_math_FloatingDecimal_ExceptionalBinaryToASCIIBuffer_image;
-        ObjPtr<mirror::String> converted = ebtab_image_field->GetObj<mirror::String>(converter);
-        DCHECK(converted != nullptr);
-        length = converted->GetLength();
-        DCHECK(converted->IsCompressed());
-        memcpy(converted_fp_args_[fp_arg_index], converted->GetValueCompressed(), length);
-      }
+      DCHECK(converted->IsCompressed());
+      int32_t length = converted->GetLength();
+      DCHECK_GT(length, 0);
+      DCHECK_LE(static_cast<size_t>(length), std::size(converted_fp_args_[0]));
+      memcpy(converted_fp_args_[fp_arg_index], converted->GetValueCompressed(), length);
       converted_fp_arg_lengths_[fp_arg_index] = length;
       fp_args_length += length;
       ++fp_arg_index;

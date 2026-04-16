@@ -1251,8 +1251,10 @@ void ClassLinker::RunRootClinits(Thread* self) {
       WellKnownClasses::java_lang_invoke_MethodType_makeImpl,
       // Ensure `DirectByteBuffer` class is initialized (avoid check at runtime).
       WellKnownClasses::java_nio_DirectByteBuffer_init,
-      // Ensure `FloatingDecimal` class is initialized (avoid check at runtime).
-      WellKnownClasses::jdk_internal_math_FloatingDecimal_getBinaryToASCIIConverter_D,
+      // Ensure `DoubleToDecimal` and `FloatToDecimal` classes are initialized
+      // (avoid check at runtime).
+      WellKnownClasses::jdk_internal_math_DoubleToDecimal_toString,
+      WellKnownClasses::jdk_internal_math_FloatToDecimal_toString,
       // Ensure reflection annotation classes are initialized (avoid check at runtime).
       WellKnownClasses::libcore_reflect_AnnotationFactory_createAnnotation,
       WellKnownClasses::libcore_reflect_AnnotationMember_init,

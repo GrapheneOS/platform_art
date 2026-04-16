@@ -175,12 +175,8 @@ struct EXPORT WellKnownClasses {
   static ArtMethod* java_util_function_Consumer_accept;
   // Only for the declaring class.
   static ArtMethod* jdk_internal_foreign_NativeMemorySegmentImpl_isNative;
-  static ArtMethod* jdk_internal_math_FloatingDecimal_getBinaryToASCIIConverter_D;
-  static ArtMethod* jdk_internal_math_FloatingDecimal_getBinaryToASCIIConverter_F;
-  static ArtMethod* jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer_getChars;
-  // Only for the declaring class.
-  static ArtMethod*
-      jdk_internal_math_FloatingDecimal_ExceptionalBinaryToASCIIBuffer_toJavaFormatString;
+  static ArtMethod* jdk_internal_math_DoubleToDecimal_toString;
+  static ArtMethod* jdk_internal_math_FloatToDecimal_toString;
   static ArtMethod* jdk_internal_vm_Continuation_doYieldNative;
   static ArtMethod* jdk_internal_vm_Continuation_enter;
   static ArtMethod* jdk_internal_vm_Continuation_enterSpecial;
@@ -246,8 +242,6 @@ struct EXPORT WellKnownClasses {
   static ArtField* java_util_Collections_EMPTY_LIST;
   static ArtField* java_util_concurrent_ThreadLocalRandom_seeder;
   static ArtField* jdk_internal_vm_Continuation_virtualThreadContext;
-  static ArtField* jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer_buffer;
-  static ArtField* jdk_internal_math_FloatingDecimal_ExceptionalBinaryToASCIIBuffer_image;
   static ArtField* libcore_util_EmptyArray_STACK_TRACE_ELEMENT;
   static ArtField* org_apache_harmony_dalvik_ddmc_Chunk_data;
   static ArtField* org_apache_harmony_dalvik_ddmc_Chunk_length;
@@ -326,11 +320,6 @@ struct EXPORT WellKnownClasses {
   static constexpr ClassFromMethod<&java_lang_Long_LongCache_init> java_lang_Long_LongCache;
   static constexpr ClassFromMethod<&jdk_internal_foreign_NativeMemorySegmentImpl_isNative>
       jdk_internal_foreign_NativeMemorySegmentImpl;
-  static constexpr ClassFromMethod<&jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer_getChars>
-      jdk_internal_math_FloatingDecimal_BinaryToASCIIBuffer;
-  static constexpr ClassFromMethod<
-      &jdk_internal_math_FloatingDecimal_ExceptionalBinaryToASCIIBuffer_toJavaFormatString>
-          jdk_internal_math_FloatingDecimal_ExceptionalBinaryToASCIIBuffer;
 
   static constexpr ClassFromMethod<&java_lang_Boolean_valueOf> java_lang_Boolean;
   static constexpr ClassFromMethod<&java_lang_Byte_valueOf> java_lang_Byte;
