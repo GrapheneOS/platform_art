@@ -60,6 +60,12 @@ struct NativeLoaderNamespace {
 
   Result<void*> Load(const char* lib_name) const;
 
+  void* GetTrampoline(void* handle,
+                      const char* name,
+                      const char* shorty,
+                      uint32_t len,
+                      JNICallType jni_call_type) const;
+
   static Result<NativeLoaderNamespace> GetExportedNamespace(const std::string& name,
                                                             bool is_bridged);
   static Result<NativeLoaderNamespace> GetSystemNamespace(bool is_bridged);

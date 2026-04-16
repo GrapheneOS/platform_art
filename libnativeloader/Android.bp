@@ -42,9 +42,13 @@ cc_defaults {
     header_libs: [
         "art_libartbase_headers",
         "libnativehelper_header_only",
+        "libnativebridge-headers",
         "libnativeloader-headers",
     ],
-    export_header_lib_headers: ["libnativeloader-headers"],
+    export_header_lib_headers: [
+        "libnativebridge-headers",
+        "libnativeloader-headers",
+    ],
     shared_libs: [
         "libnativebridge#impl",
     ],
@@ -110,7 +114,10 @@ cc_library_shared {
     srcs: ["native_loader_lazy.cpp"],
     runtime_libs: ["libnativeloader"],
     shared_libs: ["liblog"],
-    header_libs: ["libnativeloader-headers"],
+    header_libs: [
+        "libnativebridge-headers",
+        "libnativeloader-headers",
+    ],
     export_header_lib_headers: ["libnativeloader-headers"],
 
     // Apply the libnativeloader stub symbol file to the exported symbols from

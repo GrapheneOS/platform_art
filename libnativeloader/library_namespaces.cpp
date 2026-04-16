@@ -168,6 +168,8 @@ void LibraryNamespaces::Initialize() {
     LOG_ALWAYS_FATAL_IF(handle == nullptr,
                         "Error preloading public library %s: %s", soname.c_str(), dlerror());
   }
+
+  initialized_ = true;
 }
 
 // "ALL" is a magic name that allows all public libraries even when the

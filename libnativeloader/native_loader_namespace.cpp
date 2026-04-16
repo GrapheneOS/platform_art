@@ -179,6 +179,18 @@ Result<void*> NativeLoaderNamespace::Load(const char* lib_name) const {
   return Error() << GetLinkerError(IsBridged());
 }
 
+void* NativeLoaderNamespace::GetTrampoline(void* handle,
+                                           const char* name,
+                                           const char* shorty,
+                                           uint32_t len,
+                                           JNICallType jni_call_type) const {
+  if (!IsBridged()) {
+    return dlsym(handle, name);
+  } else {
+    return NativeBridgeGetTrampoline2(handle, name, shorty, len, jni_call_type);
+  }
+}
+
 }  // namespace android
 
 #endif  // defined(ART_TARGET_ANDROID)
