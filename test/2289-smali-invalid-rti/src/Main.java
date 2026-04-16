@@ -26,5 +26,14 @@ public class Main {
                 throw new Error("Expected NPE, got: " + expected);
             }
         }
+
+        try {
+            Class.forName("B501681142").getDeclaredMethod("main").invoke(null);
+            throw new Error("Didn't get npe");
+        } catch (InvocationTargetException expected) {
+            if (!(expected.getCause() instanceof NullPointerException)) {
+                throw new Error("Expected NPE, got: " + expected);
+            }
+        }
     }
 }

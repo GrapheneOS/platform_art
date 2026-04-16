@@ -495,16 +495,14 @@ bool HInliner::TryInline(HInvoke* invoke_instruction) {
       receiver_info = receiver->GetReferenceTypeInfo();
     }
 
-    // Unresolvable type, as seen in b/477529788. Bail out.
-    if (!receiver_info.IsValid() && receiver->IsPhi()) {
+    // Unresolvable type, as seen in b/477529788 and b/501681142. Bail out.
+    if (!receiver_info.IsValid()) {
       LOG_FAIL_NO_STAT() << "Receiver for "
                          << invoke_instruction->GetMethodReference().PrettyMethod()
-                         << " has an invalid type and is a Phi. Not inlining. "
-                         << receiver->DebugName();
+                         << " has an invalid type. Not inlining. " << receiver->DebugName();
       return false;
     }
 
-    DCHECK(receiver_info.IsValid()) << "Invalid RTI for " << receiver->DebugName();
     if (invoke_instruction->IsInvokeStaticOrDirect()) {
       actual_method = invoke_instruction->GetResolvedMethod();
     } else {
