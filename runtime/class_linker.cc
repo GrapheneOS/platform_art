@@ -1805,7 +1805,7 @@ class AppImageLoadingHelper {
       REQUIRES(!Locks::dex_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  static void HandleAppImageStrings(gc::space::ImageSpace* space)
+  static bool HandleAppImageStrings(gc::space::ImageSpace* space, std::string* error_msg)
       REQUIRES_SHARED(Locks::mutator_lock_);
 };
 
@@ -1824,6 +1824,9 @@ bool AppImageLoadingHelper::Update(
     // In debug build, verify the string references before applying
     // the Runtime::LoadAppImageStartupCache() option.
     VerifyInternedStringReferences(space);
+  }
+  if (ClassLinker::kAppImageMayContainStrings && !HandleAppImageStrings(space, error_msg)) {
+    return false;
   }
   if (!PatchDexCacheLocations(dex_caches, intern_table, error_msg)) {
     return false;
@@ -1862,10 +1865,6 @@ bool AppImageLoadingHelper::Update(
     space->ReleaseMetadata();
   }
 
-  if (ClassLinker::kAppImageMayContainStrings) {
-    HandleAppImageStrings(space);
-  }
-
   if (kVerifyArtMethodDeclaringClasses) {
     ScopedTrace timing("AppImage:VerifyDeclaringClasses");
     ReaderMutexLock rmu(self, *Locks::heap_bitmap_lock_);
@@ -1882,7 +1881,8 @@ bool AppImageLoadingHelper::Update(
   return true;
 }
 
-void AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space) {
+bool AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space,
+                                                  std::string* error_msg) {
   // Iterate over the string reference offsets stored in the image and intern
   // the strings they point to.
   ScopedTrace timing("AppImage:InternString");
@@ -1894,6 +1894,7 @@ void AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space) 
   // for faster lookup.
   // TODO: Optimize with a bitmap or bloom filter
   SafeMap<mirror::String*, mirror::String*> intern_remap;
+  bool success = false;
   auto func = [&](InternTable::UnorderedSet& interns)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::intern_table_lock_) {
@@ -1937,9 +1938,36 @@ void AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space) 
         CHECK(intern_table->LookupStrongLocked(string) == nullptr) << string->ToModifiedUtf8();
       }
     }
+    if (com::android::art::flags::load_string_img_rel_ro() &&
+        !intern_remap.empty() &&
+        space->GetOatFile() != nullptr) {
+      // If the `.data.img.rel.ro` section contains a reference to any of the remapped interns,
+      // reject the app image. Remapping the references in `.data.img.rel.ro` would not be enough.
+      // We would need to keep records of these entries to keep the target interns alive if weak,
+      // and we would need some GC-specific processing as well. For example, the `.data.img.rel.ro`
+      // would have to be updated during the thread flip pause of the CC GC if we want to avoid
+      // emitting the read barrier in compiled code for loading `String` references from the
+      // `.data.img.rel.ro`. Note that this could be implemented in different ways and the next GC
+      // could remap the target string back to its app image version, unless its already in another
+      // app image which brings its own complexity if we want to allow app image unloading.
+      for (uint32_t entry : space->GetOatFile()->GetAppImageRelocations()) {
+        // Note: Even non-`String` references are cast to `String*` for map lookup.
+        if (intern_remap.find(reinterpret_cast32<mirror::String*>(entry)) != intern_remap.end()) {
+          success = false;
+          interns.clear();  // Do not add `interns` to the `InternTable`.
+          *error_msg = "Duplicate intern found in the .data.img.rel.ro section.";
+          // The error message shall be logged with `LOG(INFO)` by `OatFileManager`.
+          // Log it with higher visibility here. Include the string.
+          LOG(ERROR) << "Duplicate intern found in the .data.img.rel.ro section: "
+                     << reinterpret_cast32<mirror::String*>(entry)->ToModifiedUtf8();
+          return;
+        }
+      }
+    }
+    success = true;
   };
   intern_table->AddImageStringsToTable(space, func);
-  if (!intern_remap.empty()) {
+  if (success && !intern_remap.empty()) {
     VLOG(image) << "AppImage:conflictingInternStrings = " << intern_remap.size();
     VisitInternedStringReferences(
         space,
@@ -1951,6 +1979,7 @@ void AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space) 
           return str;
         });
   }
+  return success;
 }
 
 // Helper class for ArtMethod checks when adding an image. Keeps all required functionality
