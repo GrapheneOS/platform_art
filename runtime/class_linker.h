@@ -549,9 +549,9 @@ class ClassLinker {
   // arenas being concurrently added. Therefore we require these allocations to be
   // done with the mutator lock held shared as this prevents concurrent execution
   // with the `CompactionPause()` where we hold the mutator lock exclusively.
-  LengthPrefixedArray<ArtField>* AllocArtFieldArray(Thread* self,
-                                                    LinearAlloc* allocator,
-                                                    size_t length)
+  EXPORT LengthPrefixedArray<ArtField>* AllocArtFieldArray(Thread* self,
+                                                           LinearAlloc* allocator,
+                                                           size_t length)
       REQUIRES_SHARED(Locks::mutator_lock_);
   LengthPrefixedArray<ArtMethod>* AllocArtMethodArray(Thread* self,
                                                       LinearAlloc* allocator,

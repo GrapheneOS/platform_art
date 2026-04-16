@@ -2571,20 +2571,66 @@ void Redefiner::ClassRedefinition::UpdateMethods(art::ObjPtr<art::mirror::Class>
   }
 }
 
+static uint32_t SetNewDexFieldIndex(const art::DexFile& dex_file, art::ArtField* field)
+    REQUIRES_SHARED(art::Locks::mutator_lock_) {
+  const art::dex::TypeId* new_declaring_id =
+      dex_file.FindTypeId(field->GetDeclaringClassDescriptorView());
+  const art::dex::StringId* new_name_id = dex_file.FindStringId(field->GetName());
+  const art::dex::TypeId* new_type_id = dex_file.FindTypeId(field->GetTypeDescriptorView());
+  CHECK(new_name_id != nullptr && new_type_id != nullptr && new_declaring_id != nullptr);
+  const art::dex::FieldId* new_field_id =
+      dex_file.FindFieldId(*new_declaring_id, *new_name_id, *new_type_id);
+  CHECK(new_field_id != nullptr);
+  uint32_t new_field_index = dex_file.GetIndexForFieldId(*new_field_id);
+  // We only need to update the index since the other data in the ArtField cannot be updated.
+  field->SetDexFieldIndex(new_field_index);
+  return new_field_index;
+}
+
 void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> mclass) {
-  for (art::ArtField& field : mclass->GetFields()) {
-    const art::dex::TypeId* new_declaring_id =
-        dex_file_->FindTypeId(field.GetDeclaringClassDescriptorView());
-    const art::dex::StringId* new_name_id = dex_file_->FindStringId(field.GetName());
-    const art::dex::TypeId* new_type_id = dex_file_->FindTypeId(field.GetTypeDescriptorView());
-    CHECK(new_name_id != nullptr && new_type_id != nullptr && new_declaring_id != nullptr);
-    const art::dex::FieldId* new_field_id =
-        dex_file_->FindFieldId(*new_declaring_id, *new_name_id, *new_type_id);
-    CHECK(new_field_id != nullptr);
-    uint32_t new_field_index = dex_file_->GetIndexForFieldId(*new_field_id);
-    // We only need to update the index since the other data in the ArtField cannot be updated.
-    field.SetDexFieldIndex(new_field_index);
+  art::LengthPrefixedArray<art::ArtField>* fields = mclass->GetFieldsPtr();
+  if (fields->size() == 0) {
+    return;
   }
+
+  bool has_invalid_entry = false;
+  DCHECK(fields->At(0).IsValid());
+  uint32_t index_start = SetNewDexFieldIndex(*dex_file_, &fields->At(0));
+  uint32_t last_dex_field_index = index_start;
+
+  for (uint32_t i = 1; i < fields->size(); ++i) {
+    art::ArtField* field = &fields->At(i);
+    if (!field->IsValid()) {
+      has_invalid_entry = true;
+      continue;
+    }
+    uint32_t next_index = SetNewDexFieldIndex(*dex_file_, field);
+    if (next_index != last_dex_field_index + 1) {
+      has_invalid_entry = true;
+    }
+    last_dex_field_index = next_index;
+  }
+
+  size_t expected_size = last_dex_field_index - index_start + 1;
+  if (!has_invalid_entry) {
+    DCHECK_EQ(expected_size, fields->size());
+    return;
+  }
+
+  // In case the new or old list of field indices had a "hole" (meaning two
+  // consecutive fields do not have consecutive indices), re-allocate the array
+  // and update its entries.
+
+  art::ClassLinker* linker = driver_->runtime_->GetClassLinker();
+  art::LinearAlloc* allocator = linker->GetAllocatorForClassLoader(mclass->GetClassLoader());
+  art::LengthPrefixedArray<art::ArtField>* new_fields =
+      linker->AllocArtFieldArray(art::Thread::Current(), allocator, expected_size);
+  for (size_t i = 0; i < fields->size(); ++i) {
+    if (fields->At(i).IsValid()) {
+      new_fields->At(fields->At(i).GetDexFieldIndex() - index_start) = fields->At(i);
+    }
+  }
+  mclass->SetFieldsPtrUnchecked(new_fields);
 }
 
 void Redefiner::ClassRedefinition::CollectNewFieldAndMethodMappings(
@@ -2594,9 +2640,11 @@ void Redefiner::ClassRedefinition::CollectNewFieldAndMethodMappings(
   for (auto [new_cls, old_cls] :
        art::ZipLeft(data.GetNewClasses()->Iterate(), data.GetOldClasses()->Iterate())) {
     for (art::ArtField& f : old_cls->GetFields()) {
-      (*field_map)[&f] = f.IsStatic()
-          ? new_cls->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
-          : new_cls->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor());
+      if (f.IsValid()) {
+        (*field_map)[&f] = f.IsStatic()
+            ? new_cls->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
+            : new_cls->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor());
+      }
     }
     auto new_methods = new_cls->GetMethods(art::kRuntimePointerSize);
     for (art::ArtMethod& m : old_cls->GetMethods(art::kRuntimePointerSize)) {
@@ -2657,7 +2705,7 @@ static void CopyFields(bool is_static,
       << "Should not be overriding object class fields. Target: " << target_class->PrettyClass()
       << " Source: " << source_class->PrettyClass();
   for (art::ArtField& f : source_class->GetFields()) {
-    if (f.IsStatic() == is_static) {
+    if (f.IsValid() && f.IsStatic() == is_static) {
       art::ArtField* new_field =
           (is_static ? target_class->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
                      : target_class->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor()));
@@ -2705,7 +2753,7 @@ static void ClearFields(bool is_static,
     REQUIRES(art::Locks::mutator_lock_) {
   DCHECK(!target_class->IsObjectClass());
   for (art::ArtField& f : target_class->GetFields()) {
-    if (f.IsStatic() == is_static) {
+    if (f.IsValid() && f.IsStatic() == is_static) {
       ClearField(target, f);
     }
   }
@@ -2848,7 +2896,8 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
           });
     } else {
       auto pred = [&](art::ArtField& f) REQUIRES(art::Locks::mutator_lock_) {
-        return f.GetNameView() == field_or_method->GetNameView() &&
+        return f.IsValid() &&
+               f.GetNameView() == field_or_method->GetNameView() &&
                f.GetTypeDescriptorView() == field_or_method->GetTypeDescriptorView();
       };
       return std::any_of(

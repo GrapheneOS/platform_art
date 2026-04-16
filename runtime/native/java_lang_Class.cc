@@ -252,32 +252,39 @@ ALWAYS_INLINE static inline ArtField* FindFieldByName(ObjPtr<mirror::String> nam
                                                               : nullptr;
   const size_t length = name->GetLength();
   while (low < high) {
-    auto mid = (low + high) / 2;
-    ArtField& field = fields->At(mid);
+    size_t mid = (low + high) / 2;
+    ArtField* field = &fields->At(mid);
+    size_t valid_mid = mid;
+    while (!field->IsValid()) {
+      CHECK_NE(valid_mid, 0u);
+      field = &fields->At(--valid_mid);
+    }
     int result = 0;
     if (is_name_compressed) {
-      size_t field_length = strlen(field.GetName());
+      size_t field_length = strlen(field->GetName());
       size_t min_size = (length < field_length) ? length : field_length;
-      result = memcmp(field.GetName(), data_compressed, min_size);
+      result = memcmp(field->GetName(), data_compressed, min_size);
       if (result == 0) {
         result = field_length - length;
       }
     } else {
-      result = CompareModifiedUtf8ToUtf16AsCodePointValues(field.GetName(), data, length);
+      result = CompareModifiedUtf8ToUtf16AsCodePointValues(field->GetName(), data, length);
     }
     // Alternate approach, only a few % faster at the cost of more allocations.
     // int result = field->GetStringName(self, true)->CompareTo(name);
     if (result < 0) {
       low = mid + 1;
     } else if (result > 0) {
-      high = mid;
+      high = valid_mid;
     } else {
-      return &field;
+      return field;
     }
   }
   if (kIsDebugBuild) {
     for (ArtField& field : MakeIterationRangeFromLengthPrefixedArray(fields)) {
-      CHECK_NE(field.GetName(), name->ToModifiedUtf8());
+      if (field.IsValid()) {
+        CHECK_NE(field.GetName(), name->ToModifiedUtf8());
+      }
     }
   }
   return nullptr;

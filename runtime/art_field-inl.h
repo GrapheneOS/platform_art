@@ -83,7 +83,7 @@ void ArtField::VisitArrayRoots(RootVisitorType& visitor,
     declaring_class += RoundUp(start_boundary - declaring_class, kFieldSize);
   }
   while (declaring_class < end_boundary) {
-    visitor.VisitRoot(
+    visitor.VisitRootIfNonNull(
         reinterpret_cast<mirror::CompressedReference<mirror::Object>*>(declaring_class));
     declaring_class += kFieldSize;
   }
@@ -431,17 +431,19 @@ static inline ArtField* FindFieldWithOffset(
     uint32_t field_offset,
     bool is_static) REQUIRES_SHARED(Locks::mutator_lock_) {
   for (ArtField& field : fields) {
+    if (!field.IsValid()) {
+      continue;
+    }
     if (field.IsStatic() == is_static) {
       if (kExactOffset && field.GetOffset().Uint32Value() == field_offset) {
         return &field;
-      } else {
-        const uint32_t offset = field.GetOffset().Uint32Value();
-        Primitive::Type type = field.GetTypeAsPrimitiveType();
-        const size_t field_size = Primitive::ComponentSize(type);
-        DCHECK_GT(field_size, 0u);
-        if (offset <= field_offset && field_offset < offset + field_size) {
-          return &field;
-        }
+      }
+      const uint32_t offset = field.GetOffset().Uint32Value();
+      Primitive::Type type = field.GetTypeAsPrimitiveType();
+      const size_t field_size = Primitive::ComponentSize(type);
+      DCHECK_GT(field_size, 0u);
+      if (offset <= field_offset && field_offset < offset + field_size) {
+        return &field;
       }
     }
   }

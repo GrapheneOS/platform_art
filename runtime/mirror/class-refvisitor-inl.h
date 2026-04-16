@@ -164,7 +164,9 @@ void Class::VisitMethods(Visitor visitor, PointerSize pointer_size) {
 template<ReadBarrierOption kReadBarrierOption, class Visitor>
 void Class::VisitFields(Visitor visitor) {
   for (ArtField& field : GetFieldsUnchecked()) {
-    visitor(&field);
+    if (field.IsValid()) {
+      visitor(&field);
+    }
   }
 }
 

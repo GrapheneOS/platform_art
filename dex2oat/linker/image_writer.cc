@@ -3022,9 +3022,11 @@ void ImageWriter::CopyAndFixupNativeData(size_t oat_index) {
         size_t size = src_array->size();
         memcpy(dest_array, src_array, LengthPrefixedArray<ArtField>::ComputeSize(size));
         for (size_t i = 0; i != size; ++i) {
-          CopyAndFixupReference(
-              dest_array->At(i).GetDeclaringClassAddressWithoutBarrier(),
-              src_array->At(i).GetDeclaringClass<kWithoutReadBarrier>());
+          if (src_array->At(i).IsValid()) {
+            CopyAndFixupReference(
+                dest_array->At(i).GetDeclaringClassAddressWithoutBarrier(),
+                src_array->At(i).GetDeclaringClass<kWithoutReadBarrier>());
+          }
         }
         break;
       }

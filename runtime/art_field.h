@@ -196,7 +196,9 @@ class EXPORT ArtField final {
   // NO_THREAD_SAFETY_ANALYSIS since we don't know what the callback requires.
   template<typename RootVisitorType>
   ALWAYS_INLINE inline void VisitRoots(RootVisitorType& visitor) NO_THREAD_SAFETY_ANALYSIS {
-    visitor.VisitRoot(declaring_class_.AddressWithoutBarrier());
+    if (IsValid()) {
+      visitor.VisitRoot(declaring_class_.AddressWithoutBarrier());
+    }
   }
 
   bool IsVolatile() {
@@ -273,6 +275,10 @@ class EXPORT ArtField final {
   //  `Field::GetType()` when a corresponding reflection `Field` object is available.
   // We currently do not support `ArtField::ResolveType()` as we do not handle failures.
   bool IsUnmodifiable(auto&& get_field_type) REQUIRES_SHARED(Locks::mutator_lock_);
+
+  bool IsValid() {
+    return !declaring_class_.IsNull();
+  }
 
  private:
   bool IsProxyField() REQUIRES_SHARED(Locks::mutator_lock_);
