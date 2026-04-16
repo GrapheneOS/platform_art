@@ -383,7 +383,7 @@ Result<std::vector<std::string>> GetSupportedFilesystems() {
 Result<void> Mount(const std::string& block_device, const std::string& target, bool is_optional) {
   static const NoDestructor<Result<std::vector<std::string>>> supported_filesystems(
       GetSupportedFilesystems());
-  if (!supported_filesystems->ok()) {
+  if (!supported_filesystems->has_value()) {
     return supported_filesystems->error();
   }
   std::vector<std::string> error_msgs;
