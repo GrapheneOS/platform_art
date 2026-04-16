@@ -3132,20 +3132,18 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
       }
       if (com::android::art::flags::value_classes() && reg_type.IsReference()) {
         std::string descriptor = std::string(reg_type.GetDescriptor());
-        auto linker = Runtime::Current()->GetClassLinker();
-        StackHandleScope<1u> hs(self_);
-        ObjPtr<mirror::ClassLoader> null_cl = nullptr;
         ObjPtr<mirror::Class> clazz =
-            linker->FindClass(self_,
-                              descriptor.c_str(),
-                              descriptor.size(),
-                              /*class_loader=*/ hs.NewHandle(null_cl));
+            GetClassLinker()->FindClass(self_,
+                                        descriptor.c_str(),
+                                        descriptor.size(),
+                                        class_loader_);
         if (clazz == nullptr) {
           self_->ClearException();
         } else if (clazz->IsValueClass()) {
-          Fail(VERIFY_ERROR_VALUE_CLASS_SYNC) << "monitor-enter on value-class ("
-                                              << descriptor
-                                              << ")";
+          LOG(WARNING) << dex_file_->PrettyMethod(dex_method_idx_)
+                       << ": monitor-enter on value-class ("
+                       << descriptor
+                       << ")";
         }
       }
 
@@ -3240,20 +3238,18 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
       }
       if (com::android::art::flags::value_classes() && reg_type.IsReference()) {
         std::string descriptor = std::string(reg_type.GetDescriptor());
-        auto linker = Runtime::Current()->GetClassLinker();
-        StackHandleScope<1u> hs(self_);
-        ObjPtr<mirror::ClassLoader> null_cl = nullptr;
         ObjPtr<mirror::Class> clazz =
-            linker->FindClass(self_,
-                              descriptor.c_str(),
-                              descriptor.size(),
-                              /*class_loader=*/ hs.NewHandle(null_cl));
+            GetClassLinker()->FindClass(self_,
+                                        descriptor.c_str(),
+                                        descriptor.size(),
+                                        class_loader_);
         if (clazz == nullptr) {
           self_->ClearException();
         } else if (clazz->IsValueClass()) {
-          Fail(VERIFY_ERROR_VALUE_CLASS_SYNC) << "monitor-exit on value-class ("
-                                              << descriptor
-                                              << ")";
+          LOG(WARNING) << dex_file_->PrettyMethod(dex_method_idx_)
+                       << ": monitor-exit on value-class ("
+                       << descriptor
+                       << ")";
         }
       }
 
@@ -6096,8 +6092,7 @@ std::ostream& MethodVerifier::Fail(VerifyError error, bool pending_exc) {
       case VERIFY_ERROR_ACCESS_METHOD:
       case VERIFY_ERROR_INSTANTIATION:
       case VERIFY_ERROR_FILLED_NEW_ARRAY:
-      case VERIFY_ERROR_CLASS_CHANGE:
-      case VERIFY_ERROR_VALUE_CLASS_SYNC: {
+      case VERIFY_ERROR_CLASS_CHANGE: {
         PotentiallyMarkRuntimeThrow();
         break;
       }
