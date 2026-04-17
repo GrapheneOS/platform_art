@@ -161,6 +161,12 @@ void* Agent::FindSymbol(const std::string& name,
       ns_, dlopen_handle_, name.c_str(), shorty, shorty_len, jni_call_type);
 }
 
+void* Agent::FindGenericSymbol(const char* name, const char* signature) const {
+  CHECK(dlopen_handle_ != nullptr) << "Cannot find symbols in an unloaded agent library " << this;
+
+  return android::NativeLoaderGetGenericTrampoline(ns_, dlopen_handle_, name, signature);
+}
+
 // TODO Lock some stuff probably.
 void Agent::Unload() {
   if (dlopen_handle_ != nullptr) {
@@ -211,17 +217,17 @@ Agent& Agent::operator=(Agent&& other) noexcept {
 
 void Agent::PopulateFunctions() {
   onload_ = reinterpret_cast<AgentOnLoadFunction>(
-      FindSymbol(AGENT_ON_LOAD_FUNCTION_NAME, nullptr, android::kJNICallTypeRegular));
+      FindGenericSymbol(AGENT_ON_LOAD_FUNCTION_NAME, "ip{JavaVM}pp"));
   if (onload_ == nullptr) {
     VLOG(agents) << "Unable to find 'Agent_OnLoad' symbol in " << this;
   }
   onattach_ = reinterpret_cast<AgentOnLoadFunction>(
-      FindSymbol(AGENT_ON_ATTACH_FUNCTION_NAME, nullptr, android::kJNICallTypeRegular));
+      FindGenericSymbol(AGENT_ON_ATTACH_FUNCTION_NAME, "ip{JavaVM}pp"));
   if (onattach_ == nullptr) {
     VLOG(agents) << "Unable to find 'Agent_OnAttach' symbol in " << this;
   }
   onunload_ = reinterpret_cast<AgentOnUnloadFunction>(
-      FindSymbol(AGENT_ON_UNLOAD_FUNCTION_NAME, nullptr, android::kJNICallTypeRegular));
+      FindGenericSymbol(AGENT_ON_UNLOAD_FUNCTION_NAME, "vp{JavaVM}"));
   if (onunload_ == nullptr) {
     VLOG(agents) << "Unable to find 'Agent_OnUnload' symbol in " << this;
   }

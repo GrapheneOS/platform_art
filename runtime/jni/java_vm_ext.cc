@@ -169,6 +169,11 @@ class SharedLibrary {
         ns_, handle_, symbol_name.c_str(), shorty, 0, jni_call_type);
   }
 
+  void* FindGenericSymbol(const char* symbol_name, const char* signature)
+      REQUIRES(!Locks::mutator_lock_) {
+    return android::NativeLoaderGetGenericTrampoline(ns_, handle_, symbol_name, signature);
+  }
+
  private:
   enum JNI_OnLoadState {
     kPending,
@@ -384,7 +389,7 @@ class Libraries {
   static void UnloadLibraries(JavaVM* vm, const std::vector<SharedLibrary*>& libraries) {
     using JNI_OnUnloadFn = void(*)(JavaVM*, void*);
     for (SharedLibrary* library : libraries) {
-      void* const sym = library->FindSymbol("JNI_OnUnload", nullptr, android::kJNICallTypeRegular);
+      void* const sym = library->FindGenericSymbol("JNI_OnUnload", "vp{JavaVM}p");
       if (sym == nullptr) {
         VLOG(jni) << "[No JNI_OnUnload found in \"" << library->GetPath() << "\"]";
       } else {
@@ -1106,7 +1111,7 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
   VLOG(jni) << "[Added shared library \"" << path << "\" for ClassLoader " << class_loader << "]";
 
   bool was_successful = false;
-  void* sym = library->FindSymbol("JNI_OnLoad", nullptr, android::kJNICallTypeRegular);
+  void* sym = library->FindGenericSymbol("JNI_OnLoad", "ip{JavaVM}p");
   if (sym == nullptr) {
     VLOG(jni) << "[No JNI_OnLoad found in \"" << path << "\"]";
     was_successful = true;

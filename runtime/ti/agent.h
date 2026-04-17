@@ -57,6 +57,8 @@ class Agent {
                    const char* shorty,
                    android::JNICallType jni_call_type) const;
 
+  void* FindGenericSymbol(const char* name, const char* signature) const;
+
   // TODO We need to acquire some locks probably.
   void Unload();
 
