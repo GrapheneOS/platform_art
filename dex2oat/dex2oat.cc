@@ -851,7 +851,8 @@ class Dex2Oat final {
     switch (compiler_options_->GetInstructionSet()) {
       case InstructionSet::kArm64:
         compiler_options_->implicit_suspend_checks_ = true;
-        compiler_options_->faulting_slow_paths_ = true;
+        // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
+        compiler_options_->faulting_slow_paths_ = false;
         FALLTHROUGH_INTENDED;
       case InstructionSet::kArm:
       case InstructionSet::kThumb2:
