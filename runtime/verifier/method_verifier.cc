@@ -3130,7 +3130,7 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
         Fail(VERIFY_ERROR_BAD_CLASS_HARD) << "monitor-enter on non-object (" << reg_type << ")";
         return false;
       }
-      if (com::android::art::flags::value_classes() && reg_type.IsReference()) {
+      if (reg_type.IsReference()) {
         std::string descriptor = std::string(reg_type.GetDescriptor());
         ObjPtr<mirror::Class> clazz =
             GetClassLinker()->FindClass(self_,
@@ -3143,7 +3143,7 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
           LOG(WARNING) << dex_file_->PrettyMethod(dex_method_idx_)
                        << ": monitor-enter on value-class ("
                        << descriptor
-                       << ")";
+                       << "). In a future Android release this will throw an exception at runtime";
         }
       }
 
@@ -3236,7 +3236,7 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
         Fail(VERIFY_ERROR_BAD_CLASS_HARD) << "monitor-exit on non-object (" << reg_type << ")";
         return false;
       }
-      if (com::android::art::flags::value_classes() && reg_type.IsReference()) {
+      if (reg_type.IsReference()) {
         std::string descriptor = std::string(reg_type.GetDescriptor());
         ObjPtr<mirror::Class> clazz =
             GetClassLinker()->FindClass(self_,
@@ -3249,7 +3249,7 @@ bool MethodVerifier<kVerifierDebug>::CodeFlowVerifyInstruction(uint32_t* start_g
           LOG(WARNING) << dex_file_->PrettyMethod(dex_method_idx_)
                        << ": monitor-exit on value-class ("
                        << descriptor
-                       << ")";
+                       << "). In a future Android release this will throw an exception at runtime";
         }
       }
 

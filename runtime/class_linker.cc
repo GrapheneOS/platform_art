@@ -69,7 +69,6 @@
 #include "class_table-inl.h"
 #include "common_throws.h"
 #include "compiler_callbacks.h"
-#include "com_android_art_flags.h"
 #include "debug_print.h"
 #include "debugger.h"
 #include "dex/class_accessor-inl.h"
@@ -10346,10 +10345,6 @@ class ValueClassAnnotationVisitor final : public annotations::AnnotationVisitor 
 // @jdk.internal.ValueBased annotation. This work is behind a flag and for simplicity sake this
 // method always returns true. The full fledged feature will have all validations in place.
 bool ClassLinker::VerifyValueClass(Handle<mirror::Class> klass) {
-  if (!com::android::art::flags::value_classes()) {
-    return true;
-  }
-
   ValueClassAnnotationVisitor visitor;
   annotations::VisitClassAnnotations(klass, &visitor);
   if (visitor.IsValueClass()) {
