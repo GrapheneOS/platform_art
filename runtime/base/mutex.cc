@@ -511,9 +511,10 @@ void Mutex::ExclusiveLock(Thread* self) {
             timespec timeout_ts;
             timeout_ts.tv_sec = 0;
             // NB: Some tests use the mutex without the runtime.
+            static_assert(Monitor::kDefaultMonitorTimeoutMs < 1'000);
             timeout_ts.tv_nsec = Runtime::Current() != nullptr
-                ? Runtime::Current()->GetMonitorTimeoutNs()
-                : Monitor::kDefaultMonitorTimeoutMs;
+                                     ? Runtime::Current()->GetMonitorTimeoutNs()
+                                     : MsToNs(Monitor::kDefaultMonitorTimeoutMs);
             if (!WaitPrivateWithBlockerHint(state_and_contenders_.Address(),
                                             cur_state,
                                             enable_monitor_timeout_ ? &timeout_ts : nullptr,
