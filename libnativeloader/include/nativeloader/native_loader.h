@@ -78,6 +78,37 @@ __attribute__((visibility("default"))) void* NativeLoaderGetJniTrampoline(
     uint32_t len,
     enum JNICallType jni_call_type);
 
+/**
+ * Resolves a generic native function (non-JNI) from a native library.
+ *
+ * If the library is loaded in a bridged namespace, this returns a trampoline
+ * function that handles the architecture transition. Otherwise, it is
+ * equivalent to calling dlsym(handle, name).
+ *
+ * @param ns The namespace the library belongs to.
+ * @param handle The handle of the native library.
+ * @param name The name of the function to find.
+ * @param signature The signature of the function. The signature is a list of
+ *                  type identifiers without spaces. The first identifier is
+ *                  the return type, followed by parameter types.
+ *                  Supported type identifiers:
+ *                    v - void (return type only)
+ *                    z - uint8_t
+ *                    b - int8_t
+ *                    s - int16_t
+ *                    c - uint16_t
+ *                    i - int32_t
+ *                    l - int64_t
+ *                    f - float
+ *                    d - double
+ *                    p - pointer (void*)
+ *                  Pointer types can optionally include a type name in braces,
+ *                  e.g., p{JavaVM}.
+ * @return A pointer to the resolved function or trampoline, or nullptr if not found.
+ */
+__attribute__((visibility("default"))) void* NativeLoaderGetGenericTrampoline(
+    struct NativeLoaderNamespace* ns, void* handle, const char* name, const char* signature);
+
 #if defined(__ANDROID__)
 // Look up linker namespace by class_loader. Returns nullptr if
 // there is no namespace associated with the class_loader.
