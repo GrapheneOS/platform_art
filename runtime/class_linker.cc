@@ -10345,6 +10345,10 @@ class ValueClassAnnotationVisitor final : public annotations::AnnotationVisitor 
 // @jdk.internal.ValueBased annotation. This work is behind a flag and for simplicity sake this
 // method always returns true. The full fledged feature will have all validations in place.
 bool ClassLinker::VerifyValueClass(Handle<mirror::Class> klass) {
+  // @ValueBased is applicable to BCP classes only.
+  if (!klass->IsBootStrapClassLoaded()) {
+    return true;
+  }
   ValueClassAnnotationVisitor visitor;
   annotations::VisitClassAnnotations(klass, &visitor);
   if (visitor.IsValueClass()) {
