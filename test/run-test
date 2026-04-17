@@ -811,14 +811,17 @@ if True:
             print(f"Info: TARGET_RELEASE set to {target_release}, checking for aconfig flags.")
             build_release_base = f"build/release/aconfig/{target_release}"
             vendor_shared_base = f"vendor/google_shared/build/release/aconfig/{target_release}"
+            local_overrides_base = f"vendor/google/release/aconfig/{target_release}"
             packages = {
                 "com.android.art.flags": [
                     f"{ANDROID_BUILD_TOP}/{build_release_base}/com.android.art.flags",
-                    f"{ANDROID_BUILD_TOP}/{vendor_shared_base}/com.android.art.flags"
+                    f"{ANDROID_BUILD_TOP}/{vendor_shared_base}/com.android.art.flags",
+                    f"{ANDROID_BUILD_TOP}/{local_overrides_base}/com.android.art.flags"
                 ],
                 "com.android.art.rw.flags": [
                     f"{ANDROID_BUILD_TOP}/{build_release_base}/com.android.art.rw.flags",
-                    f"{ANDROID_BUILD_TOP}/{vendor_shared_base}/com.android.art.rw.flags"
+                    f"{ANDROID_BUILD_TOP}/{vendor_shared_base}/com.android.art.rw.flags",
+                    f"{ANDROID_BUILD_TOP}/{local_overrides_base}/com.android.art.rw.flags"
                 ]
             }
             enabled_aconfig_flags = []
