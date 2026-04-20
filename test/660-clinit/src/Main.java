@@ -24,9 +24,7 @@ public class Main {
     if (!checkAppImageLoaded("660-clinit")) {
       System.out.println("AppImage not loaded.");
     }
-    if (!checkAppImageContains(ClInit.class)) {
-      System.out.println("ClInit class is not in app image!");
-    }
+    expectAppImageContains(ClInit.class);
 
     expectPreInit(ClInit.class);
     expectPreInit(A.class);
@@ -39,9 +37,11 @@ public class Main {
     expectPreInit(InvokeStatic.class);
     expectNotPreInit(ClinitE.class);
 
+    expectAppImageContains(Add.class);
     expectNotPreInit(Add.class);
+    expectAppImageContains(Mul.class);
     expectNotPreInit(Mul.class);
-    expectNotPreInit(ObjectRef.class);
+    expectPreInit(ObjectRef.class);
     expectNotPreInit(Print.class);
 
     Print p = new Print();
@@ -87,6 +87,12 @@ public class Main {
   static void expectNotPreInit(Class<?> klass) {
     if (checkInitialized(klass) == true) {
       System.out.println(klass.getName() + " should not be initialized!");
+    }
+  }
+
+  static void expectAppImageContains(Class<?> klass) {
+    if (!checkAppImageContains(ClInit.class)) {
+      System.out.println(klass.getName() + " is not in app image!");
     }
   }
 
@@ -190,7 +196,9 @@ class G {
 class Gs extends G {}  // fail because super class can't be initialized
 class Gss extends Gs {}
 
-// pruned because holding reference to non-image class
+// `ObjectRef` is a profile class, so it's added to image classes.
+// Its static initializer holds reference to `Mul` and `Add` which are not in the profile,
+// but pulled into image classes as dependencies of `ObjectRef`.
 class ObjectRef {
   static Class<?> klazz[] = new Class<?>[]{Add.class, Mul.class};
 }

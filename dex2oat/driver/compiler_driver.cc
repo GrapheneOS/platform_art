@@ -966,7 +966,8 @@ void CompilerDriver::PreCompile(jobject class_loader,
       visitor.FillAllIMTAndConflictTables();
     }
 
-    if (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension()) {
+    if (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension() ||
+        GetCompilerOptions().InitializeAppImageClasses()) {
       UpdateImageClasses(timings, image_classes);
       VLOG(compiler) << "UpdateImageClasses: " << GetMemoryUsageString(false);
     }
