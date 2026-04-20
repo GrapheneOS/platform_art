@@ -818,8 +818,7 @@ bool JitCodeCache::Commit(Thread* self,
           ObjPtr<mirror::Class> klass = root->GetClass<kDefaultVerifyFlags>();
           if ((com::android::art::flags::weak_const_string() && klass->IsStringClass()) ||
               klass == method_type_class) {
-            auto [it, success] =
-                method_code_map_reversed_.try_emplace(method, std::vector<const void*>());
+            auto it = method_code_map_reversed_.FindOrAdd(method, std::vector<const void*>());
             std::vector<const void*>& code_ptrs = it->second;
 
             DCHECK(std::find(code_ptrs.begin(), code_ptrs.end(), code_ptr) == code_ptrs.end());

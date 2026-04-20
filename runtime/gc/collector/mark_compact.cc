@@ -342,14 +342,9 @@ static const bool gMoveIoctlRequested =
     com::android::art::rw::flags::use_uffd_move_ioctl_cmc_gc() &&
     android::base::GetProperty("ro.hardware.virtual_device", "") != "1" &&
     GetBoolProperty("persist.device_config.runtime_native_boot.use_uffd_move_ioctl", true);
-
-bool ReduceImmuneSpaceZramReads() {
-  return com::android::art::rw::flags::reduce_immune_space_zram_reads();
-}
 #else
 bool ShouldUseGenerationalGC() { return true; }
 static const bool gMoveIoctlRequested = true;
-bool ReduceImmuneSpaceZramReads() { return true; }
 #endif
 
 namespace gc {
@@ -5902,20 +5897,8 @@ void MarkCompact::ScanObject(mirror::Object* obj, const RefFieldsVisitor& visito
     freed_objects_--;
   }
   visitor.Reset();
-  if (ReduceImmuneSpaceZramReads()) {
-    // There is no need to visit declaring-class in ArtMethods and ArtFields as we
-    // are reaching them via the class itself. For copied methods, the base
-    // classes are also going to be visited via the reference in the class object.
-    obj->FastVisitReferences</*kVisitNativeRoots=*/true,
-                             /*kVisitDeclaringClass=*/false,
-                             kVerifyNone,
-                             kWithoutReadBarrier>(visitor, visitor);
-  } else {
-    obj->FastVisitReferences</*kVisitNativeRoots=*/true,
-                             /*kVisitDeclaringClass=*/true,
-                             kVerifyNone,
-                             kWithoutReadBarrier>(visitor, visitor);
-  }
+  obj->FastVisitReferences</*kVisitNativeRoots=*/true, kVerifyNone, kWithoutReadBarrier>(visitor,
+                                                                                         visitor);
   // old-gen cards for objects containing references to mid-gen needs to be kept
   // dirty for re-scan in the next GC cycle. We take care of that majorly during
   // compaction-phase as that enables us to implicitly take care of
