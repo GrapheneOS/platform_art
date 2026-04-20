@@ -128,93 +128,163 @@ bool HControlFlowSimplifier::ReturnSinking() {
   return true;
 }
 
-bool HControlFlowSimplifier::TrySimplifyPackedSwitch(HBasicBlock* block,
-                                                     ScopedArenaAllocator* allocator) {
-  DCHECK(!block->GetInstructions().IsEmpty());
-  DCHECK(block->GetLastInstruction()->IsPackedSwitch());
-  HPackedSwitch* packed_switch = block->GetLastInstruction()->AsPackedSwitch();
+namespace {  // anonymous namespace
+
+class PackedSwitchSimplifier {
+ public:
+  PackedSwitchSimplifier(HGraph* graph, HBasicBlock* block)
+      : graph_(graph), block_(block) {}
+
+  bool AnalyzeControlFlow();
+  bool AnalyzePhis();
+  bool AnalyzeInputs(ScopedArenaAllocator* allocator);
+
+  void Simplify();
+
+ private:
+  HPackedSwitch* GetPackedSwitch() const {
+    DCHECK(block_->GetLastInstruction() != nullptr);
+    DCHECK(block_->GetLastInstruction()->IsPackedSwitch());
+    return block_->GetLastInstruction()->AsPackedSwitch();
+  }
+
+  static bool GetValue(HInstruction* input, int64_t* value);
+  std::pair<HInstruction*, HBelow*> BuildIndexAndBelow();
+  HInstruction* BuildTable(HInstruction* index, uint32_t dex_pc) const;
+
+  HGraph* const graph_;
+  HBasicBlock* const block_;
+
+  // Analysis outputs.
+  HBasicBlock* merge_ = nullptr;
+  HPhi* phi_ = nullptr;
+  bool with_default_ = false;
+  bool with_default_index_0_ = false;
+  ArrayRef<int64_t> entries_;
+};
+
+bool PackedSwitchSimplifier::AnalyzeControlFlow() {
+  ArrayRef<HBasicBlock* const> successors(block_->GetSuccessors());
+  size_t num_entries = successors.size() - 1u;
+  DCHECK_EQ(num_entries, GetPackedSwitch()->GetNumEntries());
 
   // Defensively check if we have at least 4 entries. This should be true as long as we build
   // a decision tree for smaller switches, see `DexSwitchTable::ShouldBuildDecisionTree()`.
   static constexpr size_t kMinEntries = 4u;
-  size_t num_entries = packed_switch->GetNumEntries();
   if (num_entries < kMinEntries) {
     return false;
   }
 
   // Check if all non-default successors are single-goto blocks merging at the same block.
-  ArrayRef<HBasicBlock* const> successors(block->GetSuccessors());
-  DCHECK_EQ(num_entries + 1u, successors.size());
   if (!successors[0]->IsSingleGoto()) {
     return false;
   }
-  HBasicBlock* merge = successors[0]->GetSingleSuccessor();
+  merge_ = successors[0]->GetSingleSuccessor();
   for (size_t i : Range(1, num_entries)) {
-    if (!successors[i]->IsSingleGoto() || successors[i]->GetSingleSuccessor() != merge) {
+    if (!successors[i]->IsSingleGoto() || successors[i]->GetSingleSuccessor() != merge_) {
       return false;
     }
   }
+  return true;
+}
 
-  // Check if the `merge` has at most one Phi.
-  HPhi* phi = nullptr;
-  if (merge->GetPhis().IsEmpty()) {
+bool PackedSwitchSimplifier::AnalyzePhis() {
+  // Check if the `merge_` has at most one Phi.
+  DCHECK(phi_ == nullptr);
+  if (merge_->GetPhis().IsEmpty()) {
     // We won't even need a constant table load to simplify this.
-  } else if (merge->HasSinglePhi()) {
-    phi = merge->GetFirstPhi()->AsPhi();
-    DCHECK(phi != nullptr);
+    return true;
+  } else if (merge_->HasSinglePhi()) {
+    phi_ = merge_->GetFirstPhi()->AsPhi();
+    DCHECK(phi_ != nullptr);
+    return true;
   } else {
     return false;  // Do not simplify when there are two or more phis.
   }
+}
 
-  auto get_value = [](HInstruction* input, int64_t* value) {
-    if (input->IsIntConstant()) {
-      *value = input->AsIntConstant()->GetValue();
-    } else if (input->IsLongConstant()) {
-      *value = input->AsLongConstant()->GetValue();
-    } else if (input->IsFloatConstant()) {
-      *value = input->AsFloatConstant()->GetValueAsUint64();
-    } else if (input->IsDoubleConstant()) {
-      *value = input->AsDoubleConstant()->GetValueAsUint64();
-    } else {
-      return false;
-    }
-    return true;
-  };
+bool PackedSwitchSimplifier::GetValue(HInstruction* input, int64_t* value) {
+  if (input->IsIntConstant()) {
+    *value = input->AsIntConstant()->GetValue();
+  } else if (input->IsLongConstant()) {
+    *value = input->AsLongConstant()->GetValue();
+  } else if (input->IsFloatConstant()) {
+    *value = input->AsFloatConstant()->GetValueAsUint64();
+  } else if (input->IsDoubleConstant()) {
+    *value = input->AsDoubleConstant()->GetValueAsUint64();
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool PackedSwitchSimplifier::AnalyzeInputs(ScopedArenaAllocator* allocator) {
+  DCHECK_IMPLIES(phi_ != nullptr, phi_->GetNext() == nullptr);
+  ArrayRef<HBasicBlock* const> successors(block_->GetSuccessors());
+  size_t num_entries = successors.size() - 1u;
+  DCHECK_EQ(num_entries, GetPackedSwitch()->GetNumEntries());
 
   // Check if the default case can be included in the simplified pattern.
   HBasicBlock* default_block = successors[num_entries];
   int64_t default_value = 0;
-  bool with_default =
+  with_default_ =
       default_block->IsSingleGoto() &&
-      default_block->GetSingleSuccessor() == merge &&
-      (phi == nullptr || get_value(phi->InputAt(merge->GetPredecessorIndexOf(default_block)),
+      default_block->GetSingleSuccessor() == merge_ &&
+      (phi_ == nullptr || GetValue(phi_->InputAt(merge_->GetPredecessorIndexOf(default_block)),
                                    &default_value));
-  bool with_default_index_0 = with_default && packed_switch->GetStartValue() == 1;
+  with_default_index_0_ = with_default_ && GetPackedSwitch()->GetStartValue() == 1;
 
-  ArrayRef<int64_t> entries;
-  if (phi != nullptr) {
+  if (phi_ != nullptr) {
     // Check if all the phi's non-default inputs are constants and collect the values.
-    size_t size = num_entries + (with_default ? 1u : 0u);
-    entries = ArrayRef<int64_t>(
+    size_t size = num_entries + (with_default_ ? 1u : 0u);
+    entries_ = ArrayRef<int64_t>(
         allocator->AllocArray<int64_t>(size, kArenaAllocControlFlowSimplifier), size);
+    if (with_default_) {
+      entries_[with_default_index_0_ ? 0u : num_entries] = default_value;
+    }
     ArrayRef<int64_t> non_default_entries =
-        entries.SubArray(with_default_index_0 ? 1u : 0u, num_entries);
+        entries_.SubArray(with_default_index_0_ ? 1u : 0u, num_entries);
     for (size_t i : Range(num_entries)) {
-      size_t predecessor_index = merge->GetPredecessorIndexOf(successors[i]);
-      if (!get_value(phi->InputAt(predecessor_index), &non_default_entries[i])) {
+      size_t predecessor_index = merge_->GetPredecessorIndexOf(successors[i]);
+      if (!GetValue(phi_->InputAt(predecessor_index), &non_default_entries[i])) {
         return false;
       }
     }
-    if (with_default) {
-      entries[with_default_index_0 ? 0u : num_entries] = default_value;
-    }
   }
+  return true;
+}
 
-  // Determine table type.
-  DataType::Type table_type = (phi != nullptr) ? phi->GetType() : DataType::Type::kVoid;
+std::pair<HInstruction*, HBelow*> PackedSwitchSimplifier::BuildIndexAndBelow() {
+  // Prepare the index calculation.
+  HPackedSwitch* packed_switch = GetPackedSwitch();
+  uint32_t dex_pc = packed_switch->GetDexPc();
+  HInstruction* index = packed_switch->InputAt(0);
+  if (packed_switch->GetStartValue() != 0 && !with_default_index_0_) {
+    HInstruction* addend = graph_->GetIntConstant(-packed_switch->GetStartValue());
+    index = new (graph_->GetAllocator()) HAdd(DataType::Type::kInt32, index, addend, dex_pc);
+    block_->InsertInstructionBefore(index, packed_switch);
+  }
+  // Prepare the comparison with the upper bound.
+  size_t num_entries = packed_switch->GetNumEntries();
+  HInstruction* bound = graph_->GetIntConstant(num_entries + (with_default_index_0_ ? 1 : 0));
+  HBelow* below = new (graph_->GetAllocator()) HBelow(index, bound, dex_pc);
+  block_->InsertInstructionBefore(below, packed_switch);
+  if (with_default_) {
+    // Insert `HSelect` to clamp the index.
+    HInstruction* false_value = graph_->GetIntConstant(with_default_index_0_ ? 0 : num_entries);
+    index = new (graph_->GetAllocator()) HSelect(below, index, false_value, dex_pc);
+    block_->InsertInstructionBefore(index, packed_switch);
+  }
+  return {index, below};
+}
+
+HInstruction* PackedSwitchSimplifier::BuildTable(HInstruction* index, uint32_t dex_pc) const {
+  // Try to narrow down the `table_type` from the `phi_`.
+  DCHECK(phi_ != nullptr);
+  DataType::Type table_type = phi_->GetType();
   if (DataType::Kind(table_type) == DataType::Type::kInt32) {
     // Try to narrow down the type to save space.
-    auto [min_it, max_it] = std::minmax_element(entries.begin(), entries.end());
+    auto [min_it, max_it] = std::minmax_element(entries_.begin(), entries_.end());
     DCHECK_GE(*min_it, std::numeric_limits<int32_t>::min());
     DCHECK_LE(*max_it, std::numeric_limits<int32_t>::max());
     bool has_negative = (*min_it < 0);
@@ -236,63 +306,67 @@ bool HControlFlowSimplifier::TrySimplifyPackedSwitch(HBasicBlock* block,
     }
   }
 
-  // Prepare the index calculation.
-  uint32_t dex_pc = packed_switch->GetDexPc();
-  HInstruction* index = packed_switch->InputAt(0);
-  if (packed_switch->GetStartValue() != 0 && !with_default_index_0) {
-    HInstruction* addend = graph_->GetIntConstant(-packed_switch->GetStartValue());
-    index = new (graph_->GetAllocator()) HAdd(DataType::Type::kInt32, index, addend, dex_pc);
-    block->InsertInstructionBefore(index, packed_switch);
-  }
-  // Prepare the comparison with the upper bound.
-  HInstruction* bound = graph_->GetIntConstant(num_entries + (with_default_index_0 ? 1 : 0));
-  HBelow* below = new (graph_->GetAllocator()) HBelow(index, bound, dex_pc);
-  block->InsertInstructionBefore(below, packed_switch);
-  if (with_default) {
-    // Insert `HSelect` to clamp the index.
-    HInstruction* false_value = graph_->GetIntConstant(with_default_index_0 ? 0 : num_entries);
-    index = new (graph_->GetAllocator()) HSelect(below, index, false_value, dex_pc);
-    block->InsertInstructionBefore(index, packed_switch);
-  }
-  if (phi != nullptr) {
+  return new (graph_->GetAllocator()) HLoadConstantTableEntry(
+        table_type, index, ArrayRef<const int64_t>(entries_), graph_->GetAllocator(), dex_pc);
+}
+
+void PackedSwitchSimplifier::Simplify() {
+  auto [index, below] = BuildIndexAndBelow();
+  HPackedSwitch* packed_switch = GetPackedSwitch();
+  if (phi_ != nullptr) {
     // Insert constant table load and update the phi input we intend to keep.
-    HLoadConstantTableEntry* load = new (graph_->GetAllocator()) HLoadConstantTableEntry(
-        table_type, index, ArrayRef<const int64_t>(entries), graph_->GetAllocator(), dex_pc);
-    if (with_default) {
-      block->InsertInstructionBefore(load, packed_switch);
+    HInstruction* value = BuildTable(index, packed_switch->GetDexPc());
+    HBasicBlock* kept_case = block_->GetSuccessors()[0];
+    if (with_default_) {
+      block_->InsertInstructionBefore(value, packed_switch);
     } else {
-      successors[0]->InsertInstructionBefore(load, successors[0]->GetFirstInstruction());
+      kept_case->InsertInstructionBefore(value, kept_case->GetFirstInstruction());
     }
-    phi->ReplaceInput(load, merge->GetPredecessorIndexOf(successors[0]));
+    phi_->ReplaceInput(value, merge_->GetPredecessorIndexOf(kept_case));
   }
-  // Remove the default successor if `with_default` and all non-default successors,
+  // Remove the default successor if `with_default_` and all non-default successors,
   // except the first. This also removes `phi` inputs and replaces the Phi with the
   // `load` if it's the only remaining input.
-  // Note: Stop using `successors` as the underlying vector is being modified.
-  for (size_t i : Range(with_default ? 0u : 1u, num_entries)) {
-    block->GetSuccessors()[num_entries - i]->DisconnectAndDelete();
-  }
-  // If the merge block has only one predecessor now, update domination info and merge.
-  if (merge->GetPredecessors().size() == 1u) {
-    HBasicBlock* remaining_block = block->GetSuccessors()[0];
-    DCHECK(remaining_block == merge->GetSinglePredecessor());
-    DCHECK(merge->GetDominator() == block);
-    block->RemoveDominatedBlock(merge);
-    merge->SetDominator(remaining_block);
-    remaining_block->AddDominatedBlock(merge);
-    remaining_block->MergeWith(merge);
-  }
-  if (with_default) {
-    // Merge `block` with its remaining successor.
-    DCHECK(block->GetLastInstruction()->IsGoto());  // Updated by last `DisconnectAndDelete()`.
-    block->MergeWith(block->GetSingleSuccessor());
-  } else {
-    // Replace the switch with `HBelow` and `HIf`.
-    DCHECK_EQ(2u, block->GetSuccessors().size());
-    HIf* if_ = new (graph_->GetAllocator()) HIf(below, dex_pc);
-    block->ReplaceAndRemoveInstructionWith(packed_switch, if_);
+  size_t num_entries = packed_switch->GetNumEntries();
+  for (size_t i : Range(with_default_ ? 0u : 1u, num_entries)) {
+    block_->GetSuccessors()[num_entries - i]->DisconnectAndDelete();
   }
 
+  // If the merge block has only one predecessor now, update domination info and merge.
+  if (merge_->GetPredecessors().size() == 1u) {
+    HBasicBlock* remaining_block = block_->GetSuccessors()[0];
+    DCHECK(remaining_block == merge_->GetSinglePredecessor());
+    DCHECK(merge_->GetDominator() == block_);
+    block_->RemoveDominatedBlock(merge_);
+    merge_->SetDominator(remaining_block);
+    remaining_block->AddDominatedBlock(merge_);
+    remaining_block->MergeWith(merge_);
+  }
+
+  if (with_default_) {
+    // Merge `block` with its remaining successor.
+    DCHECK(block_->GetLastInstruction()->IsGoto());  // Updated by last `DisconnectAndDelete()`.
+    block_->MergeWith(block_->GetSingleSuccessor());
+  } else {
+    // Replace the switch with `HBelow` and `HIf`.
+    DCHECK_EQ(2u, block_->GetSuccessors().size());
+    HIf* if_ = new (graph_->GetAllocator()) HIf(below, packed_switch->GetDexPc());
+    block_->ReplaceAndRemoveInstructionWith(packed_switch, if_);
+  }
+}
+
+}  // anonymous namespace
+
+bool HControlFlowSimplifier::TrySimplifyPackedSwitch(HBasicBlock* block,
+                                                     ScopedArenaAllocator* allocator) {
+  PackedSwitchSimplifier simplifier(graph_, block);
+  if (!simplifier.AnalyzeControlFlow() ||
+      !simplifier.AnalyzePhis() ||
+      !simplifier.AnalyzeInputs(allocator)) {
+    return false;
+  }
+
+  simplifier.Simplify();
   MaybeRecordStat(stats_, MethodCompilationStat::kControlFlowSwitchSimplified);
   return true;
 }
