@@ -17,6 +17,10 @@
 #ifndef ART_RUNTIME_GC_ACCOUNTING_MOD_UNION_TABLE_H_
 #define ART_RUNTIME_GC_ACCOUNTING_MOD_UNION_TABLE_H_
 
+#include <functional>
+#include <set>
+#include <vector>
+
 #include "base/allocator.h"
 #include "base/safe_map.h"
 #include "base/tracking_safe_map.h"
@@ -24,9 +28,6 @@
 #include "card_table.h"
 #include "mirror/object_reference.h"
 #include "runtime_globals.h"
-
-#include <set>
-#include <vector>
 
 namespace art HIDDEN {
 
@@ -80,6 +81,9 @@ class ModUnionTable {
   // ProcessCards before a call to update, for example, back-to-back sticky GCs. Also mark
   // references to other spaces which are stored in the mod-union table.
   virtual void UpdateAndMarkReferences(MarkObjectVisitor* visitor) = 0;
+
+  virtual void IdentifyCardsToSkip(
+      [[maybe_unused]] std::function<bool(mirror::Object*)> is_interesting_ref) {}
 
   // Visit all of the objects that may contain references to other spaces.
   virtual void VisitObjects(ObjectCallback callback, void* arg) = 0;
@@ -142,6 +146,9 @@ class ModUnionTableReferenceCache : public ModUnionTable {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
 
+  // Add cards containing only uninteresting refs to skip_cards_.
+  void IdentifyCardsToSkip(std::function<bool(mirror::Object*)> is_interesting_ref) override;
+
   void VisitObjects(ObjectCallback callback, void* arg) override
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -175,6 +182,10 @@ class ModUnionTableReferenceCache : public ModUnionTable {
                             std::vector<mirror::CompressedReference<mirror::Object>>,
                             kAllocatorTagModUnionReferenceArray>
       references_;
+
+  // Cards to skip during VisitObjects if not dirtied since last invocation of
+  // UpdateAndMarkReferences.
+  std::vector<const uint8_t*> skip_cards_;
 };
 
 // Card caching implementation. Keeps track of which cards we cleared and only this information.

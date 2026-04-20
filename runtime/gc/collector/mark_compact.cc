@@ -1490,6 +1490,20 @@ bool MarkCompact::PrepareForCompaction() {
     // Can we use MOVE ioctl from kernel bug-fixe and app seccomp pov.
     use_move_ioctl_ = MoveIoctlKernelCheck();
   }
+  // Only those cards that contain references to moving portion of the moving-space
+  // are worth visiting (in compaction-pause), if they have not been dirtied since
+  // marking-phase. So skip them to reduce pause-time as well as zram-reads.
+  if (ReduceImmuneSpaceZramReads()) {
+    for (auto& space : immune_spaces_.GetSpaces()) {
+      accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
+      if (table != nullptr) {
+        table->IdentifyCardsToSkip([this](mirror::Object* obj) {
+          uint8_t* obj_addr = reinterpret_cast<uint8_t*>(obj);
+          return obj_addr >= black_dense_end_ && obj_addr < moving_space_end_;
+        });
+      }
+    }
+  }
   return true;
 }
 

@@ -16,6 +16,7 @@
 
 #include "mod_union_table.h"
 
+#include <algorithm>
 #include <memory>
 #include <ranges>
 
@@ -165,6 +166,7 @@ void ModUnionTableReferenceCache::ProcessCards() {
 void ModUnionTableReferenceCache::ClearTable() {
   cleared_cards_.clear();
   references_.clear();
+  skip_cards_.clear();
 }
 
 class AddToReferenceArrayVisitor {
@@ -368,6 +370,26 @@ void ModUnionTableReferenceCache::UpdateCachedReferences(IsMarkedVisitor* visito
   }
 }
 
+void ModUnionTableReferenceCache::IdentifyCardsToSkip(
+    std::function<bool(mirror::Object*)> is_interesting_ref) {
+  skip_cards_.clear();
+  for (const auto& pair : references_) {
+    const uint8_t* card = pair.first;
+    const auto& refs = pair.second;
+    bool any_interesting = false;
+    for (const auto& ref : refs) {
+      if (is_interesting_ref(ref.AsMirrorPtr())) {
+        any_interesting = true;
+        break;
+      }
+    }
+    if (!any_interesting) {
+      skip_cards_.push_back(card);
+    }
+  }
+  DCHECK(std::is_sorted(skip_cards_.begin(), skip_cards_.end()));
+}
+
 void ModUnionTableReferenceCache::VisitObjects(ObjectCallback callback, void* arg) {
   CardTable* const card_table = heap_->GetCardTable();
   ContinuousSpaceBitmap* live_bitmap = space_->GetLiveBitmap();
@@ -382,27 +404,45 @@ void ModUnionTableReferenceCache::VisitObjects(ObjectCallback callback, void* ar
 
   auto it_cleared = cleared_cards_.begin();
   auto it_refs = references_.begin();
+  auto it_skip = skip_cards_.begin();
+  // Identify contiguous strides of cards to be visited based on cached and
+  // cleared cards, while avoiding visiting any card twice.
   while (it_cleared != cleared_cards_.end() || it_refs != references_.end()) {
     const uint8_t* card;
+    bool in_cleared = false;
     if (it_cleared != cleared_cards_.end() && it_refs != references_.end()) {
       if (*it_cleared < it_refs->first) {
         card = *it_cleared;
+        in_cleared = true;
         ++it_cleared;
       } else if (*it_cleared > it_refs->first) {
         card = it_refs->first;
         ++it_refs;
       } else {
         card = *it_cleared;
+        in_cleared = true;
         ++it_cleared;
         ++it_refs;
       }
     } else if (it_cleared != cleared_cards_.end()) {
       card = *it_cleared;
+      in_cleared = true;
       ++it_cleared;
     } else {
       card = it_refs->first;
       ++it_refs;
     }
+    // If this card is in skip_cards_ but has not been cleared, which means it
+    // was not dirtied since last call of UpdateAndMarkReferences(), then we
+    // skip visiting the card. This could avoid access to a cold page.
+    while (it_skip != skip_cards_.end() && *it_skip < card) {
+      ++it_skip;
+    }
+    bool in_skip = (it_skip != skip_cards_.end() && *it_skip == card);
+    if (in_skip && !in_cleared) {
+      continue;
+    }
+
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
     uintptr_t end = start + CardTable::kCardSize;
     if (start == range_end) {
@@ -450,7 +490,8 @@ void ModUnionTableReferenceCache::UpdateAndMarkReferences(MarkObjectVisitor* vis
     }
   }
   cleared_cards_.clear();
-
+  // skip-cards info is stale now as cleared_cards_ is cleared.
+  skip_cards_.clear();
   size_t count = 0;
   // This is racy with the mutators, but handled by rescanning dirty cards.
   for (auto& it : references_) {

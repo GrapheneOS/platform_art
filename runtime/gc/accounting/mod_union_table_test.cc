@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#include "mod_union_table-inl.h"
+#include <functional>
 
 #include "class_linker-inl.h"
 #include "class_root-inl.h"
@@ -22,6 +22,7 @@
 #include "gc/space/space-inl.h"
 #include "mirror/array-alloc-inl.h"
 #include "mirror/array-inl.h"
+#include "mod_union_table-inl.h"
 #include "space_bitmap-inl.h"
 #include "thread-current-inl.h"
 #include "thread_list.h"
@@ -284,6 +285,79 @@ void ModUnionTableTest::RunTest(ModUnionTableFactory::TableType type) {
   ScopedThreadSuspension sts(self, ThreadState::kSuspended);
   ScopedSuspendAll ssa("Remove immune space");
   heap->RemoveSpace(immune_space.get());
+}
+
+TEST_F(ModUnionTableTest, TestIdentifyCardsToSkip) {
+  Thread* const self = Thread::Current();
+  ScopedObjectAccess soa(self);
+  Runtime* const runtime = Runtime::Current();
+  gc::Heap* const heap = runtime->GetHeap();
+  auto* space = heap->GetNonMovingSpace();
+  ResetClass();
+
+  std::unique_ptr<space::DlMallocSpace> other_space(space::DlMallocSpace::Create(
+      "other space", 128 * KB, 4 * MB, 4 * MB, /*can_move_objects=*/false));
+  ASSERT_TRUE(other_space.get() != nullptr);
+  {
+    ScopedThreadSuspension sts(self, ThreadState::kSuspended);
+    ScopedSuspendAll ssa("Add image space");
+    heap->AddSpace(other_space.get());
+  }
+
+  std::unique_ptr<ModUnionTable> table(ModUnionTableFactory::Create(
+      ModUnionTableFactory::kTableTypeReferenceCache, space, other_space.get()));
+  ASSERT_TRUE(table.get() != nullptr);
+
+  auto* obj1 = AllocObjectArray(self, space, CardTable::kCardSize);
+  auto* obj2 = AllocObjectArray(self, space, CardTable::kCardSize);
+
+  auto* other_ref1 = AllocObjectArray(self, other_space.get(), CardTable::kCardSize);
+  auto* other_ref2 = AllocObjectArray(self, other_space.get(), CardTable::kCardSize);
+
+  obj1->Set(0, other_ref1);
+  obj2->Set(0, other_ref2);
+
+  table->ProcessCards();
+  std::set<mirror::Object*> visited;
+  CollectVisitedVisitor collector(&visited);
+  table->UpdateAndMarkReferences(&collector);
+
+  ASSERT_TRUE(table->ContainsCardFor(reinterpret_cast<uintptr_t>(obj1)));
+  ASSERT_TRUE(table->ContainsCardFor(reinterpret_cast<uintptr_t>(obj2)));
+
+  auto is_interesting = [&](mirror::Object* obj) { return obj == other_ref2; };
+
+  table->IdentifyCardsToSkip(is_interesting);
+
+  std::vector<mirror::Object*> visited_objects;
+  auto callback = [](mirror::Object* obj, void* arg) {
+    auto* vec = reinterpret_cast<std::vector<mirror::Object*>*>(arg);
+    vec->push_back(obj);
+  };
+
+  table->VisitObjects(callback, &visited_objects);
+
+  ASSERT_TRUE(std::find(visited_objects.begin(), visited_objects.end(), obj2) !=
+              visited_objects.end());
+  ASSERT_TRUE(std::find(visited_objects.begin(), visited_objects.end(), obj1) ==
+              visited_objects.end());
+
+  table->IdentifyCardsToSkip(is_interesting);
+
+  obj1->Set(1, other_ref1);
+  table->ProcessCards();
+
+  visited_objects.clear();
+  table->VisitObjects(callback, &visited_objects);
+
+  ASSERT_TRUE(std::find(visited_objects.begin(), visited_objects.end(), obj1) !=
+              visited_objects.end());
+  ASSERT_TRUE(std::find(visited_objects.begin(), visited_objects.end(), obj2) !=
+              visited_objects.end());
+
+  ScopedThreadSuspension sts(self, ThreadState::kSuspended);
+  ScopedSuspendAll ssa("Remove image space");
+  heap->RemoveSpace(other_space.get());
 }
 
 }  // namespace accounting
