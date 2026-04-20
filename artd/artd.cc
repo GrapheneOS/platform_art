@@ -1234,7 +1234,6 @@ ndk::ScopedAStatus Artd::dexopt(
   std::unique_ptr<CmdlineBuilderBase> args;
   if (in_dexoptOptions.useCompOS) {
     args = std::make_unique<GuestCmdlineBuilder>();
-    args->Add("dex2oat64");
   } else {
     args = std::make_unique<CmdlineBuilder>();
     args->Add(OR_RETURN_FATAL(GetDex2Oat()));
