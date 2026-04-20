@@ -838,9 +838,8 @@ TEST_F(TransactionTest, Constraints) {
   // Write value constraints.
   EXPECT_FALSE(strict_transaction.WriteValueConstraint(static_fields_test_class.Get()));
   EXPECT_FALSE(strict_transaction.WriteValueConstraint(instance_fields_test_object.Get()));
-  // TODO: The following may be revised, see a TODO in Transaction::WriteValueConstraint().
-  EXPECT_FALSE(strict_transaction.WriteValueConstraint(long_array_dim3->GetClass()));
-  EXPECT_FALSE(strict_transaction.WriteValueConstraint(long_array_dim3.Get()));
+  EXPECT_TRUE(strict_transaction.WriteValueConstraint(long_array_dim3->GetClass()));
+  EXPECT_TRUE(strict_transaction.WriteValueConstraint(long_array_dim3.Get()));
   EXPECT_FALSE(strict_transaction.WriteValueConstraint(long_array->GetClass()));
   EXPECT_FALSE(strict_transaction.WriteValueConstraint(long_array.Get()));
 }
