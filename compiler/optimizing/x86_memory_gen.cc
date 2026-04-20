@@ -26,9 +26,10 @@ namespace x86 {
  */
 class MemoryOperandVisitor final : public HGraphVisitor {
  public:
-  MemoryOperandVisitor(HGraph* graph, bool do_implicit_null_checks)
+  MemoryOperandVisitor(HGraph* graph, CodeGenerator* codegen)
       : HGraphVisitor(graph),
-        do_implicit_null_checks_(do_implicit_null_checks) {}
+        codegen_(codegen),
+        do_implicit_null_checks_(codegen->GetCompilerOptions().GetImplicitNullChecks()) {}
 
  private:
   void VisitBoundsCheck(HBoundsCheck* check) override {
@@ -66,18 +67,52 @@ class MemoryOperandVisitor final : public HGraphVisitor {
     }
   }
 
+  void VisitAdd(HAdd* add) override { HandleBinaryOperation(add); }
+
+  void VisitSub(HSub* sub) override { HandleBinaryOperation(sub); }
+
+  void VisitAnd(HAnd* instruction) override { HandleBinaryOperation(instruction); }
+
+  void VisitOr(HOr* instruction) override { HandleBinaryOperation(instruction); }
+
+  void VisitXor(HXor* instruction) override { HandleBinaryOperation(instruction); }
+
+  void HandleBinaryOperation(HBinaryOperation* binop) {
+    InstructionSet isa = codegen_->GetInstructionSet();
+    if (isa != InstructionSet::kX86_64) {
+      return;
+    }
+    HInstruction* rhs = binop->InputAt(1);
+    if ((rhs->IsInstanceFieldGet() || rhs->IsStaticFieldGet()) &&
+        rhs->HasOnlyOneNonEnvironmentUse() && rhs->GetNext() == binop) {
+      DataType::Type type = rhs->GetType();
+      if (type != DataType::Type::kInt32 && type != DataType::Type::kInt64 &&
+          type != DataType::Type::kFloat32 && type != DataType::Type::kFloat64) {
+        return;
+      }
+
+      bool is_volatile = rhs->IsInstanceFieldGet()
+                             ? rhs->AsInstanceFieldGet()->GetFieldInfo().IsVolatile()
+                             : rhs->AsStaticFieldGet()->GetFieldInfo().IsVolatile();
+      if (is_volatile) {
+        return;
+      }
+
+      rhs->MarkEmittedAtUseSite();
+    }
+  }
+
+  CodeGenerator* codegen_;
   bool do_implicit_null_checks_;
 };
 
 X86MemoryOperandGeneration::X86MemoryOperandGeneration(HGraph* graph,
                                                        CodeGenerator* codegen,
                                                        OptimizingCompilerStats* stats)
-    : HOptimization(graph, kX86MemoryOperandGenerationPassName, stats),
-      do_implicit_null_checks_(codegen->GetCompilerOptions().GetImplicitNullChecks()) {
-}
+    : HOptimization(graph, kX86MemoryOperandGenerationPassName, stats), codegen_(codegen) {}
 
 bool X86MemoryOperandGeneration::Run() {
-  MemoryOperandVisitor visitor(graph_, do_implicit_null_checks_);
+  MemoryOperandVisitor visitor(graph_, codegen_);
   visitor.VisitInsertionOrder();
   return true;
 }

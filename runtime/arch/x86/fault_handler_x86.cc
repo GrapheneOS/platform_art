@@ -156,6 +156,8 @@ static uint32_t GetInstructionSize(const uint8_t* pc, size_t bytes) {
     switch (opcode) {
       case 0x10:        // vmovsd/ss
       case 0x11:        // vmovsd/ss
+      case 0x58:        // addss/sd
+      case 0x5c:        // subss/sd
       case 0xb6:        // movzx
       case 0xb7:
       case 0xbe:        // movsx
@@ -179,6 +181,11 @@ static uint32_t GetInstructionSize(const uint8_t* pc, size_t bytes) {
       case 0x3c:
       case 0x3d:
       case 0x85:        // test.
+      case 0x03:        // add
+      case 0x2B:        // sub
+      case 0x23:        // and
+      case 0x0B:        // or
+      case 0x33:        // xor
         FETCH_BYTE(modrm);
         has_modrm = true;
         break;

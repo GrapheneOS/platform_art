@@ -1768,11 +1768,30 @@ static constexpr bool kIsIntrinsicUnimplemented[] = {
 #undef IS_UNIMPLEMENTED
 };
 
+// Generate a binary operation which fuses the `binop` and a HInstanceFieldGet/HStaticFieldGet for
+// its second operand.
+// See `GenerateBinOpInt32()` for details.
+static void GenerateFusedBinOp(HBinaryOperation* binop,
+                               CodeGeneratorX86_64* codegen,
+                               auto out,
+                               auto&& emit) {
+  HInstruction* field_get = binop->InputAt(1);
+  DCHECK(field_get->IsInstanceFieldGet() || field_get->IsStaticFieldGet());
+  DCHECK(field_get->IsEmittedAtUseSite());
+  uint32_t offset =
+      field_get->IsInstanceFieldGet()
+          ? field_get->AsInstanceFieldGet()->GetFieldInfo().GetFieldOffset().Uint32Value()
+          : field_get->AsStaticFieldGet()->GetFieldInfo().GetFieldOffset().Uint32Value();
+  CpuRegister base = field_get->GetLocations()->InAt(0).AsCoreRegister<CpuRegister>();
+  emit(out, Address(base, dchecked_integral_cast<int32_t>(offset)));
+  codegen->MaybeRecordImplicitNullCheck(field_get);
+}
+
 // Generate a 32-bit integer binary operation on the output register of `binop`.
 // The caller must ensure that the first operand is present in the output register. The second
 // operand, based on the second input of `binop`, can have different types and it shall be
 // passed to the template `emit` which must accept `CpuRegister`, `Immediate` and `Address`.
-static void GenerateBinOpInt32(HBinaryOperation* binop, auto&& emit) {
+static void GenerateBinOpInt32(HBinaryOperation* binop, CodeGeneratorX86_64* codegen, auto&& emit) {
   DCHECK_EQ(binop->GetResultType(), DataType::Type::kInt32);
   CpuRegister out = binop->GetLocations()->Out().AsCoreRegister<CpuRegister>();
   Location second = binop->GetLocations()->InAt(1);
@@ -1780,6 +1799,8 @@ static void GenerateBinOpInt32(HBinaryOperation* binop, auto&& emit) {
     emit(out, second.AsCoreRegister<CpuRegister>());
   } else if (second.IsConstant()) {
     emit(out, Immediate(second.GetConstant()->AsIntConstant()->GetValue()));
+  } else if (second.IsInvalid()) {
+    GenerateFusedBinOp(binop, codegen, out, emit);
   } else {
     emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
   }
@@ -1800,6 +1821,8 @@ static void GenerateBinOpInt64(HBinaryOperation* binop, CodeGeneratorX86_64* cod
     }
   } else if (second.IsDoubleStackSlot()) {
     emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  } else if (second.IsInvalid()) {
+    GenerateFusedBinOp(binop, codegen, out, emit);
   } else {
     emit(out, second.AsCoreRegister<CpuRegister>());
   }
@@ -1816,6 +1839,8 @@ static void GenerateBinOpFloat32(
     emit(out, codegen->LiteralFloatAddress(second.GetConstant()->AsFloatConstant()->GetValue()));
   } else if (second.IsStackSlot()) {
     emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  } else if (second.IsInvalid()) {
+    GenerateFusedBinOp(binop, codegen, out, emit);
   } else {
     emit(out, second.AsFpuRegister<XmmRegister>());
   }
@@ -1832,6 +1857,8 @@ static void GenerateBinOpFloat64(
     emit(out, codegen->LiteralDoubleAddress(second.GetConstant()->AsDoubleConstant()->GetValue()));
   } else if (second.IsDoubleStackSlot()) {
     emit(out, Address(CpuRegister(RSP), second.GetStackIndex()));
+  } else if (second.IsInvalid()) {
+    GenerateFusedBinOp(binop, codegen, out, emit);
   } else {
     emit(out, second.AsFpuRegister<XmmRegister>());
   }
@@ -1841,7 +1868,7 @@ static void GenerateBitwiseBinOp(
     HBinaryOperation* binop, CodeGeneratorX86_64* codegen, auto&& emit32, auto&& emit64) {
   DCHECK(binop->GetLocations()->Out().Equals(binop->GetLocations()->InAt(0)));
   if (binop->GetResultType() == DataType::Type::kInt32) {
-    GenerateBinOpInt32(binop, emit32);
+    GenerateBinOpInt32(binop, codegen, emit32);
   } else {
     DCHECK_EQ(binop->GetResultType(), DataType::Type::kInt64);
     GenerateBinOpInt64(binop, codegen, emit64);
@@ -4120,24 +4147,24 @@ void InstructionCodeGeneratorX86_64::VisitTypeConversion(HTypeConversion* conver
 void LocationsBuilderX86_64::VisitAdd(HAdd* add) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, add);
   switch (add->GetResultType()) {
-    case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresCoreRegister());
-      locations->SetInAt(1, Location::Any());
-      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
-      break;
-    }
-
+    case DataType::Type::kInt32:
     case DataType::Type::kInt64: {
       locations->SetInAt(0, Location::RequiresCoreRegister());
-      locations->SetInAt(1, Location::Any());
-      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
+      if (add->InputAt(1)->IsEmittedAtUseSite()) {
+        locations->SetOut(Location::SameAsFirstInput());
+      } else {
+        locations->SetInAt(1, Location::Any());
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
+      }
       break;
     }
 
     case DataType::Type::kFloat64:
     case DataType::Type::kFloat32: {
       locations->SetInAt(0, Location::RequiresFpuRegister());
-      locations->SetInAt(1, Location::Any());
+      if (!add->InputAt(1)->IsEmittedAtUseSite()) {
+        locations->SetInAt(1, Location::Any());
+      }
       locations->SetOut(Location::SameAsFirstInput());
       break;
     }
@@ -4158,7 +4185,7 @@ void InstructionCodeGeneratorX86_64::VisitAdd(HAdd* add) {
       if (out.Equals(second)) {
         __ addl(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
       } else if (out.AsCoreRegister<Register>() != first.AsCoreRegister<Register>() &&
-                 !second.IsStackSlot()) {
+                 (second.IsCoreRegister() || second.IsConstant())) {
         if (second.IsCoreRegister()) {
           __ leal(out.AsCoreRegister<CpuRegister>(),
                   Address(first.AsCoreRegister<CpuRegister>(),
@@ -4175,7 +4202,8 @@ void InstructionCodeGeneratorX86_64::VisitAdd(HAdd* add) {
         if (out.AsCoreRegister<Register>() != first.AsCoreRegister<Register>()) {
           __ movl(out.AsCoreRegister<CpuRegister>(), first.AsCoreRegister<CpuRegister>());
         }
-        detail::GenerateBinOpInt32(add, [&](CpuRegister lhs, auto&& rhs) { __ addl(lhs, rhs); });
+        detail::GenerateBinOpInt32(
+            add, codegen_, [&](CpuRegister lhs, auto&& rhs) { __ addl(lhs, rhs); });
       }
       break;
     }
@@ -4230,22 +4258,21 @@ void InstructionCodeGeneratorX86_64::VisitAdd(HAdd* add) {
 void LocationsBuilderX86_64::VisitSub(HSub* sub) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, sub);
   switch (sub->GetResultType()) {
-    case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresCoreRegister());
-      locations->SetInAt(1, Location::Any());
-      locations->SetOut(Location::SameAsFirstInput());
-      break;
-    }
+    case DataType::Type::kInt32:
     case DataType::Type::kInt64: {
       locations->SetInAt(0, Location::RequiresCoreRegister());
-      locations->SetInAt(1, Location::Any());
+      if (!sub->InputAt(1)->IsEmittedAtUseSite()) {
+        locations->SetInAt(1, Location::Any());
+      }
       locations->SetOut(Location::SameAsFirstInput());
       break;
     }
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64: {
       locations->SetInAt(0, Location::RequiresFpuRegister());
-      locations->SetInAt(1, Location::Any());
+      if (!sub->InputAt(1)->IsEmittedAtUseSite()) {
+        locations->SetInAt(1, Location::Any());
+      }
       locations->SetOut(Location::SameAsFirstInput());
       break;
     }
@@ -4260,7 +4287,8 @@ void InstructionCodeGeneratorX86_64::VisitSub(HSub* sub) {
   DCHECK(first.Equals(locations->Out()));
   switch (sub->GetResultType()) {
     case DataType::Type::kInt32:
-      detail::GenerateBinOpInt32(sub, [&](CpuRegister lhs, auto&& rhs) { __ subl(lhs, rhs); });
+      detail::GenerateBinOpInt32(
+          sub, codegen_, [&](CpuRegister lhs, auto&& rhs) { __ subl(lhs, rhs); });
       break;
 
     case DataType::Type::kInt64:
@@ -5520,6 +5548,11 @@ void LocationsBuilderX86_64::HandleFieldGet(HInstruction* instruction) {
   }
   // receiver_input
   locations->SetInAt(0, Location::RequiresCoreRegister());
+
+  if (instruction->IsEmittedAtUseSite()) {
+    return;
+  }
+
   if (DataType::IsFloatingPointType(instruction->GetType())) {
     locations->SetOut(Location::RequiresFpuRegister());
   } else {
@@ -5536,6 +5569,10 @@ void LocationsBuilderX86_64::HandleFieldGet(HInstruction* instruction) {
 void InstructionCodeGeneratorX86_64::HandleFieldGet(HInstruction* instruction,
                                                     const FieldInfo& field_info) {
   DCHECK(instruction->IsInstanceFieldGet() || instruction->IsStaticFieldGet());
+
+  if (instruction->IsEmittedAtUseSite()) {
+    return;
+  }
 
   LocationSummary* locations = instruction->GetLocations();
   Location base_loc = locations->InAt(0);
@@ -8086,7 +8123,9 @@ void LocationsBuilderX86_64::HandleBitwiseOperation(HBinaryOperation* binop) {
   DCHECK(binop->GetResultType() == DataType::Type::kInt32 ||
          binop->GetResultType() == DataType::Type::kInt64);
   locations->SetInAt(0, Location::RequiresCoreRegister());
-  locations->SetInAt(1, Location::Any());
+  if (!binop->InputAt(1)->IsEmittedAtUseSite()) {
+    locations->SetInAt(1, Location::Any());
+  }
   locations->SetOut(Location::SameAsFirstInput());
 }
 
