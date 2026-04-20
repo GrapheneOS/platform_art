@@ -388,34 +388,49 @@ void ModUnionTableReferenceCache::Dump(std::ostream& os) {
 void ModUnionTableReferenceCache::VisitObjects(ObjectCallback callback, void* arg) {
   CardTable* const card_table = heap_->GetCardTable();
   ContinuousSpaceBitmap* live_bitmap = space_->GetLiveBitmap();
-  // Use an unordered_set for constant time search of card in the second loop.
-  // We don't want to change cleared_cards_ to unordered so that traversals are
-  // sequential in address order.
-  // TODO: Optimize this.
-  std::unordered_set<const uint8_t*> card_lookup_map;
-  for (uint8_t* card : cleared_cards_) {
-    uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
-    uintptr_t end = start + CardTable::kCardSize;
-    live_bitmap->VisitMarkedRange(start,
-                                  end,
-                                  [callback, arg](mirror::Object* obj) {
-      callback(obj, arg);
-    });
-    card_lookup_map.insert(card);
-  }
-  for (const auto& pair : references_) {
-    const uint8_t* card = pair.first;
-    if (card_lookup_map.find(card) != card_lookup_map.end()) {
-      continue;
+  uintptr_t range_start = 0;
+  uintptr_t range_end = 0;
+  auto visit_range = [&]() {
+    if (range_start < range_end) {
+      live_bitmap->VisitMarkedRange(
+          range_start, range_end, [callback, arg](mirror::Object* obj) { callback(obj, arg); });
+    }
+  };
+
+  auto it_cleared = cleared_cards_.begin();
+  auto it_refs = references_.begin();
+  while (it_cleared != cleared_cards_.end() || it_refs != references_.end()) {
+    const uint8_t* card;
+    if (it_cleared != cleared_cards_.end() && it_refs != references_.end()) {
+      if (*it_cleared < it_refs->first) {
+        card = *it_cleared;
+        ++it_cleared;
+      } else if (*it_cleared > it_refs->first) {
+        card = it_refs->first;
+        ++it_refs;
+      } else {
+        card = *it_cleared;
+        ++it_cleared;
+        ++it_refs;
+      }
+    } else if (it_cleared != cleared_cards_.end()) {
+      card = *it_cleared;
+      ++it_cleared;
+    } else {
+      card = it_refs->first;
+      ++it_refs;
     }
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
     uintptr_t end = start + CardTable::kCardSize;
-    live_bitmap->VisitMarkedRange(start,
-                                  end,
-                                  [callback, arg](mirror::Object* obj) {
-      callback(obj, arg);
-    });
+    if (start == range_end) {
+      range_end = end;
+    } else {
+      visit_range();
+      range_start = start;
+      range_end = end;
+    }
   }
+  visit_range();
 }
 
 void ModUnionTableReferenceCache::UpdateAndMarkReferences(MarkObjectVisitor* visitor) {
