@@ -376,7 +376,7 @@
     ldr    \tmp2, [\tmp2, #MIRROR_CLASS_FLAGS_OFFSET]
     tst    \tmp2, #CLASS_FLAGS_CLASS_IS_VALUE
     bne    \slow_lock
-#endif @ VALUE_CLASSES_ARE_ENABLED
+#endif // VALUE_CLASSES_ARE_ENABLED
 1:
     ldrex  \tmp2, [\obj, #MIRROR_OBJECT_LOCK_WORD_OFFSET]
     eor    \tmp3, \tmp2, \tmp1        @ Prepare the value to store if unlocked
@@ -423,7 +423,7 @@
     ldr    \tmp2, [\tmp2, #MIRROR_CLASS_FLAGS_OFFSET]
     tst    \tmp2, #CLASS_FLAGS_CLASS_IS_VALUE
     bne    \slow_unlock
-#endif @ VALUE_CLASSES_ARE_ENABLED
+#endif // VALUE_CLASSES_ARE_ENABLED
 1:
 #ifndef USE_READ_BARRIER
     ldr    \tmp2, [\obj, #MIRROR_OBJECT_LOCK_WORD_OFFSET]
