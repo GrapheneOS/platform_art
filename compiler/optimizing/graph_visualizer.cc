@@ -562,6 +562,8 @@ class HGraphVisualizerPrinter final : public CRTPGraphVisitor<HGraphVisualizerPr
   void VisitInvokeStaticOrDirect(HInvokeStaticOrDirect* invoke) {
     VisitInvoke(invoke);
     StartAttributeStream("method_load_kind") << invoke->GetMethodLoadKind();
+    StartAttributeStream("shared_slow_path")
+        << std::boolalpha << invoke->NeedsSharedSlowPath() << std::noboolalpha;
     if (invoke->IsStatic()) {
       StartAttributeStream("clinit_check") << invoke->GetClinitCheckRequirement();
     }

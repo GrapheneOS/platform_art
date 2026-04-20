@@ -240,6 +240,45 @@ class SharedInvokeInterfaceSlowPathARM64 : public SlowPathCodeARM64 {
   DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathARM64);
 };
 
+class SharedInvokeBssStaticOrDirectSlowPathARM64 : public SlowPathCodeARM64 {
+ public:
+  explicit SharedInvokeBssStaticOrDirectSlowPathARM64(HInvokeStaticOrDirect* invoke)
+      : SlowPathCodeARM64(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
+    __ Bind(GetEntryLabel());
+
+    HInvokeStaticOrDirect* invoke = instruction_->AsInvokeStaticOrDirect();
+    Location method_loc = InvokeDexCallingConventionVisitorARM64().GetMethodLocation();
+    arm64_codegen->LoadMethod(invoke->GetMethodLoadKind(), method_loc, invoke);
+
+    UseScratchRegisterScope temps(arm64_codegen->GetVIXLAssembler());
+    temps.Exclude(x16);
+    MemberOffset offset = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArm64PointerSize);
+    __ Ldr(x16, MemOperand(XRegisterFrom(method_loc), offset.Int32Value()));
+    __ Br(x16);
+  }
+
+  static void CheckTempConstraints(HInvokeStaticOrDirect* invoke) {
+    if (!kIsDebugBuild) {
+      return;
+    }
+    Register method_reg = XRegisterFrom(invoke->GetLocations()->GetTemp(0));
+    DCHECK(LocationFrom(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorARM64().GetMethodLocation()))
+        << LocationFrom(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorARM64().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override {
+    return "SharedInvokeBssStaticOrDirectSlowPathARM64";
+  }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeBssStaticOrDirectSlowPathARM64);
+};
+
 // This function is used to emit a faulting instruction (UDF) for a slow path
 // instead of a call to a quick entrypoint. `data` contains encoded arguments
 // (see Arm64FaultingSlowPathArguments).
@@ -5937,9 +5976,25 @@ void InstructionCodeGeneratorARM64::VisitInvokeStaticOrDirect(HInvokeStaticOrDir
     return;
   }
 
-  LocationSummary* locations = invoke->GetLocations();
-  codegen_->GenerateStaticOrDirectCall(
-      invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  if (invoke->NeedsSharedSlowPath()) {
+    DCHECK(invoke->GetCodePtrLocation() == CodePtrLocation::kCallArtMethod)
+        << invoke->GetCodePtrLocation();
+    DCHECK(invoke->GetMethodLoadKind() == MethodLoadKind::kBssEntry ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageRelRo ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kAppImageRelRo)
+        << invoke->GetMethodLoadKind();
+    SharedInvokeBssStaticOrDirectSlowPathARM64* slow_path =
+        codegen_->GetInvokeStaticSlowPath<SharedInvokeBssStaticOrDirectSlowPathARM64>(invoke);
+    SharedInvokeBssStaticOrDirectSlowPathARM64::CheckTempConstraints(invoke);
+    // Ensure the pc position is recorded immediately after the `bl` instruction.
+    ExactAssemblyScope eas(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
+    __ bl(slow_path->GetEntryLabel());
+    codegen_->RecordPcInfo(invoke);
+  } else {
+    LocationSummary* locations = invoke->GetLocations();
+    codegen_->GenerateStaticOrDirectCall(
+        invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  }
 
   codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ __LINE__);
 }

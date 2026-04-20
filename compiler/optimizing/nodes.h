@@ -4400,6 +4400,9 @@ class HInvokeStaticOrDirect final : public HInvoke {
     return IsStatic() && (GetClinitCheckRequirement() == ClinitCheckRequirement::kImplicit);
   }
 
+  void SetNeedsSharedSlowPath(bool value) { SetPackedFlag<kFlagNeedsSharedSlowPath>(value); }
+  bool NeedsSharedSlowPath() const { return GetPackedFlag<kFlagNeedsSharedSlowPath>(); }
+
   DECLARE_INSTRUCTION(InvokeStaticOrDirect);
 
  protected:
@@ -4409,8 +4412,9 @@ class HInvokeStaticOrDirect final : public HInvoke {
   static constexpr size_t kFieldClinitCheckRequirement = kNumberOfInvokePackedBits;
   static constexpr size_t kFieldClinitCheckRequirementSize =
       MinimumBitsToStore(static_cast<size_t>(ClinitCheckRequirement::kLast));
-  static constexpr size_t kNumberOfInvokeStaticOrDirectPackedBits =
+  static constexpr size_t kFlagNeedsSharedSlowPath =
       kFieldClinitCheckRequirement + kFieldClinitCheckRequirementSize;
+  static constexpr size_t kNumberOfInvokeStaticOrDirectPackedBits = kFlagNeedsSharedSlowPath + 1;
   static_assert(kNumberOfInvokeStaticOrDirectPackedBits <= kMaxNumberOfPackedBits,
                 "Too many packed fields.");
   using ClinitCheckRequirementField = BitField<ClinitCheckRequirement,

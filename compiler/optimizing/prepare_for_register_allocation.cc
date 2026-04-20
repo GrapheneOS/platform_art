@@ -38,7 +38,9 @@ class PrepareForRegisterAllocationVisitor final
         stats_(stats),
         allocator_(graph->GetArenaStack()),
         invoke_interface_counts_(std::less<std::pair<MethodLoadKind, MethodReference>>(),
-                                 allocator_.Adapter(kArenaAllocMisc)) {}
+                                 allocator_.Adapter(kArenaAllocMisc)),
+        invoke_static_or_direct_counts_(std::less<std::pair<MethodLoadKind, MethodReference>>(),
+                                        allocator_.Adapter(kArenaAllocMisc)) {}
 
   void Finalize();
 
@@ -71,6 +73,9 @@ class PrepareForRegisterAllocationVisitor final
   ScopedArenaSafeMap<std::pair<MethodLoadKind, MethodReference>,
                      ScopedArenaVector<HInvokeInterface*>>
       invoke_interface_counts_;
+  ScopedArenaSafeMap<std::pair<MethodLoadKind, MethodReference>,
+                     ScopedArenaVector<HInvokeStaticOrDirect*>>
+      invoke_static_or_direct_counts_;
 
   template <typename T> friend class CRTPGraphVisitor;
 };
@@ -91,9 +96,22 @@ void PrepareForRegisterAllocationVisitor::Finalize() {
       }
     }
   }
+
+  constexpr size_t kSharedInvokeStaticOrDirectThreshold = 2;
+  for (const auto& entry : invoke_static_or_direct_counts_) {
+    if (entry.second.size() >= kSharedInvokeStaticOrDirectThreshold) {
+      for (HInvokeStaticOrDirect* invoke : entry.second) {
+        invoke->SetNeedsSharedSlowPath(true);
+      }
+    }
+  }
 }
 
 void PrepareForRegisterAllocationVisitor::VisitInvokeInterface(HInvokeInterface* invoke) {
+  if (invoke->IsIntrinsic()) {
+    return;
+  }
+
   MethodLoadKind load_kind = invoke->GetHiddenArgumentLoadKind();
   MethodReference method_ref = invoke->GetMethodReference();
   auto key = std::make_pair(load_kind, method_ref);
@@ -410,6 +428,24 @@ void PrepareForRegisterAllocationVisitor::VisitInvokeStaticOrDirect(
 
     // Merging with load class should have happened in VisitClinitCheck().
     DCHECK(!CanMoveClinitCheck(last_input, invoke));
+  }
+
+  if (invoke->IsIntrinsic()) {
+    return;
+  }
+
+  MethodLoadKind kind = invoke->GetMethodLoadKind();
+  auto code = invoke->GetCodePtrLocation();
+  if ((kind == MethodLoadKind::kBssEntry ||
+       kind == MethodLoadKind::kBootImageRelRo ||
+       kind == MethodLoadKind::kAppImageRelRo) &&
+      code == CodePtrLocation::kCallArtMethod) {
+    MethodReference method_ref = invoke->GetResolvedMethodReference();
+    auto key = std::make_pair(kind, method_ref);
+    auto& vec = invoke_static_or_direct_counts_.GetOrCreate(key, [&]() {
+      return ScopedArenaVector<HInvokeStaticOrDirect*>(allocator_.Adapter(kArenaAllocMisc));
+    });
+    vec.push_back(invoke);
   }
 }
 

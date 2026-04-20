@@ -829,6 +829,19 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
       return static_cast<SlowPathCode*>(slow_path);
     }));
   }
+
+  template <typename SlowPathType>
+  SlowPathType* GetInvokeStaticSlowPath(HInvokeStaticOrDirect* invoke) {
+    MethodLoadKind load_kind = invoke->GetMethodLoadKind();
+    MethodReference method_ref = invoke->GetResolvedMethodReference();
+    auto key = std::make_pair(load_kind, method_ref);
+    return static_cast<SlowPathType*>(invoke_static_or_direct_slow_paths_.GetOrCreate(key, [&] {
+      SlowPathType* slow_path = new (GetScopedAllocator()) SlowPathType(invoke);
+      AddSlowPath(slow_path);
+      return static_cast<SlowPathCode*>(slow_path);
+    }));
+  }
+
   // Patch info used for recording locations of required linker patches and their targets,
   // i.e. target method, string, type or code identified by their dex file and index,
   // or boot image .data.img.rel.ro entries identified by the boot image offset.
@@ -964,6 +977,10 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   // Shared slow paths for interface invokes.
   ArenaSafeMap<std::pair<MethodLoadKind, MethodReference>, SlowPathCode*>
       invoke_interface_slow_paths_;
+
+  // Shared slow paths for static/direct invokes.
+  ArenaSafeMap<std::pair<MethodLoadKind, MethodReference>, SlowPathCode*>
+      invoke_static_or_direct_slow_paths_;
 
  private:
   void InitializeCodeGenerationData();
