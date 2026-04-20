@@ -706,6 +706,14 @@ class Runtime {
 
   void SetHiddenApiExemptions(const std::vector<std::string>& exemptions) {
     hidden_api_exemptions_ = exemptions;
+    if (hidden_api_exemptions_are_set_) {
+      LOG(WARNING) << "VMRuntime.setHiddenApiExemptions() was called more than once. In a future"
+                   << " Android release that will either be no-op or throw an exception. If you"
+                   << " believe that there are no alternative APIs for your use case, please see"
+                   << " https://developer.android.com/guide/app-compatibility/restrictions-non-sdk-interfaces";
+    } else {
+      hidden_api_exemptions_are_set_ = true;
+    }
   }
 
   const std::vector<std::string>& GetHiddenApiExemptions() {
@@ -1532,6 +1540,7 @@ class Runtime {
   // List of signature prefixes of methods that have been removed from the blocklist, and treated
   // as if SDK.
   std::vector<std::string> hidden_api_exemptions_;
+  bool hidden_api_exemptions_are_set_;
 
   // Do not warn about the same hidden API access violation twice.
   // This is only used for testing.

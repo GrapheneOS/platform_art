@@ -367,6 +367,7 @@ Runtime::Runtime()
       hidden_api_policy_(hiddenapi::EnforcementPolicy::kDisabled),
       core_platform_api_policy_(hiddenapi::EnforcementPolicy::kDisabled),
       test_api_policy_(hiddenapi::EnforcementPolicy::kDisabled),
+      hidden_api_exemptions_are_set_(false),
       dedupe_hidden_api_warnings_(true),
       hidden_api_access_event_log_rate_(0),
       dump_native_stack_on_sig_quit_(true),
