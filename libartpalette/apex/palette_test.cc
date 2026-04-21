@@ -81,7 +81,8 @@ bool PaletteMapPriorityIsSupported() {
 }
 
 bool PaletteWaitPrivateWithBlockerHintIsSupported() {
-  return true;  // We have a minimal fake, which should work.
+  return false;
+  // TODO(b/504762150) Reenable.
 }
 
 #endif
