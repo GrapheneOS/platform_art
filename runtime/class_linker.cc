@@ -633,7 +633,6 @@ static bool RegisterMemBarrierForClassInitialization() {
 
 ClassLinker::ClassLinker(InternTable* intern_table, bool fast_class_not_found_exceptions)
     : boot_class_table_(new ClassTable()),
-      failed_dex_cache_class_lookups_(0),
       class_roots_(nullptr),
       find_array_class_cache_next_victim_(0),
       init_done_(false),
