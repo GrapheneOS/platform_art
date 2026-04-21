@@ -360,6 +360,11 @@ class Monitor {
   uint32_t GetOwnerThreadId() REQUIRES(!Locks::thread_list_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // Do we have waiters, either for the mutex, or for Object.Wait()?
+  // Not generally reliable, since the answer may change just as we return. Used to identify "live"
+  // monitors during "normal" shutdown, once threads have hopefully stopped running.
+  bool HasWaiters() { return num_waiters_.load(std::memory_order_relaxed) > 0; }
+
   // Set locking_method_ and locking_dex_pc_ corresponding to owner's current stack.
   // owner is either self or suspended.
   void SetLockingMethod(Thread* owner) REQUIRES(monitor_lock_)
