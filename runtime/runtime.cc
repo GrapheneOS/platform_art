@@ -2022,8 +2022,7 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
   switch (kRuntimeQuickCodeISA) {
     case InstructionSet::kArm64:
       implicit_suspend_checks_ = true;
-      // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
-      faulting_slow_paths_ = false;
+      faulting_slow_paths_ = true;
       FALLTHROUGH_INTENDED;
     case InstructionSet::kArm:
     case InstructionSet::kThumb2:

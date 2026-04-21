@@ -105,8 +105,7 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                b
   /// CHECK:                     BoundsCheckSlowPathARM64
-  // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
-  // CHECK-NEXT:                udf
+  /// CHECK-NEXT:                udf
   public static int encodableConstantMinIndexAndMaxLength() {
     try {
       int[] a = new int[31];
@@ -122,10 +121,9 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                b
   /// CHECK:                     BoundsCheckSlowPathARM64
-  // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
-  // CHECK-NEXT:                mov x16, #0xffffffffffffffdf
-  // CHECK-NEXT:                mov x17, #0x20
-  // CHECK-NEXT:                udf
+  /// CHECK-NEXT:                mov x16, #0xffffffffffffffdf
+  /// CHECK-NEXT:                mov x17, #0x20
+  /// CHECK-NEXT:                udf
   public static int nonEncodableConstantIndexAndLength() {
     try {
       int[] a = new int[32];
@@ -141,8 +139,7 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                cmp {{w\d+}}, {{w\d+}}
   /// CHECK:                     BoundsCheckSlowPathARM64
-  // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
-  // CHECK-NEXT:                udf
+  /// CHECK-NEXT:                udf
   public static int variableIndexAndLength(int[] a, int index) {
     try {
       a[index] = 42;
@@ -167,8 +164,7 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                cmp w29, #0x10
   /// CHECK:                     BoundsCheckSlowPathARM64
-  // TODO(vmarko): Temporarily disabled to investigate performance regression. b/501265461
-  // CHECK-NEXT:                udf
+  /// CHECK-NEXT:                udf
   public static int $noinline$arrayLengthInLastRegisterArm64(int[] a, int[] b) {
     // Perform enough loads from array "a" into local variables to fill all available
     // core registers. Registers are allocated from low to high numbers. To keep the
