@@ -1146,7 +1146,8 @@
           "2397-array-verification-edge-cases",
           "2398-checkexacttype-methodhandles",
           "2400-setstaticfield-uninitialized",
-          "2404-checker-string-concat"
+          "2404-checker-string-concat",
+          "2408-singlearg-invoke-polymorphic-range"
         ],
         "variant": "jvm",
         "bug": "b/73888836",
