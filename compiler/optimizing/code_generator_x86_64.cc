@@ -139,23 +139,20 @@ class SharedInvokeInterfaceSlowPathX86_64 : public SlowPathCodeX86_64 {
     __ cfi().AdjustCFAOffset(-static_cast<int>(kX86_64WordSize));
   }
 
-  void CheckTempConstraints() {
+  static void CheckTempConstraints(HInvokeInterface* invoke) {
     if (!kIsDebugBuild) {
       return;
     }
 
     // The first temp is the method register.
-    CpuRegister temp = instruction_->GetLocations()->GetTemp(0).AsCoreRegister<CpuRegister>();
+    CpuRegister temp = invoke->GetLocations()->GetTemp(0).AsCoreRegister<CpuRegister>();
     DCHECK(Location::CoreRegister(temp.AsRegister())
                .Equals(InvokeDexCallingConventionVisitorX86_64().GetMethodLocation()))
         << Location::CoreRegister(temp.AsRegister()) << " vs "
         << InvokeDexCallingConventionVisitorX86_64().GetMethodLocation();
 
-    bool rax_as_hidden_arg = instruction_->AsInvokeInterface()->GetHiddenArgumentLoadKind() !=
-                             MethodLoadKind::kRecursive;
-    if (rax_as_hidden_arg) {
-      CpuRegister hidden_reg =
-          instruction_->GetLocations()->GetTemp(1).AsCoreRegister<CpuRegister>();
+    if (invoke->GetHiddenArgumentLoadKind() != MethodLoadKind::kRecursive) {
+      CpuRegister hidden_reg = invoke->GetLocations()->GetTemp(1).AsCoreRegister<CpuRegister>();
       DCHECK(Location::CoreRegister(hidden_reg.AsRegister()).Equals(Location::CoreRegister(RAX)))
           << Location::CoreRegister(hidden_reg.AsRegister()) << " vs "
           << Location::CoreRegister(RAX);
@@ -3497,7 +3494,7 @@ void InstructionCodeGeneratorX86_64::VisitInvokeInterface(HInvokeInterface* invo
   if (invoke->NeedsSharedSlowPath()) {
     SharedInvokeInterfaceSlowPathX86_64* slow_path =
         codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathX86_64>(invoke);
-    slow_path->CheckTempConstraints();
+    SharedInvokeInterfaceSlowPathX86_64::CheckTempConstraints(invoke);
     __ call(slow_path->GetEntryLabel());
   } else {
     codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_call=*/ true);

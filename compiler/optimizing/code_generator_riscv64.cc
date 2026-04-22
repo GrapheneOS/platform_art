@@ -707,13 +707,13 @@ class SharedInvokeInterfaceSlowPathRISCV64 : public SlowPathCodeRISCV64 {
     riscv64_codegen->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/ false);
   }
 
-  void CheckTempConstraints() {
+  static void CheckTempConstraints(HInvokeInterface* invoke) {
     if (!kIsDebugBuild) {
       return;
     }
 
     // The first temp is the method register.
-    XRegister method_reg = instruction_->GetLocations()->GetTemp(0).AsCoreRegister<XRegister>();
+    XRegister method_reg = invoke->GetLocations()->GetTemp(0).AsCoreRegister<XRegister>();
     DCHECK(Location::CoreRegister(method_reg)
                .Equals(InvokeDexCallingConventionVisitorRISCV64().GetMethodLocation()))
         << Location::CoreRegister(method_reg) << " vs "
@@ -4315,7 +4315,7 @@ void InstructionCodeGeneratorRISCV64::VisitInvokeInterface(HInvokeInterface* ins
   if (instruction->NeedsSharedSlowPath()) {
     SharedInvokeInterfaceSlowPathRISCV64* slow_path =
         codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathRISCV64>(instruction);
-    slow_path->CheckTempConstraints();
+    SharedInvokeInterfaceSlowPathRISCV64::CheckTempConstraints(instruction);
     __ Jal(slow_path->GetEntryLabel());
   } else {
     codegen_->GenerateInvokeInterfaceCall(instruction, /*branch_with_link=*/ true);

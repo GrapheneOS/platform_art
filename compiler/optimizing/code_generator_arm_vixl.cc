@@ -421,13 +421,13 @@ class SharedInvokeInterfaceSlowPathARMVIXL : public SlowPathCodeARMVIXL {
     arm_codegen->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/false);
   }
 
-  void CheckTempConstraints() {
+  static void CheckTempConstraints(HInvokeInterface* invoke) {
     if (!kIsDebugBuild) {
       return;
     }
 
     // The first temp is the method register.
-    vixl32::Register method_reg = RegisterFrom(instruction_->GetLocations()->GetTemp(0));
+    vixl32::Register method_reg = RegisterFrom(invoke->GetLocations()->GetTemp(0));
     DCHECK(LocationFrom(method_reg)
                .Equals(InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation()))
         << LocationFrom(method_reg) << " vs "
@@ -3924,7 +3924,7 @@ void InstructionCodeGeneratorARMVIXL::VisitInvokeInterface(HInvokeInterface* inv
   if (invoke->NeedsSharedSlowPath()) {
     SharedInvokeInterfaceSlowPathARMVIXL* slow_path =
         codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathARMVIXL>(invoke);
-    slow_path->CheckTempConstraints();
+    SharedInvokeInterfaceSlowPathARMVIXL::CheckTempConstraints(invoke);
     // Ensure the pc position is recorded immediately after the `bl` instruction.
     ExactAssemblyScope aas(GetVIXLAssembler(),
                            vixl32::k32BitT32InstructionSizeInBytes,

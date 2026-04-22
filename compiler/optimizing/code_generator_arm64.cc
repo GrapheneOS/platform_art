@@ -221,13 +221,13 @@ class SharedInvokeInterfaceSlowPathARM64 : public SlowPathCodeARM64 {
                                                /*branch_with_link=*/ false);
   }
 
-  void CheckTempConstraints() {
+  static void CheckTempConstraints(HInvokeInterface* invoke) {
     if (!kIsDebugBuild) {
       return;
     }
 
     // The first temp is the method register.
-    Register method_reg = XRegisterFrom(instruction_->GetLocations()->GetTemp(0));
+    Register method_reg = XRegisterFrom(invoke->GetLocations()->GetTemp(0));
     DCHECK(LocationFrom(method_reg)
                .Equals(InvokeDexCallingConventionVisitorARM64().GetMethodLocation()))
         << LocationFrom(method_reg) << " vs "
@@ -5233,7 +5233,7 @@ void InstructionCodeGeneratorARM64::VisitInvokeInterface(HInvokeInterface* invok
   if (invoke->NeedsSharedSlowPath()) {
     SharedInvokeInterfaceSlowPathARM64* slow_path =
         codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathARM64>(invoke);
-    slow_path->CheckTempConstraints();
+    SharedInvokeInterfaceSlowPathARM64::CheckTempConstraints(invoke);
     {
       // Ensure the pc position is recorded immediately after the `bl` instruction.
       ExactAssemblyScope eas(

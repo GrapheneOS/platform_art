@@ -159,24 +159,21 @@ class SharedInvokeInterfaceSlowPathX86 : public SlowPathCode {
     __ cfi().AdjustCFAOffset(-static_cast<int>(kX86WordSize));
   }
 
-  void CheckTempConstraints() {
+  static void CheckTempConstraints(HInvokeInterface* invoke) {
     if (!kIsDebugBuild) {
       return;
     }
 
     // The first temp is the method register.
-    Register method_reg = instruction_->GetLocations()->GetTemp(0).AsCoreRegister<Register>();
+    Register method_reg = invoke->GetLocations()->GetTemp(0).AsCoreRegister<Register>();
     DCHECK(Location::CoreRegister(method_reg)
                .Equals(InvokeDexCallingConventionVisitorX86().GetMethodLocation()))
         << Location::CoreRegister(method_reg) << " vs "
         << InvokeDexCallingConventionVisitorX86().GetMethodLocation();
 
     // XMM7 will be used as the hidden argument for runtime calls.
-    bool is_runtime_call = instruction_->AsInvokeInterface()->GetHiddenArgumentLoadKind() ==
-                           MethodLoadKind::kRuntimeCall;
-    if (is_runtime_call) {
-      XmmRegister hidden_reg =
-          instruction_->GetLocations()->GetTemp(1).AsFpuRegister<XmmRegister>();
+    if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
+      XmmRegister hidden_reg = invoke->GetLocations()->GetTemp(1).AsFpuRegister<XmmRegister>();
       DCHECK(Location::FpuRegister(hidden_reg).Equals(Location::FpuRegister(XMM7)))
           << Location::FpuRegister(hidden_reg) << " vs " << Location::FpuRegister(XMM7);
     }
@@ -3054,7 +3051,7 @@ void InstructionCodeGeneratorX86::VisitInvokeInterface(HInvokeInterface* invoke)
   if (invoke->NeedsSharedSlowPath()) {
     SharedInvokeInterfaceSlowPathX86* slow_path =
         codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathX86>(invoke);
-    slow_path->CheckTempConstraints();
+    SharedInvokeInterfaceSlowPathX86::CheckTempConstraints(invoke);
     __ call(slow_path->GetEntryLabel());
   } else {
     codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_call=*/ true);
