@@ -26,15 +26,13 @@ void ResetTrampolineCalledState();
 void SetLegacyGetTrampolineCalled();
 bool IsLegacyGetTrampolineCalled();
 
-void SetGetTrampoline2Called(JNICallType jni_call_type, const char* shorty);
+void SetGetTrampoline2Called(JNICallType jni_call_type);
 bool IsGetTrampoline2Called();
 JNICallType GetTrampoline2JNICallType();
-const char* GetTrampoline2Shorty();
 
-void SetGetTrampolineFnPtrCalled(JNICallType jni_call_type, const char* shorty);
+void SetGetTrampolineFnPtrCalled(JNICallType jni_call_type);
 bool IsGetTrampolineFnPtrCalled();
 JNICallType GetTrampolineFnPtrJNICallType();
-const char* GetTrampolineFnPtrShorty();
 
 }  // namespace android
 

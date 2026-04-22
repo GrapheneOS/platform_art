@@ -69,11 +69,6 @@ void* NativeBridgeGetTrampoline(void* handle, const char* name, const char* shor
   return f(handle, name, shorty, len);
 }
 
-void* NativeBridgeGetTrampolineGeneric(void* handle, const char* name, const char* signature) {
-  static auto f = GET_FUNC_PTR(NativeBridgeGetTrampolineGeneric);
-  return f(handle, name, signature);
-}
-
 const char* NativeBridgeGetError() {
   static auto f = GET_FUNC_PTR(NativeBridgeGetError);
   return f();

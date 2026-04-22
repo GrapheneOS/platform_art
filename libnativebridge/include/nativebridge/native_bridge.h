@@ -100,13 +100,6 @@ void* NativeBridgeGetTrampolineForFunctionPointer(const void* method,
                                                   uint32_t len,
                                                   enum JNICallType jni_call_type);
 
-// Get a native bridge trampoline for specified native method using a generic signature.
-// This method is supported even if the underlying native bridge implementation
-// is an earlier version (specifically, versions 7 and 8).
-//
-// Introduced in: version 9
-void* NativeBridgeGetTrampolineGeneric(void* handle, const char* name, const char* signature);
-
 bool NativeBridgeIsNativeBridgeFunctionPointer(const void* method);
 
 // True if native library paths are valid and is for an ABI that is supported by native bridge.
@@ -435,38 +428,6 @@ struct NativeBridgeCallbacks {
   //
   // Introduced in: version 8
   bool (*isNativeBridgeFunctionPointer)(const void* method);
-
-  // Get a native bridge trampoline for specified native method. The trampoline
-  // has same signature as the native method.
-  //
-  // Parameters:
-  //   handle [IN] the handle returned from loadLibrary
-  //   name [IN] the name of the method
-  //   signature [IN] the generic signature of the method
-  // Returns:
-  //   address of trampoline if successful, otherwise NULL
-  //
-  // The signature is a list of type identifiers.
-  // The first identifier is the return type, followed by parameter types.
-  // The signature must not contain spaces.
-  // Supported type identifiers:
-  //   v - void (return type only)
-  //   z - uint8_t
-  //   b - int8_t
-  //   s - int16_t
-  //   c - uint16_t
-  //   i - int32_t
-  //   l - int64_t
-  //   f - float
-  //   d - double
-  //   p - pointer (void*)
-  //
-  // Pointer types can optionally include a type name in braces, e.g., p{JavaVM}.
-  // Implementations should be able to parse the signature even if the type name
-  // is unknown (e.g., by skipping content between '{' and '}').
-  //
-  // Introduced in: version 9
-  void* (*getTrampolineGeneric)(void* handle, const char* name, const char* signature);
 };
 
 // Runtime interfaces to native bridge.
