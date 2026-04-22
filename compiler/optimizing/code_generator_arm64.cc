@@ -5981,7 +5981,8 @@ void InstructionCodeGeneratorARM64::VisitInvokeStaticOrDirect(HInvokeStaticOrDir
         << invoke->GetCodePtrLocation();
     DCHECK(invoke->GetMethodLoadKind() == MethodLoadKind::kBssEntry ||
            invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageRelRo ||
-           invoke->GetMethodLoadKind() == MethodLoadKind::kAppImageRelRo)
+           invoke->GetMethodLoadKind() == MethodLoadKind::kAppImageRelRo ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageLinkTimePcRelative)
         << invoke->GetMethodLoadKind();
     SharedInvokeBssStaticOrDirectSlowPathARM64* slow_path =
         codegen_->GetInvokeStaticSlowPath<SharedInvokeBssStaticOrDirectSlowPathARM64>(invoke);

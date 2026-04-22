@@ -438,7 +438,8 @@ void PrepareForRegisterAllocationVisitor::VisitInvokeStaticOrDirect(
   auto code = invoke->GetCodePtrLocation();
   if ((kind == MethodLoadKind::kBssEntry ||
        kind == MethodLoadKind::kBootImageRelRo ||
-       kind == MethodLoadKind::kAppImageRelRo) &&
+       kind == MethodLoadKind::kAppImageRelRo ||
+       kind == MethodLoadKind::kBootImageLinkTimePcRelative) &&
       code == CodePtrLocation::kCallArtMethod) {
     MethodReference method_ref = invoke->GetResolvedMethodReference();
     auto key = std::make_pair(kind, method_ref);
