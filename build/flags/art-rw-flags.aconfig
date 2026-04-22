@@ -208,3 +208,10 @@ flag {
   description: "Skips the loading of optional app images for background processes"
   bug: "493255920"
 }
+
+flag {
+  name: "compact_object_header"
+  namespace: "art_performance"
+  description: "Reduce the size of object header to 32-bit by maintaining lock word in a hash table"
+  bug: "484909677"
+}
