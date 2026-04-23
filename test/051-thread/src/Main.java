@@ -149,10 +149,9 @@ public class Main {
 
         Thread.currentThread().setPriority(Thread.NORM_PRIORITY);
         if (supportsThreadPriorities()) {
-            if (haveNicenessApis()) {
-                // Should have no impact, because it's not inherited.
-                VMRuntime.getRuntime().setThreadNiceness(Thread.currentThread(), 10);
-            }
+            // Should have no impact, because it's not inherited.
+            VMRuntime.getRuntime().setThreadNiceness(Thread.currentThread(), 10);
+
             PriorityStoringThread t1 = new PriorityStoringThread(false);
             t1.setPriority(Thread.MAX_PRIORITY);
             t1.start();
@@ -222,26 +221,24 @@ public class Main {
         if (Thread.currentThread().getPriority() != Thread.NORM_PRIORITY) {
             System.out.println("Parent priority unexpectedly altered.");
         }
-        if (haveNicenessApis()) {
-            PriorityStoringThread t4 = new PriorityStoringThread(false);
-            VMRuntime.getRuntime().setThreadNiceness(t4, 19);
-            // Since priority is inherited on creation, this should affect child thread.
-            t4.start();
-            t4.join();
-            if (supportsThreadPriorities() && t4.nativePriority != Thread.MIN_PRIORITY) {
-                System.out.print("Native thread priority for t4 was " + t4.nativePriority +
-                                 " [expected Thread.MIN_PRIORITY]\n");
-                System.out.println(getPriorityInfo());
-            }
-            // t4's children should have MAX_PRIORITY, since only niceness was changed.
-            if (t4.reportedPriority != Thread.NORM_PRIORITY) {
-                System.out.println("Reported t4 Java priority (" + t4.reportedPriority +
-                                   ") should be " + Thread.NORM_PRIORITY);
-            }
-            if (t4.reportedNiceness != 19) {
-                // Niceness should correspond to 19.
-                System.out.println("Reported Java niceness is wrong");
-            }
+        PriorityStoringThread t4 = new PriorityStoringThread(false);
+        VMRuntime.getRuntime().setThreadNiceness(t4, 19);
+        // Since priority is inherited on creation, this should affect child thread.
+        t4.start();
+        t4.join();
+        if (supportsThreadPriorities() && t4.nativePriority != Thread.MIN_PRIORITY) {
+            System.out.print("Native thread priority for t4 was " + t4.nativePriority +
+                             " [expected Thread.MIN_PRIORITY]\n");
+            System.out.println(getPriorityInfo());
+        }
+        // Our children should have NORM_PRIORITY, since only niceness was changed.
+        if (t4.reportedPriority != Thread.NORM_PRIORITY) {
+            System.out.println("Reported t4 Java priority (" + t4.reportedPriority +
+                               ") should be " + Thread.NORM_PRIORITY);
+        }
+        if (t4.reportedNiceness != 19) {
+            // Niceness should correspond to 19.
+            System.out.println("Reported Java niceness is wrong");
         }
 
         System.out.println("testThreadPriorities finished");
@@ -293,7 +290,6 @@ public class Main {
     private static native int getNativePriority();
     private static native boolean supportsThreadPriorities();
     private static native String getPriorityInfo();
-    private static native boolean haveNicenessApis();
 
     static class PriorityStoringThread extends Thread {
         private final boolean setPriority;
@@ -316,10 +312,8 @@ public class Main {
 
             nativePriority = Main.getNativePriority();
             reportedPriority = getPriority();
-            if (haveNicenessApis()) {
-                this.reportedNiceness =
-                    VMRuntime.getRuntime().getThreadNiceness(Thread.currentThread());
-            }
+            this.reportedNiceness =
+                VMRuntime.getRuntime().getThreadNiceness(Thread.currentThread());
 
         }
     }

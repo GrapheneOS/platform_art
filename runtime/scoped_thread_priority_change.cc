@@ -25,10 +25,6 @@
 namespace art HIDDEN {
 
 void ScopedPriorityChange::SetToNormalOrBetter() {
-  static bool enabled = com::android::libcore::niceness_apis();
-  if (!enabled) {
-    return;
-  }
   DCHECK(!priority_changed_);
   int cached_niceness = self_->GetCachedNiceness();
   if (cached_niceness > 0 /* excludes no Java peer case */) {
@@ -54,7 +50,6 @@ void ScopedPriorityChange::SetToNormalOrBetter() {
 void ScopedPriorityChange::ResetInternal() {
   DCHECK(priority_changed_);
   DCHECK_GT(self_->GetNicenessBeforeBoost(), 0);
-  DCHECK(com::android::libcore::niceness_apis());
   Locks::mutator_lock_->AssertSharedHeld(self_);
   self_->SetNicenessBeforeBoost(Thread::kNotBoosted);  // Do this even if getpriority() test
                                                        // fails.
