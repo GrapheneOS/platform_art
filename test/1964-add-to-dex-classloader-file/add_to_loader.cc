@@ -73,7 +73,8 @@ extern "C" JNIEXPORT void JNICALL Java_Main_addToClassLoaderNative(JNIEnv* env,
                                                                            jstring segment) {
   AddToDexClassLoader add_func = GetAddFunction(env);
   if (add_func == nullptr) {
-    env->ThrowNew(env->FindClass("java/lang/RuntimeError"), "Failed to find extension function");
+    env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
+                  "Failed to find extension function");
     return;
   }
   const char* chars = env->GetStringUTFChars(segment, nullptr);

@@ -74,7 +74,8 @@ extern "C" JNIEXPORT void JNICALL Java_art_Test1963_addToClassLoaderNative(JNIEn
                                                                            jobject bytebuffer) {
   AddToDexClassLoaderInMemory add_func = GetAddFunction(env);
   if (add_func == nullptr) {
-    env->ThrowNew(env->FindClass("java/lang/RuntimeError"), "Failed to find extension function");
+    env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
+                  "Failed to find extension function");
     return;
   }
   JvmtiErrorToException(
