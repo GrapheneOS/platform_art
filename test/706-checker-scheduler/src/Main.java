@@ -643,7 +643,16 @@ public class Main {
   /// CHECK:     ArraySet
   /// CHECK:     Add
 
-  /// CHECK-START-{ARM,ARM64}: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
+  /// CHECK-START-ARM: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
+  /// CHECK:     IntermediateAddress
+  /// CHECK:     ArrayGet
+  /// CHECK:     LessThanOrEqual
+  /// CHECK:     DataProcWithShifterOp kind:Sub+LSL
+  /// CHECK:     IntermediateAddress
+  /// CHECK:     ArraySet
+  /// CHECK:     Add
+
+  /// CHECK-START-ARM64: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
   /// CHECK:     LessThanOrEqual
