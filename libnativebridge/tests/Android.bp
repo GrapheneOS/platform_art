@@ -33,6 +33,9 @@ cc_defaults {
     // TODO(mast): Split up art_gtest_defaults so that it can be used for the
     // following without pulling in lots of libs.
     target: {
+        android: {
+            stl: "libc++_static",
+        },
         linux: {
             cflags: [
                 // gtest issue
