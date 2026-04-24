@@ -97,6 +97,15 @@ cc_test_library {
     ],
 }
 
+cc_test_library {
+    name: "libnativebridge9-test-case",
+    srcs: ["NativeBridgeTestCase9.cpp"],
+    defaults: ["libnativebridge-test-case-defaults"],
+    shared_libs: [
+        "libnativebridge9GenericTrampoline",
+    ],
+}
+
 // A helper library to produce test-case side effect of PreZygoteForkNativeBridge.
 cc_test_library {
     name: "libnativebridge6prezygotefork",
@@ -113,6 +122,12 @@ cc_test_library {
 cc_test_library {
     name: "libnativebridge8IdentifyTrampolines",
     srcs: ["NativeBridge8IdentifyTrampolines_lib.cpp"],
+    defaults: ["libnativebridge-test-case-defaults"],
+}
+
+cc_test_library {
+    name: "libnativebridge9GenericTrampoline",
+    srcs: ["NativeBridge9GenericTrampoline_lib.cpp"],
     defaults: ["libnativebridge-test-case-defaults"],
 }
 
@@ -148,6 +163,7 @@ cc_test {
         "NativeBridge6PreZygoteFork_test.cpp",
         "NativeBridge7CriticalNative_test.cpp",
         "NativeBridge8IdentifyTrampolines_test.cpp",
+        "NativeBridge9GenericTrampoline_test.cpp",
     ],
 
     static_libs: [
@@ -159,11 +175,13 @@ cc_test {
         "libnativebridge6prezygotefork",
         "libnativebridge7criticalnative",
         "libnativebridge8IdentifyTrampolines",
+        "libnativebridge9GenericTrampoline",
     ],
     data_libs: [
         "libnativebridge6prezygotefork",
         "libnativebridge7criticalnative",
         "libnativebridge8IdentifyTrampolines",
+        "libnativebridge9GenericTrampoline",
 
         // These are dlopen'd by libnativebridge, not libnativebridge-tests, but
         // the former is statically linked into the latter, so the linker will
@@ -174,6 +192,7 @@ cc_test {
         "libnativebridge6-test-case",
         "libnativebridge7-test-case",
         "libnativebridge8-test-case",
+        "libnativebridge9-test-case",
     ],
 
     target: {
