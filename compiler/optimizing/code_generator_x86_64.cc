@@ -165,6 +165,47 @@ class SharedInvokeInterfaceSlowPathX86_64 : public SlowPathCodeX86_64 {
   DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathX86_64);
 };
 
+class SharedInvokeBssStaticOrDirectSlowPathX86_64 : public SlowPathCodeX86_64 {
+ public:
+  explicit SharedInvokeBssStaticOrDirectSlowPathX86_64(HInvokeStaticOrDirect* invoke)
+      : SlowPathCodeX86_64(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    CodeGeneratorX86_64* x86_64_codegen = down_cast<CodeGeneratorX86_64*>(codegen);
+    __ Bind(GetEntryLabel());
+    // Adjust CFA for this code to account for the pushed return address.
+    __ cfi().AdjustCFAOffset(kX86_64WordSize);
+
+    HInvokeStaticOrDirect* invoke = instruction_->AsInvokeStaticOrDirect();
+    Location method_loc = InvokeDexCallingConventionVisitorX86_64().GetMethodLocation();
+    x86_64_codegen->LoadMethod(invoke->GetMethodLoadKind(), method_loc, invoke);
+
+    __ jmp(
+        Address(method_loc.AsCoreRegister<CpuRegister>(),
+                ArtMethod::EntryPointFromQuickCompiledCodeOffset(kX86_64PointerSize).SizeValue()));
+
+    __ cfi().AdjustCFAOffset(-static_cast<int>(kX86_64WordSize));
+  }
+
+  static void CheckTempConstraints(HInvokeStaticOrDirect* invoke) {
+    if (!kIsDebugBuild) {
+      return;
+    }
+    CpuRegister temp = invoke->GetLocations()->GetTemp(0).AsCoreRegister<CpuRegister>();
+    DCHECK(Location::CoreRegister(temp.AsRegister())
+               .Equals(InvokeDexCallingConventionVisitorX86_64().GetMethodLocation()))
+        << Location::CoreRegister(temp.AsRegister()) << " vs "
+        << InvokeDexCallingConventionVisitorX86_64().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override {
+    return "SharedInvokeBssStaticOrDirectSlowPathX86_64";
+  }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeBssStaticOrDirectSlowPathX86_64);
+};
+
 class DivRemMinusOneSlowPathX86_64 : public SlowPathCodeX86_64 {
  public:
   DivRemMinusOneSlowPathX86_64(HInstruction* at, Register reg, DataType::Type type, bool is_div)
@@ -3362,9 +3403,24 @@ void InstructionCodeGeneratorX86_64::VisitInvokeStaticOrDirect(HInvokeStaticOrDi
     return;
   }
 
-  LocationSummary* locations = invoke->GetLocations();
-  codegen_->GenerateStaticOrDirectCall(
-      invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  if (invoke->NeedsSharedSlowPath()) {
+    DCHECK(invoke->GetCodePtrLocation() == CodePtrLocation::kCallArtMethod)
+        << invoke->GetCodePtrLocation();
+    DCHECK(invoke->GetMethodLoadKind() == MethodLoadKind::kBssEntry ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageRelRo ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kAppImageRelRo ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageLinkTimePcRelative)
+        << invoke->GetMethodLoadKind();
+    SharedInvokeBssStaticOrDirectSlowPathX86_64* slow_path =
+        codegen_->GetInvokeStaticSlowPath<SharedInvokeBssStaticOrDirectSlowPathX86_64>(invoke);
+    SharedInvokeBssStaticOrDirectSlowPathX86_64::CheckTempConstraints(invoke);
+    __ call(slow_path->GetEntryLabel());
+    codegen_->RecordPcInfo(invoke);
+  } else {
+    LocationSummary* locations = invoke->GetLocations();
+    codegen_->GenerateStaticOrDirectCall(
+        invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  }
 }
 
 void LocationsBuilderX86_64::HandleInvoke(HInvoke* invoke) {

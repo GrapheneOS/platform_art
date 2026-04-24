@@ -2891,6 +2891,11 @@ void InstructionCodeGeneratorX86::VisitInvokeStaticOrDirect(HInvokeStaticOrDirec
     return;
   }
 
+  // Note: We could share invoke static or direct but in CodeGeneratorX86::LoadMethod we do
+  // GetInvokeExtraParameter and that is dependent on each invoke so we cannot move LoadMethod to
+  // the slow path. Potentially we could separate that and share the common code but this introduces
+  // complexity. Related bug: b/504598650
+
   LocationSummary* locations = invoke->GetLocations();
   codegen_->GenerateStaticOrDirectCall(
       invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());

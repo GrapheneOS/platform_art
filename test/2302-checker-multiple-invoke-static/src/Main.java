@@ -35,6 +35,18 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testSingleInvoke() disassembly (after)
     /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARM64
+
+    /// CHECK-START-ARM: void Main.$noinline$testSingleInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+
+    /// CHECK-START-X86: void Main.$noinline$testSingleInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86
+
+    /// CHECK-START-X86_64: void Main.$noinline$testSingleInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86_64
+
+    /// CHECK-START-RISCV64: void Main.$noinline$testSingleInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathRISCV64
     public static void $noinline$testSingleInvoke() {
         Other.$noinline$foo();
     }
@@ -46,6 +58,21 @@ public class Main {
     /// CHECK-START-ARM64: void Main.$noinline$testTwoInvokes() disassembly (after)
     /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARM64
     /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARM64
+
+    /// CHECK-START-ARM: void Main.$noinline$testTwoInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+
+    /// CHECK-START-X86: void Main.$noinline$testTwoInvokes() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86
+
+    /// CHECK-START-X86_64: void Main.$noinline$testTwoInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathX86_64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86_64
+
+    /// CHECK-START-RISCV64: void Main.$noinline$testTwoInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathRISCV64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathRISCV64
     public static void $noinline$testTwoInvokes() {
         Other.$noinline$foo();
         Other.$noinline$foo();
@@ -66,6 +93,21 @@ public class Main {
     /// CHECK-START-ARM64: void Main.$noinline$testTenInvokes() disassembly (after)
     /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARM64
     /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARM64
+
+    /// CHECK-START-ARM: void Main.$noinline$testTenInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+
+    /// CHECK-START-X86: void Main.$noinline$testTenInvokes() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86
+
+    /// CHECK-START-X86_64: void Main.$noinline$testTenInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathX86_64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86_64
+
+    /// CHECK-START-RISCV64: void Main.$noinline$testTenInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathRISCV64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathRISCV64
     public static void $noinline$testTenInvokes() {
         Other.$noinline$foo();
         Other.$noinline$foo();
@@ -84,6 +126,18 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testSingleRelroInvoke() disassembly (after)
     /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARM64
+
+    /// CHECK-START-ARM: void Main.$noinline$testSingleRelroInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+
+    /// CHECK-START-X86: void Main.$noinline$testSingleRelroInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86
+
+    /// CHECK-START-X86_64: void Main.$noinline$testSingleRelroInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86_64
+
+    /// CHECK-START-RISCV64: void Main.$noinline$testSingleRelroInvoke() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathRISCV64
     public static void $noinline$testSingleRelroInvoke() {
         $noinline$assertStringEquals("1", Integer.toString(1, 16));
     }
@@ -98,6 +152,24 @@ public class Main {
     /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARM64
     /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARM64
     /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARM64
+
+    /// CHECK-START-ARM: void Main.$noinline$testTwoRelroInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+
+    /// CHECK-START-X86: void Main.$noinline$testTwoRelroInvokes() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86
+
+    /// CHECK-START-X86_64: void Main.$noinline$testTwoRelroInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathX86_64
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathX86_64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86_64
+
+    /// CHECK-START-RISCV64: void Main.$noinline$testTwoRelroInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathRISCV64
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathRISCV64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathRISCV64
     public static void $noinline$testTwoRelroInvokes() {
         $noinline$assertStringEquals("1", Integer.toString(1, 16));
         $noinline$assertStringEquals("2", Integer.toString(2, 16));
@@ -121,6 +193,24 @@ public class Main {
     /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARM64
     /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARM64
     /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARM64
+
+    /// CHECK-START-ARM: void Main.$noinline$testTenRelroInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+
+    /// CHECK-START-X86: void Main.$noinline$testTenRelroInvokes() disassembly (after)
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86
+
+    /// CHECK-START-X86_64: void Main.$noinline$testTenRelroInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathX86_64
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathX86_64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathX86_64
+
+    /// CHECK-START-RISCV64: void Main.$noinline$testTenRelroInvokes() disassembly (after)
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathRISCV64
+    /// CHECK: SharedInvokeBssStaticOrDirectSlowPathRISCV64
+    /// CHECK-NOT: SharedInvokeBssStaticOrDirectSlowPathRISCV64
     public static void $noinline$testTenRelroInvokes() {
         $noinline$assertStringEquals("1", Integer.toString(1, 16));
         $noinline$assertStringEquals("2", Integer.toString(2, 16));

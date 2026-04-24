@@ -726,6 +726,46 @@ class SharedInvokeInterfaceSlowPathRISCV64 : public SlowPathCodeRISCV64 {
   DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathRISCV64);
 };
 
+class SharedInvokeBssStaticOrDirectSlowPathRISCV64 : public SlowPathCodeRISCV64 {
+ public:
+  explicit SharedInvokeBssStaticOrDirectSlowPathRISCV64(HInvokeStaticOrDirect* invoke)
+      : SlowPathCodeRISCV64(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    CodeGeneratorRISCV64* riscv64_codegen = down_cast<CodeGeneratorRISCV64*>(codegen);
+    __ Bind(GetEntryLabel());
+
+    HInvokeStaticOrDirect* invoke = instruction_->AsInvokeStaticOrDirect();
+    Location method_loc = InvokeDexCallingConventionVisitorRISCV64().GetMethodLocation();
+    riscv64_codegen->LoadMethod(invoke->GetMethodLoadKind(), method_loc, invoke);
+    XRegister jump_reg = T6;
+    riscv64::ScratchRegisterScope srs(riscv64_codegen->GetAssembler());
+    srs.ExcludeXRegister(jump_reg);
+    __ Loadd(jump_reg,
+             method_loc.AsCoreRegister<XRegister>(),
+             ArtMethod::EntryPointFromQuickCompiledCodeOffset(kRiscv64PointerSize).Int32Value());
+    __ Jr(jump_reg);
+  }
+
+  static void CheckTempConstraints(HInvokeStaticOrDirect* invoke) {
+    if (!kIsDebugBuild) {
+      return;
+    }
+    XRegister method_reg = invoke->GetLocations()->GetTemp(0).AsCoreRegister<XRegister>();
+    DCHECK(Location::CoreRegister(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorRISCV64().GetMethodLocation()))
+        << Location::CoreRegister(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorRISCV64().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override {
+    return "SharedInvokeBssStaticOrDirectSlowPathRISCV64";
+  }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeBssStaticOrDirectSlowPathRISCV64);
+};
+
 class ReadBarrierMarkSlowPathRISCV64 : public SlowPathCodeRISCV64 {
  public:
   ReadBarrierMarkSlowPathRISCV64(HInstruction* instruction, Location ref, Location entrypoint)
@@ -4370,9 +4410,25 @@ void InstructionCodeGeneratorRISCV64::VisitInvokeStaticOrDirect(
     return;
   }
 
-  LocationSummary* locations = instruction->GetLocations();
-  codegen_->GenerateStaticOrDirectCall(
-      instruction, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  if (instruction->NeedsSharedSlowPath()) {
+    DCHECK(instruction->GetCodePtrLocation() == CodePtrLocation::kCallArtMethod)
+        << instruction->GetCodePtrLocation();
+    DCHECK(instruction->GetMethodLoadKind() == MethodLoadKind::kBssEntry ||
+           instruction->GetMethodLoadKind() == MethodLoadKind::kBootImageRelRo ||
+           instruction->GetMethodLoadKind() == MethodLoadKind::kAppImageRelRo ||
+           instruction->GetMethodLoadKind() == MethodLoadKind::kBootImageLinkTimePcRelative)
+        << instruction->GetMethodLoadKind();
+    SharedInvokeBssStaticOrDirectSlowPathRISCV64* slow_path =
+        codegen_->GetInvokeStaticSlowPath<SharedInvokeBssStaticOrDirectSlowPathRISCV64>(
+            instruction);
+    SharedInvokeBssStaticOrDirectSlowPathRISCV64::CheckTempConstraints(instruction);
+    __ Jal(slow_path->GetEntryLabel());
+    codegen_->RecordPcInfo(instruction);
+  } else {
+    LocationSummary* locations = instruction->GetLocations();
+    codegen_->GenerateStaticOrDirectCall(
+        instruction, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  }
 }
 
 void LocationsBuilderRISCV64::VisitInvokeVirtual(HInvokeVirtual* instruction) {
