@@ -913,10 +913,14 @@ class ImageWriter::PruneObjectReferenceVisitor {
 
   ALWAYS_INLINE void VisitRootIfNonNull(
       [[maybe_unused]] mirror::CompressedReference<mirror::Object>* root) const
-      REQUIRES_SHARED(Locks::mutator_lock_) {}
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    LOG(FATAL) << "UNREACHABLE";
+  }
 
   ALWAYS_INLINE void VisitRoot([[maybe_unused]] mirror::CompressedReference<mirror::Object>* root)
-      const REQUIRES_SHARED(Locks::mutator_lock_) {}
+      const REQUIRES_SHARED(Locks::mutator_lock_) {
+    LOG(FATAL) << "UNREACHABLE";
+  }
 
   ALWAYS_INLINE void operator()(ObjPtr<mirror::Object> obj,
                                 MemberOffset offset,
@@ -945,7 +949,8 @@ class ImageWriter::PruneObjectReferenceVisitor {
       visited_->insert(ref);
       *result_ = *result_ ||
           image_writer_->PruneImageClassInternal(klass, early_exit_, visited_);
-      ref->VisitReferences(*this, *this);
+      ref->VisitReferences</*kVisitNativeRoots=*/false, kVerifyNone, kWithReadBarrier>(
+          *this, *this);
       // Clean up before exit for next call of this function.
       auto it = visited_->find(ref);
       DCHECK(it != visited_->end());
@@ -1065,7 +1070,8 @@ bool ImageWriter::PruneImageClassInternal(
             // references recursively to decide whether to keep this class.
             bool tmp = false;
             PruneObjectReferenceVisitor visitor(this, &my_early_exit, visited, &tmp);
-            ref->VisitReferences(visitor, visitor);
+            ref->VisitReferences</*kVisitNativeRoots=*/false, kVerifyNone, kWithReadBarrier>(
+                visitor, visitor);
             result = result || tmp;
           }
         }
