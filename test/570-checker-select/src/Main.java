@@ -261,13 +261,13 @@ public class Main {
     return a > b ? x : y;
   }
 
-  /// CHECK-START-{X86,X86_64,ARM}: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
+  /// CHECK-START-{X86,X86_64}: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{i\d+}},{{i\d+}}]
   /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK:            <<Conv:j\d+>> TypeConversion [<<Cond>>]
   /// CHECK:                          Add [<<Sel>>,<<Conv>>]
 
-  /// CHECK-START-{ARM64}: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
+  /// CHECK-START-{ARM,ARM64}: long Main.$noinline$IntMatCond_LongVarVar(int, int, long, long) register (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{i\d+}},{{i\d+}}]
   /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK:                          DataProcWithShifterOp [<<Sel>>,<<Cond>>] kind:Add+SXTB
@@ -396,13 +396,13 @@ public class Main {
     return a < 0 ? x : y;
   }
 
-  /// CHECK-START-{X86,X86_64,ARM}: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
+  /// CHECK-START-{X86,X86_64}: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{j\d+}},{{j\d+}}]
   /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK:            <<Conv:j\d+>> TypeConversion [<<Cond>>]
   /// CHECK:                          Add [<<Sel>>,<<Conv>>]
 
-  /// CHECK-START-ARM64: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
+  /// CHECK-START-{ARM,ARM64}: long Main.$noinline$LongMatCond_LongVarVar(long, long, long, long) register (after)
   /// CHECK:            <<Cond:z\d+>> LessThanOrEqual [{{j\d+}},{{j\d+}}]
   /// CHECK:            <<Sel:j\d+>>  Select [{{j\d+}},{{j\d+}},<<Cond>>]
   /// CHECK:                          DataProcWithShifterOp [<<Sel>>,<<Cond>>] kind:Add+SXTB
