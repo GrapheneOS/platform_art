@@ -148,9 +148,10 @@ class CatchBlockStackVisitor final : public StackVisitor {
       if (found_dex_pc != dex::kDexNoIndex) {
         exception_handler_->SetHandlerDexPcList(ComputeDexPcList(found_dex_pc));
         uint32_t stack_map_row = -1;
-        exception_handler_->SetHandlerQuickFramePc(
-            GetCurrentOatQuickMethodHeader()->ToNativeQuickPcForCatchHandlers(
-                method, exception_handler_->GetHandlerDexPcList(), &stack_map_row));
+        uintptr_t pc = GetCurrentOatQuickMethodHeader()->ToNativeQuickPcForCatchHandlers(
+                method, exception_handler_->GetHandlerDexPcList(), &stack_map_row);
+        CHECK_NE(pc, 0u) << method->PrettyMethod();
+        exception_handler_->SetHandlerQuickFramePc(pc);
         exception_handler_->SetCatchStackMapRow(stack_map_row);
         exception_handler_->SetHandlerQuickFrame(GetCurrentQuickFrame());
         exception_handler_->SetHandlerMethodHeader(GetCurrentOatQuickMethodHeader());
@@ -268,6 +269,8 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
     // Put exception back in root set with clear throw location.
     self_->SetException(exception_ref.Get());
   }
+  // We should not leave this method without a PC to jump to.
+  CHECK_NE(handler_quick_frame_pc_, 0u);
 }
 
 static VRegKind ToVRegKind(DexRegisterLocation::Kind kind) {
