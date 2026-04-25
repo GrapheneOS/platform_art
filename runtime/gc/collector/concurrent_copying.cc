@@ -1410,7 +1410,7 @@ void ConcurrentCopying::MarkingPhase() {
       if (table != nullptr) {
         table->VisitObjects(ImmuneSpaceCaptureRefsVisitor::Callback, &visitor);
       } else {
-        WriterMutexLock rmu(Thread::Current(), *Locks::heap_bitmap_lock_);
+        WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
         card_table->Scan<false>(
             live_bitmap,
             space->Begin(),
@@ -1424,6 +1424,7 @@ void ConcurrentCopying::MarkingPhase() {
   {
     TimingLogger::ScopedTiming split2("VisitConcurrentRoots", GetTimings());
     CaptureRootsForMarkingVisitor visitor(this, self);
+    WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
     Runtime::Current()->VisitConcurrentRoots(&visitor, kVisitRootFlagAllRoots);
   }
   {
@@ -1482,7 +1483,7 @@ void ConcurrentCopying::CopyingPhase() {
       LOG(INFO) << "GC ScanCardsForSpace";
     }
     TimingLogger::ScopedTiming split2("ScanCardsForSpace", GetTimings());
-    WriterMutexLock rmu(Thread::Current(), *Locks::heap_bitmap_lock_);
+    WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
     CHECK(!done_scanning_.load(std::memory_order_relaxed));
     if (kIsDebugBuild) {
       // Leave some time for mutators to race ahead to try and find races between the GC card
@@ -1582,7 +1583,7 @@ void ConcurrentCopying::CopyingPhase() {
       if (kUseBakerReadBarrier && kGrayDirtyImmuneObjects && table != nullptr) {
         table->VisitObjects(ImmuneSpaceScanObjVisitor::Callback, &visitor);
       } else {
-        WriterMutexLock rmu(Thread::Current(), *Locks::heap_bitmap_lock_);
+        WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
         card_table->Scan<false>(
             live_bitmap,
             space->Begin(),
@@ -1605,7 +1606,7 @@ void ConcurrentCopying::CopyingPhase() {
     // Make sure no mutators are in the middle of marking an immune object before un-graying
     // (blackening) immune objects.
     IssueEmptyCheckpoint();
-    MutexLock mu(Thread::Current(), immune_gray_stack_lock_);
+    MutexLock mu(self, immune_gray_stack_lock_);
     if (kVerboseMode) {
       LOG(INFO) << "immune gray stack size=" << immune_gray_stack_.size();
     }
@@ -1620,6 +1621,7 @@ void ConcurrentCopying::CopyingPhase() {
 
   {
     TimingLogger::ScopedTiming split2("VisitConcurrentRoots", GetTimings());
+    WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
     Runtime::Current()->VisitConcurrentRoots(this, kVisitRootFlagAllRoots);
   }
   {

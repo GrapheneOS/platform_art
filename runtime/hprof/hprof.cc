@@ -528,7 +528,12 @@ class Hprof : public SingleRootVisitor {
     output_->StartNewRecord(HPROF_TAG_HEAP_DUMP_SEGMENT, kHprofTime);
 
     simple_roots_.clear();
-    runtime->VisitRoots(this);
+    {
+      // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+      // hold it when called. But here heap bitmaps are not accessed by the visitor.
+      FakeMutexLock mu(*Locks::heap_bitmap_lock_);
+      runtime->VisitRoots(this);
+    }
     runtime->VisitImageRoots(this);
     auto dump_object = [this](mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_) {
       DCHECK(obj != nullptr);

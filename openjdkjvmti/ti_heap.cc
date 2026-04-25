@@ -876,7 +876,12 @@ class FollowReferencesHelper final {
       // We need precise info (e.g., vregs).
       constexpr art::VisitRootFlags kRootFlags = static_cast<art::VisitRootFlags>(
           art::VisitRootFlags::kVisitRootFlagAllRoots | art::VisitRootFlags::kVisitRootFlagPrecise);
-      art::Runtime::Current()->VisitRoots(&carrv, kRootFlags);
+      {
+        // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+        // hold it when called. But here heap bitmaps are not accessed by the visitor.
+        art::FakeMutexLock mu(*art::Locks::heap_bitmap_lock_);
+        art::Runtime::Current()->VisitRoots(&carrv, kRootFlags);
+      }
 
       art::Runtime::Current()->VisitImageRoots(&carrv);
       stop_reports_ = carrv.IsStopReports();
@@ -1772,7 +1777,12 @@ static void ReplaceStrongRoots(art::Thread* self, const ObjectMap& map)
     std::unordered_set<uint32_t> threads_with_roots_;
   };
   ResizeRootVisitor rrv(map);
-  art::Runtime::Current()->VisitRoots(&rrv, art::VisitRootFlags::kVisitRootFlagAllRoots);
+  {
+    // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+    // hold it when called.
+    art::FakeMutexLock mu(*art::Locks::heap_bitmap_lock_);
+    art::Runtime::Current()->VisitRoots(&rrv, art::VisitRootFlags::kVisitRootFlagAllRoots);
+  }
   // Handle java Frames. Annoyingly the JIT can embed information about the length of the array into
   // the compiled code. By changing the length of the array we potentially invalidate these
   // assumptions and so could cause (eg) OOB array access or other issues.

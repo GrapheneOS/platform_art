@@ -4366,8 +4366,11 @@ void MarkCompact::CompactionPause() {
   }
 
   {
-    runtime->VisitConcurrentRoots(this, kVisitRootFlagAllRoots);
-    runtime->VisitNonThreadRoots(this);
+    {
+      WriterMutexLock wmu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+      runtime->VisitConcurrentRoots(this, kVisitRootFlagAllRoots);
+      runtime->VisitNonThreadRoots(this);
+    }
     {
       ClassLinker* linker = runtime->GetClassLinker();
       ClassLoaderRootsUpdater updater(this);

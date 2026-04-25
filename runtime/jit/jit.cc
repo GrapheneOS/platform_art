@@ -2013,18 +2013,23 @@ void JitThreadPool::Remove(JitCompileTask* task) {
   }
 }
 
-void Jit::VisitRoots(RootVisitor* visitor) {
-  if (thread_pool_ != nullptr) {
-    thread_pool_->VisitRoots(visitor);
-  }
-}
-
-void JitThreadPool::VisitRoots(RootVisitor* visitor) {
-  if (Runtime::Current()->GetHeap()->IsPerformingUffdCompaction()) {
+void Jit::VisitRoots(RootVisitor* visitor, VisitRootFlags flags) {
+  Runtime* runtime = Runtime::Current();
+  if (runtime->GetHeap()->IsPerformingUffdCompaction()) {
     // In case of userfaultfd compaction, ArtMethods are updated concurrently
     // via linear-alloc.
     return;
   }
+  if (thread_pool_ != nullptr) {
+    thread_pool_->VisitRoots(visitor);
+  }
+  JitCodeCache* cache = GetCodeCache();
+  if (cache != nullptr) {
+    cache->VisitBcpRoots(visitor, flags);
+  }
+}
+
+void JitThreadPool::VisitRoots(RootVisitor* visitor) {
   // Fetch all ArtMethod first, to avoid holding `task_queue_lock_` for too
   // long.
   std::vector<ArtMethod*> methods;

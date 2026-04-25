@@ -18,7 +18,6 @@
 #define ART_RUNTIME_ART_METHOD_INL_H_
 
 #include "art_method.h"
-
 #include "base/callee_save_type.h"
 #include "class_linker-inl.h"
 #include "common_throws.h"
@@ -31,9 +30,6 @@
 #include "dex/signature.h"
 #include "gc_root-inl.h"
 #include "imtable-inl.h"
-#include "jit/jit.h"
-#include "jit/jit_code_cache-inl.h"
-#include "jit/jit_options.h"
 #include "mirror/class-inl.h"
 #include "mirror/dex_cache-inl.h"
 #include "mirror/object-inl.h"
@@ -44,6 +40,7 @@
 #include "read_barrier-inl.h"
 #include "runtime-inl.h"
 #include "thread-current-inl.h"
+#include "well_known_classes-inl.h"
 
 namespace art HIDDEN {
 
@@ -621,13 +618,6 @@ void ArtMethod::VisitRoots(RootVisitorType& visitor, PointerSize pointer_size) {
         interface_method->VisitRoots<kReadBarrierOption, kVisitProxyMethod>(visitor, pointer_size);
       }
     }
-  }
-
-  // JIT-ted code can hold references to heap objects like MethodType-s. Visiting them here to
-  // treat them as strongly reachable.
-  Runtime* runtime = Runtime::Current();
-  if (runtime->GetJit() != nullptr) {
-    runtime->GetJit()->GetCodeCache()->VisitRootTables(this, visitor);
   }
 }
 

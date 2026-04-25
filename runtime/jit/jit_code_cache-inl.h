@@ -30,24 +30,19 @@ class ArtMethod;
 
 namespace jit {
 
-template<typename RootVisitorType>
-EXPORT void JitCodeCache::VisitRootTables(ArtMethod* method, RootVisitorType& visitor) {
-  if (method->IsNative()) {
+template <typename RootVisitorType>
+void JitCodeCache::VisitRootsLocked(LinearAlloc* linear_alloc, RootVisitorType& visitor) {
+  ScopedDebugDisallowReadBarriers sddrb(Thread::Current());
+  auto it = linear_alloc_to_code_set_.find(linear_alloc);
+  if (it == linear_alloc_to_code_set_.end()) {
     return;
   }
+  VisitRootTables(it->second, visitor);
+}
 
-  Thread* self = Thread::Current();
-  ScopedDebugDisallowReadBarriers sddrb(self);
-  ReaderMutexLock mu(self, *Locks::jit_mutator_lock_);
-
-  auto code_ptrs_it = method_code_map_reversed_.find(method);
-  if (code_ptrs_it == method_code_map_reversed_.end()) {
-    return;
-  }
-
-  const std::vector<const void*>& code_ptrs = code_ptrs_it->second;
-
-  for (const void* code_ptr : code_ptrs) {
+template <typename RootVisitorType, typename RootTablesSetType>
+void JitCodeCache::VisitRootTables(RootTablesSetType& tables, RootVisitorType& visitor) {
+  for (const void* code_ptr : tables) {
     uint32_t number_of_roots = 0;
     const uint8_t* root_table = GetRootTable(code_ptr, &number_of_roots);
     uint8_t* roots_data = private_region_.IsInDataSpace(root_table)

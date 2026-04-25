@@ -673,7 +673,12 @@ class HeapGraphDumper {
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
     std::map<art::RootType, std::vector<art::mirror::Object*>> root_objects;
     RootFinder rcf(&root_objects);
-    runtime->VisitRoots(&rcf);
+    {
+      // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+      // hold it when called. But here heap bitmaps are not accessed by the visitor.
+      art::FakeMutexLock mu(*art::Locks::heap_bitmap_lock_);
+      runtime->VisitRoots(&rcf);
+    }
     std::unique_ptr<protozero::PackedVarInt> object_ids(new protozero::PackedVarInt);
     for (const auto& p : root_objects) {
       const art::RootType root_type = p.first;

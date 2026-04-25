@@ -357,16 +357,21 @@ class JitCodeCache {
   bool IsOsrCompiled(ArtMethod* method) REQUIRES(!Locks::jit_lock_);
 
   // Visit GC roots (except j.l.Class and j.l.String) held by JIT-ed code.
-  template<typename RootVisitorType>
-  EXPORT void VisitRootTables(ArtMethod* method, RootVisitorType& visitor)
-      REQUIRES(Locks::heap_bitmap_lock_)
-      REQUIRES(!Locks::jit_mutator_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  template <typename RootVisitorType>
+  EXPORT void VisitRoots(LinearAlloc* linear_alloc, RootVisitorType& visitor)
+      REQUIRES(Locks::heap_bitmap_lock_, !Locks::jit_mutator_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    ReaderMutexLock mu(Thread::Current(), *Locks::jit_mutator_lock_);
+    VisitRootsLocked(linear_alloc, visitor);
+  }
 
   void SweepRootTables(IsMarkedVisitor* visitor)
       REQUIRES(!Locks::jit_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  void VisitBcpRoots(RootVisitor* visitor, VisitRootFlags flags)
+      REQUIRES(Locks::heap_bitmap_lock_, !Locks::jit_mutator_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
   // The GC needs to disallow the reading of inline caches when it processes them,
   // to avoid having a class being used while it is being deleted.
   void AllowInlineCacheAccess() REQUIRES(!Locks::jit_lock_);
@@ -468,6 +473,16 @@ class JitCodeCache {
   void VisitAllMethods(const std::function<void(const void*, ArtMethod*)>& cb)
       REQUIRES_SHARED(Locks::jit_mutator_lock_);
 
+  template <typename RootVisitorType>
+  void VisitRootsLocked(LinearAlloc* linear_alloc, RootVisitorType& visitor)
+      REQUIRES(Locks::heap_bitmap_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::jit_mutator_lock_);
+
+  template <typename RootVisitorType, typename RootTablesSetType>
+  void VisitRootTables(RootTablesSetType& tables, RootVisitorType& visitor)
+      REQUIRES(Locks::heap_bitmap_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::jit_mutator_lock_);
+
   // Free code and data allocations for `code_ptr`.
   void FreeCodeAndData(const void* code_ptr)
       REQUIRES(Locks::jit_lock_);
@@ -554,14 +569,14 @@ class JitCodeCache {
 
   // Holds compiled code associated to the ArtMethod.
   SafeMap<const void*, ArtMethod*> method_code_map_ GUARDED_BY(Locks::jit_mutator_lock_);
-  // Subset of `method_code_map_`, but keyed by `ArtMethod*`. Used to treat certain
-  // objects (like `MethodType`-s) as strongly reachable from the corresponding ArtMethod.
-  SafeMap<ArtMethod*, std::vector<const void*>> method_code_map_reversed_
-      GUARDED_BY(Locks::jit_mutator_lock_);
 
   // Holds compiled code associated to the ArtMethod. Used when pre-jitting
   // methods whose entrypoints have the resolution stub.
   SafeMap<ArtMethod*, const void*> saved_compiled_methods_map_ GUARDED_BY(Locks::jit_mutator_lock_);
+
+  // For visiting roots during GC. HashSet is used mainly for memory saving.
+  SafeMap<LinearAlloc*, HashSet<const void*>> linear_alloc_to_code_set_
+      GUARDED_BY(Locks::jit_mutator_lock_);
 
   // Holds osr compiled code associated to the ArtMethod.
   SafeMap<ArtMethod*, const void*> osr_code_map_ GUARDED_BY(Locks::jit_mutator_lock_);
@@ -577,6 +592,11 @@ class JitCodeCache {
   // Methods that the zygote has compiled and can be shared across processes
   // forked from the zygote.
   ZygoteMap zygote_map_;
+
+  // -------------- Heap GC related data structures -----------------------//
+
+  std::vector<const void*> new_bcp_code_ptrs_ GUARDED_BY(Locks::jit_mutator_lock_);
+  bool log_new_bcp_code_ptrs_ GUARDED_BY(Locks::jit_mutator_lock_);
 
   // -------------- JIT GC related data structures ----------------------- //
 

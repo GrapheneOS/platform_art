@@ -95,35 +95,11 @@ void Class::VisitNativeRoots(Visitor& visitor, PointerSize pointer_size) {
         method.VisitRoots<kReadBarrierOption, kVisitProxyMethod>(visitor, pointer_size);
       }
     }
-  } else {
-    if (kIsDebugBuild && IsResolved()) {
-      auto verify_field_declaring_class =
-          [&](ObjPtr<mirror::Class> cls, [[maybe_unused]] ArtField* field)
-              REQUIRES_SHARED(art::Locks::mutator_lock_) {
-            CHECK_EQ(cls, this)
-                << "status: " << GetStatus() << " "
-                << cls->PrettyClass() << " != " << PrettyClass();
-          };
-      VisitFields<kReadBarrierOption>(verify_field_declaring_class);
-    }
-    if (GetMethodsPtr() != nullptr) {
-      Runtime* runtime = Runtime::Current();
-      if (runtime->GetJit() != nullptr) {
-        // TODO: On user devices we will almost always have jit-code-cache but is
-        // expected to be very small. The current code would still have to access
-        // the art-method array's size, possibly causing zram-fault. Can we find a
-        // way to completely eliminate access to the array?
-        jit::JitCodeCache* cache = runtime->GetJit()->GetCodeCache();
-        for (ArtMethod& method : GetMethods(pointer_size)) {
-          cache->VisitRootTables(&method, visitor);
-          if (IsResolved()) {
-            DCHECK(method.GetDeclaringClass()->IsAssignableFrom(this))
-                << "status: " << GetStatus() << " "
-                << method.GetDeclaringClass()->PrettyClass()
-                << " not assignable from " << PrettyClass();
-          }
-        }
-      }
+  } else if (kIsDebugBuild && IsResolved()) {
+    for (ArtMethod& method : GetMethods(pointer_size)) {
+      DCHECK(method.GetDeclaringClass()->IsAssignableFrom(this))
+          << "status: " << GetStatus() << " " << method.GetDeclaringClass()->PrettyClass()
+          << " not assignable from " << PrettyClass();
     }
   }
   ObjPtr<ClassExt> ext(GetExtData<kDefaultVerifyFlags, kReadBarrierOption>());

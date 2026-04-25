@@ -18,8 +18,9 @@
 #define ART_RUNTIME_MIRROR_CLASS_LOADER_INL_H_
 
 #include "class_loader.h"
-
 #include "class_table-inl.h"
+#include "jit/jit.h"
+#include "jit/jit_code_cache-inl.h"
 #include "object-inl.h"
 
 namespace art HIDDEN {
@@ -34,6 +35,16 @@ inline void ClassLoader::VisitNativeRoots(const Visitor& visitor) {
   ClassTable* const class_table = GetClassTable<kVerifyFlags>();
   if (class_table != nullptr) {
     class_table->VisitRoots(visitor);
+  }
+  jit::Jit* jit = Runtime::Current()->GetJit();
+  if (jit != nullptr) {
+    jit::JitCodeCache* code_cache = jit->GetCodeCache();
+    if (code_cache != nullptr) {
+      LinearAlloc* linear_alloc = GetAllocator();
+      if (linear_alloc != nullptr) {
+        code_cache->VisitRoots(linear_alloc, visitor);
+      }
+    }
   }
 }
 

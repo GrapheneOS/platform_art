@@ -216,6 +216,9 @@ std::string Verification::FirstPathFromRootSet(ObjPtr<mirror::Object> target) co
   std::set<mirror::Object*> visited;
   std::deque<std::pair<mirror::Object*, std::string>> work;
   {
+    // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+    // hold it when called. But here heap bitmaps are not accessed by the visitor.
+    FakeMutexLock mu(*Locks::heap_bitmap_lock_);
     CollectRootVisitor root_visitor(&visited, &work);
     runtime->VisitRoots(&root_visitor, kVisitRootFlagAllRoots);
   }

@@ -211,7 +211,8 @@ class Jit {
                             bool dynamic_instrumentation = false)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  void VisitRoots(RootVisitor* visitor);
+  void VisitRoots(RootVisitor* visitor, VisitRootFlags flags) REQUIRES(Locks::heap_bitmap_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   const JitCodeCache* GetCodeCache() const {
     return code_cache_;

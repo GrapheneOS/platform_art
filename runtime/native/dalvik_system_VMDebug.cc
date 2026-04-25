@@ -39,6 +39,7 @@
 #include "handle_scope-inl.h"
 #include "hprof/hprof.h"
 #include "jit/jit.h"
+#include "jit/jit_code_cache.h"
 #include "jni/java_vm_ext.h"
 #include "jni/jni_internal.h"
 #include "mirror/array-alloc-inl.h"
