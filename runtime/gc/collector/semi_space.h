@@ -234,7 +234,6 @@ class SemiSpace : public GarbageCollector {
 
  private:
   class BitmapSetSlowPathVisitor;
-  class ImmuneObjectVisitor;
   class MarkObjectVisitor;
   class VerifyNoFromSpaceReferencesVisitor;
   DISALLOW_IMPLICIT_CONSTRUCTORS(SemiSpace);
