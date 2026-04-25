@@ -17,6 +17,7 @@
 #include "mod_union_table.h"
 
 #include <memory>
+#include <ranges>
 
 #include "base/logging.h"  // For VLOG
 #include "base/stl_util.h"
@@ -169,23 +170,17 @@ void ModUnionTableReferenceCache::ClearTable() {
 class AddToReferenceArrayVisitor {
  public:
   AddToReferenceArrayVisitor(ModUnionTableReferenceCache* mod_union_table,
-                             MarkObjectVisitor* visitor,
-                             std::vector<mirror::HeapReference<mirror::Object>*>* references,
-                             bool* has_target_reference)
-      : mod_union_table_(mod_union_table),
-        visitor_(visitor),
-        references_(references),
-        has_target_reference_(has_target_reference) {}
+                             std::vector<mirror::CompressedReference<mirror::Object>>* references)
+      : mod_union_table_(mod_union_table), references_(references) {}
 
   // Extra parameters are required since we use this same visitor signature for checking objects.
   void operator()(mirror::Object* obj, MemberOffset offset, [[maybe_unused]] bool is_static) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
-    mirror::HeapReference<mirror::Object>* ref_ptr = obj->GetFieldObjectReferenceAddr(offset);
-    mirror::Object* ref = ref_ptr->AsMirrorPtr();
+    mirror::Object* ref = obj->GetFieldObject<mirror::Object>(offset);
     // Only add the reference if it is non null and fits our criteria.
     if (ref != nullptr && mod_union_table_->ShouldAddReference(ref)) {
-      // Push the adddress of the reference.
-      references_->push_back(ref_ptr);
+      // Push the reference.
+      references_->push_back(mirror::CompressedReference<mirror::Object>::FromMirrorPtr(ref));
     }
   }
 
@@ -199,50 +194,32 @@ class AddToReferenceArrayVisitor {
   void VisitRoot(mirror::CompressedReference<mirror::Object>* root) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
     if (mod_union_table_->ShouldAddReference(root->AsMirrorPtr())) {
-      *has_target_reference_ = true;
-      // TODO: Add MarkCompressedReference callback here.
-      mirror::Object* old_ref = root->AsMirrorPtr();
-      mirror::Object* new_ref = visitor_->MarkObject(old_ref);
-      if (old_ref != new_ref) {
-        root->Assign(new_ref);
-      }
+      references_->push_back(*root);
     }
   }
 
  private:
   ModUnionTableReferenceCache* const mod_union_table_;
-  MarkObjectVisitor* const visitor_;
-  std::vector<mirror::HeapReference<mirror::Object>*>* const references_;
-  bool* const has_target_reference_;
+  std::vector<mirror::CompressedReference<mirror::Object>>* const references_;
 };
 
 class ModUnionReferenceVisitor {
  public:
   ModUnionReferenceVisitor(ModUnionTableReferenceCache* const mod_union_table,
-                           MarkObjectVisitor* visitor,
-                           std::vector<mirror::HeapReference<mirror::Object>*>* references,
-                           bool* has_target_reference)
-      : mod_union_table_(mod_union_table),
-        visitor_(visitor),
-        references_(references),
-        has_target_reference_(has_target_reference) {}
+                           std::vector<mirror::CompressedReference<mirror::Object>>* references)
+      : mod_union_table_(mod_union_table), references_(references) {}
 
   void operator()(mirror::Object* obj) const
       REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     // We don't have an early exit since we use the visitor pattern, an early
     // exit should significantly speed this up.
-    AddToReferenceArrayVisitor visitor(mod_union_table_,
-                                       visitor_,
-                                       references_,
-                                       has_target_reference_);
+    AddToReferenceArrayVisitor visitor(mod_union_table_, references_);
     obj->VisitReferences(visitor, VoidFunctor());
   }
 
  private:
   ModUnionTableReferenceCache* const mod_union_table_;
-  MarkObjectVisitor* const visitor_;
-  std::vector<mirror::HeapReference<mirror::Object>*>* const references_;
-  bool* const has_target_reference_;
+  std::vector<mirror::CompressedReference<mirror::Object>>* const references_;
 };
 
 class CheckReferenceVisitor {
@@ -325,8 +302,8 @@ void ModUnionTable::FilterCards() {
 void ModUnionTableReferenceCache::Verify() {
   // Start by checking that everything in the mod union table is marked.
   for (const auto& ref_pair : references_) {
-    for (mirror::HeapReference<mirror::Object>* ref : ref_pair.second) {
-      CHECK(heap_->IsLiveObjectLocked(ref->AsMirrorPtr()));
+    for (const mirror::CompressedReference<mirror::Object> ref : ref_pair.second) {
+      CHECK(heap_->IsLiveObjectLocked(ref.AsMirrorPtr()));
     }
   }
 
@@ -337,8 +314,8 @@ void ModUnionTableReferenceCache::Verify() {
     const uint8_t* card = ref_pair.first;
     if (*card == CardTable::kCardClean) {
       std::set<mirror::Object*> reference_set;
-      for (mirror::HeapReference<mirror::Object>* obj_ptr : ref_pair.second) {
-        reference_set.insert(obj_ptr->AsMirrorPtr());
+      for (const mirror::CompressedReference<mirror::Object> obj_ref : ref_pair.second) {
+        reference_set.insert(obj_ref.AsMirrorPtr());
       }
       ModUnionCheckReferences visitor(this, reference_set);
       uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
@@ -350,7 +327,7 @@ void ModUnionTableReferenceCache::Verify() {
 void ModUnionTableReferenceCache::Dump(std::ostream& os) {
   CardTable* card_table = heap_->GetCardTable();
   os << "ModUnionTable cleared cards: [";
-  for (uint8_t* card_addr : cleared_cards_) {
+  for (const uint8_t* card_addr : cleared_cards_) {
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card_addr));
     uintptr_t end = start + CardTable::kCardSize;
     os << reinterpret_cast<void*>(start) << "-" << reinterpret_cast<void*>(end) << ",";
@@ -361,10 +338,33 @@ void ModUnionTableReferenceCache::Dump(std::ostream& os) {
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card_addr));
     uintptr_t end = start + CardTable::kCardSize;
     os << reinterpret_cast<void*>(start) << "-" << reinterpret_cast<void*>(end) << "->{";
-    for (mirror::HeapReference<mirror::Object>* ref : ref_pair.second) {
-      os << reinterpret_cast<const void*>(ref->AsMirrorPtr()) << ",";
+    for (const mirror::CompressedReference<mirror::Object> ref : ref_pair.second) {
+      os << reinterpret_cast<const void*>(ref.AsMirrorPtr()) << ",";
     }
     os << "},";
+  }
+}
+
+void ModUnionTableReferenceCache::UpdateCachedReferences(IsMarkedVisitor* visitor) {
+  for (auto it = references_.begin(); it != references_.end();) {
+    auto& refs = it->second;
+    for (auto ref_it = refs.begin(); ref_it != refs.end();) {
+      mirror::Object* old_ref = ref_it->AsMirrorPtr();
+      mirror::Object* new_ref = visitor->IsMarked(old_ref);
+      if (new_ref == nullptr) {
+        ref_it = refs.erase(ref_it);
+      } else {
+        if (old_ref != new_ref) {
+          ref_it->Assign(new_ref);
+        }
+        ++ref_it;
+      }
+    }
+    if (refs.empty()) {
+      it = references_.erase(it);
+    } else {
+      ++it;
+    }
   }
 }
 
@@ -416,20 +416,17 @@ void ModUnionTableReferenceCache::VisitObjects(ObjectCallback callback, void* ar
   visit_range();
 }
 
+void ModUnionTableReferenceCache::InvalidateCache() {
+  auto card_view = references_ | std::views::keys;
+  cleared_cards_.insert_range(card_view);
+  references_.clear();
+}
+
 void ModUnionTableReferenceCache::UpdateAndMarkReferences(MarkObjectVisitor* visitor) {
   CardTable* const card_table = heap_->GetCardTable();
-  std::vector<mirror::HeapReference<mirror::Object>*> cards_references;
-  // If has_target_reference is true then there was a GcRoot compressed reference which wasn't
-  // added. In this case we need to keep the card dirty.
-  // We don't know if the GcRoot addresses will remain constant, for example, classloaders have a
-  // hash set of GcRoot which may be resized or modified.
-  bool has_target_reference;
-  ModUnionReferenceVisitor add_visitor(this, visitor, &cards_references, &has_target_reference);
-  CardSet new_cleared_cards;
-  for (uint8_t* card : cleared_cards_) {
-    // Clear and re-compute alloc space references associated with this card.
-    cards_references.clear();
-    has_target_reference = false;
+  for (const uint8_t* card : cleared_cards_) {
+    std::vector<mirror::CompressedReference<mirror::Object>> cards_references;
+    ModUnionReferenceVisitor add_visitor(this, &cards_references);
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
     uintptr_t end = start + CardTable::kCardSize;
     space::ContinuousSpace* space =
@@ -442,42 +439,30 @@ void ModUnionTableReferenceCache::UpdateAndMarkReferences(MarkObjectVisitor* vis
     if (found == references_.end()) {
       // Don't add card for an empty reference array.
       if (!cards_references.empty()) {
-        references_.Put(card, cards_references);
+        references_.Put(card, std::move(cards_references));
       }
     } else {
       if (cards_references.empty()) {
         references_.erase(found);
       } else {
-        found->second = cards_references;
+        found->second = std::move(cards_references);
       }
-    }
-    if (has_target_reference) {
-      // Keep this card for next time since it contains a GcRoot which matches the
-      // ShouldAddReference criteria. This usually occurs for class loaders.
-      new_cleared_cards.insert(card);
     }
   }
-  cleared_cards_ = std::move(new_cleared_cards);
+  cleared_cards_.clear();
+
   size_t count = 0;
-  for (auto it = references_.begin(); it != references_.end();) {
-    std::vector<mirror::HeapReference<mirror::Object>*>& references = it->second;
-    // Since there is no card mark for setting a reference to null, we check each reference.
-    // If all of the references of a card are null then we can remove that card. This is racy
-    // with the mutators, but handled by rescanning dirty cards.
-    bool all_null = true;
-    for (mirror::HeapReference<mirror::Object>* obj_ptr : references) {
-      if (obj_ptr->AsMirrorPtr() != nullptr) {
-        all_null = false;
-        visitor->MarkHeapReference(obj_ptr, /*do_atomic_update=*/ false);
+  // This is racy with the mutators, but handled by rescanning dirty cards.
+  for (auto& it : references_) {
+    for (auto& ref : it.second) {
+      mirror::Object* old_ref = ref.AsMirrorPtr();
+      DCHECK_NE(old_ref, nullptr);
+      mirror::Object* new_ref = visitor->MarkObject(old_ref);
+      if (old_ref != new_ref) {
+        ref.Assign(new_ref);
       }
     }
-    count += references.size();
-    if (!all_null) {
-      ++it;
-    } else {
-      // All null references, erase the array from the set.
-      it = references_.erase(it);
-    }
+    count += it.second.size();
   }
   if (VLOG_IS_ON(heap)) {
     VLOG(gc) << "Marked " << count << " references in mod union table";

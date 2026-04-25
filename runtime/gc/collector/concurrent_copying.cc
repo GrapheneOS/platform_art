@@ -356,6 +356,12 @@ void ConcurrentCopying::BindBitmaps() {
         space->GetGcRetentionPolicy() == space::kGcRetentionPolicyFullCollect) {
       CHECK(space->IsZygoteSpace() || space->IsImageSpace());
       immune_spaces_.AddSpace(space);
+      if (!young_gen_) {
+        accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
+        if (table != nullptr) {
+          table->InvalidateCache();
+        }
+      }
     } else {
       CHECK(!space->IsZygoteSpace());
       CHECK(!space->IsImageSpace());
@@ -2701,6 +2707,18 @@ void ConcurrentCopying::ReclaimPhase() {
   // access the object classes in the from space for dead objects.
   {
     WriterMutexLock mu(self, *Locks::heap_bitmap_lock_);
+    for (space::ContinuousSpace* space : immune_spaces_.GetSpaces()) {
+      DCHECK(space->IsImageSpace() || space->IsZygoteSpace());
+      accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
+      if (table != nullptr) {
+        if (kUseBakerReadBarrier && kFilterModUnionCards) {
+          // If we are filtering cards, which calls UpdateAndMarkReferences, then
+          // we also need to update cached references.
+          table->FilterCards();
+          table->UpdateCachedReferences(this);
+        }
+      }
+    }
     Sweep(/* swap_bitmaps= */ false);
     SwapBitmaps();
     heap_->UnBindBitmaps();
@@ -3722,18 +3740,7 @@ void ConcurrentCopying::FinishPhase() {
       WriterMutexLock mu2(self, *Locks::heap_bitmap_lock_);
       heap_->ClearMarkedObjects(should_eagerly_release_memory);
     }
-    if (kUseBakerReadBarrier && kFilterModUnionCards) {
-      TimingLogger::ScopedTiming split("FilterModUnionCards", GetTimings());
-      ReaderMutexLock mu2(self, *Locks::heap_bitmap_lock_);
-      for (space::ContinuousSpace* space : immune_spaces_.GetSpaces()) {
-        DCHECK(space->IsImageSpace() || space->IsZygoteSpace());
-        accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
-        // Filter out cards that don't need to be set.
-        if (table != nullptr) {
-          table->FilterCards();
-        }
-      }
-    }
+
     if (kUseBakerReadBarrier) {
       TimingLogger::ScopedTiming split("EmptyRBMarkBitStack", GetTimings());
       DCHECK(rb_mark_bit_stack_ != nullptr);

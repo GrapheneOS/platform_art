@@ -34,6 +34,7 @@ namespace mirror {
 class Object;
 }  // namespace mirror
 
+class IsMarkedVisitor;
 class MarkObjectVisitor;
 
 namespace gc {
@@ -52,9 +53,9 @@ class ModUnionTable {
   // A callback for visiting an object in the heap.
   using ObjectCallback = void (*)(mirror::Object*, void*);
 
-  using CardSet = std::set<uint8_t*,
-                           std::less<uint8_t*>,
-                           TrackingAllocator<uint8_t*, kAllocatorTagModUnionCardSet>>;
+  using CardSet = std::set<const uint8_t*,
+                           std::less<const uint8_t*>,
+                           TrackingAllocator<const uint8_t*, kAllocatorTagModUnionCardSet>>;
   using CardBitmap = MemoryRangeBitmap<CardTable::kCardSize>;
 
   explicit ModUnionTable(const std::string& name, Heap* heap, space::ContinuousSpace* space)
@@ -82,6 +83,14 @@ class ModUnionTable {
 
   // Visit all of the objects that may contain references to other spaces.
   virtual void VisitObjects(ObjectCallback callback, void* arg) = 0;
+
+  // Updates the references cached in the table. This is not required in case of
+  // GCs in which MarkObject() returns updated reference, because then
+  // UpdateAndMarkReferences() takes care of that.
+  virtual void UpdateCachedReferences(IsMarkedVisitor* visitor) = 0;
+  // Invalidates the cache, if any, so that next call of UpdateAndMarkReferences()
+  // has to rebuild it by reading from the heap.
+  virtual void InvalidateCache() = 0;
 
   // Verification: consistency checks that we don't have clean cards which conflict with out
   // cached data for said cards. Exclusive lock is required since verify sometimes uses
@@ -137,6 +146,9 @@ class ModUnionTableReferenceCache : public ModUnionTable {
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  void UpdateCachedReferences(IsMarkedVisitor* visitor) override
+      REQUIRES_SHARED(Locks::mutator_lock_);
+  void InvalidateCache() override REQUIRES_SHARED(Locks::mutator_lock_);
   // Exclusive lock is required since verify uses SpaceBitmap::VisitMarkedRange and
   // VisitMarkedRange can't know if the callback will modify the bitmap or not.
   void Verify() override
@@ -159,8 +171,10 @@ class ModUnionTableReferenceCache : public ModUnionTable {
   ModUnionTable::CardSet cleared_cards_;
 
   // Maps from dirty cards to their corresponding alloc space references.
-  AllocationTrackingSafeMap<const uint8_t*, std::vector<mirror::HeapReference<mirror::Object>*>,
-                            kAllocatorTagModUnionReferenceArray> references_;
+  AllocationTrackingSafeMap<const uint8_t*,
+                            std::vector<mirror::CompressedReference<mirror::Object>>,
+                            kAllocatorTagModUnionReferenceArray>
+      references_;
 };
 
 // Card caching implementation. Keeps track of which cards we cleared and only this information.
@@ -184,6 +198,10 @@ class ModUnionTableCardCache : public ModUnionTable {
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // There are no cached references in this table.
+  void UpdateCachedReferences([[maybe_unused]] IsMarkedVisitor* visitor) override {}
+  // There is no cache to invalidate.
+  void InvalidateCache() override {};
   // Nothing to verify.
   void Verify() override {}
 

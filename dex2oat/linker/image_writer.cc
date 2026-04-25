@@ -1175,6 +1175,11 @@ class ImageWriter::PruneClassesVisitor : public ClassVisitor {
                             return class_set.FindWithHash(slot, hash) != class_set.end();
                           }));
     }
+    if (class_loader_ != nullptr) {
+      // If we are clearing references/gc-roots and want GC to immediately
+      // notice it (thereby collecting the object), then we need to inform it.
+      WriteBarrier::ForEveryFieldWrite(class_loader_);
+    }
     return defined_class_count_;
   }
 
@@ -1248,6 +1253,9 @@ void ImageWriter::PruneNonImageClasses() {
   dchecked_vector<ObjPtr<mirror::DexCache>> dex_caches = FindDexCaches(self);
   for (ObjPtr<mirror::DexCache> dex_cache : dex_caches) {
     dex_cache->ResetNativeArrays();
+    // If we are clearing references/gc-roots and want GC to immediately
+    // notice it (thereby collecting the object), then we need to inform it.
+    WriteBarrier::ForEveryFieldWrite(dex_cache);
   }
 
   // Drop the array class cache in the ClassLinker, as these are roots holding those classes live.
