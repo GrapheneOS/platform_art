@@ -5,6 +5,9 @@
     "/data",
 
     // For ART APEX primary boot image and odex files.
-    "/apex/com.android.art/javalib"
+    "/apex/com.android.art/javalib",
+
+    // For loading libcom_android_compos_ffi_c through dlopen, used for secure compilation.
+    "/apex/com.android.compos/${LIB}"
   ]
 }
