@@ -271,6 +271,17 @@ class NullPointerHandlerSimulator final : public FaultHandler {
  private:
   DISALLOW_COPY_AND_ASSIGN(NullPointerHandlerSimulator);
 };
+
+class StackOverflowHandlerSimulator final : public FaultHandler {
+ public:
+  StackOverflowHandlerSimulator() {}
+
+  bool Action(int sig, siginfo_t* siginfo, void* context) override;
+  constexpr static bool IsGeneratedCodeHandler() { return true; }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(StackOverflowHandlerSimulator);
+};
 #endif  // ART_USE_SIMULATOR
 
 // Statically allocated so the the signal handler can Get access to it.

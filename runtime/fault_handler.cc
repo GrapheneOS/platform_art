@@ -727,6 +727,13 @@ bool JavaStackTraceHandler::Action([[maybe_unused]] int sig, siginfo_t* siginfo,
 bool NullPointerHandlerSimulator::Action(int sig, siginfo_t* info, void* context) {
   return Thread::Current()->GetSimExecutor()->HandleNullPointer(sig, info, context);
 }
+
+//
+// Stack overflow fault handler for the simulator.
+//
+bool StackOverflowHandlerSimulator::Action(int sig, siginfo_t* info, void* context) {
+  return Thread::Current()->GetSimExecutor()->HandleStackOverflow(sig, info, context);
+}
 #endif  // ART_USE_SIMULATOR
 
 }   // namespace art

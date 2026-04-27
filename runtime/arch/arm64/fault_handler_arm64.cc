@@ -190,6 +190,9 @@ void FaultManager::SuspendFaster(siginfo_t* info, void* context) {
 bool StackOverflowHandler::Action([[maybe_unused]] int sig,
                                   [[maybe_unused]] siginfo_t* info,
                                   void* context) {
+  // If changing this function, also update CodeSimulatorArm64::HandleStackOverflow as that should
+  // stay in sync.
+
   ucontext_t* uc = reinterpret_cast<ucontext_t*>(context);
   mcontext_t* mc = reinterpret_cast<mcontext_t*>(&uc->uc_mcontext);
   VLOG(signals) << "stack overflow handler with sp at " << std::hex << &uc;
