@@ -259,6 +259,13 @@ class OnDeviceRefresh final {
   // function essentially removes existing artifacts from fs-verity to avoid the error.
   android::base::Result<void> RefreshExistingArtifacts() const;
 
+  // Returns whether the runtime enables profile code.
+  bool ShouldEnableProfileCode() const;
+
+  // Checks whether the compile-time options recorded in the oat file header matches the
+  // runtime options.
+  bool CheckOatHeader(const std::string& filename, std::string* error_msg) const;
+
   // Returns whether the primary boot image is present.
   // If `on_system` is true, checks both the primary boot image and the framework extension on
   // /system.

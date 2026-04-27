@@ -76,6 +76,7 @@
 #include "base/unix_file/fd_file.h"
 #include "com_android_apex.h"
 #include "com_android_art.h"
+#include "com_android_art_rw_flags.h"
 #include "dex/art_dex_file_loader.h"
 #include "exec_utils.h"
 #include "gc/collector/mark_compact.h"
@@ -88,7 +89,6 @@
 #include "odr_metrics.h"
 #include "odrefresh/odrefresh.h"
 #include "tools/cmdline_builder.h"
-#include "trace_common.h"
 
 namespace art {
 namespace odrefresh {
@@ -392,26 +392,6 @@ bool ArtifactsExist(const OdrArtifacts& artifacts,
       checked_artifacts->emplace_back(path);
     }
   }
-  return true;
-}
-
-bool CheckOatHeader(const std::string& filename, std::string* error_msg) {
-  std::unique_ptr<OatFile> oat_file(OatFile::Open(
-      /*zip_fd=*/-1, filename, filename, /*executable=*/false, /*low_4gb=*/false, error_msg));
-
-  if (oat_file.get() == nullptr) {
-    // This shouldn't happen except in tests. It is safe to return true here,
-    // since it isn't a valid oat file.
-    return true;
-  }
-
-  if (oat_file->GetOatHeader().IsProfileCodeEnabled() != ShouldEnableProfileCode()) {
-    *error_msg = ART_FORMAT("EnableProfileCode mismatch (oat file: {}, runtime: {})",
-                            oat_file->GetOatHeader().IsProfileCodeEnabled(),
-                            ShouldEnableProfileCode());
-    return false;
-  }
-
   return true;
 }
 
@@ -1014,6 +994,35 @@ WARN_UNUSED bool OnDeviceRefresh::RemoveArtifactsDirectory() const {
     return true;
   }
   return RemoveDirectory(config_.GetArtifactDirectory());
+}
+
+bool OnDeviceRefresh::ShouldEnableProfileCode() const {
+  bool build_enabled = config_.GetSystemProperties().GetBool("dalvik.vm.allow_profile_code",
+                                                             /*default_value=*/false);
+  bool flag_enabled = com::android::art::rw::flags::enable_profile_code_rw() ||
+                      config_.GetSystemProperties().GetBool("dalvik.vm.dex2oat_enable_profile_code",
+                                                            /*default_value=*/false);
+  return flag_enabled && build_enabled;
+}
+
+bool OnDeviceRefresh::CheckOatHeader(const std::string& filename, std::string* error_msg) const {
+  std::unique_ptr<OatFile> oat_file(OatFile::Open(
+      /*zip_fd=*/-1, filename, filename, /*executable=*/false, /*low_4gb=*/false, error_msg));
+
+  if (oat_file.get() == nullptr) {
+    // This shouldn't happen except in tests. It is safe to return true here,
+    // since it isn't a valid oat file.
+    return true;
+  }
+
+  if (oat_file->GetOatHeader().IsProfileCodeEnabled() != ShouldEnableProfileCode()) {
+    *error_msg = ART_FORMAT("EnableProfileCode mismatch (oat file: {}, runtime: {})",
+                            oat_file->GetOatHeader().IsProfileCodeEnabled(),
+                            ShouldEnableProfileCode());
+    return false;
+  }
+
+  return true;
 }
 
 WARN_UNUSED bool OnDeviceRefresh::PrimaryBootImageExist(

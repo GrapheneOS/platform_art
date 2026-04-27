@@ -21,6 +21,7 @@
 
 #include "android-base/logging.h"
 #include "android-base/properties.h"
+#include "com_android_art_rw_flags.h"
 
 static void SetPropertyAndLog(const std::string& key,
                               const std::string& value,
@@ -56,6 +57,26 @@ int main(int, char** argv) {
                  // If an OEM has set dalvik.vm.useartservice to false we
                  // shouldn't override it to true from the P/H property.
                  [](const std::string& prop) { return prop == "false"; });
+
+  // Used by dex2oat, as a supplement to the flag value check to solve the issue with pre-reboot
+  // dexopt.
+  //
+  // An aconfig flag is basically a compile-time constant + a server-side override. During
+  // pre-reboot dexopt, the new dex2oat linked against a new version of the flag lib may not be able
+  // to read the server-side override value from the old system. Therefore, we populate the flag
+  // value here as a system property for it to read from.
+  //
+  // This system property is only intended to be an supplement, and we still need the flag value
+  // check in dex2oat since it captures the compile-time constant well and is particularly useful in
+  // the following cases:
+  // - During build-time dexopt, the dex2oat is run on build host, where there's no access to system
+  //   properties.
+  // - During pre-reboot dexopt, the new dex2oat with the flag enabled is run on an old system where
+  //   the flag is disabled.
+  if (com::android::art::rw::flags::enable_profile_code_rw()) {
+    SetPropertyAndLog(
+        "dalvik.vm.dex2oat_enable_profile_code", "true", "from enable_profile_code_rw flag");
+  }
 
   return 0;
 }

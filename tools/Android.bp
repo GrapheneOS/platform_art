@@ -38,7 +38,14 @@ cc_binary {
     name: "art_boot",
     defaults: ["art_defaults"],
     srcs: ["art_boot.cc"],
-    shared_libs: ["libbase"],
+    shared_libs: [
+        "libbase",
+        "liblog",
+    ],
+    static_libs: [
+        "art-aconfig-rw-flags-lib",
+        "libaconfig_storage_read_api_cc",
+    ],
     apex_available: [
         "com.android.art",
         "com.android.art.debug",

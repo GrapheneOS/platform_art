@@ -171,8 +171,9 @@ inline bool ReadCompilerOptions(Base& map, CompilerOptions* options, std::string
   bool build_enabled = map.Exists(Base::AllowProfileCode)
       ? *map.Get(Base::AllowProfileCode)
       : GetBoolProperty("dalvik.vm.allow_profile_code", false);
-  options->enable_profile_code_ =
-      com::android::art::rw::flags::enable_profile_code_rw() && build_enabled;
+  bool flag_enabled = com::android::art::rw::flags::enable_profile_code_rw() ||
+                      GetBoolProperty("dalvik.vm.dex2oat_enable_profile_code", false);
+  options->enable_profile_code_ = flag_enabled && build_enabled;
 
   return true;
 }
