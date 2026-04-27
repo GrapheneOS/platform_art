@@ -1823,6 +1823,11 @@
         "variant": "jvm",
         "bug": "b/488315413",
         "description": ["Value classes are not even a preview feature"]
+    },
+    {
+        "tests": ["2302-checker-multiple-invoke-static"],
+        "variant": "no-image",
+        "description": ["This test expects java.lang.Integer.toString to be in",
+                        " the boot image for the pattern match."]
     }
-
 ]
