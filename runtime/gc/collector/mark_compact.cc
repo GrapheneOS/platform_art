@@ -2515,17 +2515,20 @@ template <typename Callback>
 void MarkCompact::VerifyObject(mirror::Object* ref, Callback& callback) const {
   if (kIsDebugBuild) {
     mirror::Class* pre_compact_klass = ref->GetClass<kVerifyNone, kWithoutReadBarrier>();
-    mirror::Class* klass = ref->GetClass<kVerifyNone, kWithFromSpaceBarrier>();
-    mirror::Class* klass_klass = klass->GetClass<kVerifyNone, kWithFromSpaceBarrier>();
+    mirror::Class* klass = FromSpaceBarrier(ref->GetClass<kVerifyNone, kWithoutReadBarrier>());
+    mirror::Class* klass_klass =
+        FromSpaceBarrier(klass->GetClass<kVerifyNone, kWithoutReadBarrier>());
     if (klass_klass == nullptr) {
       // When using move ioctl, a class in black-dense region may have moved
       // to-space and therefore re-read from to-space.
       CHECK(use_move_ioctl_);
       CHECK(HasAddress(pre_compact_klass, moving_space_begin_, black_dense_end_));
-      klass_klass = pre_compact_klass->GetClass<kVerifyNone, kWithFromSpaceBarrier>();
+      klass_klass =
+          FromSpaceBarrier(pre_compact_klass->GetClass<kVerifyNone, kWithoutReadBarrier>());
     }
     CHECK_NE(klass_klass, nullptr);
-    mirror::Class* klass_klass_klass = klass_klass->GetClass<kVerifyNone, kWithFromSpaceBarrier>();
+    mirror::Class* klass_klass_klass =
+        FromSpaceBarrier(klass_klass->GetClass<kVerifyNone, kWithoutReadBarrier>());
     if (HasAddress(pre_compact_klass) &&
         reinterpret_cast<uint8_t*>(pre_compact_klass) < black_allocations_begin_) {
       CHECK(moving_space_bitmap_->Test(pre_compact_klass))
@@ -2725,7 +2728,8 @@ void MarkCompact::CompactPage(mirror::Object* obj,
     obj_size = RoundUp(obj_size, kAlignment);
     DCHECK_GT(obj_size, offset_within_obj)
         << "obj:" << obj
-        << " class:" << from_obj->GetClass<kDefaultVerifyFlags, kWithFromSpaceBarrier>()
+        << " class:"
+        << FromSpaceBarrier(from_obj->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>())
         << " to_addr:" << to_ref
         << " black-allocation-begin:" << reinterpret_cast<void*>(black_allocations_begin_)
         << " post-compact-end:" << reinterpret_cast<void*>(post_compact_end_)
@@ -2807,7 +2811,8 @@ void MarkCompact::CompactPage(mirror::Object* obj,
     obj_size = RoundUp(obj_size, kAlignment);
     DCHECK_GT(obj_size, 0u)
         << "from_addr:" << obj
-        << " from-space-class:" << obj->GetClass<kDefaultVerifyFlags, kWithFromSpaceBarrier>()
+        << " from-space-class:"
+        << FromSpaceBarrier(obj->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>())
         << " to_addr:" << ref
         << " black-allocation-begin:" << reinterpret_cast<void*>(black_allocations_begin_)
         << " post-compact-end:" << reinterpret_cast<void*>(post_compact_end_)

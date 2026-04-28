@@ -187,11 +187,6 @@ class MarkCompact final : public GarbageCollector {
   mirror::Object* IsMarked(mirror::Object* obj) override
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
 
-  mirror::Object* GetFromSpaceAddrFromBarrier(mirror::Object* old_ref) const {
-    CHECK(compacting_);
-    return GetFromAddrAllSpaces(old_ref);
-  }
-
   // Called from Heap::PostForkChildAction() for non-zygote processes and from
   // PrepareForCompaction() for zygote processes. Returns true if uffd was
   // created or was already done.
@@ -344,6 +339,12 @@ class MarkCompact final : public GarbageCollector {
       return GetFromSpaceAddr(old_ref);
     }
     return old_ref;
+  }
+
+  template <class T>
+  T* FromSpaceBarrier(T* old_ref) const {
+    CHECK(compacting_);
+    return reinterpret_cast<T*>(GetFromAddrAllSpaces(old_ref));
   }
 
   template <typename T>
