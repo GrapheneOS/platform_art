@@ -176,15 +176,28 @@ palette_status_t PaletteDebugStoreGetString([[maybe_unused]] char* result,
 }
 
 // Introduced in version 6 API, corresponding to SDK level 38.
-palette_status_t PaletteWaitPrivateWithBlockerHint([[maybe_unused]] uint32_t* uaddr,
-                                                   [[maybe_unused]] uint32_t val,
-                                                   [[maybe_unused]] const struct timespec* timeout,
+palette_status_t PaletteWaitPrivateWithBlockerHint(uint32_t* uaddr,
+                                                   uint32_t val,
+                                                   const struct timespec* timeout,
                                                    [[maybe_unused]] _Atomic(pid_t)* blocker_hint) {
-  // Especially if we are in a daemon thread, uaddr may point to a Monitor that has already
-  // been deallocated during "normal" shutdown.  Since many tests use "normal"
-  // shutdown, we use a minimal fake to avoid test failures, especially with ASAN.
-  // TODO(b/504762150): Rather than deallocating monitors that may still be in use, we should
-  // just leak them. At that point, we should replace this with something that actually
-  // exercises the arguments again, for better test coverage on host.
-  return PALETTE_STATUS_NOT_SUPPORTED;
+  // This implementation should be good enough to pass our tests, without relying on
+  // Linux-specific APIs. Otherwise it's terrible. Note that this doesn't need a WAKE call,
+  // which could thus be faked as a no-op.
+  double timeout_micros =
+      timeout == nullptr ? INFINITY : 1'000'000.0 * timeout->tv_sec + timeout->tv_nsec / 1000.0;
+  constexpr double kSleepUs = 1000.0;
+  for (double elapsed = 0.0; elapsed < timeout_micros; elapsed += kSleepUs) {
+    std::atomic_ref<uint32_t> uaddr_ref(*uaddr);
+    if (uaddr_ref.load() != val) {
+      if (elapsed == 0.0) {
+        errno = EAGAIN;
+        return PALETTE_STATUS_CHECK_ERRNO;
+      } else {
+        return PALETTE_STATUS_OK;
+      }
+    }
+    usleep(static_cast<useconds_t>(kSleepUs));
+  }
+  errno = ETIMEDOUT;
+  return PALETTE_STATUS_CHECK_ERRNO;
 }
