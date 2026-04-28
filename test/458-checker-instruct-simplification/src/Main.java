@@ -2694,7 +2694,7 @@ public class Main {
   /// CHECK-DAG:      <<Zero:i\d+>>     IntConstant 0
   /// CHECK-DAG:      <<Minus1:i\d+>>   IntConstant -1
   /// CHECK-DAG:      <<Eq:z\d+>>       Equal [<<Arg>>,<<x>>]
-  /// CHECK-DAG:      <<Add:i\d+>>      Add [<<Minus1>>,<<Eq>>]
+  /// CHECK-DAG:      <<Add:i\d+>>      Add [<<Eq>>,<<Minus1>>]
   /// CHECK-DAG:                        Return [<<Add>>]
   public static int $noinline$singleCharStringIndexOf(int ch) {
     return "x".indexOf(ch);
@@ -3957,7 +3957,7 @@ public class Main {
   /// CHECK-DAG:     <<Const5:i\d+>>   IntConstant 5
   /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
   /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const2>>]
-  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Const5>>,<<Shl>>]
+  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Shl>>,<<Const5>>]
   /// CHECK-DAG:                       Return [<<Add>>]
 
   /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (after)
@@ -4000,7 +4000,7 @@ public class Main {
   /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
   /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
   /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const2>>]
-  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Const5>>,<<Shl>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Shl>>,<<Const5>>]
   /// CHECK-DAG:                       Return [<<Add>>]
 
   /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (after)
@@ -4047,7 +4047,7 @@ public class Main {
   /// CHECK-DAG:     <<Const63:i\d+>>  IntConstant 63
   /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
   /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const63>>]
-  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<M1>>,<<Shl>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Shl>>,<<M1>>]
   /// CHECK-DAG:                       Return [<<Add>>]
 
   /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (after)

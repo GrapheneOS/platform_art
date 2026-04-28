@@ -1104,6 +1104,62 @@ static HInstruction* AllowInMinMax(IfCondition cmp,
   return nullptr;
 }
 
+// Transform `cond ? true_val : false_val` into `(cond << shift) + false_val`
+// or `false_val - (cond << shift)` if the absolute difference is a power of two.
+// For example:
+//   `cond ? 9 : 5`  -> `(cond << 2) + 5`
+//   `cond ? 2 : 10` -> `10 - (cond << 3)`
+// TODO(solanes): This could be further improved for the case where the values are a multiple
+// of the difference, as we could be able to embed more constants. i.e.
+//    `cond ? ((a + 1) << n) : (a << n)` -> `(cond + a) << n`
+//    `cond ? ((a - 1) << n) : (a << n)` -> `(a - cond) << n`
+template <bool kLong>
+static HInstruction* TrySimplifySelectWithConstants(HSelect* select) {
+  HInstruction* condition = select->GetCondition();
+  HInstruction* true_value = select->GetTrueValue();
+  HInstruction* false_value = select->GetFalseValue();
+
+  // Handle overflows carefully
+  const int64_t sval_true =
+      kLong ? true_value->AsLongConstant()->GetValue() : true_value->AsIntConstant()->GetValue();
+  const int64_t sval_false =
+      kLong ? false_value->AsLongConstant()->GetValue() : false_value->AsIntConstant()->GetValue();
+  const bool is_positive_diff = sval_true > sval_false;
+  const uint64_t val_true = static_cast<uint64_t>(sval_true);
+  const uint64_t val_false = static_cast<uint64_t>(sval_false);
+  const uint64_t abs_diff = is_positive_diff ? (val_true - val_false) : (val_false - val_true);
+
+  if (!IsPowerOfTwo(abs_diff)) {
+    return nullptr;
+  }
+  uint32_t shift = WhichPowerOf2(abs_diff);
+  HInstruction* replace_with = condition;
+
+  HBasicBlock* block = select->GetBlock();
+  HGraph* graph = block->GetGraph();
+  if (kLong) {
+    replace_with = new (graph->GetAllocator())
+        HTypeConversion(DataType::Type::kInt64, replace_with, select->GetDexPc());
+    block->InsertInstructionBefore(replace_with, select);
+  }
+
+  if (shift != 0) {
+    HIntConstant* shift_const = graph->GetIntConstant(shift);
+    replace_with = new (graph->GetAllocator()) HShl(select->GetType(), replace_with, shift_const);
+    block->InsertInstructionBefore(replace_with, select);
+  }
+
+  if (!is_positive_diff) {
+    replace_with = new (graph->GetAllocator()) HSub(select->GetType(), false_value, replace_with);
+    block->InsertInstructionBefore(replace_with, select);
+  } else if (sval_false != 0) {
+    replace_with = new (graph->GetAllocator()) HAdd(select->GetType(), replace_with, false_value);
+    block->InsertInstructionBefore(replace_with, select);
+  }
+
+  return replace_with;
+}
+
 void InstructionSimplifierVisitor::VisitSelect(HSelect* select) {
   HInstruction* replace_with = nullptr;
   HInstruction* condition = select->GetCondition();
@@ -1133,97 +1189,24 @@ void InstructionSimplifierVisitor::VisitSelect(HSelect* select) {
       replace_with = false_value;
     }
   } else if (true_value->IsIntConstant() && false_value->IsIntConstant()) {
-    if (true_value->AsIntConstant()->IsTrue() && false_value->AsIntConstant()->IsFalse()) {
-      // Replace (cond ? true : false) with (cond).
-      replace_with = condition;
-    } else if (true_value->AsIntConstant()->IsFalse() && false_value->AsIntConstant()->IsTrue()) {
-      // Replace (cond ? false : true) with (!cond).
+    if (true_value->AsIntConstant()->IsFalse() && false_value->AsIntConstant()->IsTrue()) {
+      // Replace (cond ? false : true) with (!cond). We don't fold this into
+      // TrySimplifySelectWithConstants as it would create `Sub(1, cond)`.
       replace_with = InsertOppositeCondition(condition, select);
     } else {
-      // Transform `cond ? true_val : false_val` into `false_val + (cond << shift)`
-      // or `false_val - (cond << shift)` if the absolute difference is a power of two.
-      // For example:
-      //   `cond ? 9 : 5`  -> `5 + (cond << 2)`
-      //   `cond ? 2 : 10` -> `10 - (cond << 3)`
-      // TODO(solanes): This could be further improved for the case where the values are a multiple
-      // of the difference, as we could be able to embed more constants. i.e.
-      //    `cond ? ((a + 1) << n) : (a << n)` -> `(cond + a) << n`
-      //    `cond ? ((a - 1) << n) : (a << n)` -> `(a - cond) << n`
-      int64_t diff = static_cast<int64_t>(true_value->AsIntConstant()->GetValue()) -
-                     static_cast<int64_t>(false_value->AsIntConstant()->GetValue());
-      uint64_t abs_diff = (diff > 0) ? diff : -diff;
-      if (IsPowerOfTwo(abs_diff)) {
-        uint32_t shift = WhichPowerOf2(abs_diff);
-        replace_with = select->GetCondition();
-        if (shift != 0) {
-          HIntConstant* shift_const = GetGraph()->GetIntConstant(shift);
-          replace_with =
-              new (GetGraph()->GetAllocator()) HShl(select->GetType(), replace_with, shift_const);
-          select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        }
-        if (diff < 0) {
-          replace_with =
-              new (GetGraph()->GetAllocator()) HSub(select->GetType(), false_value, replace_with);
-          select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        } else if (!false_value->AsIntConstant()->IsZeroBitPattern()) {
-          replace_with =
-              new (GetGraph()->GetAllocator()) HAdd(select->GetType(), false_value, replace_with);
-          select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        }
-      }
+      replace_with = TrySimplifySelectWithConstants</*kLong=*/false>(select);
     }
   } else if (true_value->IsLongConstant() && false_value->IsLongConstant()) {
-    if (true_value->AsLongConstant()->IsOne() &&
-        false_value->AsLongConstant()->IsArithmeticZero()) {
-      // Replace (cond ? 1L : 0L) with (cond) converted to long.
-      replace_with = new (GetGraph()->GetAllocator())
-          HTypeConversion(DataType::Type::kInt64, condition, select->GetDexPc());
-      select->GetBlock()->InsertInstructionBefore(replace_with, select);
-    } else if (true_value->AsLongConstant()->IsArithmeticZero() &&
-               false_value->AsLongConstant()->IsOne()) {
-      // Replace (cond ? 0L : 1L) with (!cond) converted to long.
+    if (true_value->AsLongConstant()->IsArithmeticZero() &&
+        false_value->AsLongConstant()->IsOne()) {
+      // Replace (cond ? 0L : 1L) with (!cond) converted to long. We don't fold this into
+      // TrySimplifySelectWithConstants as it would create `Sub(1, cond)`.
       HInstruction* opposite = InsertOppositeCondition(condition, select);
       replace_with = new (GetGraph()->GetAllocator())
           HTypeConversion(DataType::Type::kInt64, opposite, select->GetDexPc());
       select->GetBlock()->InsertInstructionBefore(replace_with, select);
     } else {
-      // Transform `cond ? true_val : false_val` into `false_val + (cond << shift)`
-      // or `false_val - (cond << shift)` if the absolute difference is a power of two.
-      // For example:
-      //   `cond ? 9L : 5L`  -> `5L + (cond << 2)`
-      //   `cond ? 2L : 10L` -> `10L - (cond << 3)`
-      // TODO(solanes): This could be further improved for the case where the values are a multiple
-      // of the difference, as we could be able to embed more constants. i.e.
-      //    `cond ? ((a + 1) << n) : (a << n)` -> `(cond + a) << n`
-      //    `cond ? ((a - 1) << n) : (a << n)` -> `(a - cond) << n`
-      // Handle overflows carefully
-      int64_t sval_true = true_value->AsLongConstant()->GetValue();
-      int64_t sval_false = false_value->AsLongConstant()->GetValue();
-      uint64_t val_true = static_cast<uint64_t>(sval_true);
-      uint64_t val_false = static_cast<uint64_t>(sval_false);
-      bool is_positive_diff = sval_true > sval_false;
-      uint64_t abs_diff = is_positive_diff ? (val_true - val_false) : (val_false - val_true);
-      if (IsPowerOfTwo(abs_diff)) {
-        uint32_t shift = WhichPowerOf2(abs_diff);
-        replace_with = new (GetGraph()->GetAllocator())
-            HTypeConversion(DataType::Type::kInt64, select->GetCondition(), select->GetDexPc());
-        select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        if (shift != 0) {
-          HIntConstant* shift_const = GetGraph()->GetIntConstant(shift);
-          replace_with =
-              new (GetGraph()->GetAllocator()) HShl(select->GetType(), replace_with, shift_const);
-          select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        }
-        if (!is_positive_diff) {
-          replace_with =
-              new (GetGraph()->GetAllocator()) HSub(select->GetType(), false_value, replace_with);
-          select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        } else if (!false_value->AsLongConstant()->IsZeroBitPattern()) {
-          replace_with =
-              new (GetGraph()->GetAllocator()) HAdd(select->GetType(), false_value, replace_with);
-          select->GetBlock()->InsertInstructionBefore(replace_with, select);
-        }
-      }
+      replace_with = TrySimplifySelectWithConstants</*kLong=*/true>(select);
     }
   } else if (condition->IsCondition()) {
     IfCondition cmp = condition->AsCondition()->GetCondition();
