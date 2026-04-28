@@ -24,25 +24,33 @@ public class Main {
     if (!checkAppImageLoaded("660-clinit")) {
       System.out.println("AppImage not loaded.");
     }
-    expectAppImageContains(ClInit.class);
 
-    expectPreInit(ClInit.class);
-    expectPreInit(A.class);
-    expectPreInit(E.class);
-    expectNotPreInit(B.class);
-    expectNotPreInit(C.class);
-    expectNotPreInit(G.class);
-    expectNotPreInit(Gs.class);
-    expectNotPreInit(Gss.class);
-    expectPreInit(InvokeStatic.class);
-    expectNotPreInit(ClinitE.class);
+    expectInImagePreInit(ClInit.class);
+    expectInImagePreInit(A.class);
+    expectInImagePreInit(E.class);
+    expectInImageNotPreInit(B.class);
+    expectInImageNotPreInit(C.class);
+    expectInImageNotPreInit(G.class);
+    expectInImageNotPreInit(Gs.class);
+    expectNotInImageNotPreInit(Gss.class);
 
-    expectAppImageContains(Add.class);
-    expectNotPreInit(Add.class);
-    expectAppImageContains(Mul.class);
-    expectNotPreInit(Mul.class);
-    expectPreInit(ObjectRef.class);
-    expectNotPreInit(Print.class);
+    expectInImagePreInit(InvokeStatic.class);
+
+    expectInImageNotPreInit(Add.class);
+    expectInImageNotPreInit(Mul.class);
+    expectInImagePreInit(ObjectRef.class);
+
+    expectInImageNotPreInit(ClinitE.class);
+    expectInImagePreInit(ClassRefToUninitialized.class);
+    expectInImageNotPreInit(ObjectRefToUninitialized.class);
+
+    expectNotInImageNotPreInit(AotUnresolvedClass.class);
+    expectInImageNotPreInit(ClassRefToUnresolved.class);
+    expectNotInImageNotPreInit(IndirectDepOnUnresolved1.class);
+    expectInImageNotPreInit(IndirectDepOnUnresolved2.class);
+    expectInImageNotPreInit(IndirectDepOnUnresolved3.class);
+
+    expectInImageNotPreInit(Print.class);
 
     Print p = new Print();
     Gs gs = new Gs();
@@ -78,21 +86,27 @@ public class Main {
     return;
   }
 
-  static void expectPreInit(Class<?> klass) {
-    if (checkInitialized(klass) == false) {
+  static void expectInImagePreInit(Class<?> klass) {
+    if (!checkAppImageContains(klass)) {
+      System.out.println(klass.getName() + " is not in app image!");
+    } else if (!checkInitialized(klass)) {
       System.out.println(klass.getName() + " should be initialized!");
     }
   }
 
-  static void expectNotPreInit(Class<?> klass) {
-    if (checkInitialized(klass) == true) {
+  static void expectInImageNotPreInit(Class<?> klass) {
+    if (!checkAppImageContains(klass)) {
+      System.out.println(klass.getName() + " is not in app image!");
+    } else if (checkInitialized(klass)) {
       System.out.println(klass.getName() + " should not be initialized!");
     }
   }
 
-  static void expectAppImageContains(Class<?> klass) {
-    if (!checkAppImageContains(ClInit.class)) {
-      System.out.println(klass.getName() + " is not in app image!");
+  static void expectNotInImageNotPreInit(Class<?> klass) {
+    if (checkAppImageContains(klass)) {
+      System.out.println(klass.getName() + " should not be in app image!");
+    } else if (checkInitialized(klass)) {
+      System.out.println(klass.getName() + " should not be initialized!");
     }
   }
 
@@ -196,14 +210,49 @@ class G {
 class Gs extends G {}  // fail because super class can't be initialized
 class Gss extends Gs {}
 
-// `ObjectRef` is a profile class, so it's added to image classes.
-// Its static initializer holds reference to `Mul` and `Add` which are not in the profile,
-// but pulled into image classes as dependencies of `ObjectRef`.
+// Image class (in profile). Initialized (contains references to classes `Add` and `Mull` which are
+// added to image classes as dependencies).
 class ObjectRef {
   static Class<?> klazz[] = new Class<?>[]{Add.class, Mul.class};
 }
 
-// non-image
+// Image class (in profile). Initialized (contains a reference to non-initialized image class).
+class ClassRefToUninitialized {
+  static Class<?> k;
+  static {
+    k = ClinitE.class;
+  }
+}
+
+// Image class (in profile).
+// Uninitialized due to a reference to object of non-initialized image class.
+class ObjectRefToUninitialized {
+  static ClinitE e;
+  static {
+    e = new ClinitE();
+  }
+}
+
+// Image class (in profile). Non-initialized due to a reference to non-image unresolved class.
+class ClassRefToUnresolved {
+  static Class<?> k = AotUnresolvedClass.class;
+}
+
+// Non-image class (non-profile).
+// Uninitialized due to indirect dependency on `AotUnresolvedClass` via super links / static fields.
+class IndirectDepOnUnresolved1 extends ClassRefToUnresolved {}
+
+// Image class (non-profile but pulled in by dependency from `IndirectDepOnUnresolved3`).
+// Uninitialized due to indirect dependency on `AotUnresolvedClass` via super links / static fields.
+class IndirectDepOnUnresolved2 {
+  static IndirectDepOnUnresolved1 dep = new IndirectDepOnUnresolved1();
+}
+
+// Image class (in profile).
+// Uninitialized due to indirect dependency on `AotUnresolvedClass` via super links/static fields.
+class IndirectDepOnUnresolved3 extends IndirectDepOnUnresolved2 {}
+
+// Non-profile, but added to image classes by dependency.
 class Add {
   static int exec(int a, int b) {
     return a + b;
@@ -226,7 +275,7 @@ class InvokeStatic {
   }
 }
 
-// non-image
+// Non-profile, but added to image classes by dependency.
 class Mul {
   static int exec(int a, int b) {
     return a * b;
