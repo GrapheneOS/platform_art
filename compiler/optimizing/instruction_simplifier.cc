@@ -1295,7 +1295,7 @@ void InstructionSimplifierVisitor::VisitIf(HIf* instruction) {
 // HArrayLength and IsNewArray, and said NullCheck is eliminated in InstructionSimplifier. If we run
 // ConstantFolding and InstructionSimplifier in lockstep this wouldn't be an issue.
 void InstructionSimplifierVisitor::VisitArrayLength(HArrayLength* instruction) {
-  HInstruction* input = instruction->InputAt(0);
+  HInstruction* input = instruction->InputAt(0)->HuntForOriginalReference();
   // If the array is a NewArray with constant size, replace the array length
   // with the constant instruction. This helps the bounds check elimination phase.
   // If the compiler is not in be_loop_friendly mode, the array length can be

@@ -1011,8 +1011,8 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
   void VisitInstanceFieldGet(HInstanceFieldGet* instruction) {
     HInstruction* object = instruction->InputAt(0);
     if (instruction->IsVolatile()) {
-      ReferenceInfo* ref_info = heap_location_collector_.FindReferenceInfoOf(
-          heap_location_collector_.HuntForOriginalReference(object));
+      ReferenceInfo* ref_info =
+          heap_location_collector_.FindReferenceInfoOf(object->HuntForOriginalReference());
       if (!ref_info->IsSingletonAndRemovable()) {
         HandleAcquireLoad(instruction);
         return;
@@ -1029,8 +1029,8 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
   void VisitInstanceFieldSet(HInstanceFieldSet* instruction) {
     HInstruction* object = instruction->InputAt(0);
     if (instruction->IsVolatile()) {
-      ReferenceInfo* ref_info = heap_location_collector_.FindReferenceInfoOf(
-          heap_location_collector_.HuntForOriginalReference(object));
+      ReferenceInfo* ref_info =
+          heap_location_collector_.FindReferenceInfoOf(object->HuntForOriginalReference());
       if (!ref_info->IsSingletonAndRemovable()) {
         HandleReleaseStore(instruction);
         return;
@@ -1074,8 +1074,8 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
 
   void VisitMonitorOperation(HMonitorOperation* monitor_op) {
     HInstruction* object = monitor_op->InputAt(0);
-    ReferenceInfo* ref_info = heap_location_collector_.FindReferenceInfoOf(
-        heap_location_collector_.HuntForOriginalReference(object));
+    ReferenceInfo* ref_info =
+        heap_location_collector_.FindReferenceInfoOf(object->HuntForOriginalReference());
     if (ref_info->IsSingletonAndRemovable()) {
       // If the object is a removable singleton, we know that no other threads will have
       // access to it, and we can remove the MonitorOperation instruction.

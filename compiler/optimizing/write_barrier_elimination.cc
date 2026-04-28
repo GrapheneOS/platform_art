@@ -45,13 +45,13 @@ class WBEVisitor final : public CRTPGraphVisitor<WBEVisitor> {
     DCHECK(!instruction->GetSideEffects().Includes(SideEffects::CanTriggerGC()));
 
     if (instruction->GetFieldType() != DataType::Type::kReference ||
-        HuntForOriginalReference(instruction->GetValue())->IsNullConstant()) {
+        instruction->GetValue()->HuntForOriginalReference()->IsNullConstant()) {
       instruction->SetWriteBarrierKind(WriteBarrierKind::kDontEmit);
       return;
     }
 
     MaybeRecordStat(stats_, MethodCompilationStat::kPossibleWriteBarrier);
-    HInstruction* obj = HuntForOriginalReference(instruction->InputAt(0));
+    HInstruction* obj = instruction->InputAt(0)->HuntForOriginalReference();
     auto it = current_write_barriers_.find(obj);
     if (it != current_write_barriers_.end()) {
       DCHECK(it->second->IsInstanceFieldSet());
@@ -72,13 +72,13 @@ class WBEVisitor final : public CRTPGraphVisitor<WBEVisitor> {
     DCHECK(!instruction->GetSideEffects().Includes(SideEffects::CanTriggerGC()));
 
     if (instruction->GetFieldType() != DataType::Type::kReference ||
-        HuntForOriginalReference(instruction->GetValue())->IsNullConstant()) {
+        instruction->GetValue()->HuntForOriginalReference()->IsNullConstant()) {
       instruction->SetWriteBarrierKind(WriteBarrierKind::kDontEmit);
       return;
     }
 
     MaybeRecordStat(stats_, MethodCompilationStat::kPossibleWriteBarrier);
-    HInstruction* cls = HuntForOriginalReference(instruction->InputAt(0));
+    HInstruction* cls = instruction->InputAt(0)->HuntForOriginalReference();
     auto it = current_write_barriers_.find(cls);
     if (it != current_write_barriers_.end()) {
       DCHECK(it->second->IsStaticFieldSet());
@@ -100,12 +100,12 @@ class WBEVisitor final : public CRTPGraphVisitor<WBEVisitor> {
     }
 
     if (instruction->GetComponentType() != DataType::Type::kReference ||
-        HuntForOriginalReference(instruction->GetValue())->IsNullConstant()) {
+        instruction->GetValue()->HuntForOriginalReference()->IsNullConstant()) {
       instruction->SetWriteBarrierKind(WriteBarrierKind::kDontEmit);
       return;
     }
 
-    HInstruction* arr = HuntForOriginalReference(instruction->InputAt(0));
+    HInstruction* arr = instruction->InputAt(0)->HuntForOriginalReference();
     MaybeRecordStat(stats_, MethodCompilationStat::kPossibleWriteBarrier);
     auto it = current_write_barriers_.find(arr);
     if (it != current_write_barriers_.end()) {
@@ -130,18 +130,6 @@ class WBEVisitor final : public CRTPGraphVisitor<WBEVisitor> {
 
  private:
   void ClearCurrentValues() { current_write_barriers_.clear(); }
-
-  HInstruction* HuntForOriginalReference(HInstruction* ref) const {
-    // An original reference can be transformed by instructions like:
-    //   i0 NewArray
-    //   i1 HInstruction(i0)  <-- NullCheck, BoundType, IntermediateAddress.
-    //   i2 ArraySet(i1, index, value)
-    DCHECK(ref != nullptr);
-    while (ref->IsNullCheck() || ref->IsBoundType() || ref->IsIntermediateAddress()) {
-      ref = ref->InputAt(0);
-    }
-    return ref;
-  }
 
   ScopedArenaAllocator scoped_allocator_;
 

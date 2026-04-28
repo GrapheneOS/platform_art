@@ -3916,6 +3916,31 @@ public class Main {
     return a.length;
   }
 
+  private static Object $inline$varargsMethod(Object... args) {
+    return args;
+  }
+
+  /// CHECK-START: int Main.$noinline$testArrayLengthBoundType(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object) instruction_simplifier$after_inlining (before)
+  /// CHECK:                     ParameterValue
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:     <<Bound:l\d+>>  BoundType [<<Array>>]
+  /// CHECK:     <<Null:l\d+>>   NullCheck [<<Bound>>]
+  /// CHECK:     <<Length:i\d+>> ArrayLength [<<Null>>]
+  /// CHECK:                     Return [<<Length>>]
+
+  /// CHECK-START: int Main.$noinline$testArrayLengthBoundType(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object) instruction_simplifier$after_inlining (after)
+  /// CHECK:     <<Const4:i\d+>> IntConstant 4
+  /// CHECK:                     Return [<<Const4>>]
+
+  /// CHECK-START: int Main.$noinline$testArrayLengthBoundType(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object) dead_code_elimination$after_inlining (after)
+  /// CHECK-NOT:                 ArrayLength
+  private static int $noinline$testArrayLengthBoundType(
+      Object obj1, Object obj2, Object obj3, Object obj4) {
+    Object args = $inline$varargsMethod(obj1, obj2, obj3, obj4);
+    Object[] castedArgs = (Object[]) args;
+    return castedArgs.length;
+  }
+
   /// CHECK-START: int[] Main.$noinline$testArrayLengthLoop(int) BCE (before)
   /// CHECK:     <<Array:l\d+>>  NewArray
   /// CHECK:                     ArrayLength [<<Array>>]
@@ -4516,6 +4541,7 @@ public class Main {
     assertIntEquals(0xffffffbb, $noinline$testCharToCharToByte((char) 0xaabb));
 
     assertIntEquals(10, $noinline$testArrayLength(10));
+    assertIntEquals(4, $noinline$testArrayLengthBoundType("1", "2", "3", "4"));
 
     int len = 10;
     int[] a = $noinline$testArrayLengthLoop(len);

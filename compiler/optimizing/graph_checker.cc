@@ -1324,24 +1324,12 @@ void GraphChecker::VisitNeg(HNeg* instruction) {
   }
 }
 
-HInstruction* HuntForOriginalReference(HInstruction* ref) {
-  // An original reference can be transformed by instructions like:
-  //   i0 NewArray
-  //   i1 HInstruction(i0)  <-- NullCheck, BoundType, IntermediateAddress.
-  //   i2 ArraySet(i1, index, value)
-  DCHECK(ref != nullptr);
-  while (ref->IsNullCheck() || ref->IsBoundType() || ref->IsIntermediateAddress()) {
-    ref = ref->InputAt(0);
-  }
-  return ref;
-}
-
 bool IsRemovedWriteBarrier(DataType::Type type,
                            WriteBarrierKind write_barrier_kind,
                            HInstruction* value) {
   return write_barrier_kind == WriteBarrierKind::kDontEmit &&
          type == DataType::Type::kReference &&
-         !HuntForOriginalReference(value)->IsNullConstant();
+         !value->HuntForOriginalReference()->IsNullConstant();
 }
 
 void GraphChecker::VisitArraySet(HArraySet* instruction) {
@@ -1399,11 +1387,11 @@ void GraphChecker::CheckWriteBarrier(HInstruction* instruction,
   // For removed write barriers, we expect that the write barrier they are relying on is:
   // A) In the same block, and
   // B) There's no instruction between them that can trigger a GC.
-  HInstruction* object = HuntForOriginalReference(instruction->InputAt(0));
+  HInstruction* object = instruction->InputAt(0)->HuntForOriginalReference();
   bool found = false;
   for (HBackwardInstructionIteratorPrefetchNext it(instruction); !it.Done(); it.Advance()) {
     if (instruction->GetKind() == it.Current()->GetKind() &&
-        object == HuntForOriginalReference(it.Current()->InputAt(0)) &&
+        object == it.Current()->InputAt(0)->HuntForOriginalReference() &&
         get_write_barrier_kind(it.Current()) == WriteBarrierKind::kEmitBeingReliedOn) {
       // Found the write barrier we are relying on.
       found = true;

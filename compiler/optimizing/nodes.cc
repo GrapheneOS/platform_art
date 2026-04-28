@@ -1968,6 +1968,18 @@ void HInstruction::RemoveEnvironmentUsers() {
   env_uses_.clear();
 }
 
+HInstruction* HInstruction::HuntForOriginalReference() {
+  HInstruction* result = this;
+  // An original reference can be transformed by instructions like:
+  //   i0 NewArray
+  //   i1 HInstruction(i0)  <-- NullCheck, BoundType, IntermediateAddress.
+  //   i2 ArraySet(i1, index, value)
+  while (result->IsNullCheck() || result->IsBoundType() || result->IsIntermediateAddress()) {
+    result = result->InputAt(0);
+  }
+  return result;
+}
+
 HInstruction* ReplaceInstrOrPhiByClone(HInstruction* instr) {
   HInstruction* clone = instr->Clone(instr->GetBlock()->GetGraph()->GetAllocator());
   HBasicBlock* block = instr->GetBlock();
