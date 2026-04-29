@@ -1803,7 +1803,7 @@ class AppImageLoadingHelper {
       REQUIRES(!Locks::dex_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  static bool HandleAppImageStrings(gc::space::ImageSpace* space, std::string* error_msg)
+  static void HandleAppImageStrings(ClassLinker* class_linker, gc::space::ImageSpace* space)
       REQUIRES_SHARED(Locks::mutator_lock_);
 };
 
@@ -1822,9 +1822,6 @@ bool AppImageLoadingHelper::Update(
     // In debug build, verify the string references before applying
     // the Runtime::LoadAppImageStartupCache() option.
     VerifyInternedStringReferences(space);
-  }
-  if (ClassLinker::kAppImageMayContainStrings && !HandleAppImageStrings(space, error_msg)) {
-    return false;
   }
   if (!PatchDexCacheLocations(dex_caches, intern_table, error_msg)) {
     return false;
@@ -1863,6 +1860,10 @@ bool AppImageLoadingHelper::Update(
     space->ReleaseMetadata();
   }
 
+  if (ClassLinker::kAppImageMayContainStrings) {
+    HandleAppImageStrings(class_linker, space);
+  }
+
   if (kVerifyArtMethodDeclaringClasses) {
     ScopedTrace timing("AppImage:VerifyDeclaringClasses");
     ReaderMutexLock rmu(self, *Locks::heap_bitmap_lock_);
@@ -1879,8 +1880,8 @@ bool AppImageLoadingHelper::Update(
   return true;
 }
 
-bool AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space,
-                                                  std::string* error_msg) {
+void AppImageLoadingHelper::HandleAppImageStrings(ClassLinker* class_linker,
+                                                  gc::space::ImageSpace* space) {
   // Iterate over the string reference offsets stored in the image and intern
   // the strings they point to.
   ScopedTrace timing("AppImage:InternString");
@@ -1892,7 +1893,6 @@ bool AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space,
   // for faster lookup.
   // TODO: Optimize with a bitmap or bloom filter
   SafeMap<mirror::String*, mirror::String*> intern_remap;
-  bool success = true;  // If there are no interns, succeed without `func` being called.
   auto func = [&](InternTable::UnorderedSet& interns)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::intern_table_lock_) {
@@ -1936,36 +1936,9 @@ bool AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space,
         CHECK(intern_table->LookupStrongLocked(string) == nullptr) << string->ToModifiedUtf8();
       }
     }
-    if (com::android::art::flags::load_string_img_rel_ro() &&
-        !intern_remap.empty() &&
-        space->GetOatFile() != nullptr) {
-      // If the `.data.img.rel.ro` section contains a reference to any of the remapped interns,
-      // reject the app image. Remapping the references in `.data.img.rel.ro` would not be enough.
-      // We would need to keep records of these entries to keep the target interns alive if weak,
-      // and we would need some GC-specific processing as well. For example, the `.data.img.rel.ro`
-      // would have to be updated during the thread flip pause of the CC GC if we want to avoid
-      // emitting the read barrier in compiled code for loading `String` references from the
-      // `.data.img.rel.ro`. Note that this could be implemented in different ways and the next GC
-      // could remap the target string back to its app image version, unless its already in another
-      // app image which brings its own complexity if we want to allow app image unloading.
-      for (uint32_t entry : space->GetOatFile()->GetAppImageRelocations()) {
-        // Note: Even non-`String` references are cast to `String*` for map lookup.
-        if (intern_remap.find(reinterpret_cast32<mirror::String*>(entry)) != intern_remap.end()) {
-          success = false;
-          interns.clear();  // Do not add `interns` to the `InternTable`.
-          *error_msg = "Duplicate intern found in the .data.img.rel.ro section.";
-          // The error message shall be logged with `LOG(INFO)` by `OatFileManager`.
-          // Log it with higher visibility here. Include the string.
-          LOG(ERROR) << "Duplicate intern found in the .data.img.rel.ro section: "
-                     << reinterpret_cast32<mirror::String*>(entry)->ToModifiedUtf8();
-          return;
-        }
-      }
-    }
-    DCHECK(success);
   };
   intern_table->AddImageStringsToTable(space, func);
-  if (success && !intern_remap.empty()) {
+  if (!intern_remap.empty()) {
     VLOG(image) << "AppImage:conflictingInternStrings = " << intern_remap.size();
     VisitInternedStringReferences(
         space,
@@ -1976,8 +1949,94 @@ bool AppImageLoadingHelper::HandleAppImageStrings(gc::space::ImageSpace* space,
           }
           return str;
         });
+    if (com::android::art::flags::load_string_img_rel_ro()) {
+      const OatFile* oat_file = space->GetOatFile();
+      ArrayRef<const uint32_t> app_image_relocations = oat_file->GetAppImageRelocations();
+      std::vector<ClassLinker::OatFileRelRoRoots::InternMapping> intern_mappings;
+      for (const uint32_t& entry : app_image_relocations) {
+        // Note: Even non-`String` references are cast to `String*` for map lookup.
+        auto it = intern_remap.find(reinterpret_cast32<mirror::String*>(entry));
+        if (it != intern_remap.end()) {
+          uint32_t relocation_index = &entry - &app_image_relocations[0];
+          uint32_t target_address = reinterpret_cast32<uint32_t>(it->second);
+          // Store the target address in the `InternMapping` for now, swap after `mprotect()`.
+          intern_mappings.push_back({relocation_index, target_address});
+        }
+      }
+      if (!intern_mappings.empty()) {
+        DCHECK(std::is_sorted(intern_mappings.begin(),
+                              intern_mappings.end(),
+                              [](const auto& lhs, const auto& rhs) {
+                                return lhs.relocation_index < rhs.relocation_index;
+                              }));
+        // Unprotect the required entries for modification.
+        size_t page_size = static_cast<size_t>(gPageSize);
+        const uint8_t* unprotect_begin = reinterpret_cast<const uint8_t*>(AlignDown(
+            &app_image_relocations[intern_mappings.front().relocation_index], page_size));
+        const uint8_t* unprotect_end = reinterpret_cast<const uint8_t*>(AlignUp(
+            &app_image_relocations[intern_mappings.back().relocation_index] + 1, page_size));
+        CheckedCall(mprotect,
+                    "un-protect image relocations for duplicate interns",
+                    const_cast<uint8_t*>(unprotect_begin),
+                    unprotect_end - unprotect_begin,
+                    PROT_READ | PROT_WRITE);
+        WriterMutexLock mu(Thread::Current(), *Locks::classlinker_classes_lock_);
+        // Redirect .data.img.rel.ro entries to target interns, remember image addresses.
+        // Prune entries for image spaces and the zygote space; strings
+        // in these spaces are non-moving and never collected.
+        gc::Heap* heap = Runtime::Current()->GetHeap();
+        auto kept_end = std::remove_if(
+            intern_mappings.begin(),
+            intern_mappings.end(),
+            [=](ClassLinker::OatFileRelRoRoots::InternMapping& mapping)
+                REQUIRES_SHARED(Locks::mutator_lock_) {
+              const uint32_t& rel_ro_entry = app_image_relocations[mapping.relocation_index];
+              std::swap(const_cast<uint32_t&>(rel_ro_entry), mapping.app_image_address);
+              gc::space::Space* space = heap->FindSpaceFromObject(
+                  reinterpret_cast32<mirror::Object*>(rel_ro_entry), /* fail_ok= */ false);
+              return space->IsImageSpace() || space->IsZygoteSpace();
+            });
+        intern_mappings.erase(kept_end, intern_mappings.end());
+        if (intern_mappings.empty()) {
+          // We can make the .data.img.rel.ro read-only now.
+          CheckedCall(mprotect,
+                      "re-protect image relocations for duplicate interns",
+                      const_cast<uint8_t*>(unprotect_begin),
+                      unprotect_end - unprotect_begin,
+                      PROT_READ);
+          LOG(INFO) << "Duplicate interns in the .data.img.rel.ro section of "
+                    << oat_file->GetLocation() << " mapped to immutable spaces.";
+        } else {
+          // Part of the .data.img.rel.ro must remain R/W for modification by moving GCs.
+          const uint8_t* new_unprotect_begin = reinterpret_cast<const uint8_t*>(AlignDown(
+              &app_image_relocations[intern_mappings.front().relocation_index], page_size));
+          const uint8_t* new_unprotect_end = reinterpret_cast<const uint8_t*>(AlignUp(
+              &app_image_relocations[intern_mappings.back().relocation_index] + 1, page_size));
+          if (new_unprotect_begin != unprotect_begin) {
+            CheckedCall(mprotect,
+                        "re-protect image relocations for duplicate interns",
+                        const_cast<uint8_t*>(unprotect_begin),
+                        new_unprotect_begin - unprotect_begin,
+                        PROT_READ);
+          }
+          if (new_unprotect_end != unprotect_end) {
+            CheckedCall(mprotect,
+                        "re-protect image relocations for duplicate interns",
+                        const_cast<uint8_t*>(new_unprotect_end),
+                        unprotect_end - new_unprotect_end,
+                        PROT_READ);
+          }
+          // Remember the required entries for GC processing.
+          mirror::String* first_str =
+              reinterpret_cast32<mirror::String*>(intern_mappings.front().app_image_address);
+          class_linker->oat_file_rel_ro_roots_.emplace_back(oat_file, std::move(intern_mappings));
+          LOG(WARNING) << "Duplicate interns in the .data.img.rel.ro section of "
+                       << oat_file->GetLocation() << " recorded for GC processing, count: "
+                       << intern_mappings.size() << " first: " << first_str->ToModifiedUtf8();
+        }
+      }
+    }
   }
-  return success;
 }
 
 // Helper class for ArtMethod checks when adding an image. Keeps all required functionality
@@ -2482,6 +2541,34 @@ void ClassLinker::PruneDexCacheAndBssStringEntries(Thread* self) {
           DCHECK_IMPLIES(!root.IsNull(), root.Read<kWithoutReadBarrier>()->IsString());
           root = GcRoot<mirror::Object>(nullptr);
         }
+      }
+    }
+  }
+}
+
+void ClassLinker::RemoveOatFileRelRoRoots(const OatFile* oat_file) {
+  DCHECK(com::android::art::flags::load_string_img_rel_ro());
+  WriterMutexLock mu(Thread::Current(), *Locks::classlinker_classes_lock_);
+  auto it = std::find_if(oat_file_rel_ro_roots_.begin(),
+                         oat_file_rel_ro_roots_.end(),
+                         [=](auto&& entry) { return entry.GetOatFile() == oat_file; });
+  if (it != oat_file_rel_ro_roots_.end()) {
+    oat_file_rel_ro_roots_.erase(it);
+  }
+}
+
+void ClassLinker::VisitOatFileRelRoRoots(RootVisitor* visitor) {
+  DCHECK(com::android::art::flags::load_string_img_rel_ro());
+  WriterMutexLock mu(Thread::Current(), *Locks::classlinker_classes_lock_);
+  for (const OatFileRelRoRoots& entry : oat_file_rel_ro_roots_) {
+    ArrayRef<const uint32_t> app_img_relocations = entry.GetOatFile()->GetAppImageRelocations();
+    for (const OatFileRelRoRoots::InternMapping& mapping : entry.GetInternMappings()) {
+      uint32_t old_value = app_img_relocations[mapping.relocation_index];
+      GcRoot<mirror::Object> root(reinterpret_cast32<mirror::Object*>(old_value));
+      root.VisitRoot(visitor, RootInfo(kRootVMInternal));
+      uint32_t new_value = reinterpret_cast32<uint32_t>(root.Read<kWithoutReadBarrier>());
+      if (new_value != old_value) {
+        const_cast<uint32_t&>(app_img_relocations[mapping.relocation_index]) = new_value;
       }
     }
   }
@@ -11514,6 +11601,15 @@ void ClassLinker::CleanupClassLoaders() {
   }
   Runtime* runtime = Runtime::Current();
   if (!unregistered_oat_files.empty()) {
+    if (com::android::art::flags::load_string_img_rel_ro()) {
+      // Remove records for corresponding .data.img.rel.ro roots.
+      WriterMutexLock mu(self, *Locks::classlinker_classes_lock_);
+      auto kept_end = std::remove_if(
+          oat_file_rel_ro_roots_.begin(),
+          oat_file_rel_ro_roots_.end(),
+          [&](auto& entry) { return unregistered_oat_files.contains(entry.GetOatFile()); });
+      oat_file_rel_ro_roots_.erase(kept_end, oat_file_rel_ro_roots_.end());
+    }
     for (const OatFile* oat_file : unregistered_oat_files) {
       // Notify the fault handler about removal of the executable code range if needed.
       DCHECK(oat_file->IsExecutable());

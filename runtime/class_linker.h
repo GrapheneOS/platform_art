@@ -522,6 +522,15 @@ class ClassLinker {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_);
 
+  void RemoveOatFileRelRoRoots(const OatFile* oat_file)
+      REQUIRES(!Locks::classlinker_classes_lock_);
+
+  // Note: Moving GCs should process .data.img.rel.ro roots in an early pause, or otherwise ensure
+  // that compiled code does not break GC invariants by loading a from-space reference from there.
+  void VisitOatFileRelRoRoots(RootVisitor* visitor)
+      REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
   void VisitClassRoots(RootVisitor* visitor, VisitRootFlags flags)
       REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -1481,6 +1490,31 @@ class ClassLinker {
   // Load unique JNI stubs from boot images. If the subsequently loaded native methods could find a
   // matching stub, then reuse it without JIT/AOT compilation.
   JniStubHashMap<const void*> boot_image_jni_stubs_;
+
+  class OatFileRelRoRoots {
+   public:
+    struct InternMapping {
+      uint32_t relocation_index;
+      uint32_t app_image_address;
+    };
+
+    OatFileRelRoRoots(const OatFile* oat_file, std::vector<InternMapping>&& intern_mappings)
+        : oat_file_(oat_file), intern_mappings_(std::move(intern_mappings)) {}
+
+    const OatFile* GetOatFile() const {
+      return oat_file_;
+    }
+
+    ArrayRef<const InternMapping> GetInternMappings() const {
+      return ArrayRef<const InternMapping>(intern_mappings_);
+    }
+
+   private:
+    const OatFile* oat_file_;
+    std::vector<InternMapping> intern_mappings_;
+  };
+  std::vector<OatFileRelRoRoots> oat_file_rel_ro_roots_
+      GUARDED_BY(Locks::classlinker_classes_lock_);
 
   std::unique_ptr<ClassHierarchyAnalysis> cha_;
 

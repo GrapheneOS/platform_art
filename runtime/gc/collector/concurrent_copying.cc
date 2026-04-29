@@ -25,6 +25,7 @@
 #include "base/stl_util.h"
 #include "base/systrace.h"
 #include "class_root-inl.h"
+#include "com_android_art_flags.h"
 #include "debugger.h"
 #include "gc/accounting/atomic_stack.h"
 #include "gc/accounting/heap_bitmap-inl.h"
@@ -590,6 +591,18 @@ class ConcurrentCopying::FlipCallback : public Closure {
         GetClassRoot<mirror::Object, kWithoutReadBarrier>(runtime->GetClassLinker());
     DCHECK(java_lang_Object != nullptr);
     cc->java_lang_Object_ = down_cast<mirror::Class*>(cc->Mark(thread, java_lang_Object.Ptr()));
+    if (com::android::art::flags::load_string_img_rel_ro()) {
+      // Process .data.img.rel.ro roots before resuming mutator threads
+      // to let them read from that section without read barriers.
+      // TODO: Duplicate interns referenced by the .data.img.rel.ro sections are now pointing
+      // outside the associated app image spaces and the `ClassLinker::OatFileRelRoRoots` records
+      // their app image addresses. For those entries that point to evacuated regions, we should
+      // record their app image versions as the forwarding address in order to collect the
+      // non-image copies. Once all such entries are processed and removed, we can make the
+      // `.data.img.rel.ro` read-only again. To keep things clean in the `InternTable`, we should
+      // move associated intern table entries to the intern sets associated with those app images.
+      runtime->GetClassLinker()->VisitOatFileRelRoRoots(concurrent_copying_);
+    }
   }
 
  private:

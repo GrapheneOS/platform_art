@@ -2693,7 +2693,7 @@ void OatFile::InitializeRelocations(
   if (DataImgRelRoEnd() != DataImgRelRoBegin()) {
     uint8_t* reloc_begin = const_cast<uint8_t*>(DataImgRelRoBegin());
     CheckedCall(mprotect,
-                "un-protect boot image relocations",
+                "un-protect image relocations",
                 reloc_begin,
                 DataImgRelRoSize(),
                 PROT_READ | PROT_WRITE);
@@ -2708,7 +2708,7 @@ void OatFile::InitializeRelocations(
           ArrayRef<uint32_t>(const_cast<uint32_t*>(relocations.data()), relocations.size()));
     }
     CheckedCall(mprotect,
-                "protect boot image relocations",
+                "protect image relocations",
                 reloc_begin,
                 DataImgRelRoSize(),
                 PROT_READ);

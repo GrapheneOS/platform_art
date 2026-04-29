@@ -2830,6 +2830,9 @@ void Runtime::VisitNonThreadRoots(RootVisitor* visitor) {
       .VisitRootIfNonNull(visitor, RootInfo(kRootVMInternal));
   pre_allocated_NoClassDefFoundError_.VisitRootIfNonNull(visitor, RootInfo(kRootVMInternal));
   VisitImageRoots(visitor);
+  if (com::android::art::flags::load_string_img_rel_ro()) {
+    class_linker_->VisitOatFileRelRoRoots(visitor);
+  }
   class_linker_->VisitTransactionRoots(visitor);
 }
 

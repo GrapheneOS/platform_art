@@ -35,6 +35,7 @@
 #include "base/systrace.h"
 #include "class_linker.h"
 #include "class_loader_context.h"
+#include "com_android_art_flags.h"
 #include "com_android_art_rw_flags.h"
 #include "dex/art_dex_file_loader.h"
 #include "dex/dex_file-inl.h"
@@ -105,8 +106,15 @@ const OatFile* OatFileManager::RegisterOatFile(std::unique_ptr<const OatFile> oa
 }
 
 void OatFileManager::UnRegisterAndDeleteOatFile(const OatFile* oat_file) {
+  if (com::android::art::flags::load_string_img_rel_ro()) {
+    // It is possible to load an oat file with an app image and never register any of its dex
+    // files. In that case, `ClassLinker` never unregisters the oat file and can retain the
+    // data for its .data.img.rel.ro roots. Remove that data now if it's still there.
+    Runtime::Current()->GetClassLinker()->RemoveOatFileRelRoRoots(oat_file);
+  }
   WriterMutexLock mu(Thread::Current(), *Locks::oat_file_manager_lock_);
   DCHECK(oat_file != nullptr);
+  // TODO: Use transparent Compare for `oat_files_` to avoid constructing a `std::unique_ptr<>`.
   std::unique_ptr<const OatFile> compare(oat_file);
   auto it = oat_files_.find(compare);
   CHECK(it != oat_files_.end());

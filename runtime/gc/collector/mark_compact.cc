@@ -43,6 +43,7 @@
 #include "base/quasi_atomic.h"
 #include "base/systrace.h"
 #include "base/utils.h"
+#include "com_android_art_flags.h"
 #include "gc/accounting/mod_union_table-inl.h"
 #include "gc/collector_type.h"
 #include "gc/reference_processor.h"
@@ -62,7 +63,6 @@
 #ifdef ART_TARGET_ANDROID
 #include "android-modules-utils/sdk_level.h"
 #include "com_android_art.h"
-#include "com_android_art_flags.h"
 #include "com_android_art_rw_flags.h"
 #endif
 
