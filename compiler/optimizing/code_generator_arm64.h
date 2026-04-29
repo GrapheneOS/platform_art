@@ -948,6 +948,10 @@ class CodeGeneratorARM64 : public CodeGenerator {
   // the associated patch for AOT or slow path for JIT.
   void EmitBakerReadBarrierCbnz(uint32_t custom_data);
 
+  // Emit the BL instruction for the check cast stub branch and record the associated patch
+  // for AOT.
+  void EmitCheckCastStubBranch();
+
   vixl::aarch64::Literal<uint32_t>* DeduplicateBootImageAddressLiteral(uint64_t address) {
     return jit_patches_.DeduplicateBootImageAddressLiteral(address);
   }
@@ -1207,6 +1211,9 @@ class CodeGeneratorARM64 : public CodeGenerator {
                                     uint32_t encoded_data,
                                     /*out*/ std::string* debug_name);
 
+  void CompileCheckCastStub(Arm64Assembler& assembler,
+                            /*out*/ std::string* debug_name);
+
   // The PcRelativePatchInfo is used for PC-relative addressing of methods/strings/types,
   // whether through .data.img.rel.ro, .bss, or directly in the boot image.
   struct PcRelativePatchInfo : PatchInfo<vixl::aarch64::Label> {
@@ -1221,6 +1228,11 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
     vixl::aarch64::Label label;
     uint32_t custom_data;
+  };
+
+  struct CheckCastStubPatchInfo {
+    CheckCastStubPatchInfo() : label() {}
+    vixl::aarch64::Label label;
   };
 
   vixl::aarch64::Label* NewPcRelativePatch(const DexFile* dex_file,
@@ -1286,6 +1298,8 @@ class CodeGeneratorARM64 : public CodeGenerator {
   ArenaDeque<PatchInfo<vixl::aarch64::Label>> call_entrypoint_patches_;
   // Baker read barrier patch info.
   ArenaDeque<BakerReadBarrierPatchInfo> baker_read_barrier_patches_;
+  // Check cast stub patch info.
+  ArenaDeque<CheckCastStubPatchInfo> check_cast_stub_patches_;
 
   JitPatchesARM64 jit_patches_;
 

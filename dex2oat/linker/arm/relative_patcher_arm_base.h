@@ -46,6 +46,7 @@ class ArmBaseRelativePatcher : public RelativePatcher {
     kMethodCall,              // Method call thunk.
     kEntrypointCall,          // Entrypoint call.
     kBakerReadBarrier,        // Baker read barrier.
+    kInterfaceCheck,          // Interface check stub.
   };
 
   class ThunkKey {

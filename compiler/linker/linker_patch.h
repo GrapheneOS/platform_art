@@ -65,6 +65,7 @@ class LinkerPatch {
     kMethodTypeBssEntry,
     kCallEntrypoint,
     kBakerReadBarrierBranch,
+    kCheckCastStub,
   };
 
   static LinkerPatch IntrinsicReferencePatch(size_t literal_offset,
@@ -241,6 +242,12 @@ class LinkerPatch {
     patch.baker_custom_value1_ = custom_value1;
     patch.baker_custom_value2_ = custom_value2;
     return patch;
+  }
+
+  static LinkerPatch CheckCastStubPatch(size_t literal_offset) {
+    return LinkerPatch(literal_offset,
+                       Type::kCheckCastStub,
+                       /* target_dex_file= */ nullptr);
   }
 
   LinkerPatch(const LinkerPatch& other) = default;

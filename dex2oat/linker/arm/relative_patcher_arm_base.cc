@@ -424,6 +424,9 @@ void ArmBaseRelativePatcher::ProcessPatches(const CompiledMethod* compiled_metho
     } else if (patch.GetType() == LinkerPatch::Type::kBakerReadBarrierBranch) {
       key = GetBakerThunkKey(patch);
       simple_thunk_patch = true;
+    } else if (patch.GetType() == LinkerPatch::Type::kCheckCastStub) {
+      key = ThunkKey(ThunkType::kInterfaceCheck);
+      simple_thunk_patch = true;
     }
     if (simple_thunk_patch) {
       auto lb = thunks_.lower_bound(key);

@@ -129,6 +129,13 @@ class MultiOatRelativePatcher final {
     relative_patcher_->PatchBakerReadBarrierBranch(code, patch, patch_offset);
   }
 
+  void PatchCheckCastStub(std::vector<uint8_t>* code,
+                          const LinkerPatch& patch,
+                          uint32_t patch_offset) {
+    patch_offset += adjustment_;
+    relative_patcher_->PatchCheckCastStub(code, patch, patch_offset);
+  }
+
   std::vector<debug::MethodDebugInfo> GenerateThunkDebugInfo(size_t executable_offset) {
     executable_offset += adjustment_;
     return relative_patcher_->GenerateThunkDebugInfo(executable_offset);

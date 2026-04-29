@@ -1864,6 +1864,11 @@ class OatWriter::WriteCodeMethodVisitor : public OrderedMethodVisitor {
                                                                       offset_ + literal_offset);
               break;
             }
+            case LinkerPatch::Type::kCheckCastStub: {
+              writer_->relative_patcher_->PatchCheckCastStub(
+                  &patched_code_, patch, offset_ + literal_offset);
+              break;
+            }
             default: {
               DCHECK(false) << "Unexpected linker patch type: " << patch.GetType();
               break;

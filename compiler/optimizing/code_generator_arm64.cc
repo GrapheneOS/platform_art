@@ -1295,6 +1295,7 @@ CodeGeneratorARM64::CodeGeneratorARM64(HGraph* graph,
       boot_image_other_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       call_entrypoint_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       baker_read_barrier_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
+      check_cast_stub_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       jit_patches_(&assembler_, graph->GetAllocator()),
       jit_baker_read_barrier_slow_paths_(std::less<uint32_t>(),
                                          graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)) {
@@ -4861,16 +4862,27 @@ void LocationsBuilderARM64::VisitCheckCast(HCheckCast* instruction) {
     // corresponding runtime entry point saves them.
     locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());
   }
-  locations->SetInAt(0, Location::RequiresCoreRegister());
-  if (type_check_kind == TypeCheckKind::kBitstringCheck) {
-    locations->SetInAt(1, Location::ConstantLocation(instruction->InputAt(1)));
-    locations->SetInAt(2, Location::ConstantLocation(instruction->InputAt(2)));
-    locations->SetInAt(3, Location::ConstantLocation(instruction->InputAt(3)));
+  // For AOT compilation, use a fixed register contract for interface checks to call the shared
+  // stub.
+  // TODO(solanes): Worth it to do it for JIT too? We could only share intra-method and not
+  // inter-method.
+  if (codegen_->GetCompilerOptions().IsAotCompiler() &&
+      type_check_kind == TypeCheckKind::kInterfaceCheck) {
+    locations->SetInAt(0, Location::CoreRegister(x10.GetCode()));
+    locations->SetInAt(1, Location::CoreRegister(x11.GetCode()));
+    locations->AddTemp(Location::CoreRegister(x12.GetCode()));
   } else {
-    locations->SetInAt(1, Location::RequiresCoreRegister());
+    locations->SetInAt(0, Location::RequiresCoreRegister());
+    if (type_check_kind == TypeCheckKind::kBitstringCheck) {
+      locations->SetInAt(1, Location::ConstantLocation(instruction->InputAt(1)));
+      locations->SetInAt(2, Location::ConstantLocation(instruction->InputAt(2)));
+      locations->SetInAt(3, Location::ConstantLocation(instruction->InputAt(3)));
+    } else {
+      locations->SetInAt(1, Location::RequiresCoreRegister());
+    }
+    locations->AddCoreRegisterTemps(
+        NumberOfCheckCastTemps(codegen_->EmitReadBarrier(), type_check_kind));
   }
-  locations->AddCoreRegisterTemps(
-      NumberOfCheckCastTemps(codegen_->EmitReadBarrier(), type_check_kind));
 }
 
 void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
@@ -4881,7 +4893,7 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
   Register cls = (type_check_kind == TypeCheckKind::kBitstringCheck)
       ? Register()
       : InputRegisterAt(instruction, 1);
-  const size_t num_temps = NumberOfCheckCastTemps(codegen_->EmitReadBarrier(), type_check_kind);
+  const size_t num_temps = locations->GetTempCount();
   DCHECK_GE(num_temps, 1u);
   DCHECK_LE(num_temps, 3u);
   Location temp_loc = locations->GetTemp(0);
@@ -5030,34 +5042,35 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
       __ B(type_check_slow_path->GetEntryLabel());
       break;
     case TypeCheckKind::kInterfaceCheck: {
-      // /* HeapReference<Class> */ temp = obj->klass_
-      GenerateReferenceLoadTwoRegisters(instruction,
-                                        temp_loc,
-                                        obj_loc,
-                                        class_offset,
-                                        maybe_temp2_loc,
-                                        kWithoutReadBarrier);
+      if (codegen_->GetCompilerOptions().IsAotCompiler()) {
+        {
+          ExactAssemblyScope guard(codegen_->GetVIXLAssembler(), vixl::aarch64::kInstructionSize);
+          codegen_->EmitCheckCastStubBranch();
+        }
+        __ B(ne, type_check_slow_path->GetEntryLabel());
+      } else {
+        // /* HeapReference<Class> */ temp = obj->klass_
+        GenerateReferenceLoadTwoRegisters(
+            instruction, temp_loc, obj_loc, class_offset, maybe_temp2_loc, kWithoutReadBarrier);
 
-      // /* HeapReference<Class> */ temp = temp->iftable_
-      GenerateReferenceLoadOneRegister(instruction,
-                                       temp_loc,
-                                       iftable_offset,
-                                       maybe_temp2_loc,
-                                       kWithoutReadBarrier);
-      // Load the size of the `IfTable`. The `Class::iftable_` is never null.
-      __ Ldr(WRegisterFrom(maybe_temp2_loc), HeapOperand(temp.W(), array_length_offset));
-      // Loop through the iftable and check if any class matches.
-      vixl::aarch64::Label start_loop;
-      __ Bind(&start_loop);
-      __ Cbz(WRegisterFrom(maybe_temp2_loc), type_check_slow_path->GetEntryLabel());
-      __ Ldr(WRegisterFrom(maybe_temp3_loc), HeapOperand(temp.W(), object_array_data_offset));
-      GetAssembler()->MaybeUnpoisonHeapReference(WRegisterFrom(maybe_temp3_loc));
-      // Go to next interface.
-      __ Add(temp, temp, 2 * kHeapReferenceSize);
-      __ Sub(WRegisterFrom(maybe_temp2_loc), WRegisterFrom(maybe_temp2_loc), 2);
-      // Compare the classes and continue the loop if they do not match.
-      __ Cmp(cls, WRegisterFrom(maybe_temp3_loc));
-      __ B(ne, &start_loop);
+        // /* HeapReference<Class> */ temp = temp->iftable_
+        GenerateReferenceLoadOneRegister(
+            instruction, temp_loc, iftable_offset, maybe_temp2_loc, kWithoutReadBarrier);
+        // Load the size of the `IfTable`. The `Class::iftable_` is never null.
+        __ Ldr(WRegisterFrom(maybe_temp2_loc), HeapOperand(temp.W(), array_length_offset));
+        // Loop through the iftable and check if any class matches.
+        vixl::aarch64::Label start_loop;
+        __ Bind(&start_loop);
+        __ Cbz(WRegisterFrom(maybe_temp2_loc), type_check_slow_path->GetEntryLabel());
+        __ Ldr(WRegisterFrom(maybe_temp3_loc), HeapOperand(temp.W(), object_array_data_offset));
+        GetAssembler()->MaybeUnpoisonHeapReference(WRegisterFrom(maybe_temp3_loc));
+        // Go to next interface.
+        __ Add(temp, temp, 2 * kHeapReferenceSize);
+        __ Sub(WRegisterFrom(maybe_temp2_loc), WRegisterFrom(maybe_temp2_loc), 2);
+        // Compare the classes and continue the loop if they do not match.
+        __ Cmp(cls, WRegisterFrom(maybe_temp3_loc));
+        __ B(ne, &start_loop);
+      }
       break;
     }
 
@@ -5702,6 +5715,14 @@ void CodeGeneratorARM64::EmitBakerReadBarrierCbnz(uint32_t custom_data) {
   }
 }
 
+void CodeGeneratorARM64::EmitCheckCastStubBranch() {
+  DCHECK(!__ AllowMacroInstructions());  // In ExactAssemblyScope.
+  check_cast_stub_patches_.emplace_back();
+  vixl::aarch64::Label* branch_label = &check_cast_stub_patches_.back().label;
+  __ bind(branch_label);
+  __ bl(static_cast<int64_t>(0));  // Placeholder, patched at link-time.
+}
+
 vixl::aarch64::Label* CodeGeneratorARM64::NewPcRelativePatch(
     const DexFile* dex_file,
     uint32_t offset_or_index,
@@ -5858,7 +5879,8 @@ void CodeGeneratorARM64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* lin
       boot_image_jni_entrypoint_patches_.size() +
       boot_image_other_patches_.size() +
       call_entrypoint_patches_.size() +
-      baker_read_barrier_patches_.size();
+      baker_read_barrier_patches_.size() +
+      check_cast_stub_patches_.size();
   linker_patches->reserve(size);
   if (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension()) {
     EmitPcRelativeLinkerPatches<linker::LinkerPatch::RelativeMethodPatch>(
@@ -5911,13 +5933,17 @@ void CodeGeneratorARM64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* lin
     linker_patches->push_back(linker::LinkerPatch::BakerReadBarrierBranchPatch(
         info.label.GetLocation(), info.custom_data));
   }
+  for (const CheckCastStubPatchInfo& info : check_cast_stub_patches_) {
+    linker_patches->push_back(linker::LinkerPatch::CheckCastStubPatch(info.label.GetLocation()));
+  }
   DCHECK_EQ(size, linker_patches->size());
 }
 
 bool CodeGeneratorARM64::NeedsThunkCode(const linker::LinkerPatch& patch) const {
   return patch.GetType() == linker::LinkerPatch::Type::kCallEntrypoint ||
          patch.GetType() == linker::LinkerPatch::Type::kBakerReadBarrierBranch ||
-         patch.GetType() == linker::LinkerPatch::Type::kCallRelative;
+         patch.GetType() == linker::LinkerPatch::Type::kCallRelative ||
+         patch.GetType() == linker::LinkerPatch::Type::kCheckCastStub;
 }
 
 void CodeGeneratorARM64::EmitThunkCode(const linker::LinkerPatch& patch,
@@ -5952,6 +5978,10 @@ void CodeGeneratorARM64::EmitThunkCode(const linker::LinkerPatch& patch,
     case linker::LinkerPatch::Type::kBakerReadBarrierBranch: {
       DCHECK_EQ(patch.GetBakerCustomValue2(), 0u);
       CompileBakerReadBarrierThunk(assembler, patch.GetBakerCustomValue1(), debug_name);
+      break;
+    }
+    case linker::LinkerPatch::Type::kCheckCastStub: {
+      CompileCheckCastStub(assembler, debug_name);
       break;
     }
     default:
@@ -8028,6 +8058,67 @@ void CodeGeneratorARM64::CompileBakerReadBarrierThunk(Arm64Assembler& assembler,
         break;
     }
     *debug_name = oss.str();
+  }
+}
+
+void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
+                                              /*out*/ std::string* debug_name) {
+  // Inputs: x10 (object), x11 (class), lr (return address)
+  // Temp registers: x12 plus two scratch
+  // Output: set Z flag (Z=1 for success, Z=0 for failure)
+
+  Register obj = w10;
+  Register cls = w11;
+  Register temp1 = w12;
+
+  UseScratchRegisterScope temps(GetVIXLAssembler());
+  Register temp2 = temps.AcquireX();
+  Register temp3 = temps.AcquireX();
+
+  const uint32_t class_offset = mirror::Object::ClassOffset().Int32Value();
+  const uint32_t iftable_offset = mirror::Class::IfTableOffset().Uint32Value();
+  const uint32_t array_length_offset = mirror::Array::LengthOffset().Uint32Value();
+  const uint32_t object_array_data_offset =
+      mirror::Array::DataOffset(kHeapReferenceSize).Uint32Value();
+
+  // temp2 = obj->klass_
+  __ Ldr(temp2.W(), HeapOperand(obj, class_offset));
+  assembler.MaybeUnpoisonHeapReference(temp2.W());
+
+  // temp2 = temp2->iftable_
+  __ Ldr(temp2.W(), HeapOperand(temp2.W(), iftable_offset));
+  assembler.MaybeUnpoisonHeapReference(temp2.W());
+
+  // Load the size of the `IfTable` into temp3.W().
+  __ Ldr(temp3.W(), HeapOperand(temp2.W(), array_length_offset));
+
+  vixl::aarch64::Label start_loop;
+  vixl::aarch64::Label fail;
+  __ Bind(&start_loop);
+  __ Cbz(temp3.W(), &fail);
+
+  // Load interface from iftable
+  __ Ldr(temp1, HeapOperand(temp2.W(), object_array_data_offset));
+  assembler.MaybeUnpoisonHeapReference(temp1);
+
+  __ Add(temp2.W(), temp2.W(), 2 * kHeapReferenceSize);
+  __ Sub(temp3.W(), temp3.W(), 2);
+
+  __ Cmp(cls, temp1);
+  __ B(ne, &start_loop);
+
+  // Success: Z=1 is already set
+  __ Ret();
+
+  __ Bind(&fail);
+  // Failure: Z=0. Note that we have to do an explicit compare to set the flag since we could arrive
+  // here from an empty iftable. If this is the case, the Z flag wasn't set by the compare in the
+  // loop since it never happened.
+  __ Cmp(xzr, 1);
+  __ Ret();
+
+  if (debug_name != nullptr && GetCompilerOptions().GenerateAnyDebugInfo()) {
+    *debug_name = "CheckCastStub";
   }
 }
 
