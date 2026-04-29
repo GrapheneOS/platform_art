@@ -89,6 +89,9 @@ class ThreadList {
   // Suspends all other threads and gets exclusive access to the mutator lock.
   // If long_suspend is true, then other threads who try to suspend will never timeout.
   // long_suspend is currenly used for hprof since large heaps take a long time.
+  // Suspension requests for the initiating thread are currently deferred until
+  // this thread resumes and becomes runnable again. TODO: Revisit, if there are
+  // cases in which we don't quickly become runnable again.
   EXPORT void SuspendAll(const char* cause, bool long_suspend = false)
       EXCLUSIVE_LOCK_FUNCTION(Locks::mutator_lock_)
       REQUIRES(!Locks::thread_list_lock_,

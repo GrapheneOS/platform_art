@@ -176,8 +176,8 @@ enum class ThreadFlag : uint32_t {
   // in any case not check for such requests; other clients of SuspendAll might.
   // Prevents a situation in which we are asked to suspend just before we suspend all
   // other threads, and then notice the suspension request and suspend ourselves,
-  // leading to deadlock. Guarded by thread_suspend_count_lock_ .
-  // Should not ever be set when we try to transition to kRunnable.
+  // leading to deadlock. Modified only by the thread itself while holding
+  // thread_suspend_count_lock_. Should not ever be set when we try to transition to kRunnable.
   // TODO(b/296639267): Generalize use to prevent SuspendAll from blocking
   // in-progress GC.
   kSuspensionImmune = 1u << 6,
@@ -394,7 +394,10 @@ class EXPORT Thread {
   void AllowThreadSuspension() REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Process pending thread suspension request and handle if pending.
-  void CheckSuspend(bool implicit = false) REQUIRES_SHARED(Locks::mutator_lock_);
+  void CheckSuspend() REQUIRES_SHARED(Locks::mutator_lock_);
+  // The same, but for checks that were triggered by a signal handler and thus also require signal
+  // stack cleanup.
+  void CheckSuspendImplicit() REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Process a pending empty checkpoint if pending.
   void CheckEmptyCheckpointFromWeakRefAccess(BaseMutex* cond_var_mutex);

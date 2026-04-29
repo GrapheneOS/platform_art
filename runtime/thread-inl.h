@@ -81,7 +81,7 @@ inline void Thread::AllowThreadSuspension() {
   PoisonObjectPointers();
 }
 
-inline void Thread::CheckSuspend(bool implicit) {
+inline void Thread::CheckSuspend() {
   DCHECK_EQ(Thread::Current(), this);
   while (true) {
     // Memory_order_relaxed should be OK, since RunCheckpointFunction shares a lock with the
@@ -95,8 +95,7 @@ inline void Thread::CheckSuspend(bool implicit) {
       RunCheckpointFunction();
     } else if (state_and_flags.IsFlagSet(ThreadFlag::kSuspendRequest) &&
                !state_and_flags.IsFlagSet(ThreadFlag::kSuspensionImmune)) {
-      FullSuspendCheck(implicit);
-      implicit = false;  // We do not need to `MadviseAwayAlternateSignalStack()` anymore.
+      FullSuspendCheck(/*implicit=*/false);
     } else if (state_and_flags.IsFlagSet(ThreadFlag::kEmptyCheckpointRequest)) {
       RunEmptyCheckpoint();
     } else {
@@ -104,11 +103,28 @@ inline void Thread::CheckSuspend(bool implicit) {
       break;
     }
   }
-  if (implicit) {
-    // For implicit suspend check we want to `madvise()` away
-    // the alternate signal stack to avoid wasting memory.
+}
+
+inline void Thread::CheckSuspendImplicit() {
+  DCHECK_EQ(Thread::Current(), this);
+  // TODO (b/382722942): Revisit after we fix RunEmptyCheckpoint(). See above.
+  StateAndFlags state_and_flags = GetStateAndFlags(std::memory_order_acquire);
+  if (state_and_flags.IsFlagSet(ThreadFlag::kSuspensionImmune)) {
+    while (state_and_flags.IsFlagSet(ThreadFlag::kCheckpointRequest)) {
+      RunCheckpointFunction();
+      state_and_flags = GetStateAndFlags(std::memory_order_acquire);
+    }
+    if (state_and_flags.IsFlagSet(ThreadFlag::kEmptyCheckpointRequest)) {
+      RunEmptyCheckpoint();
+    }
+    // Leave a potential suspend request for later.
+    // We should get here rarely, and we're probably not runnable anyway.
     MadviseAwayAlternateSignalStack();
+    return;
   }
+  // O.w. suspending ourselves allows us to do the madvise away the alternate
+  // stack while suspended, avoiding the kernel call while runnable.
+  FullSuspendCheck(/*implicit=*/true);
 }
 
 inline void Thread::CheckEmptyCheckpointFromWeakRefAccess(BaseMutex* cond_var_mutex) {
