@@ -378,7 +378,11 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat(
         }
       }
       if (image_space != nullptr) {
+        // Avoid doing this at low priority, since we may interfere with other threads, either by
+        // suspending them, or by remining runnable for extended periods.
         ScopedObjectAccess soa(self);
+        ScopedPriorityChange spc(self);
+        spc.SetToNormalOrBetter();
         StackHandleScope<1> hs(self);
         Handle<mirror::ClassLoader> h_loader(
             hs.NewHandle(soa.Decode<mirror::ClassLoader>(class_loader)));
