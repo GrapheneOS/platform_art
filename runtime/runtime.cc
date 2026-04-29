@@ -2040,8 +2040,7 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
   }
 
 #ifdef ART_USE_RESTRICTED_MODE
-  // TODO(Simulator): support implicit suspend checks and faulting slow paths.
-  implicit_suspend_checks_ = false;
+  // TODO(Simulator): support faulting slow paths.
   faulting_slow_paths_ = false;
 #endif  // ART_USE_RESTRICTED_MODE
 
@@ -2053,8 +2052,13 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
       //
       // Note: The manager will delete the handlers on Shutdown().
       if (implicit_suspend_checks_) {
+#ifdef ART_USE_SIMULATOR
+        fault_manager.AddHandler(new SuspensionHandlerSimulator(),
+                                 SuspensionHandlerSimulator::IsGeneratedCodeHandler());
+#else
         fault_manager.AddHandler(new SuspensionHandler(),
                                  SuspensionHandler::IsGeneratedCodeHandler());
+#endif
       }
 
       if (implicit_so_checks_) {

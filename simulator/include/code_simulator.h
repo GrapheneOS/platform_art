@@ -109,6 +109,7 @@ class CodeSimulator {
 
   // Try to handle an implicit check that occurred during simulation.
   virtual bool HandleNullPointer(int sig, siginfo_t* siginfo, void* context) = 0;
+  virtual bool HandleSuspendCheck(int sig, siginfo_t* siginfo, void* context) = 0;
   virtual bool HandleStackOverflow(int sig, siginfo_t* siginfo, void* context) = 0;
 
  private:

@@ -272,6 +272,17 @@ class NullPointerHandlerSimulator final : public FaultHandler {
   DISALLOW_COPY_AND_ASSIGN(NullPointerHandlerSimulator);
 };
 
+class SuspensionHandlerSimulator final : public FaultHandler {
+ public:
+  SuspensionHandlerSimulator() {}
+
+  bool Action(int sig, siginfo_t* siginfo, void* context) override;
+  constexpr static bool IsGeneratedCodeHandler() { return true; }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SuspensionHandlerSimulator);
+};
+
 class StackOverflowHandlerSimulator final : public FaultHandler {
  public:
   StackOverflowHandlerSimulator() {}

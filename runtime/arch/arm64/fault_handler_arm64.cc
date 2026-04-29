@@ -137,6 +137,9 @@ static constexpr uint32_t kSuspendCheckRegister = 21;
 bool SuspensionHandler::Action([[maybe_unused]] int sig,
                                [[maybe_unused]] siginfo_t* info,
                                void* context) {
+  // If changing this function, also update CodeSimulatorArm64::HandleSuspendCheck as that should
+  // stay in sync.
+
   constexpr uint32_t checkinst =
       0xf9400000 | (kSuspendCheckRegister << 5) | (kSuspendCheckRegister << 0);
 
