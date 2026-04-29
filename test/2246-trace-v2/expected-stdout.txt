@@ -76,8 +76,6 @@ version=5
 ..........<< TestThread2246 java.lang.ref.WeakReference <init> (Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V WeakReference.java
 ..........>> TestThread2246 java.lang.System identityHashCode (Ljava/lang/Object;)I System.java
 ...........>> TestThread2246 java.lang.Object identityHashCode (Ljava/lang/Object;)I Object.java
-............>> TestThread2246 java.lang.Object identityHashCodeNative (Ljava/lang/Object;)I Object.java
-............<< TestThread2246 java.lang.Object identityHashCodeNative (Ljava/lang/Object;)I Object.java
 ...........<< TestThread2246 java.lang.Object identityHashCode (Ljava/lang/Object;)I Object.java
 ..........<< TestThread2246 java.lang.System identityHashCode (Ljava/lang/Object;)I System.java
 .........<< TestThread2246 java.lang.reflect.WeakCache$CacheKey <init> (Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V WeakCache.java
@@ -137,8 +135,6 @@ version=5
 ...........<< TestThread2246 java.lang.ref.WeakReference <init> (Ljava/lang/Object;)V WeakReference.java
 ...........>> TestThread2246 java.lang.Object hashCode ()I Object.java
 ............>> TestThread2246 java.lang.Object identityHashCode (Ljava/lang/Object;)I Object.java
-.............>> TestThread2246 java.lang.Object identityHashCodeNative (Ljava/lang/Object;)I Object.java
-.............<< TestThread2246 java.lang.Object identityHashCodeNative (Ljava/lang/Object;)I Object.java
 ............<< TestThread2246 java.lang.Object identityHashCode (Ljava/lang/Object;)I Object.java
 ...........<< TestThread2246 java.lang.Object hashCode ()I Object.java
 ..........<< TestThread2246 java.lang.reflect.Proxy$Key1 <init> (Ljava/lang/Class;)V Proxy.java
@@ -944,8 +940,6 @@ version=5
 ..........<< TestThread2246 java.lang.ref.WeakReference <init> (Ljava/lang/Object;)V WeakReference.java
 ..........>> TestThread2246 java.lang.System identityHashCode (Ljava/lang/Object;)I System.java
 ...........>> TestThread2246 java.lang.Object identityHashCode (Ljava/lang/Object;)I Object.java
-............>> TestThread2246 java.lang.Object identityHashCodeNative (Ljava/lang/Object;)I Object.java
-............<< TestThread2246 java.lang.Object identityHashCodeNative (Ljava/lang/Object;)I Object.java
 ...........<< TestThread2246 java.lang.Object identityHashCode (Ljava/lang/Object;)I Object.java
 ..........<< TestThread2246 java.lang.System identityHashCode (Ljava/lang/Object;)I System.java
 .........<< TestThread2246 java.lang.reflect.WeakCache$CacheValue <init> (Ljava/lang/Object;)V WeakCache.java

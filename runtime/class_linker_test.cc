@@ -154,7 +154,7 @@ class ClassLinkerTest : public CommonRuntimeTest {
     EXPECT_FALSE(JavaLangObject->IsFinal());
     EXPECT_FALSE(JavaLangObject->IsPrimitive());
     EXPECT_FALSE(JavaLangObject->IsSynthetic());
-    EXPECT_EQ(4U, JavaLangObject->NumDirectMethods());
+    EXPECT_EQ(3U, JavaLangObject->NumDirectMethods());
     EXPECT_EQ(11U, JavaLangObject->NumVirtualMethods());
     EXPECT_EQ(2U, JavaLangObject->NumFields());
     EXPECT_STREQ(JavaLangObject->GetField(0)->GetName(), "shadow$_klass_");
