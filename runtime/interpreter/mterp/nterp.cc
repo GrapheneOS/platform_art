@@ -34,6 +34,13 @@
 namespace art HIDDEN {
 namespace interpreter {
 
+// Encode a method pointer such that its MSB is 1 for the nterp cache.
+inline constexpr uintptr_t NterpEncodeMethodPointer(ArtMethod* method) {
+  static_assert(ArtMethod::Alignment(kRuntimePointerSize) >= 2);
+  DCHECK(method->IsFinal());
+  return (reinterpret_cast<uintptr_t>(method) >> 1) | (1ULL << (BitSizeOf<uintptr_t>() - 1));
+}
+
 bool IsNterpSupported() {
 #ifdef ART_USE_RESTRICTED_MODE
   // TODO(Simulator): Support Nterp.
@@ -508,8 +515,14 @@ extern "C" size_t NterpGetMethod(Thread* self,
     // calls.
     return reinterpret_cast<size_t>(resolved_method) | 1;
   } else if (invoke_type == kVirtual) {
-    UpdateCache(self, dex_pc_ptr, resolved_method->GetMethodIndex());
-    return resolved_method->GetMethodIndex();
+    if (resolved_method->IsFinal()) {
+      uintptr_t encoded = NterpEncodeMethodPointer(resolved_method);
+      UpdateCache(self, dex_pc_ptr, encoded);
+      return encoded;
+    } else {
+      UpdateCache(self, dex_pc_ptr, resolved_method->GetMethodIndex());
+      return resolved_method->GetMethodIndex();
+    }
   } else {
     UpdateCache(self, dex_pc_ptr, resolved_method);
     return reinterpret_cast<size_t>(resolved_method);

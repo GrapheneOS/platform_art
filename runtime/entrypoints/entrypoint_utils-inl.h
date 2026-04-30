@@ -44,6 +44,7 @@
 #include "reflective_handle_scope-inl.h"
 #include "runtime.h"
 #include "thread.h"
+#include "interpreter/mterp/nterp.h"
 #include "well_known_classes.h"
 
 namespace art HIDDEN {
@@ -596,7 +597,11 @@ ArtMethod* FindMethodToCall(Thread* self,
       }
       break;
     case kVirtual:
-      called_method = (*this_object)->GetClass()->GetVTableEntry(tls_value, pointer_size);
+      if (interpreter::IsNterpEncodedMethodPointer(tls_value)) {
+        called_method = interpreter::NterpDecodeMethodPointer(tls_value);
+      } else {
+        called_method = (*this_object)->GetClass()->GetVTableEntry(tls_value, pointer_size);
+      }
       break;
   }
 

@@ -161,6 +161,11 @@
    movl (rFP, %ecx, 4), %ecx
    // Note: if ecx is null, this will be handled by our SIGSEGV handler.
    movl MIRROR_OBJECT_CLASS_OFFSET(%ecx), %edx
+   testl %eax, %eax
+   jns .L${opcode}_lookup
+   shll $$1, %eax
+   jmp $helper
+.L${opcode}_lookup:
    UNPOISON_HEAP_REF edx
    movl MIRROR_CLASS_VTABLE_OFFSET_32(%edx, %eax, 4), %eax
    jmp $helper

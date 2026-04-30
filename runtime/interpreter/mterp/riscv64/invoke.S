@@ -64,6 +64,10 @@
                                     // a1 := fp[C] (this)
    // Note: null case handled by SEGV handler.
    lwu t0, MIRROR_OBJECT_CLASS_OFFSET(a1)
+   bgez a0, .L${opcode}_lookup
+   slli a0, a0, 1
+   tail NterpInvokeVirtual${range}
+.L${opcode}_lookup:
                                     // t0 := klass object (32-bit addr)
    UNPOISON_HEAP_REF t0
    // Entry address = entry's byte offset in vtable + vtable's byte offset in klass object.

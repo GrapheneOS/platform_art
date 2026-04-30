@@ -18,6 +18,7 @@
 #define ART_RUNTIME_INTERPRETER_MTERP_NTERP_H_
 
 #include "base/array_ref.h"
+#include "base/bit_utils.h"
 #include "base/globals.h"
 #include "base/macros.h"
 
@@ -39,6 +40,17 @@ ArrayRef<const uint8_t> NterpWithClinitImpl();
 ArrayRef<const uint8_t> NterpImpl();
 
 constexpr uint16_t kNterpHotnessValue = 0;
+
+// Check if a cache value is an nterp encoded method pointer (MSB is 1).
+inline constexpr bool IsNterpEncodedMethodPointer(uintptr_t value) {
+  return (value & (1ULL << (BitSizeOf<uintptr_t>() - 1))) != 0;
+}
+
+// Decode an nterp encoded method pointer.
+inline constexpr ArtMethod* NterpDecodeMethodPointer(uintptr_t encoded) {
+  DCHECK(IsNterpEncodedMethodPointer(encoded));
+  return reinterpret_cast<ArtMethod*>(encoded << 1);
+}
 
 // The maximum we allow an nterp frame to be.
 constexpr size_t kNterpMaxFrame = 3 * KB;

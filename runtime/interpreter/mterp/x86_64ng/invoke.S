@@ -156,8 +156,13 @@
    movl (rFP, %r11, 4), %esi
    // Note: if esi is null, this will be handled by our SIGSEGV handler.
    movl MIRROR_OBJECT_CLASS_OFFSET(%esi), %edx
+   testq %rdi, %rdi
+   jns .L${opcode}_lookup
+   shlq $$1, %rdi
+   jmp $helper
+.L${opcode}_lookup:
    UNPOISON_HEAP_REF edx
-   movq MIRROR_CLASS_VTABLE_OFFSET_64(%edx, %edi, 8), %rdi
+   movq MIRROR_CLASS_VTABLE_OFFSET_64(%rdx, %rdi, 8), %rdi
    jmp $helper
 2:
    movq rSELF:THREAD_SELF_OFFSET, %rdi
@@ -165,7 +170,7 @@
    movq rPC, %rdx
    movq rFP, %rcx
    call nterp_get_method
-   movl %eax, %edi
+   movq %rax, %rdi
    jmp 1b
 
 %def op_invoke_virtual():

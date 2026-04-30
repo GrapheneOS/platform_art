@@ -157,16 +157,19 @@
 %  invoke_static(helper="NterpCommonInvokeStaticRange")
 
 %def invoke_virtual(helper="", range=False):
+%  slow_path = add_slow_path(invoke_virtual_slow_path)
    EXPORT_PC
    // Fast-path which gets the vtable offset from thread-local cache.
-%  fetch_from_thread_cache("r0", miss_label="2f")
-1:
+%  fetch_from_thread_cache("r0", miss_label=slow_path)
+.L${opcode}_resume:
    FETCH r1, 2
 %  if not range:
      and r1, r1, #0xf
    GET_VREG r1, r1
    // Note: if r1 is null, this will be handled by our SIGSEGV handler.
    ldr r2, [r1, #MIRROR_OBJECT_CLASS_OFFSET]
+   lsls r3, r0, #1
+   bcs .L${opcode}_final
 #ifdef USE_HEAP_POISONING
    UNPOISON_HEAP_REF r2, s="s"
    adds r2, r2, #MIRROR_CLASS_VTABLE_OFFSET_32
@@ -175,13 +178,17 @@
 #endif  // USE_HEAP_POISONING
    ldr r0, [r2, r0, lsl #2]
    b $helper
-2:
+.L${opcode}_final:
+   mov r0, r3
+   b $helper
+
+%def invoke_virtual_slow_path():
    mov r0, rSELF
    ldr r1, [sp]
    mov r2, rPC
    mov r3, rFP
    bl nterp_get_method
-   b 1b
+   b .L${opcode}_resume
 
 %def op_invoke_virtual():
 %  invoke_virtual(helper="NterpCommonInvokeInstance")

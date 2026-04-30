@@ -175,7 +175,7 @@
 %  invoke_static(range=True)
 
 %def invoke_virtual(helper="", range=False):
-%  slow_path = add_slow_path(invoke_virtual_slow_path)
+%  slow_path = add_slow_path(invoke_virtual_slow_path, helper)
    EXPORT_PC
    // Fast-path which gets the method from thread-local cache.
 %  fetch_from_thread_cache("x2", miss_label=slow_path)
@@ -185,12 +185,19 @@
 %  get_receiver("w1", "wARGS", range)
    // Note: if w1 is null, this will be handled by our SIGSEGV handler.
    ldr w0, [x1, #MIRROR_OBJECT_CLASS_OFFSET]
+   tbnz x2, #63, .L${opcode}_final
    UNPOISON_HEAP_REF w0
    add w0, w0, #MIRROR_CLASS_VTABLE_OFFSET_64
    ldr x0, [x0, w2, uxtw #3]
    b $helper
+#ifndef USE_HEAP_POISONING
+.L${opcode}_final:
+   lsl x0, x2, #1
+   b $helper
+#endif
+%  pass
 
-%def invoke_virtual_slow_path():
+%def invoke_virtual_slow_path(helper):
    mov x0, xSELF
    ldr x1, [sp]
    mov x2, xPC
@@ -198,6 +205,12 @@
    bl nterp_get_method
    mov x2, x0
    b .L${opcode}_resume
+#ifdef USE_HEAP_POISONING
+.L${opcode}_final:
+   lsl x0, x2, #1
+   b $helper
+#endif
+%  pass
 
 %def op_invoke_virtual():
 %  invoke_virtual(helper="NterpCommonInvokeInstance")
