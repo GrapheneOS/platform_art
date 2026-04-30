@@ -3997,6 +3997,16 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
   const double multiplier = HeapGrowthMultiplier();
   collector::GarbageCollector* next_collector = nullptr;
 
+  collector::GcType non_sticky_gc_type = NonStickyGcType();
+  // Find what the next non sticky collector will be.
+  collector::GarbageCollector* non_sticky_collector = FindCollectorByGcType(non_sticky_gc_type);
+  if (use_generational_gc_) {
+    if (non_sticky_collector == nullptr) {
+      non_sticky_collector = FindCollectorByGcType(collector::kGcTypePartial);
+    }
+    CHECK(non_sticky_collector != nullptr);
+  }
+
   if (gc_type != collector::kGcTypeSticky) {
     // Grow the heap for non sticky GC.
     uint64_t delta = bytes_allocated * (1.0 / GetTargetHeapUtilization() - 1.0);
@@ -4007,15 +4017,6 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
     target_size = bytes_allocated + static_cast<uint64_t>(grow_bytes * multiplier);
     next_gc_type_ = collector::kGcTypeSticky;
   } else {
-    collector::GcType non_sticky_gc_type = NonStickyGcType();
-    // Find what the next non sticky collector will be.
-    collector::GarbageCollector* non_sticky_collector = FindCollectorByGcType(non_sticky_gc_type);
-    if (use_generational_gc_) {
-      if (non_sticky_collector == nullptr) {
-        non_sticky_collector = FindCollectorByGcType(collector::kGcTypePartial);
-      }
-      CHECK(non_sticky_collector != nullptr);
-    }
     double sticky_gc_throughput_adjustment = GetStickyGcThroughputAdjustment(use_generational_gc_);
 
     // If the throughput of the current sticky GC >= throughput of the non sticky collector, then
@@ -4063,6 +4064,18 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
         : 0;
 
     if (IsGcConcurrent()) {
+      const size_t freed_bytes = current_gc_iteration_.GetFreedBytes() +
+                                 current_gc_iteration_.GetFreedLargeObjectBytes() +
+                                 current_gc_iteration_.GetFreedRevokeBytes();
+      // Records the number of bytes allocated at the time of GC finish, excluding the number of
+      // bytes allocated during GC.
+      num_bytes_alive_after_gc_ = UnsignedDifference(bytes_allocated_before_gc, freed_bytes);
+
+      if (gc_type != collector::kGcTypeSticky ||
+          num_bytes_alive_after_gc_ < num_bytes_alive_after_full_gc_) {
+        num_bytes_alive_after_full_gc_ = num_bytes_alive_after_gc_;
+      }
+
       if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
           enable_time_based_gc_trigger_) {
         // Time based GC triggering isn't based on target footprint. Set a
@@ -4078,15 +4091,61 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
           time_based_gc_threshold_progress_.Reset();
           time_based_gc_threshold_native_progress_.Reset();
         }
+
+        if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+          // Compute the threshold of bytes allocated needed at time of
+          // triggering GC for expected collection throughput of a young GC to
+          // exceed the expected throughput of a full GC.
+          gc_type_bytes_allocated_threshold_ = 0;
+          next_gc_type_ = collector::kGcTypeSticky;
+
+          // Right after a full GC we want to do a young GC. Keep the
+          // threshold at 0 in that case. We only need to update the threshold
+          // if we just did a young GC.
+          if (gc_type == collector::kGcTypeSticky) {
+            // Expected collection throughputs for young and full GCs are:
+            //   young: bytes_allocated_since_last_gc / young_cpu_time
+            //   full:  bytes_allocated_since_last_full_gc / full_cpu_time
+            collector::GarbageCollector* young_collector = collector_ran;
+            collector::GarbageCollector* full_collector = non_sticky_collector;
+            double young_cpu_time = young_collector->GetMeanCpuTime();
+            double full_cpu_time = full_collector->GetMeanCpuTime();
+
+            // X: bytes allocated
+            // Ny: num bytes alive after last gc
+            // Nf: num bytes alive after last full gc
+            // Ey: expected young cpu time
+            // Ef: expected full cpu time
+            //
+            // Expected collection throughputs:
+            //  young: (X - Ny) / Ey
+            //  full:  (X - Nf) / Ef
+            //
+            // Prefer young GC when young throughput exceeds full throughput:
+            //  (X - Ny) / Ey > (X - Nf) / Ef
+            //
+            // Solving for X beyond which we should prefer young GC:
+            //  (X - Ny) / Ey > (X - Nf) / Ef
+            //  X * Ef - Ny * Ef > X * Ey - Nf * Ey
+            //  X * (Ef - Ey) > Ny * Ef - Nf * Ey
+            //  X > (Ny * Ef - Nf * Ey) / (Ef - Ey)
+            double threshold = (num_bytes_alive_after_gc_ * full_cpu_time -
+                                num_bytes_alive_after_full_gc_ * young_cpu_time) /
+                               (full_cpu_time - young_cpu_time);
+
+            if (young_cpu_time < full_cpu_time && !std::isnan(threshold) && threshold > 0.0 &&
+                threshold < std::numeric_limits<size_t>::max()) {
+              gc_type_bytes_allocated_threshold_ = static_cast<size_t>(threshold);
+            } else {
+              // If full GC is faster than young, we'll just use full.
+              gc_type_bytes_allocated_threshold_ = std::numeric_limits<size_t>::max();
+            }
+          }
+        }
+
         RequestTimeBasedGcThresholdCheck(self);
       }
 
-      const size_t freed_bytes = current_gc_iteration_.GetFreedBytes() +
-                                 current_gc_iteration_.GetFreedLargeObjectBytes() +
-                                 current_gc_iteration_.GetFreedRevokeBytes();
-      // Records the number of bytes allocated at the time of GC finish,excluding the number of
-      // bytes allocated during GC.
-      num_bytes_alive_after_gc_ = UnsignedDifference(bytes_allocated_before_gc, freed_bytes);
       // Bytes allocated will shrink by freed_bytes after the GC runs, so if we want to figure out
       // how many bytes were allocated during the GC we need to add freed_bytes back on.
       // Almost always bytes_allocated + freed_bytes >= bytes_allocated_before_gc.
@@ -4556,9 +4615,16 @@ void Heap::TimeBasedGcThresholdCheck(Thread* self) {
     threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
   }
 
+  bool force_full = false;
+  if (bytes_allocated < gc_type_bytes_allocated_threshold_) {
+    force_full = true;
+    threshold_progress +=
+        time_since_last_gc_ms * ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+  }
+
   if (threshold_progress >= time_based_gc_threshold_) {
     ScopedTrace t2("PureTimeGcTrigger");
-    RequestConcurrentGC(self, kGcCauseBackground, false, GetCurrentGcNum());
+    RequestConcurrentGC(self, kGcCauseBackground, force_full, GetCurrentGcNum());
 
     MutexLock mu(self, *pending_task_lock_);
     pending_time_based_gc_threshold_check_ = nullptr;

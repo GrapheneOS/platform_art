@@ -249,9 +249,10 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
   }
   // TODO: consider getting rid of thread-suspension in TaskProcessor::AddTask()
   // so that we can avoid handling move of 'obj' via stack-handle.
-  if (UNLIKELY(need_gc == kNeedGc)) {
+  if (UNLIKELY(need_gc == kNeedGc || need_gc == kNeedFullGc)) {
     // Do this only once thread suspension is allowed again, and we're done with kInstrumented.
-    RequestConcurrentGCAndSaveObject(self, /*force_full=*/ false, starting_gc_num, &obj);
+    RequestConcurrentGCAndSaveObject(
+        self, /*force_full=*/need_gc == kNeedFullGc, starting_gc_num, &obj);
   } else if (UNLIKELY(need_gc == kNeedGcThresholdCheck)) {
     if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
       StackHandleScope<1> hs(self);
@@ -471,12 +472,20 @@ inline bool Heap::IsOutOfMemoryOnAllocation([[maybe_unused]] AllocatorType alloc
 inline Heap::NeedGc Heap::ShouldConcurrentGCForJava(size_t new_num_bytes_allocated) {
   if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
     if (time_based_gc_threshold_ != 0) {
+      NeedGc need_gc = kNeedGc;
+      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+        need_gc = kNeedFullGc;
+      }
+
       if (new_num_bytes_allocated >= concurrent_start_bytes_) {
         // Time based gc triggering sets concurrent_start_bytes_ for use as a
         // last resort to ensure we start GC before running out of heap
         // entirely.
-        return kNeedGc;
+        return need_gc;
       }
+
+      uint64_t now = NanoTime();
+      uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
 
       size_t bytes_allocated_since_last_gc_kb =
           (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
@@ -485,11 +494,16 @@ inline Heap::NeedGc Heap::ShouldConcurrentGCForJava(size_t new_num_bytes_allocat
         threshold_progress =
             time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
       } else {
-        uint64_t time_since_last_gc_ms = NsToMs(NanoTime() - last_gc_start_time_);
         threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
       }
+
+      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+        threshold_progress += time_since_last_gc_ms *
+                              ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+      }
+
       if (threshold_progress >= time_based_gc_threshold_) {
-        return kNeedGc;
+        return need_gc;
       }
 
       if (bytes_allocated_since_last_gc_kb > 0) {
@@ -502,7 +516,7 @@ inline Heap::NeedGc Heap::ShouldConcurrentGCForJava(size_t new_num_bytes_allocat
         if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
           uint64_t time_delta_ms =
               (time_based_gc_threshold_ - threshold_progress) / bytes_allocated_since_last_gc_kb;
-          gc_trigger_time = NanoTime() + MsToNs(time_delta_ms);
+          gc_trigger_time = now + MsToNs(time_delta_ms);
         } else {
           uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
           gc_trigger_time = last_gc_start_time_ + MsToNs(time_delta_ms);

@@ -1143,7 +1143,7 @@ class Heap {
   }
 
   // Checks whether we should garbage collect:
-  enum NeedGc { kNoNeedGc, kNeedGc, kNeedGcThresholdCheck };
+  enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
   ALWAYS_INLINE NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
   float NativeMemoryOverTarget(size_t current_native_bytes, bool is_gc_concurrent);
   void CheckGCForNative(Thread* self)
@@ -1747,6 +1747,16 @@ class Heap {
   uint64_t next_time_based_gc_threshold_check_ = 0;
 
   size_t bytes_allocated_at_last_gc_threshold_check_ = 0;
+
+  // Records the number of bytes allocated at the time of the last full GC,
+  // used to help decide what type of GC to run next in case of time based GC
+  // triggering.
+  size_t num_bytes_alive_after_full_gc_ = 0;
+
+  // When time based gc triggering is enabled, we'll do a full GC next if
+  // bytes allocated is less than this threshold, otherwise we'll do a young
+  // GC.
+  size_t gc_type_bytes_allocated_threshold_ = 0;
 
   // How much more we grow the heap when we are a foreground app instead of background.
   double foreground_heap_growth_multiplier_;
