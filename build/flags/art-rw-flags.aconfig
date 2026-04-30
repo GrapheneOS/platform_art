@@ -64,6 +64,16 @@ flag {
 }
 
 flag {
+  name: "time_based_gc_triggering_generational_heuristics"
+  namespace: "system_performance"
+  description: "Update heuristics for young vs full in time based gc triggering"
+  bug: "506220956"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
   name: "collector_transition_threshold_skip_on_low_ram"
   namespace: "system_performance"
   description: "Allow to skip collector transitions on low ram devices."
