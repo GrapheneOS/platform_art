@@ -1,0 +1,10 @@
+Test that invoke-interface on java.lang.Object methods works correctly in ART.
+We test multiple cases:
+- Method defined in the interface vs not defined.
+- Method is final in Object (like getClass) vs non-final (like toString or
+  hashCode).
+
+This is to ensure correctness after optimizing invoke-interface on final Object
+methods in nterp to bypass vtable lookup, and to document that ART allows
+declaring methods matching final Object methods in interfaces, while standard
+JVM rejects it with IncompatibleClassChangeError.

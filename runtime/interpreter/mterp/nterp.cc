@@ -490,9 +490,13 @@ extern "C" size_t NterpGetMethod(Thread* self,
   if (invoke_type == kInterface) {
     size_t result = 0u;
     if (resolved_method->GetDeclaringClass()->IsObjectClass()) {
-      // Set the low bit to notify the interpreter it should do a vtable call.
-      DCHECK_LT(resolved_method->GetMethodIndex(), 0x10000);
-      result = (resolved_method->GetMethodIndex() << 16) | 1U;
+      if (resolved_method->IsFinal()) {
+        result = reinterpret_cast<size_t>(resolved_method) | kNterpInterfaceOnObjectFinalFlag;
+      } else {
+        // Set the low bit to notify the interpreter it should do a vtable call.
+        DCHECK_LT(resolved_method->GetMethodIndex(), 0x10000);
+        result = (resolved_method->GetMethodIndex() << 16) | kNterpInterfaceOnObjectFlag;
+      }
     } else {
       DCHECK(resolved_method->GetDeclaringClass()->IsInterface());
       DCHECK(!resolved_method->IsCopied());

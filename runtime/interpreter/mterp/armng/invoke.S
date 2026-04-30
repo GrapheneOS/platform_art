@@ -117,12 +117,15 @@
    b .L${opcode}_resume
 .L${opcode}_slow_path_edge_cases:
    tst r4, #1
-   bne 3f
+   bne .L${opcode}_jlObject
    and r4, r4, #-4
    ldrh r3, [r4, #ART_METHOD_METHOD_INDEX_OFFSET]
    and r3, r3, #ART_METHOD_IMT_MASK
    b .L${opcode}_resume_with_imt_index
-3:
+.L${opcode}_jlObject:
+   // The method resolved to a non-interface method in j.l.Object.
+   tst r4, #2
+   bne .L${opcode}_jlObjectFinal
    lsr r4, r4, #16
    add r2, r2, #MIRROR_CLASS_VTABLE_OFFSET_32
    ldr r0, [r2, r4, lsl #2]
@@ -130,6 +133,14 @@
      b NterpCommonInvokeInstanceRange
 %  else:
      b NterpCommonInvokeInstance
+%  pass
+.L${opcode}_jlObjectFinal:
+   and r0, r4, #-4
+%  if range:
+     b NterpCommonInvokeInstanceRange
+%  else:
+     b NterpCommonInvokeInstance
+%  pass
 
 %def op_invoke_interface():
 %  invoke_interface()

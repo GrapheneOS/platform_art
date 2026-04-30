@@ -562,7 +562,8 @@ ArtMethod* FindMethodToCall(Thread* self,
   }
 
   static constexpr size_t kStringInitMethodFlag = 0b1;
-  static constexpr size_t kInvokeInterfaceOnObjectMethodFlag = 0b1;
+  static constexpr size_t kInvokeInterfaceOnObjectMethodFlag =
+      interpreter::kNterpInterfaceOnObjectFlag;
   static constexpr size_t kMethodMask = ~0b11;
 
   ArtMethod* called_method = nullptr;
@@ -577,7 +578,13 @@ ArtMethod* FindMethodToCall(Thread* self,
       called_method = reinterpret_cast<ArtMethod*>(tls_value & kMethodMask);
       break;
     case kInterface:
-      if ((tls_value & kInvokeInterfaceOnObjectMethodFlag) != 0) {
+      if ((tls_value & interpreter::kNterpInterfaceOnObjectFinalFlag) ==
+          interpreter::kNterpInterfaceOnObjectFinalFlag) {
+        // invokeinterface on a final j.l.Object method.
+        called_method = reinterpret_cast<ArtMethod*>(tls_value & kMethodMask);
+        DCHECK(called_method->IsFinal());
+        DCHECK(called_method->GetDeclaringClass()->IsObjectClass());
+      } else if ((tls_value & kInvokeInterfaceOnObjectMethodFlag) != 0) {
         // invokeinterface on a j.l.Object method.
         uint16_t method_index = tls_value >> 16;
         called_method = (*this_object)->GetClass()->GetVTableEntry(method_index, pointer_size);

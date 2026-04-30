@@ -116,17 +116,25 @@
    mov xHIDDEN_ARG, x0
    b .L${opcode}_resume
 .L${opcode}_slow_path_edge_cases:
-   tbnz xHIDDEN_ARG, #0, 2f
+   tbnz xHIDDEN_ARG, #0, .L${opcode}_jlObject
    and xHIDDEN_ARG, xHIDDEN_ARG, #-4
    ldrh w3, [xHIDDEN_ARG, #ART_METHOD_METHOD_INDEX_OFFSET]
    and w3, w3, #ART_METHOD_IMT_MASK
    b .L${opcode}_resume_with_imt_index
-2:
+.L${opcode}_jlObject:
    // The method resolved to a non-interface method in j.l.Object.
+   tbnz xHIDDEN_ARG, #1, .L${opcode}_jlObjectFinal
    // Perform virtual call with the vtable index in bits 31:16 of xHIDDEN_ARG.
    lsr ip, xHIDDEN_ARG, #16
    add w2, w2, #MIRROR_CLASS_VTABLE_OFFSET_64
    ldr x0, [x2, ip, lsl #3]
+%  if range:
+     b NterpCommonInvokeInstanceRange
+%  else:
+     b NterpCommonInvokeInstance
+%  pass
+.L${opcode}_jlObjectFinal:
+   and x0, xHIDDEN_ARG, #-4
 %  if range:
      b NterpCommonInvokeInstanceRange
 %  else:

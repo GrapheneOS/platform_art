@@ -1,0 +1,1 @@
+Tests invoke-interface/range on final and non-final Object methods.

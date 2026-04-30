@@ -1147,11 +1147,20 @@
           "2398-checkexacttype-methodhandles",
           "2400-setstaticfield-uninitialized",
           "2404-checker-string-concat",
-          "2408-singlearg-invoke-polymorphic-range"
+          "2408-singlearg-invoke-polymorphic-range",
+          "2412-invokeinterface-range"
         ],
         "variant": "jvm",
         "bug": "b/73888836",
         "description": ["Failing on RI. Needs further investigating. Some of these use smali."]
+    },
+    {
+        "tests": ["2411-invokeinterface-on-final-object-method"],
+        "variant": "jvm",
+        "description": [
+            "Fails on JVM with IncompatibleClassChangeError because MyInterface ",
+            "declares getClass() which is final in java.lang.Object. ART allows this."
+        ]
     },
     {
         "tests": ["2275-pthread-name"],

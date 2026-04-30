@@ -72,7 +72,7 @@
    jmp NterpCommonInvokePolymorphicRange
 
 %def invoke_interface(helper="", range=False):
-%  slow_path = add_slow_path(op_invoke_interface_slow_path)
+%  slow_path = add_slow_path(op_invoke_interface_slow_path, range)
    EXPORT_PC
    // Fast-path which gets the interface method from thread-local cache.
 %  fetch_from_thread_cache("%eax", miss_label=slow_path)
@@ -88,15 +88,30 @@
    // - If the first bit is set, this is a method on j.l.Object
    // - If the second bit is set, this is a default method.
    testl $$3, %eax
-   jne 2f
+   jne .L${opcode}_edge_cases
    // Save interface method as hidden argument.
    movd %eax, %xmm7
    movzw ART_METHOD_IMT_INDEX_OFFSET(%eax), %eax
-1:
+.L${opcode}_imt_lookup:
    movl MIRROR_CLASS_IMT_PTR_OFFSET_32(%edx), %edx
    movl (%edx, %eax, 4), %eax
    jmp $helper
-2:
+
+%def op_invoke_interface_slow_path(range):
+   movl rSELF:THREAD_SELF_OFFSET, ARG0
+   movl 0(%esp), ARG1
+   movl rPC, ARG2
+   movl rFP, ARG3
+   call nterp_get_method
+   jmp .L${opcode}_resume
+
+.L${opcode}_edge_cases:
+   movl %eax, %edx
+   andl $$3, %edx
+   cmpl $$3, %edx
+   je 3f
+   movl MIRROR_OBJECT_CLASS_OFFSET(%ecx), %edx
+   UNPOISON_HEAP_REF edx
    testl $$1, %eax
 %  if range:
      jne NterpHandleInvokeInterfaceOnObjectMethodRange
@@ -108,15 +123,13 @@
    movd %eax, %xmm7
    movzw ART_METHOD_METHOD_INDEX_OFFSET(%eax), %eax
    andl $$ART_METHOD_IMT_MASK, %eax
-   jmp 1b
-
-%def op_invoke_interface_slow_path():
-   movl rSELF:THREAD_SELF_OFFSET, ARG0
-   movl 0(%esp), ARG1
-   movl rPC, ARG2
-   movl rFP, ARG3
-   call nterp_get_method
-   jmp .L${opcode}_resume
+   jmp .L${opcode}_imt_lookup
+3:
+   andl $$-4, %eax
+%  if range:
+     jmp NterpCommonInvokeInstanceRange
+%  else:
+     jmp NterpCommonInvokeInstance
 
 %def op_invoke_interface():
 %  invoke_interface(helper="NterpCommonInvokeInterface")

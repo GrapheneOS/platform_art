@@ -39,6 +39,14 @@ const void* GetNterpWithClinitEntryPoint();
 ArrayRef<const uint8_t> NterpWithClinitImpl();
 ArrayRef<const uint8_t> NterpImpl();
 
+// Flags for the nterp invokeinterface cache:
+// - Bit 0 (0x1): indicates the method is defined in java.lang.Object.
+// - Bit 1 (0x2): indicates the Object method is final (we can call it directly).
+static constexpr size_t kNterpInterfaceOnObjectFlag = 0x1;
+static constexpr size_t kNterpInterfaceOnObjectClassFinalFlag = 0x2;
+static constexpr size_t kNterpInterfaceOnObjectFinalFlag =
+    kNterpInterfaceOnObjectFlag | kNterpInterfaceOnObjectClassFinalFlag; // 0x3
+
 constexpr uint16_t kNterpHotnessValue = 0;
 
 // Check if a cache value is an nterp encoded method pointer (MSB is 1).

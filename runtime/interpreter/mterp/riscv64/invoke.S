@@ -167,7 +167,7 @@
    // (1) ArtMethod*
    // (2) ArtMethod* with LSB #1 set (default method)
    // (3) method index << 16 with LSB #0 set (j.l.Object method)
-%  fetch_from_thread_cache("a0", /*slow path*/"5f", "t0", "t1")
+%  fetch_from_thread_cache("a0", /*slow path*/"6f", "t0", "t1")
 1:
 %  fetch_receiver(reg="a1", vreg="s7", range=range)
                           // a1 := fp[C] (this)
@@ -176,7 +176,7 @@
                           // t0 := klass object (32-bit addr)
    UNPOISON_HEAP_REF t0
    slliw t1, a0, 30       // test LSB #0 and #1
-   bltz t1, 3f            // LSB #1 is set; handle default method
+   bltz t1, 3f            // LSB #1 is set; handle default or final Object method
    bgtz t1, 4f            // LSB #0 is set; handle object method
    // no signal bits; it is a clean ArtMethod*
    lhu t1, ART_METHOD_IMT_INDEX_OFFSET(a0)
@@ -188,6 +188,8 @@
    ld a2, (t0)            // a2 := ArtMethod*
    tail NterpInvokeInterface${range}  // a0 (hidden arg), a1 (this), a2 (ArtMethod*), s7 (vregs)
 3:
+   andi t2, a0, 1
+   bnez t2, 5f
    andi a0, a0, ~2        // a0 := default ArtMethod*, LSB #1 cleared
    lhu t1, ART_METHOD_METHOD_INDEX_OFFSET(a0)
                           // t1 := method_index_ (16-bit value)
@@ -202,6 +204,9 @@
    ld a0, MIRROR_CLASS_VTABLE_OFFSET_64(t0)
    tail NterpInvokeDirect${range}  // args a0, a1, s7
 5:
+   andi a0, a0, ~3        // a0 := final Object method, clear flags
+   tail NterpInvokeDirect${range}  // args a0, a1, s7
+6:
 %  resolve_method_into_a0()
    j 1b
 
