@@ -194,3 +194,17 @@ flag {
   description: "Optimizing immune space access to reduce zram reads"
   bug: "469158682"
 }
+
+flag {
+  name: "optional_app_image_support"
+  namespace: "system_performance"
+  description: "Enables conditional support for optional, decoupled app image compilation"
+  bug: "493255920"
+}
+
+flag {
+  name: "skip_background_optional_app_image"
+  namespace: "system_performance"
+  description: "Skips the loading of optional app images for background processes"
+  bug: "493255920"
+}
