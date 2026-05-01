@@ -4578,7 +4578,7 @@ void InstructionCodeGeneratorRISCV64::VisitLoadClass(HLoadClass* instruction)
       break;
     }
     case HLoadClass::LoadKind::kAppImageRelRo: {
-      DCHECK(codegen_->GetCompilerOptions().IsAppImage());
+      DCHECK(codegen_->GetCompilerOptions().IsRequiredAppImage());
       DCHECK_EQ(read_barrier_option, kWithoutReadBarrier);
       CodeGeneratorRISCV64::PcRelativePatchInfo* info_high =
           codegen_->NewAppImageTypePatch(instruction->GetDexFile(), instruction->GetTypeIndex());
@@ -4720,7 +4720,7 @@ void InstructionCodeGeneratorRISCV64::VisitLoadString(HLoadString* instruction)
       return;
     }
     case HLoadString::LoadKind::kAppImageRelRo: {
-      DCHECK(codegen_->GetCompilerOptions().IsAppImage());
+      DCHECK(codegen_->GetCompilerOptions().IsRequiredAppImage());
       CodeGeneratorRISCV64::PcRelativePatchInfo* info_high = codegen_->NewAppImageStringPatch(
           instruction->GetDexFile(), instruction->GetStringIndex());
       codegen_->EmitPcRelativeAuipcPlaceholder(info_high, out);
@@ -7145,9 +7145,9 @@ void CodeGeneratorRISCV64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* l
     DCHECK(boot_image_type_patches_.empty());
     DCHECK(boot_image_string_patches_.empty());
   }
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_method_patches_.empty());
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_type_patches_.empty());
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_string_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_method_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_type_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_string_patches_.empty());
   if (GetCompilerOptions().IsBootImage()) {
     EmitPcRelativeLinkerPatches<NoDexFileAdapter<linker::LinkerPatch::IntrinsicReferencePatch>>(
         boot_image_other_patches_, linker_patches);
@@ -7259,7 +7259,7 @@ void CodeGeneratorRISCV64::LoadMethod(MethodLoadKind load_kind, Location temp, H
       break;
     }
     case MethodLoadKind::kAppImageRelRo: {
-      DCHECK(GetCompilerOptions().IsAppImage());
+      DCHECK(GetCompilerOptions().IsRequiredAppImage());
       PcRelativePatchInfo* info_high =
           NewAppImageMethodPatch(invoke->GetResolvedMethodReference());
       EmitPcRelativeAuipcPlaceholder(info_high, temp.AsCoreRegister<XRegister>());

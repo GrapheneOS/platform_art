@@ -5330,7 +5330,7 @@ void CodeGeneratorARM64::LoadMethod(MethodLoadKind load_kind, Location temp, HIn
       break;
     }
     case MethodLoadKind::kAppImageRelRo: {
-      DCHECK(GetCompilerOptions().IsAppImage());
+      DCHECK(GetCompilerOptions().IsRequiredAppImage());
       // Add ADRP with its PC-relative method patch.
       vixl::aarch64::Label* adrp_label =
           NewAppImageMethodPatch(invoke->GetResolvedMethodReference());
@@ -5901,9 +5901,9 @@ void CodeGeneratorARM64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* lin
     DCHECK(boot_image_type_patches_.empty());
     DCHECK(boot_image_string_patches_.empty());
   }
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_method_patches_.empty());
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_type_patches_.empty());
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_string_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_method_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_type_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_string_patches_.empty());
   if (GetCompilerOptions().IsBootImage()) {
     EmitPcRelativeLinkerPatches<NoDexFileAdapter<linker::LinkerPatch::IntrinsicReferencePatch>>(
         boot_image_other_patches_, linker_patches);
@@ -6169,7 +6169,7 @@ void InstructionCodeGeneratorARM64::VisitLoadClass(HLoadClass* cls) NO_THREAD_SA
       break;
     }
     case HLoadClass::LoadKind::kAppImageRelRo: {
-      DCHECK(codegen_->GetCompilerOptions().IsAppImage());
+      DCHECK(codegen_->GetCompilerOptions().IsRequiredAppImage());
       DCHECK_EQ(read_barrier_option, kWithoutReadBarrier);
       // Add ADRP with its PC-relative type patch.
       const DexFile& dex_file = cls->GetDexFile();
@@ -6414,7 +6414,7 @@ void InstructionCodeGeneratorARM64::VisitLoadString(HLoadString* load) NO_THREAD
       return;
     }
     case HLoadString::LoadKind::kAppImageRelRo: {
-      DCHECK(codegen_->GetCompilerOptions().IsAppImage());
+      DCHECK(codegen_->GetCompilerOptions().IsRequiredAppImage());
       // Add ADRP with its PC-relative String .data.img.rel.ro entry patch.
       const DexFile& dex_file = load->GetDexFile();
       const dex::StringIndex string_index = load->GetStringIndex();

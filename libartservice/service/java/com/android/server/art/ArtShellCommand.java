@@ -232,6 +232,7 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
         boolean verbose = false;
         boolean forceMergeProfile = false;
         boolean forceCompilerFilter = false;
+        boolean forceAppImageOptional = false;
         String verboseLogTags = null;
 
         String opt;
@@ -304,6 +305,9 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
                 case "--force-merge-profile":
                     forceMergeProfile = true;
                     break;
+                case "--force-app-image-optional":
+                    forceAppImageOptional = true;
+                    break;
                 default:
                     pw.println("Error: Unknown option: " + opt);
                     return 1;
@@ -342,6 +346,10 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
         if (forceCompilerFilter) {
             paramsBuilder.setFlags(
                     ArtFlags.FLAG_FORCE_COMPILER_FILTER, ArtFlags.FLAG_FORCE_COMPILER_FILTER);
+        }
+        if (forceAppImageOptional) {
+            paramsBuilder.setFlags(
+                    ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL, ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL);
         }
         if (splitArg != null) {
             if (scopeFlags != 0) {
@@ -1055,7 +1063,8 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
     public static void printHelp(@NonNull PrintWriter pw) {
         pw.println("compile [-r COMPILATION_REASON] [-m COMPILER_FILTER] [-p PRIORITY] [-f]");
         pw.println("    [--primary-dex] [--secondary-dex] [--include-dependencies] [--full]");
-        pw.println("    [--split SPLIT_NAME] [--reset] [--force-merge-profile] [-v[:LOG_TAGS]]");
+        pw.println("    [--split SPLIT_NAME] [--reset] [--force-merge-profile]");
+        pw.println("    [--force-app-image-optional] [-v[:LOG_TAGS]]");
         pw.println("    [-a | PACKAGE_NAME]");
         pw.println("  Dexopt a package or all packages.");
         pw.println("  Options:");
@@ -1098,6 +1107,8 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
         pw.println("       https://cs.android.com/search?q=s:^art::LogVerbosity$%20f:^art/libartbase/base/logging.h");
         pw.println("    --force-merge-profile Force merge profiles even if the difference between");
         pw.println("       before and after the merge is not significant.");
+        pw.println("    --force-app-image-optional Forces generation of app images that are");
+        pw.println("       purely optional at runtime. Only used with profile-based compilation.");
         pw.println("  Scope options:");
         pw.println("    --primary-dex Dexopt primary dex files only (all APKs that are installed");
         pw.println("      as part of the package, including the base APK and all other split");

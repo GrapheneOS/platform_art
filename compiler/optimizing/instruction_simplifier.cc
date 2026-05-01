@@ -3396,7 +3396,7 @@ bool InstructionSimplifierVisitor::CanUseKnownImageVarHandle(HInvoke* invoke) {
     bool is_in_image = false;
     if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(declaring_class)) {
       is_in_image = true;
-    } else if (compiler_options.IsGeneratingImage()) {
+    } else if (compiler_options.IsRequiredImage()) {
       TypeReference type_ref(&declaring_class->GetDexFile(), declaring_class->GetDexTypeIndex());
       is_in_image = compiler_options.IsImageClass(type_ref, /*array_dim=*/ 0u);
     }

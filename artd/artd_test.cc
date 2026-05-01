@@ -1105,6 +1105,7 @@ TEST_F(ArtdTest, dexoptDexoptOptions) {
                                             Contains(Flag("-Xtarget-sdk-version:", "123")),
                                             Not(Contains("--debuggable")),
                                             Not(Contains(Flag("--app-image-fd=", _))),
+                                            Not(Contains("--app-image-optional")),
                                             Not(Contains(Flag("-Xhidden-api-policy:", _))),
                                             Contains(Flag("--comments=", "my-comments")))),
                           _,
@@ -1135,9 +1136,48 @@ TEST_F(ArtdTest, dexoptDexoptOptions2) {
                                             Contains(Flag("-Xtarget-sdk-version:", "456")),
                                             Contains("--debuggable"),
                                             Contains(Flag("--app-image-fd=", _)),
+                                            Not(Contains("--app-image-optional")),
                                             Contains(Flag("-Xhidden-api-policy:", "enabled")))),
                           _,
                           _))
+      .WillOnce(Return(0));
+
+  RunDexopt();
+}
+
+TEST_F(ArtdTest, dexoptDexoptOptionsAppImageOptional) {
+  dexopt_options_ = DexoptOptions{
+      .compilationReason = "bg-dexopt",
+      .generateAppImage = true,
+      .appImageOptional = true,
+  };
+
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(WhenSplitBy("--",
+                                              _,
+                                              AllOf(Contains(Flag("--app-image-fd=", _)),
+                                                    Contains("--app-image-optional"))),
+                                  _,
+                                  _))
+      .WillOnce(Return(0));
+
+  RunDexopt();
+}
+
+TEST_F(ArtdTest, dexoptDexoptOptionsAppImageOptionalNoAppImage) {
+  dexopt_options_ = DexoptOptions{
+      .compilationReason = "bg-dexopt",
+      .generateAppImage = false,
+      .appImageOptional = true,  // This flag is ignored if we're not generating an app image.
+  };
+
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(WhenSplitBy("--",
+                                              _,
+                                              AllOf(Not(Contains(Flag("--app-image-fd=", _))),
+                                                    Not(Contains("--app-image-optional")))),
+                                  _,
+                                  _))
       .WillOnce(Return(0));
 
   RunDexopt();

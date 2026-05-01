@@ -37,6 +37,8 @@ parcelable DexoptOptions {
     boolean debuggable;
     /** --app-image-fd */
     boolean generateAppImage;
+    /** --app-image-optional */
+    boolean appImageOptional;
     /** -Xhidden-api-policy:enabled */
     boolean hiddenApiPolicyEnabled;
     /** --comments */

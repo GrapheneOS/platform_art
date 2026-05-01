@@ -1448,6 +1448,7 @@ ndk::ScopedAStatus Artd::BuildDex2OatArgs(const OutputArtifacts& in_outputArtifa
         artifacts_path.art_path, odex_fs_permission, /*maybe_enable_verity=*/true));
     args->AddFd("--app-image-fd=%D", art_file.Fd());
     args->AddIfNonEmpty("--image-format=%s", props_->GetOrEmpty("dalvik.vm.appimageformat"));
+    args->AddIf(in_dexoptOptions.appImageOptional, "--app-image-optional");
   } else {
     file_holder->MarkFileForDeletion(artifacts_path.art_path);
   }

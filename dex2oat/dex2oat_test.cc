@@ -738,7 +738,7 @@ class Dex2oatLayoutTest : public Dex2oatTest {
                        /*use_fd=*/false,
                        /*num_profile_classes=*/1);
     CheckValidity();
-    CheckResult(dex_location, odex_location, app_image_file);
+    CheckResult(dex_location, odex_location, app_image_file, app_image);
     CheckCompilerFilter(dex_location, odex_location, CompilerFilter::Filter::kSpeedProfile);
 
     if (app_image) {
@@ -802,7 +802,8 @@ class Dex2oatLayoutTest : public Dex2oatTest {
 
   void CheckResult(const std::string& dex_location,
                    const std::string& odex_location,
-                   const std::string& app_image_file_name) {
+                   const std::string& app_image_file_name,
+                   std::optional<bool> expected_requires_image = std::nullopt) {
     // Host/target independent checks.
     std::string error_msg;
     std::unique_ptr<OatFile> odex_file(OatFile::Open(/*zip_fd=*/-1,
@@ -839,6 +840,9 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     }
 
     EXPECT_EQ(odex_file->GetCompilerFilter(), CompilerFilter::kSpeedProfile);
+    if (expected_requires_image.has_value()) {
+      EXPECT_EQ(odex_file->GetOatHeader().RequiresImage(), *expected_requires_image);
+    }
 
     if (!app_image_file_name.empty()) {
       // Go peek at the image header to make sure it was large enough to contain the class.
@@ -901,6 +905,25 @@ TEST_F(Dex2oatLayoutTest, TestLayoutAppImageMissingBootImage) {
 
   CheckFilter(CompilerFilter::kSpeedProfile, odex_file->GetCompilerFilter());
   ASSERT_FALSE(odex_file->GetOatHeader().RequiresImage());
+}
+
+TEST_F(Dex2oatLayoutTest, TestLayoutAppImageOptional) {
+  std::string dex_location = GetScratchDir() + "/DexNoOat.jar";
+  std::string odex_location = GetOdexDir() + "/DexOdexNoOat.odex";
+  std::string app_image_file = GetOdexDir() + "/DexOdexNoOat.art";
+  Copy(GetDexSrc2(), dex_location);
+
+  CompileProfileOdex(dex_location,
+                     odex_location,
+                     app_image_file,
+                     /*use_fd=*/false,
+                     /*num_profile_classes=*/1,
+                     /*extra_args=*/{"--app-image-optional"},
+                     /*expect_status=*/Status::kSuccess);
+
+  CheckValidity();
+  CheckResult(dex_location, odex_location, app_image_file, /*expected_requires_image=*/false);
+  CheckCompilerFilter(dex_location, odex_location, CompilerFilter::Filter::kSpeedProfile);
 }
 
 TEST_F(Dex2oatLayoutTest, TestLayoutMultipleProfiles) {

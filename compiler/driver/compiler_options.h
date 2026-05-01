@@ -108,7 +108,8 @@ class CompilerOptions final {
     kNone,                    // JIT or AOT app compilation producing only an oat file but no image.
     kBootImage,               // Creating boot image.
     kBootImageExtension,      // Creating boot image extension.
-    kAppImage,                // Creating app image.
+    kRequiredAppImage,        // Creating a required (default) app image.
+    kOptionalAppImage,        // Creating an optional app image.
   };
 
   EXPORT CompilerOptions();
@@ -268,6 +269,10 @@ class CompilerOptions final {
     return IsBootImage() || IsBootImageExtension() || IsAppImage();
   }
 
+  bool IsRequiredImage() const {
+    return IsBootImage() || IsBootImageExtension() || IsRequiredAppImage();
+  }
+
   // Are we compiling a boot image?
   bool IsBootImage() const {
     return image_type_ == ImageType::kBootImage;
@@ -292,7 +297,15 @@ class CompilerOptions final {
 
   // Are we compiling an app image?
   bool IsAppImage() const {
-    return image_type_ == ImageType::kAppImage;
+    return IsRequiredAppImage() || IsOptionalAppImage();
+  }
+
+  bool IsRequiredAppImage() const {
+    return image_type_ == ImageType::kRequiredAppImage;
+  }
+
+  bool IsOptionalAppImage() const {
+    return image_type_ == ImageType::kOptionalAppImage;
   }
 
   bool IsMultiImage() const {

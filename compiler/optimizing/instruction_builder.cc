@@ -1644,7 +1644,7 @@ static bool IsInImage(ObjPtr<mirror::Class> cls, const CompilerOptions& compiler
   if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(cls)) {
     return true;
   }
-  if (compiler_options.IsGeneratingImage()) {
+  if (compiler_options.IsRequiredImage()) {
     TypeReference type_ref(&cls->GetDexFile(), cls->GetDexTypeIndex());
     return compiler_options.IsImageClass(type_ref, /*array_dim=*/ 0u);
   } else {

@@ -50,6 +50,9 @@ import android.platform.test.flag.junit.CheckFlagsRule;
 import androidx.test.filters.SmallTest;
 
 import com.android.art.rw.flags.Flags;
+import com.android.server.art.model.ArtFlags;
+import com.android.server.art.model.DexoptParams;
+import com.android.server.art.model.DexoptResult;
 import com.android.server.art.model.VerifyDexoptArtifactsResult;
 import com.android.server.art.prereboot.PreRebootDriver;
 import com.android.server.art.prereboot.PreRebootDriver.PreRebootResult;
@@ -65,9 +68,12 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -1013,6 +1019,34 @@ public class ArtShellCommandTest {
             assertThat(exitCode).isEqualTo(1);
             assertThat(outputs).contains("Error: Unsupported command 'verify-dexopt-artifacts'");
         }
+    }
+
+    @Test
+    public void testCompileForceAppImageOptional() throws Exception {
+        when(mInjector.getCallingUid()).thenReturn(Process.ROOT_UID);
+
+        var snapshot = mock(PackageManagerLocal.FilteredSnapshot.class);
+        when(mPackageManagerLocal.withFilteredSnapshot()).thenReturn(snapshot);
+
+        var mockResult = DexoptResult.create();
+        when(mDexoptHelper.dexopt(
+                     eq(snapshot), eq(List.of("com.example.app")), any(), any(), any()))
+                .thenReturn(mockResult);
+
+        try (var execution = new CommandExecution(createHandler(), "compile", "-m", "speed",
+                     "--force-app-image-optional", "com.example.app")) {
+            int exitCode = execution.waitAndGetExitCode();
+            String outputs = getOutputs(execution);
+            assertWithMessage(outputs).that(exitCode).isEqualTo(0);
+        }
+
+        var paramsCaptor = ArgumentCaptor.forClass(DexoptParams.class);
+        verify(mDexoptHelper)
+                .dexopt(eq(snapshot), eq(List.of("com.example.app")), paramsCaptor.capture(), any(),
+                        any());
+
+        assertThat(paramsCaptor.getValue().getFlags() & ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL)
+                .isNotEqualTo(0);
     }
 
     private ArtShellCommand createHandler() {

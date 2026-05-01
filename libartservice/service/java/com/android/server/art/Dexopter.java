@@ -524,6 +524,7 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
         // Generating a meaningful app image needs a profile to determine what to include in the
         // image. Otherwise, the app image will be nearly empty.
         dexoptOptions.generateAppImage = isProfileGuidedFilter && isAppImageEnabled();
+        dexoptOptions.appImageOptional = isAppImageOptional();
         dexoptOptions.hiddenApiPolicyEnabled = isHiddenApiPolicyEnabled();
         // Enable ComPOS if the package is a system app and should verify compilation artifacts.
         dexoptOptions.useCompOS = shouldUseCompOS();
@@ -556,6 +557,14 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
     private boolean isHiddenApiPolicyEnabled() {
         return mPkgState.getHiddenApiEnforcementPolicy()
                 != ApplicationInfo.HIDDEN_API_ENFORCEMENT_DISABLED;
+    }
+
+    private boolean isAppImageOptional() {
+        // TODO(b/493255920): Implicitly enable optional app image generation based on package
+        // metadata or other meaningful signals, e.g., shared or multi-process packages, behind
+        // the com.android.art.rw.skip_background_optional_app_image flag, or when forced by shell
+        // commands.
+        return (mParams.getFlags() & ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL) != 0;
     }
 
     @NonNull

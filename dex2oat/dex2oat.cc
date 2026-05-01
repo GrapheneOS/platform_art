@@ -529,6 +529,7 @@ class Dex2Oat final {
         avoid_storing_invocation_(false),
         swap_fd_(File::kInvalidFd),
         app_image_fd_(File::kInvalidFd),
+        app_image_optional_(false),
         timings_(timings),
         force_determinism_(false),
         check_linkage_conditions_(false),
@@ -651,6 +652,10 @@ class Dex2Oat final {
           ? CompilerOptions::ImageType::kBootImage
           : CompilerOptions::ImageType::kBootImageExtension;
     }
+    if (app_image_optional_ && (IsBootImage() || IsBootImageExtension())) {
+      Usage(
+          "--app-image-optional cannot be used when compiling boot image or boot image extension");
+    }
     if (app_image_fd_ != -1 || !app_image_file_name_.empty()) {
       if (compiler_options_->IsBootImage() || compiler_options_->IsBootImageExtension()) {
         Usage("Can't have both (--image or --image-fd) and (--app-image-fd or --app-image-file)");
@@ -660,7 +665,9 @@ class Dex2Oat final {
                         "image with no classes. Did you forget to add the profile with either "
                         "--profile-file-fd or --profile-file?";
       }
-      compiler_options_->image_type_ = CompilerOptions::ImageType::kAppImage;
+      compiler_options_->image_type_ = app_image_optional_
+                                           ? CompilerOptions::ImageType::kOptionalAppImage
+                                           : CompilerOptions::ImageType::kRequiredAppImage;
     }
 
     if (!image_filenames_.empty() && image_fd_ != -1) {
@@ -1102,6 +1109,7 @@ class Dex2Oat final {
     AssignIfExists(args, M::VeryLargeAppThreshold, &very_large_threshold_);
     AssignIfExists(args, M::AppImageFile, &app_image_file_name_);
     AssignIfExists(args, M::AppImageFileFd, &app_image_fd_);
+    AssignIfExists(args, M::AppImageOptional, &app_image_optional_);
     AssignIfExists(args, M::NoInlineFrom, &no_inline_from_string_);
     AssignIfExists(args, M::ClasspathDir, &classpath_dir_);
     AssignIfExists(args, M::DirtyImageObjects, &dirty_image_objects_filenames_);
@@ -1736,7 +1744,7 @@ class Dex2Oat final {
 
     // Now that we have adjusted whether we generate an image, encode it in the
     // key/value store.
-    key_value_store_->Put(OatHeader::kRequiresImage, compiler_options_->IsGeneratingImage());
+    key_value_store_->Put(OatHeader::kRequiresImage, compiler_options_->IsRequiredImage());
 
     // Now that we have finalized key_value_store_, start writing the .rodata section.
     // Among other things, this creates type lookup tables that speed up the compilation.
@@ -3037,6 +3045,7 @@ class Dex2Oat final {
   size_t very_large_threshold_ = std::numeric_limits<size_t>::max();
   std::string app_image_file_name_;
   int app_image_fd_;
+  bool app_image_optional_;
   std::vector<std::string> profile_files_;
   std::vector<int> profile_file_fds_;
   std::vector<std::string> preloaded_classes_files_;

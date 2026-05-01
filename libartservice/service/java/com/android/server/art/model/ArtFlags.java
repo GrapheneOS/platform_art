@@ -104,6 +104,15 @@ public class ArtFlags {
      * @hide
      */
     public static final int FLAG_FORCE_COMPILER_FILTER = 1 << 9;
+    /**
+     * If set, any generated app images will be compiled as purely optional. This corresponds to the
+     * `--app-image-optional` dex2oat flag.
+     *
+     * This is only intended to be used by shell commands.
+     *
+     * @hide
+     */
+    public static final int FLAG_FORCE_APP_IMAGE_OPTIONAL = 1 << 10;
 
     /**
      * Flags for {@link
@@ -147,6 +156,7 @@ public class ArtFlags {
         FLAG_IGNORE_PROFILE,
         FLAG_FORCE_MERGE_PROFILE,
         FLAG_FORCE_COMPILER_FILTER,
+        FLAG_FORCE_APP_IMAGE_OPTIONAL,
     })
     // clang-format on
     @Retention(RetentionPolicy.SOURCE)

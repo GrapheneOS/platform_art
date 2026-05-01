@@ -223,6 +223,21 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         params.mExpectedCompilerFilter = "verify";
         list.add(params);
 
+        // App image optional is true when forced.
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mForceAppImageOptional = true;
+        params.mExpectedAppImageOptional = true;
+        list.add(params);
+
+        // App image optional is false by default.
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mExpectedAppImageOptional = false;
+        list.add(params);
+
         return list;
     }
 
@@ -287,6 +302,10 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                         .setFlags(mParams.mForceCompilerFilter ? ArtFlags.FLAG_FORCE_COMPILER_FILTER
                                                                : 0,
                                 ArtFlags.FLAG_FORCE_COMPILER_FILTER)
+                        .setFlags(mParams.mForceAppImageOptional
+                                        ? ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL
+                                        : 0,
+                                ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL)
                         .build();
 
         mPrimaryDexopter = new PrimaryDexopter(
@@ -310,6 +329,7 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                 -> options.compilationReason.equals("install") && options.targetSdkVersion == 123
                 && options.debuggable == mParams.mExpectedIsDebuggable
                 && options.hiddenApiPolicyEnabled == mParams.mExpectedIsHiddenApiPolicyEnabled
+                && options.appImageOptional == mParams.mExpectedAppImageOptional
                 && options.comments.equals(String.format(
                         "app-name:%s,app-version-name:%s,app-version-code:%d,art-version:%d",
                         PKG_NAME, APP_VERSION_NAME, APP_VERSION_CODE, ART_VERSION));
@@ -464,6 +484,7 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         public boolean mIgnoreProfile = false;
         public boolean mIsPreReboot = false;
         public boolean mForceCompilerFilter = false;
+        public boolean mForceAppImageOptional = false;
 
         // System properties.
         public boolean mAlwaysDebuggable = false;
@@ -480,6 +501,7 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         public boolean mExpectedOutputIsPreReboot = false;
         public boolean mExpectedDeletesRuntimeArtifacts = true;
         public boolean mExpectedDeletesSdmSdcFiles = true;
+        public boolean mExpectedAppImageOptional = false;
 
         public String toString() {
             return String.format("isInDalvikCache=%b,"
@@ -498,7 +520,8 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                             + "ignoreProfile=%b,"
                             + "isPreReboot=%b,"
                             + "forceCompilerFilter=%b,"
-                            + "alwaysDebuggable=%b"
+                            + "alwaysDebuggable=%b,"
+                            + "forceAppImageOptional=%b"
                             + " => "
                             + "expectedCallbackInputCompilerFilter=%s,"
                             + "expectedCompilerFilter=%s,"
@@ -507,16 +530,18 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                             + "expectedIsHiddenApiPolicyEnabled=%b,"
                             + "expectedOutputIsPreReboot=%b,"
                             + "expectedDeletesRuntimeArtifacts=%b,"
-                            + "expectedDeletesSdmSdcFiles=%b",
+                            + "expectedDeletesSdmSdcFiles=%b,"
+                            + "expectedAppImageOptional=%b",
                     mIsInDalvikCache, mHiddenApiEnforcementPolicy, mIsVmSafeMode, mIsDebuggable,
                     mIsSystemUi, mIsLauncher, mIsUseEmbeddedDex, mIsSanboxSdkLib,
                     mRequestedCompilerFilter, mCallbackReturnedCompilerFilter, mForce,
                     mShouldDowngrade, mSkipIfStorageLow, mIgnoreProfile, mIsPreReboot,
-                    mForceCompilerFilter, mAlwaysDebuggable, mExpectedCallbackInputCompilerFilter,
-                    mExpectedCompilerFilter, AidlUtils.toString(mExpectedDexoptTrigger),
-                    mExpectedIsDebuggable, mExpectedIsHiddenApiPolicyEnabled,
-                    mExpectedOutputIsPreReboot, mExpectedDeletesRuntimeArtifacts,
-                    mExpectedDeletesSdmSdcFiles);
+                    mForceCompilerFilter, mAlwaysDebuggable, mForceAppImageOptional,
+                    mExpectedCallbackInputCompilerFilter, mExpectedCompilerFilter,
+                    AidlUtils.toString(mExpectedDexoptTrigger), mExpectedIsDebuggable,
+                    mExpectedIsHiddenApiPolicyEnabled, mExpectedOutputIsPreReboot,
+                    mExpectedDeletesRuntimeArtifacts, mExpectedDeletesSdmSdcFiles,
+                    mExpectedAppImageOptional);
         }
     }
 }
