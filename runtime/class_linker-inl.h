@@ -332,10 +332,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::LookupResolvedFi
     ArtMethod* referrer,
     bool is_static) {
   ObjPtr<mirror::DexCache> dex_cache = referrer->GetDexCache();
-  auto pair = dex_cache->GetResolvedField(field_idx);
-  if (pair.first != nullptr) {
-    return pair;
-  }
+
   referrer = referrer->GetInterfaceMethodIfProxy(image_pointer_size_);
   ObjPtr<mirror::ClassLoader> class_loader = referrer->GetDeclaringClass()->GetClassLoader();
   return LookupResolvedField(field_idx, dex_cache, class_loader, is_static);
@@ -347,13 +344,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveField(
     bool is_static) {
   Thread::PoisonObjectPointersOnCurrentThread();
   ObjPtr<mirror::DexCache> dex_cache = referrer->GetDexCache();
-  auto pair = dex_cache->GetResolvedField(field_idx);
-  // If `resolved_field->IsStatic()` is different than `is_static` we know that we will return
-  // nullptr. In this case we will do full resolution in order to throw
-  // the right exception.
-  if (LIKELY(pair.first != nullptr && pair.second->IsStatic() == is_static)) {
-    return pair;
-  }
+
   StackHandleScope<2> hs(Thread::Current());
   referrer = referrer->GetInterfaceMethodIfProxy(image_pointer_size_);
   ObjPtr<mirror::Class> referring_class = referrer->GetDeclaringClass();
@@ -373,13 +364,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveField(
   DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Get());
   DCHECK(!Thread::Current()->IsExceptionPending()) << Thread::Current()->GetException()->Dump();
   Thread::PoisonObjectPointersOnCurrentThread();
-  auto pair = dex_cache->GetResolvedField(field_idx);
 
-  // If `resolved->IsStatic()` is different than `is_static` we know that we will return
-  // nullptr. In this case we still continue forward in order to throw the right exception.
-  if (pair.first != nullptr && pair.second->IsStatic() == is_static) {
-    return pair;
-  }
   const DexFile& dex_file = *dex_cache->GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field_idx);
   ObjPtr<mirror::Class> klass = ResolveType(field_id.class_idx_, dex_cache, class_loader);
@@ -388,13 +373,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveField(
     return std::make_pair(nullptr, nullptr);
   }
 
-  // Look for the field again in case the type resolution updated the cache.
-  pair = dex_cache->GetResolvedField(field_idx);
-  if (pair.first != nullptr && pair.second->IsStatic() == is_static) {
-    return pair;
-  }
-
-  pair = FindResolvedField(klass, dex_cache.Get(), class_loader.Get(), field_idx, is_static);
+  auto pair = FindResolvedField(klass, dex_cache.Get(), class_loader.Get(), field_idx, is_static);
   if (pair.first == nullptr) {
     const char* name = dex_file.GetFieldName(field_id);
     const char* type = dex_file.GetFieldTypeDescriptor(field_id);

@@ -241,18 +241,6 @@ inline ObjPtr<CallSite> DexCache::SetResolvedCallSite(uint32_t call_site_idx,
   }
 }
 
-inline std::pair<ObjPtr<mirror::Class>, ArtField*> DexCache::GetResolvedField(uint32_t field_idx) {
-  ArtField* f = GetResolvedFieldsEntry(field_idx);
-  if (f == nullptr) {
-    return std::make_pair(nullptr, nullptr);
-  }
-  return std::make_pair(f->GetDeclaringClassDeprecated(), f);
-}
-
-inline void DexCache::SetResolvedField(uint32_t field_idx, ArtField* field) {
-  SetResolvedFieldsEntry(field_idx, field);
-}
-
 inline ArtMethod* DexCache::GetResolvedMethod(uint32_t method_idx) {
   return GetResolvedMethodsEntry(method_idx);
 }

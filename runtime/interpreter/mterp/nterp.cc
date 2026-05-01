@@ -591,11 +591,6 @@ static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFast(ArtMethod* call
     }
   }
 
-  auto [declaring_class, field] = caller->GetDexCache()->GetResolvedField(field_index);
-  if (CanAccessFast<kStatic>(declaring_class, field, caller, inst)) {
-    return std::make_pair(declaring_class, field);
-  }
-
   return std::make_pair(nullptr, nullptr);
 }
 

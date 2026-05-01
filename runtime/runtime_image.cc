@@ -804,10 +804,6 @@ class RuntimeImageHelper {
     cache->SetResolvedMethodsArray(visitor(old_method_array));
     RelocateNativeDexCacheArray(old_method_array, dex_file.NumMethodIds(), visitor);
 
-    mirror::NativeArray<ArtField>* old_field_array = cache->GetResolvedFieldsArray();
-    cache->SetResolvedFieldsArray(visitor(old_field_array));
-    RelocateNativeDexCacheArray(old_field_array, dex_file.NumFieldIds(), visitor);
-
     mirror::GcRootArray<mirror::String>* old_strings_array = cache->GetStringsArray();
     cache->SetStringsArray(visitor(old_strings_array));
 
@@ -1331,14 +1327,6 @@ class RuntimeImageHelper {
                             resolved_methods);
     // Store the array pointer in the dex cache, which will be relocated at the end.
     reinterpret_cast<mirror::DexCache*>(copy)->SetResolvedMethodsArray(resolved_methods);
-
-    // Copy the ArtField array.
-    mirror::NativeArray<ArtField>* resolved_fields = cache->GetResolvedFieldsArray();
-    CopyNativeDexCacheArray(cache->GetDexFile()->NumFieldIds(),
-                            mirror::DexCache::kDexCacheFieldCacheSize,
-                            resolved_fields);
-    // Store the array pointer in the dex cache, which will be relocated at the end.
-    reinterpret_cast<mirror::DexCache*>(copy)->SetResolvedFieldsArray(resolved_fields);
 
     // Copy the type array.
     mirror::GcRootArray<mirror::Class>* resolved_types = cache->GetResolvedTypesArray();

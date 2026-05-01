@@ -343,12 +343,6 @@ class MANAGED DexCache final : public Object {
   ALWAYS_INLINE void SetResolvedMethod(uint32_t method_idx, ArtMethod* resolved)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  ALWAYS_INLINE std::pair<ObjPtr<mirror::Class>, ArtField*> GetResolvedField(uint32_t idx)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
-  ALWAYS_INLINE void SetResolvedField(uint32_t idx, ArtField* field)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
   MethodType* GetResolvedMethodType(dex::ProtoIndex proto_idx) REQUIRES_SHARED(Locks::mutator_lock_);
 
   void SetResolvedMethodType(dex::ProtoIndex proto_idx, MethodType* resolved)
@@ -512,17 +506,6 @@ class MANAGED DexCache final : public Object {
                NumCallSiteIds,
                LinearAllocKind::kGCRootArray)
 
-  DEFINE_DUAL_CACHE(resolved_fields_,
-                    NativeDexCachePair,
-                    ResolvedFields,
-                    ArtField,
-                    kDexCacheFieldCacheSize,
-                    LinearAllocKind::kNoGCRoots,
-                    NativeArray<ArtField>,
-                    ArtField*,
-                    NumFieldIds,
-                    LinearAllocKind::kNoGCRoots)
-
   DEFINE_DUAL_CACHE(resolved_method_types_,
                     DexCachePair,
                     ResolvedMethodTypes,
@@ -591,10 +574,7 @@ class MANAGED DexCache final : public Object {
   HeapReference<String> location_;
 
   uint64_t dex_file_;                     // const DexFile*
-                                          //
   uint64_t resolved_call_sites_;          // Array of call sites
-  uint64_t resolved_fields_;              // NativeDexCacheArray holding ArtField's
-  uint64_t resolved_fields_array_;        // Array of ArtField's.
   uint64_t resolved_method_types_;        // DexCacheArray holding mirror::MethodType's
   uint64_t resolved_method_types_array_;  // Array of mirror::MethodType's
   uint64_t resolved_methods_;             // NativeDexCacheArray holding ArtMethod's

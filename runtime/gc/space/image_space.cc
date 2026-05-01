@@ -541,13 +541,6 @@ class ImageSpace::Relocator::PatchObjectVisitor final {
       VisitNativeDexCacheArray(resolved_methods);
     }
 
-    mirror::NativeArray<ArtField>* old_resolved_fields = dex_cache->GetResolvedFieldsArray();
-    if (old_resolved_fields != nullptr) {
-      mirror::NativeArray<ArtField>* resolved_fields = visitor_(old_resolved_fields);
-      dex_cache->SetResolvedFieldsArray(resolved_fields);
-      VisitNativeDexCacheArray(resolved_fields);
-    }
-
     mirror::GcRootArray<mirror::String>* old_strings = dex_cache->GetStringsArray();
     if (old_strings != nullptr) {
       mirror::GcRootArray<mirror::String>* strings = visitor_(old_strings);

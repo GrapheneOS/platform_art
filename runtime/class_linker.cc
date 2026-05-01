@@ -6269,29 +6269,6 @@ bool ClassLinker::InitializeClass(Thread* self,
     Handle<mirror::ClassLoader> class_loader(hs.NewHandle(klass->GetClassLoader()));
     Handle<mirror::DexCache> dex_cache(hs.NewHandle(klass->GetDexCache()));
 
-    // Eagerly fill in static fields so that the we don't have to do as many expensive
-    // Class::FindStaticField in ResolveField.
-    for (size_t i = 0; i < klass->NumFields(); ++i) {
-      ArtField* field = klass->GetField(i);
-      if (!field->IsValid() || !field->IsStatic()) {
-        continue;
-      }
-      const uint32_t field_idx = field->GetDexFieldIndex();
-      auto [cls, resolved_field] = dex_cache->GetResolvedField(field_idx);
-      if (resolved_field == nullptr) {
-        // Populating cache of a dex file which defines `klass` should always be allowed.
-        DCHECK(!hiddenapi::ShouldDenyAccessToMember(
-            klass,
-            field,
-            hiddenapi::AccessContext(class_loader.Get(), dex_cache.Get()),
-            hiddenapi::AccessMethod::kCheckWithPolicy));
-        dex_cache->SetResolvedField(field_idx, field);
-      } else {
-        DCHECK_EQ(klass.Get(), cls.Ptr());
-        DCHECK_EQ(field, resolved_field);
-      }
-    }
-
     annotations::RuntimeEncodedStaticFieldValueIterator value_it(dex_cache,
                                                                  class_loader,
                                                                  this,
@@ -10786,10 +10763,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveFieldJLS(
   DCHECK(dex_cache != nullptr);
   DCHECK(dex_cache->GetClassLoader() == class_loader.Get());
   Thread::PoisonObjectPointersOnCurrentThread();
-  auto pair = dex_cache->GetResolvedField(field_idx);
-  if (pair.first != nullptr) {
-    return pair;
-  }
+
   const DexFile& dex_file = *dex_cache->GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field_idx);
   ObjPtr<mirror::Class> klass = ResolveType(field_id.class_idx_, dex_cache, class_loader);
@@ -10798,7 +10772,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveFieldJLS(
     return std::make_pair(nullptr, nullptr);
   }
 
-  pair = FindResolvedFieldJLS(klass, dex_cache.Get(), class_loader.Get(), field_idx);
+  auto pair = FindResolvedFieldJLS(klass, dex_cache.Get(), class_loader.Get(), field_idx);
   if (pair.first == nullptr) {
     const char* name = dex_file.GetFieldName(field_id);
     const char* type = dex_file.GetFieldTypeDescriptor(field_id);
@@ -10826,7 +10800,6 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::FindResolvedField(
     return std::make_pair(nullptr, nullptr);
   }
 
-  dex_cache->SetResolvedField(field_idx, resolved);
   return std::make_pair(cls, resolved);
 }
 
@@ -10846,7 +10819,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::FindResolvedFieldJLS(
                                           hiddenapi::AccessMethod::kLinking)) {
     return std::make_pair(nullptr, nullptr);
   }
-  dex_cache->SetResolvedField(field_idx, resolved);
+
   return std::make_pair(cls, resolved);
 }
 

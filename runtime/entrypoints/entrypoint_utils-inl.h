@@ -388,16 +388,17 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldWithAccessChecks(
   }
 
   caller = caller->GetInterfaceMethodIfProxy(class_linker->GetImagePointerSize());
-  auto [field_class, resolved_field] = caller->GetDexCache()->GetResolvedField(field_index);
-  if (resolved_field == nullptr) {
-    StackHandleScope<2> hs(self);
-    Handle<mirror::DexCache> h_dex_cache(hs.NewHandle(caller->GetDexCache()));
-    Handle<mirror::ClassLoader> h_class_loader(hs.NewHandle(caller->GetClassLoader()));
+  ObjPtr<mirror::Class> field_class;
+  ArtField* resolved_field = nullptr;
+  {
+    StackHandleScope<2> hs_caller(self);
+    Handle<mirror::DexCache> h_dex_cache(hs_caller.NewHandle(caller->GetDexCache()));
+    Handle<mirror::ClassLoader> h_class_loader(hs_caller.NewHandle(caller->GetClassLoader()));
     std::tie(field_class, resolved_field) =
         class_linker->ResolveFieldJLS(field_index, h_dex_cache, h_class_loader);
-    if (resolved_field == nullptr) {
-      return std::make_pair(nullptr, nullptr);
-    }
+  }
+  if (resolved_field == nullptr) {
+    return std::make_pair(nullptr, nullptr);
   }
 
   if (UNLIKELY(resolved_field->IsStatic() != is_static)) {
