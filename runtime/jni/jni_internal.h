@@ -76,18 +76,15 @@ ArtMethod* FindMethodJNI(const ScopedObjectAccess& soa,
 
 // Finds the field using JNI semantics and initializes any classes. Does not encode the method in a
 // JNI id.
-std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldJNI(
-    const ScopedObjectAccess& soa,
-    jclass java_class,
-    const char* name,
-    const char* sig,
-    bool is_static,
-    void* caller_address) REQUIRES_SHARED(Locks::mutator_lock_);
+ArtField* FindFieldJNI(const ScopedObjectAccess& soa,
+                       jclass java_class,
+                       const char* name,
+                       const char* sig,
+                       bool is_static,
+                       void* caller_address) REQUIRES_SHARED(Locks::mutator_lock_);
 
-EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(jfieldID fid)
-    REQUIRES_SHARED(Locks::mutator_lock_);
-EXPORT jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField* field)
-    REQUIRES_SHARED(Locks::mutator_lock_);
+EXPORT ArtField* DecodeArtFieldInternal(jfieldID fid) REQUIRES_SHARED(Locks::mutator_lock_);
+EXPORT jfieldID EncodeArtFieldInternal(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_);
 
 namespace jni {
 
@@ -109,8 +106,7 @@ static bool IsIndexId(jfieldID fid) {
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
-static inline std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtField(jfieldID fid)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
+static inline ArtField* DecodeArtField(jfieldID fid) REQUIRES_SHARED(Locks::mutator_lock_) {
   if (IsIndexId<kEnableIndexIds>(fid)) {
     return Runtime::Current()->GetJniIdManager()->DecodeFieldId(fid);
   } else {
@@ -120,23 +116,19 @@ static inline std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtField(jfieldI
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
-static inline jfieldID EncodeArtField(ObjPtr<mirror::Class> declaring_class, ArtField* field)
-    REQUIRES_SHARED(Locks::mutator_lock_)  {
-  if (kEnableIndexIds && field != nullptr && !declaring_class->HasFieldIdOrMethodId()) {
+static inline jfieldID EncodeArtField(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_)  {
+  if (kEnableIndexIds && field != nullptr && !field->GetDeclaringClass()->HasFieldIdOrMethodId()) {
     switch (Runtime::Current()->GetJniIdType()) {
-      case JniIdType::kIndices: {
-        StackHandleScope<1> hs(Thread::Current());
-        return Runtime::Current()->GetJniIdManager()->EncodeFieldId(
-            hs.NewHandle(declaring_class), field);
-      }
+      case JniIdType::kIndices:
+        return Runtime::Current()->GetJniIdManager()->EncodeFieldId(field);
       case JniIdType::kSwapablePointer:
-        declaring_class->SetHasFieldIdOrMethodId();
+        field->GetDeclaringClass()->SetHasFieldIdOrMethodId();
         break;
       case JniIdType::kPointer:
         break;
     }
   }
-  return EncodeArtFieldInternal(declaring_class, field);
+  return EncodeArtFieldInternal(field);
 }
 
 template <bool kEnableIndexIds = true>

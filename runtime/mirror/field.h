@@ -75,7 +75,6 @@ class MANAGED Field : public AccessibleObject {
   ArtField* GetArtField() REQUIRES_SHARED(Locks::mutator_lock_);
 
   static ObjPtr<mirror::Field> CreateFromArtField(Thread* self,
-                                                  Handle<mirror::Class> declaring_class,
                                                   ArtField* field,
                                                   bool force_resolve)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);

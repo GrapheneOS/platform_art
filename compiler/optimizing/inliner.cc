@@ -803,7 +803,6 @@ HInliner::InlineCacheType HInliner::GetInlineCacheAOT(
 HInstanceFieldGet* HInliner::BuildGetReceiverClass(HInstruction* receiver,
                                                    uint32_t dex_pc) const {
   ArtField* field = WellKnownClasses::java_lang_Object_shadowKlass;
-  ObjPtr<mirror::Class> cls = GetClassRoot<mirror::Object>();
   HInstanceFieldGet* result = new (graph_->GetAllocator()) HInstanceFieldGet(
       receiver,
       field,
@@ -811,7 +810,7 @@ HInstanceFieldGet* HInliner::BuildGetReceiverClass(HInstruction* receiver,
       field->GetOffset(),
       field->IsVolatile(),
       field->GetDexFieldIndex(),
-      cls->GetDexClassDefIndex(),
+      field->GetDeclaringClass()->GetDexClassDefIndex(),
       *field->GetDexFile(),
       dex_pc);
   // The class of a field is effectively final, and does not have any memory dependencies.
@@ -1854,7 +1853,7 @@ HInstanceFieldGet* HInliner::CreateInstanceFieldGet(uint32_t field_index,
                                                     HInstruction* obj)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
-  auto [cls, resolved_field] =
+  ArtField* resolved_field =
       class_linker->LookupResolvedField(field_index, referrer, /* is_static= */ false);
   DCHECK(resolved_field != nullptr);
   HInstanceFieldGet* iget = new (graph_->GetAllocator()) HInstanceFieldGet(
@@ -1864,7 +1863,7 @@ HInstanceFieldGet* HInliner::CreateInstanceFieldGet(uint32_t field_index,
       resolved_field->GetOffset(),
       resolved_field->IsVolatile(),
       field_index,
-      cls->GetDexClassDefIndex(),
+      resolved_field->GetDeclaringClass()->GetDexClassDefIndex(),
       *referrer->GetDexFile(),
       // Read barrier generates a runtime call in slow path and we need a valid
       // dex pc for the associated stack map. 0 is bogus but valid. Bug: 26854537.
@@ -1888,7 +1887,7 @@ HInstanceFieldSet* HInliner::CreateInstanceFieldSet(uint32_t field_index,
                                                     bool* is_final)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
-  auto [cls, resolved_field] =
+  ArtField* resolved_field =
       class_linker->LookupResolvedField(field_index, referrer, /* is_static= */ false);
   DCHECK(resolved_field != nullptr);
   if (is_final != nullptr) {
@@ -1904,7 +1903,7 @@ HInstanceFieldSet* HInliner::CreateInstanceFieldSet(uint32_t field_index,
       resolved_field->GetOffset(),
       resolved_field->IsVolatile(),
       field_index,
-      cls->GetDexClassDefIndex(),
+      resolved_field->GetDeclaringClass()->GetDexClassDefIndex(),
       *referrer->GetDexFile(),
       // Read barrier generates a runtime call in slow path and we need a valid
       // dex pc for the associated stack map. 0 is bogus but valid. Bug: 26854537.

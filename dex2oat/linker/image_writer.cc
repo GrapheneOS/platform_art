@@ -3025,7 +3025,7 @@ void ImageWriter::CopyAndFixupNativeData(size_t oat_index) {
           if (src_array->At(i).IsValid()) {
             CopyAndFixupReference(
                 dest_array->At(i).GetDeclaringClassAddressWithoutBarrier(),
-                src_array->At(i).GetDeclaringClassDeprecated<kWithoutReadBarrier>());
+                src_array->At(i).GetDeclaringClass<kWithoutReadBarrier>());
           }
         }
         break;
@@ -3373,8 +3373,7 @@ T* ImageWriter::NativeLocationInImage(T* obj) {
 
 ArtField* ImageWriter::NativeLocationInImage(ArtField* src_field) {
   // Fields are not individually stored in the native relocation map. Use the field array.
-  ObjPtr<mirror::Class> declaring_class =
-      src_field->GetDeclaringClassDeprecated<kWithoutReadBarrier>();
+  ObjPtr<mirror::Class> declaring_class = src_field->GetDeclaringClass<kWithoutReadBarrier>();
   LengthPrefixedArray<ArtField>* src_fields = declaring_class->GetFieldsPtr();
   DCHECK(src_fields != nullptr);
   LengthPrefixedArray<ArtField>* dst_fields = NativeLocationInImage(src_fields);

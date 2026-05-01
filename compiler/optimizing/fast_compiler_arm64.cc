@@ -2526,15 +2526,13 @@ bool FastCompilerARM64::BuildInstanceFieldGet(const Instruction& instruction,
   ArtField* field = nullptr;
   {
     ScopedObjectAccess soa(Thread::Current());
-    auto pair =
-        ResolveFieldWithAccessChecks(soa.Self(),
-                                     dex_compilation_unit_.GetClassLinker(),
-                                     field_index,
-                                     method_,
-                                     /* is_static= */ false,
-                                     /* is_put= */ false,
-                                     /* resolve_field_type= */ 0u);
-    field = pair.second;
+    field = ResolveFieldWithAccessChecks(soa.Self(),
+                                         dex_compilation_unit_.GetClassLinker(),
+                                         field_index,
+                                         method_,
+                                         /* is_static= */ false,
+                                         /* is_put= */ false,
+                                         /* resolve_field_type= */ 0u);
     if (field == nullptr) {
       // Clear potential resolution exception.
       Thread::Current()->ClearException();
@@ -2586,14 +2584,13 @@ bool FastCompilerARM64::BuildInstanceFieldSet(const Instruction& instruction,
   ArtField* field = nullptr;
   {
     ScopedObjectAccess soa(Thread::Current());
-    auto pair = ResolveFieldWithAccessChecks(soa.Self(),
+    field = ResolveFieldWithAccessChecks(soa.Self(),
                                          dex_compilation_unit_.GetClassLinker(),
                                          field_index,
                                          method_,
                                          /* is_static= */ false,
                                          /* is_put= */ true,
                                          /* resolve_field_type= */ is_object);
-    field = pair.second;
     if (field == nullptr) {
       // Clear potential resolution exception.
       Thread::Current()->ClearException();
@@ -2791,30 +2788,27 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
   if (!EnsureHasFrame()) {
     return false;
   }
+  ArtField* field = nullptr;
   uint16_t field_index = instruction.VRegB_21c();
   uint32_t source_or_dest_reg = instruction.VRegA_21c();
   Register temp = vixl::aarch64::XRegister(GetTempCoreRegister());
   bool generate_clinit_check = false;
-  bool is_volatile = false;
-  ArtField* field = nullptr;
   {
     ScopedObjectAccess soa(Thread::Current());
-    auto pair = ResolveFieldWithAccessChecks(soa.Self(),
+    field = ResolveFieldWithAccessChecks(soa.Self(),
                                          dex_compilation_unit_.GetClassLinker(),
                                          field_index,
                                          method_,
                                          /* is_static= */ true,
                                          is_put,
                                          /* resolve_field_type= */ 0u);
-    field = pair.second;
     if (field == nullptr) {
       // Clear potential resolution exception.
       Thread::Current()->ClearException();
       unimplemented_reason_ = "UnresolvedField";
       return false;
     }
-    is_volatile = field->IsVolatile();
-    Handle<mirror::Class> h_klass = handles_->NewHandle(pair.first);
+    Handle<mirror::Class> h_klass = handles_->NewHandle(field->GetDeclaringClass());
     generate_clinit_check = !h_klass->IsVisiblyInitialized();
     __ Ldr(temp.W(), jit_patches_.DeduplicateJitClassLiteral(h_klass->GetDexFile(),
                                                              h_klass->GetDexTypeIndex(),
@@ -2846,7 +2840,7 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
                  source_or_dest_reg,
                  /* can_receiver_be_null= */ false,
                  is_object,
-                 is_volatile,
+                 field->IsVolatile(),
                  dex_pc);
   }
   return DoGet(mem,
@@ -2855,7 +2849,7 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
                source_or_dest_reg,
                /* can_receiver_be_null= */ false,
                is_object,
-               is_volatile,
+               field->IsVolatile(),
                dex_pc,
                next);
 }

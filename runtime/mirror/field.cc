@@ -31,7 +31,7 @@ void Field::VisitTarget(ReflectiveValueVisitor* v) {
   ArtField* new_value = v->VisitField(orig, hrsi);
   if (orig != new_value) {
     SetOffset<false>(new_value->GetOffset().Int32Value());
-    SetDeclaringClass<false>(new_value->GetDeclaringClassDeprecated());
+    SetDeclaringClass<false>(new_value->GetDeclaringClass());
     auto new_range = GetDeclaringClass()->GetFields();
     auto position = std::find_if(
         new_range.begin(), new_range.end(), [&](const auto& f) { return &f == new_value; });
@@ -48,7 +48,6 @@ ArtField* Field::GetArtField() {
 }
 
 ObjPtr<mirror::Field> Field::CreateFromArtField(Thread* self,
-                                                Handle<mirror::Class> declaring_class,
                                                 ArtField* field,
                                                 bool force_resolve) {
   StackHandleScope<2> hs(self);
@@ -77,10 +76,10 @@ ObjPtr<mirror::Field> Field::CreateFromArtField(Thread* self,
   // a transaction. If the transaction is aborted, the whole object shall be unreachable.
   ret->SetType</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(type.Get());
   ret->SetDeclaringClass</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(
-      declaring_class.Get());
+      field->GetDeclaringClass());
   ret->SetAccessFlags</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(
       field->GetAccessFlags());
-  auto iter_range = declaring_class->GetFields();
+  auto iter_range = field->GetDeclaringClass()->GetFields();
   auto position = std::find_if(
       iter_range.begin(), iter_range.end(), [&](const auto& f) { return &f == field; });
   DCHECK(position != iter_range.end());

@@ -113,12 +113,6 @@ class AccessContext {
         native_caller_addr_(nullptr),
         domain_(ComputeDomain(klass, dex_file_)) {}
 
-  explicit AccessContext(mirror::Class* klass) REQUIRES_SHARED(Locks::mutator_lock_)
-      : klass_(klass),
-        dex_file_(GetDexFileFromDexCache(klass->GetDexCache())),
-        native_caller_addr_(nullptr),
-        domain_(ComputeDomain(klass, dex_file_)) {}
-
   ObjPtr<mirror::Class> GetClass() const { return klass_; }
   const DexFile* GetDexFile() const { return dex_file_; }
   void* GetNativeCallerAddr() const { return native_caller_addr_; }
@@ -222,8 +216,7 @@ void InitializeCorePlatformApiPrivateFields() REQUIRES(!Locks::mutator_lock_);
 bool EnableHiddenapiPlatformEnforcement();
 
 template <typename T>
-bool ShouldDenyJniAccessToMember(Handle<mirror::Class> declaring_class,
-                                 T* member,
+bool ShouldDenyJniAccessToMember(T* member,
                                  Thread* self,
                                  AccessMethod access_kind,
                                  void* native_caller_addr) REQUIRES_SHARED(Locks::mutator_lock_);
@@ -253,10 +246,8 @@ class MemberSignature {
   inline std::vector<const char*> GetSignatureParts() const;
 
  public:
-  MemberSignature(Handle<mirror::Class> declaring_class, ArtField* field)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-  MemberSignature(Handle<mirror::Class> declaring_class, ArtMethod* method)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  explicit MemberSignature(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_);
+  explicit MemberSignature(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_);
   explicit MemberSignature(const ClassAccessor::Field& field);
   explicit MemberSignature(const ClassAccessor::Method& method);
 
@@ -292,14 +283,12 @@ class MemberSignature {
 // Locates hiddenapi flags for `member` in the corresponding dex file.
 // NB: This is an O(N) operation, linear with the number of members in the class def.
 template<typename T>
-uint32_t GetDexFlags(Handle<mirror::Class> declaring_class, T* member)
-  REQUIRES_SHARED(Locks::mutator_lock_);
+uint32_t GetDexFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_);
 
 // Handler of detected core platform API violations. Returns true if access to
 // `member` should be denied.
 template <typename T>
-bool HandleCorePlatformApiViolation(Handle<mirror::Class> declaring_class,
-                                    T* member,
+bool HandleCorePlatformApiViolation(T* member,
                                     ApiList api_list,
                                     uint32_t runtime_flags,
                                     const AccessContext& caller_context,
@@ -308,26 +297,18 @@ bool HandleCorePlatformApiViolation(Handle<mirror::Class> declaring_class,
                                     EnforcementPolicy policy) REQUIRES_SHARED(Locks::mutator_lock_);
 
 template <typename T>
-bool ShouldDenyAccessToMemberImpl(Handle<mirror::Class> declaring_class,
-                                  T* member,
+bool ShouldDenyAccessToMemberImpl(T* member,
                                   ApiList api_list,
                                   uint32_t runtime_flags,
                                   const AccessContext& caller_context,
                                   const AccessContext& callee_context,
                                   AccessMethod access_method) REQUIRES_SHARED(Locks::mutator_lock_);
 
-inline std::pair<ObjPtr<mirror::Class>, ArtField*> GetInterfaceMemberIfProxy(
-    ObjPtr<mirror::Class> declaring_class,
-    ArtField* field) {
-  return std::make_pair(declaring_class, field);
-}
+inline ArtField* GetInterfaceMemberIfProxy(ArtField* field) { return field; }
 
-inline std::pair<ObjPtr<mirror::Class>, ArtMethod*> GetInterfaceMemberIfProxy(
-    [[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
-    ArtMethod* method)
+inline ArtMethod* GetInterfaceMemberIfProxy(ArtMethod* method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  ArtMethod* new_method = method->GetInterfaceMethodIfProxy(kRuntimePointerSize);
-  return std::make_pair(new_method->GetDeclaringClass(), new_method);
+  return method->GetInterfaceMethodIfProxy(kRuntimePointerSize);
 }
 
 // Returns access flags for the runtime representation of a class member (ArtField/ArtMember).
@@ -361,9 +342,8 @@ ALWAYS_INLINE inline uint32_t CreateRuntimeFlags(const ClassAccessor::BaseItem& 
 
 // Returns access flags for the runtime representation of a class member (ArtField/ArtMember).
 template<typename T>
-ALWAYS_INLINE inline uint32_t CreateRuntimeFlags(Handle<mirror::Class> declaring_class, T* member)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  return detail::CreateRuntimeFlags_Impl(detail::GetDexFlags(declaring_class, member));
+ALWAYS_INLINE inline uint32_t CreateRuntimeFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_) {
+  return detail::CreateRuntimeFlags_Impl(detail::GetDexFlags(member));
 }
 
 // Extracts hiddenapi runtime flags from access flags of ArtField.
@@ -500,8 +480,7 @@ void InitializeDexFileDomain(const DexFile& dex_file, ObjPtr<mirror::ClassLoader
 // considered.
 // This function might print warnings into the log if the member is hidden.
 template<typename T>
-bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
-                              T* member,
+bool ShouldDenyAccessToMember(T* member,
                               const std::function<AccessContext()>& fn_get_access_context,
                               AccessMethod access_method)
     REQUIRES_SHARED(Locks::mutator_lock_);
@@ -509,14 +488,12 @@ bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
 // Helper method for callers where access context can be determined beforehand.
 // Wraps AccessContext in a lambda and passes it to the real ShouldDenyAccessToMember.
 template<typename T>
-inline bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
-                                     T* member,
+inline bool ShouldDenyAccessToMember(T* member,
                                      const AccessContext& access_context,
                                      AccessMethod access_method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   access_context.GetClass().AssertValid();
-  return ShouldDenyAccessToMember(
-      declaring_class, member, [&]() { return access_context; }, access_method);
+  return ShouldDenyAccessToMember(member, [&]() { return access_context; }, access_method);
 }
 
 }  // namespace hiddenapi

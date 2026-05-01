@@ -2522,7 +2522,7 @@ void Runtime::InitThreadGroups(Thread* self) {
   // (and therefore the `WellKnownClasses::Init()` shall not initialize any classes).
   StackHandleScope<2u> hs(self);
   Handle<mirror::Class> thread_group_class =
-      hs.NewHandle(WellKnownClasses::java_lang_ThreadGroup.Get());
+      hs.NewHandle(main_thread_group_field->GetDeclaringClass());
   bool initialized = GetClassLinker()->EnsureInitialized(
       self, thread_group_class, /*can_init_fields=*/ true, /*can_init_parents=*/ true);
   CHECK(initialized);

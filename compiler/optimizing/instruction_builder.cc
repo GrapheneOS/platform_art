@@ -2309,7 +2309,7 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
   uint16_t field_index = instruction.VRegC_22c();
 
   ScopedObjectAccess soa(Thread::Current());
-  auto [cls, resolved_field] = ResolveField(field_index, /* is_static= */ false, is_put);
+  ArtField* resolved_field = ResolveField(field_index, /* is_static= */ false, is_put);
 
   // Generate an explicit null check on the reference, unless the field access
   // is unresolved. In that case, we rely on the runtime to perform various
@@ -2331,7 +2331,7 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
-      uint16_t class_def_index = cls->GetDexClassDefIndex();
+      uint16_t class_def_index = resolved_field->GetDeclaringClass()->GetDexClassDefIndex();
       field_set = new (allocator_) HInstanceFieldSet(object,
                                                      value,
                                                      resolved_field,
@@ -2354,7 +2354,7 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
-      uint16_t class_def_index = cls->GetDexClassDefIndex();
+      uint16_t class_def_index = resolved_field->GetDeclaringClass()->GetDexClassDefIndex();
       field_get = new (allocator_) HInstanceFieldGet(object,
                                                      resolved_field,
                                                      field_type,
@@ -2389,18 +2389,15 @@ void HInstructionBuilder::BuildUnresolvedStaticFieldAccess(const Instruction& in
   }
 }
 
-std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(uint16_t field_idx,
-                                                                              bool is_static,
-                                                                              bool is_put) {
+ArtField* HInstructionBuilder::ResolveField(uint16_t field_idx, bool is_static, bool is_put) {
   ScopedObjectAccess soa(Thread::Current());
 
   ClassLinker* class_linker = dex_compilation_unit_->GetClassLinker();
   Handle<mirror::ClassLoader> class_loader = dex_compilation_unit_->GetClassLoader();
 
-  auto [declaring_class, resolved_field] =
-      class_linker->ResolveFieldJLS(field_idx,
-                                    dex_compilation_unit_->GetDexCache(),
-                                    class_loader);
+  ArtField* resolved_field = class_linker->ResolveFieldJLS(field_idx,
+                                                           dex_compilation_unit_->GetDexCache(),
+                                                           class_loader);
   DCHECK_EQ(resolved_field == nullptr, soa.Self()->IsExceptionPending())
       << "field="
       << ((resolved_field == nullptr) ? "null" : resolved_field->PrettyField())
@@ -2409,11 +2406,11 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(ui
   if (UNLIKELY(resolved_field == nullptr)) {
     // Clean up any exception left by field resolution.
     soa.Self()->ClearException();
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
 
   if (UNLIKELY(resolved_field->IsStatic() != is_static)) {
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
 
   // Check access.
@@ -2421,6 +2418,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(ui
   if (compiling_class == nullptr) {
     // Check if the declaring class or referencing class is accessible.
     SamePackageCompare same_package(*dex_compilation_unit_);
+    ObjPtr<mirror::Class> declaring_class = resolved_field->GetDeclaringClass();
     bool declaring_class_accessible = declaring_class->IsPublic() || same_package(declaring_class);
     if (!declaring_class_accessible) {
       // It is possible to access members from an inaccessible superclass
@@ -2431,7 +2429,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(ui
           class_loader.Get());
       DCHECK(referenced_class != nullptr);  // Must have been resolved when resolving the field.
       if (!referenced_class->IsPublic() && !same_package(referenced_class)) {
-        return std::make_pair(nullptr, nullptr);
+        return nullptr;
       }
     }
     // Check whether the field itself is accessible.
@@ -2441,37 +2439,35 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(ui
     // in superlass, so we handle only access to public member or within the package.
     if (resolved_field->IsPrivate() ||
         (!resolved_field->IsPublic() && !declaring_class_accessible)) {
-      return std::make_pair(nullptr, nullptr);
+      return nullptr;
     }
-  } else if (!compiling_class->CanAccessResolvedField(declaring_class,
+  } else if (!compiling_class->CanAccessResolvedField(resolved_field->GetDeclaringClass(),
                                                       resolved_field,
                                                       dex_compilation_unit_->GetDexCache().Get(),
                                                       field_idx)) {
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
 
   if (is_put) {
     if (resolved_field->IsFinal() &&
-        (compiling_class.Get() != declaring_class)) {
+        (compiling_class.Get() != resolved_field->GetDeclaringClass())) {
       // Final fields can only be updated within their own class.
       // TODO: Only allow it in constructors. b/34966607.
-      return std::make_pair(nullptr, nullptr);
+      return nullptr;
     }
 
     // Note: We do not need to resolve the field type for `get` opcodes.
     StackArtFieldHandleScope<1> rhs(soa.Self());
     ReflectiveHandle<ArtField> resolved_field_handle(rhs.NewHandle(resolved_field));
-    StackHandleScope<1> hs(soa.Self());
-    HandleWrapperObjPtr<mirror::Class> h = hs.NewHandleWrapper(&declaring_class);
     if (resolved_field->ResolveType().IsNull()) {
       // ArtField::ResolveType() may fail as evidenced with a dexing bug (b/78788577).
       soa.Self()->ClearException();
-      return std::make_pair(nullptr, nullptr);  // Failure
+      return nullptr;  // Failure
     }
     resolved_field = resolved_field_handle.Get();
   }
 
-  return std::make_pair(declaring_class, resolved_field);
+  return resolved_field;
 }
 
 void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
@@ -2481,7 +2477,7 @@ void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
   uint16_t field_index = instruction.VRegB_21c();
 
   ScopedObjectAccess soa(Thread::Current());
-  auto [declaring_class, resolved_field] = ResolveField(field_index, /* is_static= */ true, is_put);
+  ArtField* resolved_field = ResolveField(field_index, /* is_static= */ true, is_put);
 
   if (resolved_field == nullptr) {
     MaybeRecordStat(compilation_stats_,
@@ -2493,7 +2489,8 @@ void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
 
   DataType::Type field_type = GetFieldAccessType(*dex_file_, field_index);
 
-  Handle<mirror::Class> klass = graph_->GetHandleCache()->NewHandle(declaring_class);
+  Handle<mirror::Class> klass =
+      graph_->GetHandleCache()->NewHandle(resolved_field->GetDeclaringClass());
   HLoadClass* constant = BuildLoadClass(klass->GetDexTypeIndex(),
                                         klass->GetDexFile(),
                                         klass,

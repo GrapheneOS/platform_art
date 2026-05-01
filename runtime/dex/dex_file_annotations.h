@@ -35,21 +35,14 @@ class ClassLinker;
 namespace annotations {
 
 // Field annotations.
-ObjPtr<mirror::Object> GetAnnotationForField(Handle<mirror::Class> declaring_class,
-                                             ArtField* field,
+ObjPtr<mirror::Object> GetAnnotationForField(ArtField* field,
                                              Handle<mirror::Class> annotation_class)
     REQUIRES_SHARED(Locks::mutator_lock_);
-ObjPtr<mirror::ObjectArray<mirror::Object>> GetAnnotationsForField(
-    Handle<mirror::Class> declaring_class,
-    ArtField* field)
+ObjPtr<mirror::ObjectArray<mirror::Object>> GetAnnotationsForField(ArtField* field)
     REQUIRES_SHARED(Locks::mutator_lock_);
-EXPORT ObjPtr<mirror::ObjectArray<mirror::String>> GetSignatureAnnotationForField(
-    Handle<mirror::Class> declaring_class,
-    ArtField* field)
+EXPORT ObjPtr<mirror::ObjectArray<mirror::String>> GetSignatureAnnotationForField(ArtField* field)
     REQUIRES_SHARED(Locks::mutator_lock_);
-bool IsFieldAnnotationPresent(Handle<mirror::Class> declaring_class,
-                              ArtField* field,
-                              Handle<mirror::Class> annotation_class)
+bool IsFieldAnnotationPresent(ArtField* field, Handle<mirror::Class> annotation_class)
     REQUIRES_SHARED(Locks::mutator_lock_);
 
 // Method annotations.
@@ -188,8 +181,7 @@ class RuntimeEncodedStaticFieldValueIterator : public EncodedStaticFieldValueIte
   }
 
   template<bool kTransactionActive>
-  void ReadValueToField(Handle<mirror::Class> declaring_class, ArtField* field) const
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  void ReadValueToField(ArtField* field) const REQUIRES_SHARED(Locks::mutator_lock_);
 
  private:
   const Handle<mirror::DexCache> dex_cache_;  // Dex cache to resolve literal objects.

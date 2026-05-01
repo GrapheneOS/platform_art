@@ -283,8 +283,7 @@ size_t JniIdManager::GetLinearSearchStartId<ArtMethod>(ReflectiveHandle<ArtMetho
 
 // TODO need to fix races in here with visitors
 template <typename ArtType>
-uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
-                                        ReflectiveHandle<ArtType> t) {
+uintptr_t JniIdManager::EncodeGenericId(ReflectiveHandle<ArtType> t) {
   static_assert(std::is_same_v<ArtType, ArtField> || std::is_same_v<ArtType, ArtMethod>,
                 "Expected ArtField or ArtMethod");
   Runtime* runtime = Runtime::Current();
@@ -295,34 +294,34 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   }
   Thread* self = Thread::Current();
   ScopedExceptionStorage ses(self);
-  DCHECK(!declaring_class.IsNull()) << "Null declaring class " << PrettyGeneric(t);
+  DCHECK(!t->GetDeclaringClass().IsNull()) << "Null declaring class " << PrettyGeneric(t);
   size_t off = -1;
   bool allocation_failure = false;
   // When we cannot use ID arrays, we just fallback to looking through the list to obtain the ID.
   // These are rare cases so shouldn't be a problem for performance. See CanUseIdArrays for more
   // information.
   if (CanUseIdArrays(t)) {
-    off = GetIdOffset(declaring_class.Get(), Canonicalize(t), kRuntimePointerSize);
+    off = GetIdOffset(t->GetDeclaringClass(), Canonicalize(t), kRuntimePointerSize);
     // Here is the earliest point we can suspend.
-    allocation_failure = EnsureIdsArray(self, declaring_class.Get(), t.Get());
+    allocation_failure = EnsureIdsArray(self, t->GetDeclaringClass(), t.Get());
   }
   if (allocation_failure) {
     self->AssertPendingOOMException();
     ses.SuppressOldException("OOM exception while trying to allocate JNI ids.");
     return 0u;
-  } else if (ShouldReturnPointer(declaring_class.Get(), t.Get())) {
+  } else if (ShouldReturnPointer(t->GetDeclaringClass(), t.Get())) {
     // TODO(mythria): Check why we return a pointer here instead of falling back
     // to the slow path of finding the ID by looping through the ID -> method
     // map. This seem incorrect. For example, if we are in ScopedEnableSuspendAllJniIdQueries
     // scope, we don't allocate ID arrays. We would then incorrectly return a
     // pointer here.
     return std::is_same_v<ArtType, ArtField>
-        ? reinterpret_cast<uintptr_t>(EncodeArtField<false>(declaring_class.Get(),
-                                                            reinterpret_cast<ArtField*>(t.Get())))
+        ? reinterpret_cast<uintptr_t>(EncodeArtField<false>(reinterpret_cast<ArtField*>(t.Get())))
         : reinterpret_cast<uintptr_t>(
               EncodeArtMethod<false>(reinterpret_cast<ArtMethod*>(t.Get())));
   }
-  ObjPtr<mirror::PointerArray> ids(GetIds(declaring_class.Get(), t.Get()));
+  ObjPtr<mirror::Class> klass = t->GetDeclaringClass();
+  ObjPtr<mirror::PointerArray> ids(GetIds(klass, t.Get()));
   uintptr_t cur_id = 0;
   if (!ids.IsNull()) {
     DCHECK_GT(ids->GetLength(), static_cast<int32_t>(off)) << " is " << PrettyGeneric(t);
@@ -344,8 +343,8 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   if (!ids.IsNull()) {
     // It's possible we got suspended and structurally redefined during the EnsureIdsArray. We need
     // to get the information again.
-    ids = GetIds(declaring_class.Get(), t.Get());
-    off = GetIdOffset(declaring_class.Get(), Canonicalize(t), kRuntimePointerSize);
+    ids = GetIds(klass, t.Get());
+    off = GetIdOffset(klass, Canonicalize(t), kRuntimePointerSize);
     CHECK(!ids.IsNull());
     cur_id = ids->GetElementPtrSize<uintptr_t>(off, kRuntimePointerSize);
     if (cur_id != 0) {
@@ -398,14 +397,13 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   return cur_id;
 }
 
-jfieldID JniIdManager::EncodeFieldId(Handle<mirror::Class> declaring_class, ArtField* field) {
+jfieldID JniIdManager::EncodeFieldId(ArtField* field) {
   StackArtFieldHandleScope<1> rhs(Thread::Current());
-  return EncodeFieldId(declaring_class, rhs.NewHandle(field));
+  return EncodeFieldId(rhs.NewHandle(field));
 }
 
-jfieldID JniIdManager::EncodeFieldId(Handle<mirror::Class> declaring_class,
-                                     ReflectiveHandle<ArtField> field) {
-  auto* res = reinterpret_cast<jfieldID>(EncodeGenericId(declaring_class, field));
+jfieldID JniIdManager::EncodeFieldId(ReflectiveHandle<ArtField> field) {
+  auto* res = reinterpret_cast<jfieldID>(EncodeGenericId(field));
   if (kTraceIds && field != nullptr) {
     LOG(INFO) << "Returning " << res << " for field " << field->PrettyField();
   }
@@ -418,12 +416,7 @@ jmethodID JniIdManager::EncodeMethodId(ArtMethod* method) {
 }
 
 jmethodID JniIdManager::EncodeMethodId(ReflectiveHandle<ArtMethod> method) {
-  if (method == nullptr) {
-    return 0u;
-  }
-  StackHandleScope<1> hs(Thread::Current());
-  auto* res = reinterpret_cast<jmethodID>(
-      EncodeGenericId(hs.NewHandle(method->GetDeclaringClass()), method));
+  auto* res = reinterpret_cast<jmethodID>(EncodeGenericId(method));
   if (kTraceIds && method != nullptr) {
     LOG(INFO) << "Returning " << res << " for method " << method->PrettyMethod();
   }
@@ -445,8 +438,8 @@ void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
         rvv->VisitField(old_field, JniIdReflectiveSourceInfo(reinterpret_cast<jfieldID>(id)));
     if (old_field != new_field) {
       *it = new_field;
-      ObjPtr<mirror::Class> old_class(old_field->GetDeclaringClassDeprecated());
-      ObjPtr<mirror::Class> new_class(new_field->GetDeclaringClassDeprecated());
+      ObjPtr<mirror::Class> old_class(old_field->GetDeclaringClass());
+      ObjPtr<mirror::Class> new_class(new_field->GetDeclaringClass());
       ObjPtr<mirror::ClassExt> old_ext_data(old_class->GetExtData());
       ObjPtr<mirror::ClassExt> new_ext_data(new_class->GetExtData());
       if (!old_ext_data.IsNull()) {
@@ -518,9 +511,8 @@ ArtMethod* JniIdManager::DecodeMethodId(jmethodID method) {
   return DecodeGenericId<ArtMethod>(reinterpret_cast<uintptr_t>(method));
 }
 
-std::pair<ObjPtr<mirror::Class>, ArtField*> JniIdManager::DecodeFieldId(jfieldID field) {
-  ArtField* f = DecodeGenericId<ArtField>(reinterpret_cast<uintptr_t>(field));
-  return std::make_pair(f->GetDeclaringClassDeprecated(), f);
+ArtField* JniIdManager::DecodeFieldId(jfieldID field) {
+  return DecodeGenericId<ArtField>(reinterpret_cast<uintptr_t>(field));
 }
 
 // This whole defer system is an annoying requirement to allow us to generate IDs during heap-walks
@@ -614,13 +606,12 @@ class JniIdDeferStackReflectiveScope : public BaseReflectiveHandleScope {
 void JniIdManager::EndDefer() {
   // Fixup the method->id map.
   Thread* self = Thread::Current();
-  auto set_id = [&](auto** t, auto get_declaring_class, uintptr_t id)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
+  auto set_id = [&](auto** t, uintptr_t id) REQUIRES_SHARED(Locks::mutator_lock_) {
     if (t == nullptr) {
       return;
     }
-    ObjPtr<mirror::Class> klass = get_declaring_class(*t);
-    bool alloc_failure = EnsureIdsArray(self, klass, *t);
+    bool alloc_failure = EnsureIdsArray(self, (*t)->GetDeclaringClass(), *t);
+    ObjPtr<mirror::Class> klass((*t)->GetDeclaringClass());
     size_t off = GetIdOffset(klass, (*t), kRuntimePointerSize);
     ObjPtr<mirror::PointerArray> ids = GetIds(klass, (*t));
     CHECK(!alloc_failure) << "Could not allocate jni ids array!";
@@ -662,19 +653,11 @@ void JniIdManager::EndDefer() {
 
   for (size_t index = kIsDebugBuild ? 0 : IdToIndex(method_start_id); index < jidsrs.NumMethods();
        ++index) {
-    set_id(jidsrs.GetMethodPtr(index),
-           [](ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_) {
-             return method->GetDeclaringClass();
-           },
-           IndexToId(index));
+    set_id(jidsrs.GetMethodPtr(index), IndexToId(index));
   }
   for (size_t index = kIsDebugBuild ? 0 : IdToIndex(field_start_id); index < jidsrs.NumFields();
        ++index) {
-    set_id(jidsrs.GetFieldPtr(index),
-           [](ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_) {
-             return field->GetDeclaringClassDeprecated();
-           },
-           IndexToId(index));
+    set_id(jidsrs.GetFieldPtr(index), IndexToId(index));
   }
   WriterMutexLock mu(self, *Locks::jni_id_lock_);
   DCHECK_GE(deferred_allocation_refcount_, 1u);

@@ -112,14 +112,12 @@ struct InstrumentationListener {
                          Handle<mirror::Object> this_object,
                          ArtMethod* method,
                          uint32_t dex_pc,
-                         Handle<mirror::Class> declaring_class,
                          ArtField* field) = 0;
 
   virtual void FieldWritten(Thread* thread,
                             Handle<mirror::Object> this_object,
                             ArtMethod* method,
                             uint32_t dex_pc,
-                            Handle<mirror::Class> declaring_class,
                             ArtField* field,
                             Handle<mirror::Object> field_value)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -129,7 +127,6 @@ struct InstrumentationListener {
                             Handle<mirror::Object> this_object,
                             ArtMethod* method,
                             uint32_t dex_pc,
-                            Handle<mirror::Class> declaring_class,
                             ArtField* field,
                             const JValue& field_value)
       REQUIRES_SHARED(Locks::mutator_lock_) = 0;
@@ -523,11 +520,10 @@ class Instrumentation {
                       ObjPtr<mirror::Object> this_object,
                       ArtMethod* method,
                       uint32_t dex_pc,
-                      ObjPtr<mirror::Class> declaring_class,
                       ArtField* field) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
     if (UNLIKELY(HasFieldReadListeners())) {
-      FieldReadEventImpl(thread, this_object, method, dex_pc, declaring_class, field);
+      FieldReadEventImpl(thread, this_object, method, dex_pc, field);
     }
   }
 
@@ -536,12 +532,11 @@ class Instrumentation {
                        ObjPtr<mirror::Object> this_object,
                        ArtMethod* method,
                        uint32_t dex_pc,
-                       ObjPtr<mirror::Class> declaring_class,
                        ArtField* field,
                        const JValue& field_value) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
     if (UNLIKELY(HasFieldWriteListeners())) {
-      FieldWriteEventImpl(thread, this_object, method, dex_pc, declaring_class, field, field_value);
+      FieldWriteEventImpl(thread, this_object, method, dex_pc, field, field_value);
     }
   }
 
@@ -690,14 +685,12 @@ class Instrumentation {
                           ObjPtr<mirror::Object> this_object,
                           ArtMethod* method,
                           uint32_t dex_pc,
-                          ObjPtr<mirror::Class> declaring_class,
                           ArtField* field) const
       REQUIRES_SHARED(Locks::mutator_lock_);
   void FieldWriteEventImpl(Thread* thread,
                            ObjPtr<mirror::Object> this_object,
                            ArtMethod* method,
                            uint32_t dex_pc,
-                           ObjPtr<mirror::Class> declaring_class,
                            ArtField* field,
                            const JValue& field_value) const
       REQUIRES_SHARED(Locks::mutator_lock_);

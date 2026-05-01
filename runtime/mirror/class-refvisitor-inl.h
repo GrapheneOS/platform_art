@@ -82,10 +82,12 @@ template <bool kVisitDeclaringClass,
           class Visitor>
 void Class::VisitNativeRoots(Visitor& visitor, PointerSize pointer_size) {
   if (kVisitDeclaringClass) {
-    auto field_visitor = [&]([[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
-                             ArtField* field)
-        REQUIRES_SHARED(art::Locks::mutator_lock_) {
+    auto field_visitor = [&](ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
       field->VisitRoots(visitor);
+      if (kIsDebugBuild && !gUseUserfaultfd && IsResolved()) {
+        CHECK_EQ(field->GetDeclaringClass<kReadBarrierOption>(), this)
+            << GetStatus() << field->GetDeclaringClass()->PrettyClass() << " != " << PrettyClass();
+      }
     };
     VisitFields<kReadBarrierOption>(field_visitor);
     // The method array may be null when the class isn't resolved yet.
@@ -98,11 +100,10 @@ void Class::VisitNativeRoots(Visitor& visitor, PointerSize pointer_size) {
   } else {
     if (kIsDebugBuild && IsResolved()) {
       auto verify_field_declaring_class =
-          [&](ObjPtr<mirror::Class> cls, [[maybe_unused]] ArtField* field)
-              REQUIRES_SHARED(art::Locks::mutator_lock_) {
-            CHECK_EQ(cls, this)
+          [&](ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
+            CHECK_EQ(field->GetDeclaringClass(), this)
                 << "status: " << GetStatus() << " "
-                << cls->PrettyClass() << " != " << PrettyClass();
+                << field->GetDeclaringClass()->PrettyClass() << " != " << PrettyClass();
           };
       VisitFields<kReadBarrierOption>(verify_field_declaring_class);
     }
@@ -164,7 +165,7 @@ template<ReadBarrierOption kReadBarrierOption, class Visitor>
 void Class::VisitFields(Visitor visitor) {
   for (ArtField& field : GetFieldsUnchecked()) {
     if (field.IsValid()) {
-      visitor(this, &field);
+      visitor(&field);
     }
   }
 }

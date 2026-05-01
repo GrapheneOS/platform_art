@@ -676,7 +676,6 @@ class EXPORT MANAGED Class final : public Object {
   template<typename T>
   ALWAYS_INLINE static bool IsDiscoverable(bool public_only,
                                            const hiddenapi::AccessContext& access_context,
-                                           Handle<mirror::Class> declaring_class,
                                            T* member)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -1143,19 +1142,16 @@ class EXPORT MANAGED Class final : public Object {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Find a static or instance field using the JLS resolution order
-  std::pair<ObjPtr<mirror::Class>, ArtField*> FindField(ObjPtr<mirror::DexCache> dex_cache,
-                                                        uint32_t field_idx)
+  ArtField* FindField(ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given instance field in this class or a superclass.
-  std::pair<ObjPtr<mirror::Class>, ArtField*> FindInstanceField(std::string_view name,
-                                                                std::string_view type)
+  ArtField* FindInstanceField(std::string_view name, std::string_view type)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given instance field in this class or a superclass, only searches classes that
   // have the same dex cache.
-  std::pair<ObjPtr<mirror::Class>, ArtField*> FindInstanceField(ObjPtr<DexCache> dex_cache,
-                                                                uint32_t dex_field_idx)
+  ArtField* FindInstanceField(ObjPtr<DexCache> dex_cache, uint32_t dex_field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   ArtField* FindDeclaredField(ObjPtr<DexCache> dex_cache, uint32_t dex_field_idx)
@@ -1174,14 +1170,12 @@ class EXPORT MANAGED Class final : public Object {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given static field in this class or a superclass.
-  std::pair<ObjPtr<mirror::Class>, ArtField*> FindStaticField(std::string_view name,
-                                                              std::string_view type)
+  ArtField* FindStaticField(std::string_view name, std::string_view type)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given static field in this class or superclass, only searches classes that
   // have the same dex cache.
-  std::pair<ObjPtr<mirror::Class>, ArtField*> FindStaticField(ObjPtr<DexCache> dex_cache,
-                                                              uint32_t dex_field_idx)
+  ArtField* FindStaticField(ObjPtr<DexCache> dex_cache, uint32_t dex_field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   ArtField* FindDeclaredStaticField(std::string_view name, std::string_view type)

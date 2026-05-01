@@ -377,7 +377,7 @@ inline ObjPtr<mirror::Class> ArtField::LookupResolvedType() {
     return ProxyFindSystemClass(GetTypeDescriptorView());
   }
   ObjPtr<mirror::Class> type = Runtime::Current()->GetClassLinker()->LookupResolvedType(
-      GetDexFile()->GetFieldId(GetDexFieldIndex()).type_idx_, GetDeclaringClass());
+      GetDexFile()->GetFieldId(GetDexFieldIndex()).type_idx_, this);
   DCHECK(!Thread::Current()->IsExceptionPending());
   return type;
 }
@@ -387,7 +387,7 @@ inline ObjPtr<mirror::Class> ArtField::ResolveType() {
     return ProxyFindSystemClass(GetTypeDescriptorView());
   }
   ObjPtr<mirror::Class> type = Runtime::Current()->GetClassLinker()->ResolveType(
-      GetDexFile()->GetFieldId(GetDexFieldIndex()).type_idx_, GetDeclaringClass());
+      GetDexFile()->GetFieldId(GetDexFieldIndex()).type_idx_, this);
   DCHECK_EQ(type == nullptr, Thread::Current()->IsExceptionPending());
   return type;
 }

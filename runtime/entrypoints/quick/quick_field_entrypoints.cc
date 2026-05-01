@@ -29,29 +29,30 @@
 namespace art HIDDEN {
 
 // Fast path field resolution that can't initialize classes or throw exceptions.
-inline std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFast(uint32_t field_idx,
+inline ArtField* FindFieldFast(uint32_t field_idx,
                                ArtMethod* referrer,
                                FindFieldType type,
                                bool should_resolve_type = false)
     REQUIRES(!Roles::uninterruptible_)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedAssertNoThreadSuspension ants(__FUNCTION__);
-  auto [fields_class, resolved_field] = referrer->GetDexCache()->GetResolvedField(field_idx);
+  ArtField* resolved_field = referrer->GetDexCache()->GetResolvedField(field_idx);
   if (UNLIKELY(resolved_field == nullptr)) {
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
   // Check for incompatible class change.
   const bool is_set = (type & FindFieldFlags::WriteBit) != 0;
   const bool is_static = (type & FindFieldFlags::StaticBit) != 0;
   if (UNLIKELY(resolved_field->IsStatic() != is_static)) {
     // Incompatible class change.
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
+  ObjPtr<mirror::Class> fields_class = resolved_field->GetDeclaringClass();
   if (is_static) {
     // Check class is initialized else fail so that we can contend to initialize the class with
     // other threads that may be racing to do this.
     if (UNLIKELY(!fields_class->IsVisiblyInitialized())) {
-      return std::make_pair(nullptr, nullptr);
+      return nullptr;
     }
   }
   ObjPtr<mirror::Class> referring_class = referrer->GetDeclaringClass();
@@ -59,34 +60,33 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFast(uint32_t field_
                !referring_class->CanAccessMember(fields_class, resolved_field->GetAccessFlags()) ||
                (is_set && !resolved_field->CanBeChangedBy(referrer)))) {
     // Illegal access.
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
   if (should_resolve_type && resolved_field->LookupResolvedType() == nullptr) {
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
-  return std::make_pair(fields_class, resolved_field);
+  return resolved_field;
 }
 
 // Helper function to do a null check after trying to resolve the field. Not for statics since obj
 // does not exist there. There is a suspend check, object is a double pointer to update the value
 // in the caller in case it moves.
 template<FindFieldType type>
-ALWAYS_INLINE static inline std::pair<ObjPtr<mirror::Class>, ArtField*> FindInstanceField(
-    uint32_t field_idx,
-    ArtMethod* referrer,
-    Thread* self,
-    mirror::Object** obj,
-    bool should_resolve_type = false)
+ALWAYS_INLINE static inline ArtField* FindInstanceField(uint32_t field_idx,
+                                                        ArtMethod* referrer,
+                                                        Thread* self,
+                                                        mirror::Object** obj,
+                                                        bool should_resolve_type = false)
     REQUIRES(!Roles::uninterruptible_)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   StackHandleScope<1> hs(self);
   HandleWrapper<mirror::Object> h(hs.NewHandleWrapper(obj));
-  auto [cls, field] = FindFieldFromCode<type>(field_idx, referrer, self, should_resolve_type);
+  ArtField* field = FindFieldFromCode<type>(field_idx, referrer, self, should_resolve_type);
   if (LIKELY(field != nullptr) && UNLIKELY(h == nullptr)) {
     ThrowNullPointerExceptionForFieldAccess(field, referrer, (type & FindFieldFlags::ReadBit) != 0);
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
-  return std::make_pair(cls, field);
+  return field;
 }
 
 static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -113,16 +113,15 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
                                                       Thread* self)            \
       REQUIRES_SHARED(Locks::mutator_lock_) {                                  \
     ScopedQuickEntrypointChecks sqec(self);                                    \
-    auto [cls, field] = FindFieldFast(                                         \
+    ArtField* field = FindFieldFast(                                           \
         field_idx, referrer, Static ## PrimitiveOrObject ## Read);             \
     if (LIKELY(field != nullptr)) {                                            \
-      return field->Get ## Kind (cls)Ptr;  /* NOLINT */                        \
+      return field->Get ## Kind (field->GetDeclaringClass())Ptr;  /* NOLINT */ \
     }                                                                          \
-    std::tie(cls, field) =                                                     \
-        FindFieldFromCode<Static ## PrimitiveOrObject ## Read>(                \
-            field_idx, referrer, self);                                        \
+    field = FindFieldFromCode<Static ## PrimitiveOrObject ## Read>(            \
+        field_idx, referrer, self);                                            \
     if (LIKELY(field != nullptr)) {                                            \
-      return field->Get ## Kind (cls)Ptr;  /* NOLINT */                        \
+      return field->Get ## Kind (field->GetDeclaringClass())Ptr;  /* NOLINT */ \
     }                                                                          \
     /* Will throw exception by checking with Thread::Current. */               \
     return 0;                                                                  \
@@ -134,14 +133,13 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
                                                         Thread* self)          \
       REQUIRES_SHARED(Locks::mutator_lock_) {                                  \
     ScopedQuickEntrypointChecks sqec(self);                                    \
-    auto [cls, field] = FindFieldFast(                                         \
+    ArtField* field = FindFieldFast(                                           \
         field_idx, referrer, Instance ## PrimitiveOrObject ## Read);           \
     if (LIKELY(field != nullptr) && obj != nullptr) {                          \
       return field->Get ## Kind (obj)Ptr;  /* NOLINT */                        \
     }                                                                          \
-    std::tie(cls, field) =                                                     \
-        FindInstanceField<Instance ## PrimitiveOrObject ## Read>(              \
-            field_idx, referrer, self, &obj);                                  \
+    field = FindInstanceField<Instance ## PrimitiveOrObject ## Read>(          \
+        field_idx, referrer, self, &obj);                                      \
     if (LIKELY(field != nullptr)) {                                            \
       return field->Get ## Kind (obj)Ptr;  /* NOLINT */                        \
     }                                                                          \
@@ -156,7 +154,7 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
       REQUIRES_SHARED(Locks::mutator_lock_) {                                  \
     ScopedQuickEntrypointChecks sqec(self);                                    \
     bool should_resolve_type = (IsObject) && new_value != 0;                   \
-    auto [cls, field] = FindFieldFast(                                         \
+    ArtField* field = FindFieldFast(                                           \
         field_idx,                                                             \
         referrer,                                                              \
         Static ## PrimitiveOrObject ## Write,                                  \
@@ -166,22 +164,20 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
         StackHandleScope<1> hs(self);                                          \
         HandleWrapper<mirror::Object> h_obj(hs.NewHandleWrapper(               \
             reinterpret_cast<mirror::Object**>(&new_value)));                  \
-        std::tie(cls, field) =                                                 \
-            FindFieldFromCode<Static ## PrimitiveOrObject ## Write>(           \
-                field_idx,                                                     \
-                referrer,                                                      \
-                self,                                                          \
-                should_resolve_type);                                          \
+        field = FindFieldFromCode<Static ## PrimitiveOrObject ## Write>(       \
+            field_idx,                                                         \
+            referrer,                                                          \
+            self,                                                              \
+            should_resolve_type);                                              \
       } else {                                                                 \
-        std::tie(cls, field) =                                                 \
-            FindFieldFromCode<Static ## PrimitiveOrObject ## Write>(           \
-                field_idx, referrer, self);                                    \
+        field = FindFieldFromCode<Static ## PrimitiveOrObject ## Write>(       \
+            field_idx, referrer, self);                                        \
       }                                                                        \
       if (UNLIKELY(field == nullptr)) {                                        \
         return -1;                                                             \
       }                                                                        \
     }                                                                          \
-    field->Set ## Kind <false>(cls, new_value);                                \
+    field->Set ## Kind <false>(field->GetDeclaringClass(), new_value);         \
     return 0;                                                                  \
   }                                                                            \
                                                                                \
@@ -193,7 +189,7 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
     REQUIRES_SHARED(Locks::mutator_lock_) {                                    \
     ScopedQuickEntrypointChecks sqec(self);                                    \
     bool should_resolve_type = (IsObject) && new_value != 0;                   \
-    auto [cls, field] = FindFieldFast(                                         \
+    ArtField* field = FindFieldFast(                                           \
         field_idx,                                                             \
         referrer,                                                              \
         Instance ## PrimitiveOrObject ## Write,                                \
@@ -203,17 +199,15 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
         StackHandleScope<1> hs(self);                                          \
         HandleWrapper<mirror::Object> h_obj(hs.NewHandleWrapper(               \
             reinterpret_cast<mirror::Object**>(&new_value)));                  \
-        std::tie(cls, field) =                                                 \
-            FindInstanceField<Instance ## PrimitiveOrObject ## Write>(         \
-                field_idx,                                                     \
-                referrer,                                                      \
-                self,                                                          \
-                &obj,                                                          \
-                should_resolve_type);                                          \
+        field = FindInstanceField<Instance ## PrimitiveOrObject ## Write>(     \
+            field_idx,                                                         \
+            referrer,                                                          \
+            self,                                                              \
+            &obj,                                                              \
+            should_resolve_type);                                              \
       } else {                                                                 \
-        std::tie(cls, field) =                                                 \
-            FindInstanceField<Instance ## PrimitiveOrObject ## Write>(         \
-                field_idx, referrer, self, &obj);                              \
+        field = FindInstanceField<Instance ## PrimitiveOrObject ## Write>(     \
+            field_idx, referrer, self, &obj);                                  \
       }                                                                        \
       if (UNLIKELY(field == nullptr)) {                                        \
         return -1;                                                             \

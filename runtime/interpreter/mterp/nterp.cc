@@ -518,46 +518,41 @@ extern "C" size_t NterpGetMethod(Thread* self,
 
 template <bool kIsPut>
 ALWAYS_INLINE FLATTEN
-static bool CanAccessFastInternal(ObjPtr<mirror::Class> declaring_class,
-                                  ArtField* field,
-                                  ArtMethod* caller)
+static bool CanAccessFastInternal(ArtField* field, ArtMethod* caller)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (caller->SkipAccessChecks() || field == nullptr) {
     return true;
   }
   return field->IsPublic() &&
-      declaring_class->IsPublic() &&
+      field->GetDeclaringClass<kWithoutReadBarrier>()->IsPublic() &&
       !(kIsPut && field->IsFinal());
 }
 
 template <bool kIsStatic>
 ALWAYS_INLINE FLATTEN
-static bool CanAccessFast(ObjPtr<mirror::Class> declaring_class,
-                          ArtField* field,
-                          ArtMethod* caller,
-                          const Instruction* inst)
+static bool CanAccessFast(ArtField* field, ArtMethod* caller, const Instruction* inst)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   bool is_put = kIsStatic ? IsInstructionSPut(inst->Opcode()) : IsInstructionIPut(inst->Opcode());
-  return is_put ? CanAccessFastInternal</*kIsPut=*/true>(declaring_class, field, caller)
-                : CanAccessFastInternal</*kIsPut=*/false>(declaring_class, field, caller);
+  return is_put ? CanAccessFastInternal</*kIsPut=*/true>(field, caller)
+                : CanAccessFastInternal</*kIsPut=*/false>(field, caller);
 }
 
 template <bool kStatic>
 ALWAYS_INLINE FLATTEN
-static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFast(ArtMethod* caller,
+static ArtField* FindFieldFast(ArtMethod* caller,
                                uint16_t field_index,
                                uint32_t* registers,
                                const Instruction* inst)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (caller->IsObsolete()) {
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
 
   ObjPtr<mirror::Class> cls = caller->GetDeclaringClass();
   const dex::FieldId& field_id = cls->GetDexFile().GetFieldId(field_index);
   if (cls->GetDexTypeIndex() == field_id.class_idx_) {
     // Field is in the same class as the caller, no need to do access checks.
-    return std::make_pair(cls, cls->FindDeclaredField(field_index));
+    return cls->FindDeclaredField(field_index);
   }
 
   if (!kStatic) {
@@ -567,28 +562,27 @@ static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFast(ArtMethod* call
       if (obj_cls->GetDexTypeIndex() == field_id.class_idx_ &&
           obj_cls->GetDexCache() == cls->GetDexCache()) {
         ArtField* resolved_field = obj_cls->FindDeclaredField(field_index);
-        if (CanAccessFast<kStatic>(obj_cls, resolved_field, caller, inst)) {
-          return std::make_pair(obj_cls, resolved_field);
+        if (CanAccessFast<kStatic>(resolved_field, caller, inst)) {
+          return resolved_field;
         }
       }
     }
   }
 
-  auto [declaring_class, field] = caller->GetDexCache()->GetResolvedField(field_index);
-  if (CanAccessFast<kStatic>(declaring_class, field, caller, inst)) {
-    return std::make_pair(declaring_class, field);
+  ArtField* field = caller->GetDexCache()->GetResolvedField(field_index);
+  if (CanAccessFast<kStatic>(field, caller, inst)) {
+    return field;
   }
 
-  return std::make_pair(nullptr, nullptr);
+  return nullptr;
 }
 
 NO_INLINE
-static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldSlow(
-    Thread* self,
-    ArtMethod* caller,
-    uint16_t field_index,
-    bool is_static,
-    bool is_put)
+static ArtField* FindFieldSlow(Thread* self,
+                               ArtMethod* caller,
+                               uint16_t field_index,
+                               bool is_static,
+                               bool is_put)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   return ResolveFieldWithAccessChecks(
       self,
@@ -600,12 +594,11 @@ static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldSlow(
       /*resolve_field_type=*/ 0);
 }
 
-static uint64_t EncodeField(ObjPtr<mirror::Class> cls,
-                            ArtField* resolved_field,
-                            bool is_volatile = false)
+static uint64_t EncodeField(ArtField* resolved_field, bool is_volatile = false)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   uint32_t offset = resolved_field->GetOffset().Uint32Value();
-  return (static_cast<uint64_t>(reinterpret_cast32<uint32_t>(cls.Ptr())) << 32) |
+  mirror::Class* cls = resolved_field->GetDeclaringClass().Ptr();
+  return (static_cast<uint64_t>(reinterpret_cast32<uint32_t>(cls)) << 32) |
       (is_volatile ? -offset : offset);
 }
 
@@ -619,10 +612,9 @@ extern "C" uint64_t NterpGetStaticField(Thread* self,
   uint16_t field_index = inst->VRegB_21c();
   Instruction::Code opcode = inst->Opcode();
 
-  auto [declaring_class, resolved_field] =
-      FindFieldFast</*kStatic=*/true>(caller, field_index, nullptr, inst);
+  ArtField* resolved_field = FindFieldFast</*kStatic=*/true>(caller, field_index, nullptr, inst);
   if (resolved_field == nullptr || !resolved_field->IsStatic()) {
-    std::tie(declaring_class, resolved_field) = FindFieldSlow(
+    resolved_field = FindFieldSlow(
         self, caller, field_index, /*is_static=*/ true, IsInstructionSPut(opcode));
     if (resolved_field == nullptr) {
       DCHECK(self->IsExceptionPending());
@@ -632,9 +624,9 @@ extern "C" uint64_t NterpGetStaticField(Thread* self,
     UpdateHotness(caller);
   }
 
-  if (UNLIKELY(!declaring_class->IsVisiblyInitialized())) {
+  if (UNLIKELY(!resolved_field->GetDeclaringClass()->IsVisiblyInitialized())) {
     StackHandleScope<1> hs(self);
-    HandleWrapperObjPtr<mirror::Class> h_class(hs.NewHandleWrapper(&declaring_class));
+    Handle<mirror::Class> h_class(hs.NewHandle(resolved_field->GetDeclaringClass()));
     ClassLinker* const class_linker = Runtime::Current()->GetClassLinker();
     if (UNLIKELY(!class_linker->EnsureInitialized(
                       self, h_class, /*can_init_fields=*/ true, /*can_init_parents=*/ true))) {
@@ -650,27 +642,24 @@ extern "C" uint64_t NterpGetStaticField(Thread* self,
   // semantics of not throwing when null is stored.
   bool update_cache = true;
   if (opcode == Instruction::SPUT_OBJECT &&
-      caller->GetDeclaringClass()->HasTypeChecksFailure()) {
-    StackHandleScope<1> hs(self);
-    HandleWrapperObjPtr<mirror::Class> h_class(hs.NewHandleWrapper(&declaring_class));
-    if (resolved_field->ResolveType() == nullptr) {
-      DCHECK(self->IsExceptionPending());
-      if (resolve_field_type) {
-        return 0;
-      }
-      self->ClearException();
-      update_cache = false;
+      caller->GetDeclaringClass()->HasTypeChecksFailure() &&
+      resolved_field->ResolveType() == nullptr) {
+    DCHECK(self->IsExceptionPending());
+    if (resolve_field_type) {
+      return 0;
     }
+    self->ClearException();
+    update_cache = false;
   }
 
   if (resolved_field->IsVolatile()) {
     // Or the result with 1 to notify to nterp this is a volatile field. We
     // also don't cache the result as we don't want nterp to have its fast path always
     // check for it.
-    return EncodeField(declaring_class, resolved_field, /* is_volatile= */ true);
+    return EncodeField(resolved_field, /* is_volatile= */ true);
   }
 
-  uint64_t result = EncodeField(declaring_class, resolved_field);
+  uint64_t result = EncodeField(resolved_field);
   if (update_cache) {
     self->GetInterpreterCache()->SetInt64(self, dex_pc_ptr, result);
   }
@@ -694,7 +683,7 @@ static uint64_t NterpGetLocalStaticFieldInternal(mirror::Class* cls, const uint1
   if (resolved_field != nullptr && resolved_field->IsStatic() && !resolved_field->IsVolatile()) {
     // Note we don't store in the thread interpreter cache to leave the cache
     // for instructions which do not have a fast path like this one.
-    return EncodeField(cls, resolved_field);
+    return EncodeField(resolved_field);
   }
   return 0u;
 }
@@ -765,10 +754,9 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
   uint16_t field_index = inst->VRegC_22c();
   Instruction::Code opcode = inst->Opcode();
 
-  auto [cls, resolved_field] =
-      FindFieldFast</*kStatic=*/false>(caller, field_index, registers, inst);
+  ArtField* resolved_field = FindFieldFast</*kStatic=*/false>(caller, field_index, registers, inst);
   if (resolved_field == nullptr || resolved_field->IsStatic()) {
-    std::tie(cls, resolved_field) = FindFieldSlow(
+    resolved_field = FindFieldSlow(
         self, caller, field_index, /*is_static=*/ false, IsInstructionIPut(opcode));
     if (resolved_field == nullptr) {
       DCHECK(self->IsExceptionPending());
@@ -784,7 +772,7 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
   // semantics of not throwing when null is stored.
   bool update_cache = true;
   if (opcode == Instruction::IPUT_OBJECT &&
-      cls->HasTypeChecksFailure() &&
+      caller->GetDeclaringClass()->HasTypeChecksFailure() &&
       resolved_field->ResolveType() == nullptr) {
     DCHECK(self->IsExceptionPending());
     if (registers[inst->VRegA_22c()] != 0u) {

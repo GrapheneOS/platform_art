@@ -816,9 +816,7 @@ void HConstantFoldingVisitor::VisitTypeConversion(HTypeConversion* inst) {
   }
 }
 
-static bool IsUnmodifiableAndInitialized(ObjPtr<mirror::Class> declaring_class,
-                                         ArtField* field,
-                                         const CompilerOptions& compiler_options)
+static bool IsUnmodifiableAndInitialized(ArtField* field, const CompilerOptions& compiler_options)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   DCHECK(field->IsStatic()) << field->PrettyField();
   DCHECK(field->IsFinal()) << field->PrettyField();
@@ -827,7 +825,7 @@ static bool IsUnmodifiableAndInitialized(ObjPtr<mirror::Class> declaring_class,
     return false;
   }
 
-  if (!declaring_class->IsVisiblyInitialized()) {
+  if (!field->GetDeclaringClass()->IsVisiblyInitialized()) {
     return false;
   }
 
@@ -900,13 +898,12 @@ void HConstantFoldingVisitor::VisitStaticFieldGet(HStaticFieldGet* instruction) 
   }
 
   ScopedObjectAccess soa(Thread::Current());
-  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
 
-  if (!IsUnmodifiableAndInitialized(declaring_class, field, compiler_options_)) {
+  if (!IsUnmodifiableAndInitialized(field, compiler_options_)) {
     return;
   }
 
-  FoldFieldValue(instruction, declaring_class);
+  FoldFieldValue(instruction, field->GetDeclaringClass());
 }
 
 void HConstantFoldingVisitor::VisitInstanceFieldGet(HInstanceFieldGet* inst) {
@@ -950,9 +947,7 @@ void HConstantFoldingVisitor::VisitLoadConstantTableEntry(HLoadConstantTableEntr
 void HConstantFoldingVisitor::FoldFieldValue(HFieldAccess* instruction,
                                              ObjPtr<mirror::Object> receiver) {
   ArtField* field = instruction->GetFieldInfo().GetField();
-  DCHECK_IMPLIES(field->IsStatic(),
-                 IsUnmodifiableAndInitialized(
-                     field->GetDeclaringClassDeprecated(), field, compiler_options_))
+  DCHECK_IMPLIES(field->IsStatic(), IsUnmodifiableAndInitialized(field, compiler_options_))
       << field->PrettyField();
   DCHECK_IMPLIES(!field->IsStatic(), field->IsMonotonic()) << field->PrettyField();
   DCHECK(!receiver.IsNull());

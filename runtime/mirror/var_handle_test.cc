@@ -45,7 +45,6 @@ class VarHandleTest : public CommonRuntimeTest {
   }
 
   static ObjPtr<FieldVarHandle> CreateFieldVarHandle(Thread* const self,
-                                                     Handle<mirror::Class> declaring_class,
                                                      ArtField* art_field,
                                                      int32_t access_modes_bit_mask)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_) {
@@ -57,9 +56,10 @@ class VarHandleTest : public CommonRuntimeTest {
     if (art_field->IsStatic()) {
       InitializeVarHandle(fvh.Get(), var_type, access_modes_bit_mask);
     } else {
+      Handle<Class> declaring_type = hs.NewHandle(art_field->GetDeclaringClass());
       InitializeVarHandle(fvh.Get(),
                           var_type,
-                          declaring_class,
+                          declaring_type,
                           access_modes_bit_mask);
     }
     uintptr_t opaque_field = reinterpret_cast<uintptr_t>(art_field);
@@ -299,10 +299,8 @@ TEST_F(VarHandleTest, InstanceFieldVarHandle) {
   int32_t mask = AccessModesBitMask(VarHandle::AccessMode::kGet,
                                     VarHandle::AccessMode::kGetAndSet,
                                     VarHandle::AccessMode::kGetAndBitwiseXor);
-  StackHandleScope<7> hs(self);
-  Handle<mirror::Class> declaring_class = hs.NewHandle(i->GetClass());
-  Handle<mirror::FieldVarHandle> fvh(hs.NewHandle(
-      CreateFieldVarHandle(self, declaring_class, value, mask)));
+  StackHandleScope<6> hs(self);
+  Handle<mirror::FieldVarHandle> fvh(hs.NewHandle(CreateFieldVarHandle(self, value, mask)));
   EXPECT_FALSE(fvh.IsNull());
   EXPECT_EQ(value, fvh->GetArtField());
 
@@ -504,10 +502,8 @@ TEST_F(VarHandleTest, StaticFieldVarHandle) {
   int32_t mask = AccessModesBitMask(VarHandle::AccessMode::kSet,
                                     VarHandle::AccessMode::kGetOpaque,
                                     VarHandle::AccessMode::kGetAndBitwiseAndRelease);
-  StackHandleScope<7> hs(self);
-  Handle<mirror::Class> declaring_class = hs.NewHandle(i->GetClass());
-  Handle<mirror::FieldVarHandle> fvh(hs.NewHandle(
-      CreateFieldVarHandle(self, declaring_class, value, mask)));
+  StackHandleScope<6> hs(self);
+  Handle<mirror::FieldVarHandle> fvh(hs.NewHandle(CreateFieldVarHandle(self, value, mask)));
   EXPECT_FALSE(fvh.IsNull());
   EXPECT_EQ(value, fvh->GetArtField());
 

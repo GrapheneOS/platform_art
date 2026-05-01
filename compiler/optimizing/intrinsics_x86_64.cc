@@ -3996,7 +3996,7 @@ static void GenerateVarHandleTarget(HInvoke* invoke,
       ScopedObjectAccess soa(Thread::Current());
       ArtField* target_field = GetImageVarHandleField(invoke);
       if (expected_coordinates_count == 0u) {
-        ObjPtr<mirror::Class> declaring_class = target_field->GetDeclaringClassDeprecated();
+        ObjPtr<mirror::Class> declaring_class = target_field->GetDeclaringClass();
         __ movl(CpuRegister(target.object),
                 Address::Absolute(CodeGeneratorX86_64::kPlaceholder32BitOffset, /*no_rip=*/ false));
         if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(declaring_class)) {

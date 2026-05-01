@@ -1281,7 +1281,7 @@ void ClassLinker::RunRootClinits(Thread* self) {
       WellKnownClasses::java_lang_Short_ShortCache_cache,
   };
   for (ArtField* field : fields_of_classes_to_initialize) {
-    EnsureRootInitialized(this, self, field->GetDeclaringClassDeprecated());
+    EnsureRootInitialized(this, self, field->GetDeclaringClass());
   }
 }
 
@@ -2006,7 +2006,7 @@ class ImageChecker final {
         auto klass = obj->AsClass();
         for (ArtField& field : klass->GetFields()) {
           if (field.IsValid()) {
-            CHECK_EQ(field.GetDeclaringClassDeprecated<kWithoutReadBarrier>(), klass);
+            CHECK_EQ(field.GetDeclaringClass<kWithoutReadBarrier>(), klass);
           }
         }
         for (ArtMethod& m : klass->GetMethods(kPointerSize)) {
@@ -5798,9 +5798,11 @@ ObjPtr<mirror::Class> ClassLinker::CreateProxyClass(ScopedObjectAccessAlreadyRun
   CHECK(temp_klass->IsRetired());
   CHECK_NE(temp_klass.Get(), klass.Get());
 
+  CHECK_EQ(interfaces_sfield.GetDeclaringClass(), klass.Get());
   interfaces_sfield.SetObject<false>(
       klass.Get(),
       soa.Decode<mirror::ObjectArray<mirror::Class>>(interfaces));
+  CHECK_EQ(throws_sfield.GetDeclaringClass(), klass.Get());
   throws_sfield.SetObject<false>(
       klass.Get(),
       proxied_throws.Get());
@@ -6195,17 +6197,15 @@ bool ClassLinker::InitializeClass(Thread* self,
         continue;
       }
       const uint32_t field_idx = field->GetDexFieldIndex();
-      auto [cls, resolved_field] = dex_cache->GetResolvedField(field_idx);
+      ArtField* resolved_field = dex_cache->GetResolvedField(field_idx);
       if (resolved_field == nullptr) {
         // Populating cache of a dex file which defines `klass` should always be allowed.
         DCHECK(!hiddenapi::ShouldDenyAccessToMember(
-            klass,
             field,
             hiddenapi::AccessContext(class_loader.Get(), dex_cache.Get()),
             hiddenapi::AccessMethod::kCheckWithPolicy));
         dex_cache->SetResolvedField(field_idx, field);
       } else {
-        DCHECK_EQ(klass.Get(), cls.Ptr());
         DCHECK_EQ(field, resolved_field);
       }
     }
@@ -6223,15 +6223,14 @@ bool ClassLinker::InitializeClass(Thread* self,
         if (!value_it.HasNext()) {
           break;
         }
-        auto [cls, art_field] = ResolveField(field.GetIndex(),
-                                             dex_cache,
-                                             class_loader,
-                                             /* is_static= */ true);
-        DCHECK_EQ(klass.Get(), cls.Ptr());
+        ArtField* art_field = ResolveField(field.GetIndex(),
+                                           dex_cache,
+                                           class_loader,
+                                           /* is_static= */ true);
         if (Runtime::Current()->IsActiveTransaction()) {
-          value_it.ReadValueToField<true>(klass, art_field);
+          value_it.ReadValueToField<true>(art_field);
         } else {
-          value_it.ReadValueToField<false>(klass, art_field);
+          value_it.ReadValueToField<false>(art_field);
         }
         if (self->IsExceptionPending()) {
           break;
@@ -6642,7 +6641,7 @@ void ClassLinker::FixupTemporaryDeclaringClass(ObjPtr<mirror::Class> temp_class,
                                                ObjPtr<mirror::Class> new_class) {
   DCHECK_EQ(temp_class->NumFields(), 0u);
   for (ArtField& field : new_class->GetFields()) {
-    if (field.IsValid() && field.GetDeclaringClassDeprecated() == temp_class) {
+    if (field.IsValid() && field.GetDeclaringClass() == temp_class) {
       field.SetDeclaringClass(new_class);
     }
   }
@@ -10450,13 +10449,21 @@ ObjPtr<mirror::Class> ClassLinker::LookupResolvedType(std::string_view descripto
   return (type != nullptr && type->IsResolved()) ? type : nullptr;
 }
 
-ObjPtr<mirror::Class> ClassLinker::DoResolveType(dex::TypeIndex type_idx,
-                                                 ObjPtr<mirror::Class> referrer) {
+template <typename RefType>
+ObjPtr<mirror::Class> ClassLinker::DoResolveType(dex::TypeIndex type_idx, RefType referrer) {
   StackHandleScope<2> hs(Thread::Current());
   Handle<mirror::DexCache> dex_cache(hs.NewHandle(referrer->GetDexCache()));
   Handle<mirror::ClassLoader> class_loader(hs.NewHandle(referrer->GetClassLoader()));
   return DoResolveType(type_idx, dex_cache, class_loader);
 }
+
+// Instantiate the above.
+template ObjPtr<mirror::Class> ClassLinker::DoResolveType(dex::TypeIndex type_idx,
+                                                          ArtField* referrer);
+template ObjPtr<mirror::Class> ClassLinker::DoResolveType(dex::TypeIndex type_idx,
+                                                          ArtMethod* referrer);
+template ObjPtr<mirror::Class> ClassLinker::DoResolveType(dex::TypeIndex type_idx,
+                                                          ObjPtr<mirror::Class> referrer);
 
 ObjPtr<mirror::Class> ClassLinker::DoResolveType(dex::TypeIndex type_idx,
                                                  Handle<mirror::DexCache> dex_cache,
@@ -10504,34 +10511,29 @@ ArtMethod* ClassLinker::FindResolvedMethod(ObjPtr<mirror::Class> klass,
     resolved = klass->FindClassMethod(dex_cache, method_idx, image_pointer_size_);
   }
   DCHECK(resolved == nullptr || resolved->GetDeclaringClassUnchecked() != nullptr);
-  StackHandleScope<1> hs(Thread::Current());
-  if (resolved != nullptr) {
-    Handle<mirror::Class> declaring_class = hs.NewHandle(resolved->GetDeclaringClass());
-    // We pass AccessMethod::kCheck instead of kLinking to not warn yet on the
-    // access, as we'll be looking if the method can be accessed through an
-    // interface.
-    if (hiddenapi::ShouldDenyAccessToMember(declaring_class,
-                                            resolved,
-                                            hiddenapi::AccessContext(class_loader, dex_cache),
-                                            hiddenapi::AccessMethod::kCheck)) {
-      // The resolved method that we have found cannot be accessed due to
-      // hiddenapi (typically it is declared up the hierarchy and is not an SDK
-      // method). Try to find an interface method from the implemented interfaces which is
-      // part of the SDK.
-      ArtMethod* itf_method = klass->FindAccessibleInterfaceMethod(resolved, image_pointer_size_);
-      if (itf_method == nullptr) {
-        // No interface method. Call ShouldDenyAccessToMember again but this time
-        // with AccessMethod::kLinking to ensure that an appropriate warning is
-        // logged and the enforcement policy is applied.
-        if (hiddenapi::ShouldDenyAccessToMember(declaring_class,
-                                                resolved,
-                                                hiddenapi::AccessContext(class_loader, dex_cache),
-                                                hiddenapi::AccessMethod::kLinking)) {
-          resolved = nullptr;
-        }
-      } else {
-        // We found an interface method that is accessible, continue with the resolved method.
+  if (resolved != nullptr &&
+      // We pass AccessMethod::kCheck instead of kLinking to not warn yet on the
+      // access, as we'll be looking if the method can be accessed through an
+      // interface.
+      hiddenapi::ShouldDenyAccessToMember(resolved,
+                                          hiddenapi::AccessContext(class_loader, dex_cache),
+                                          hiddenapi::AccessMethod::kCheck)) {
+    // The resolved method that we have found cannot be accessed due to
+    // hiddenapi (typically it is declared up the hierarchy and is not an SDK
+    // method). Try to find an interface method from the implemented interfaces which is
+    // part of the SDK.
+    ArtMethod* itf_method = klass->FindAccessibleInterfaceMethod(resolved, image_pointer_size_);
+    if (itf_method == nullptr) {
+      // No interface method. Call ShouldDenyAccessToMember again but this time
+      // with AccessMethod::kLinking to ensure that an appropriate warning is
+      // logged and the enforcement policy is applied.
+      if (hiddenapi::ShouldDenyAccessToMember(resolved,
+                                              hiddenapi::AccessContext(class_loader, dex_cache),
+                                              hiddenapi::AccessMethod::kLinking)) {
+        resolved = nullptr;
       }
+    } else {
+      // We found an interface method that is accessible, continue with the resolved method.
     }
   }
   if (resolved != nullptr) {
@@ -10562,13 +10564,7 @@ static bool CheckNoSuchMethod(ArtMethod* method,
                               ObjPtr<mirror::ClassLoader> class_loader)
       REQUIRES_SHARED(Locks::mutator_lock_) {
   DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
-  if (method == nullptr) {
-    return true;
-  }
-  StackHandleScope<1> hs(Thread::Current());
-  Handle<mirror::Class> declaring_class = hs.NewHandle(method->GetDeclaringClass());
-  return hiddenapi::ShouldDenyAccessToMember(
-                                  declaring_class,
+  return method == nullptr || hiddenapi::ShouldDenyAccessToMember(
                                   method,
                                   hiddenapi::AccessContext(class_loader, dex_cache),
                                   hiddenapi::AccessMethod::kCheckWithPolicy);  // no warnings
@@ -10617,11 +10613,10 @@ ArtMethod* ClassLinker::ResolveMethodId(uint32_t method_idx,
   return FindResolvedMethod(klass, dex_cache.Get(), class_loader.Get(), method_idx);
 }
 
-std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::LookupResolvedField(
-    uint32_t field_idx,
-    ObjPtr<mirror::DexCache> dex_cache,
-    ObjPtr<mirror::ClassLoader> class_loader,
-    bool is_static) {
+ArtField* ClassLinker::LookupResolvedField(uint32_t field_idx,
+                                           ObjPtr<mirror::DexCache> dex_cache,
+                                           ObjPtr<mirror::ClassLoader> class_loader,
+                                           bool is_static) {
   DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
   const DexFile& dex_file = *dex_cache->GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field_idx);
@@ -10631,82 +10626,78 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::LookupResolvedField(
   }
   if (klass == nullptr) {
     // The class has not been resolved yet, so the field is also unresolved.
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
   DCHECK(klass->IsResolved());
 
   return FindResolvedField(klass, dex_cache, class_loader, field_idx, is_static);
 }
 
-std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveFieldJLS(
-    uint32_t field_idx,
-    Handle<mirror::DexCache> dex_cache,
-    Handle<mirror::ClassLoader> class_loader) {
+ArtField* ClassLinker::ResolveFieldJLS(uint32_t field_idx,
+                                       Handle<mirror::DexCache> dex_cache,
+                                       Handle<mirror::ClassLoader> class_loader) {
   DCHECK(dex_cache != nullptr);
   DCHECK(dex_cache->GetClassLoader() == class_loader.Get());
   Thread::PoisonObjectPointersOnCurrentThread();
-  auto pair = dex_cache->GetResolvedField(field_idx);
-  if (pair.first != nullptr) {
-    return pair;
+  ArtField* resolved = dex_cache->GetResolvedField(field_idx);
+  if (resolved != nullptr) {
+    return resolved;
   }
   const DexFile& dex_file = *dex_cache->GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field_idx);
   ObjPtr<mirror::Class> klass = ResolveType(field_id.class_idx_, dex_cache, class_loader);
   if (klass == nullptr) {
     DCHECK(Thread::Current()->IsExceptionPending());
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
 
-  pair = FindResolvedFieldJLS(klass, dex_cache.Get(), class_loader.Get(), field_idx);
-  if (pair.first == nullptr) {
+  resolved = FindResolvedFieldJLS(klass, dex_cache.Get(), class_loader.Get(), field_idx);
+  if (resolved == nullptr) {
     const char* name = dex_file.GetFieldName(field_id);
     const char* type = dex_file.GetFieldTypeDescriptor(field_id);
     ThrowNoSuchFieldError("", klass, type, name);
   }
-  return pair;
+  return resolved;
 }
 
-std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::FindResolvedField(
-    ObjPtr<mirror::Class> klass,
-    ObjPtr<mirror::DexCache> dex_cache,
-    ObjPtr<mirror::ClassLoader> class_loader,
-    uint32_t field_idx,
-    bool is_static) {
+ArtField* ClassLinker::FindResolvedField(ObjPtr<mirror::Class> klass,
+                                         ObjPtr<mirror::DexCache> dex_cache,
+                                         ObjPtr<mirror::ClassLoader> class_loader,
+                                         uint32_t field_idx,
+                                         bool is_static) {
   DCHECK(dex_cache->GetClassLoader() == class_loader);
-  auto [cls, resolved] = klass->FindField(dex_cache, field_idx);
-  StackHandleScope<1> hs(Thread::Current());
-  Handle<mirror::Class> declaring_class = hs.NewHandle(cls);
+  ArtField* resolved = klass->FindField(dex_cache, field_idx);
   if (resolved == nullptr ||
       is_static != resolved->IsStatic() ||
-      hiddenapi::ShouldDenyAccessToMember(declaring_class,
-                                          resolved,
+      hiddenapi::ShouldDenyAccessToMember(resolved,
                                           hiddenapi::AccessContext(class_loader, dex_cache),
                                           hiddenapi::AccessMethod::kLinking)) {
-    return std::make_pair(nullptr, nullptr);
+    return nullptr;
   }
 
   dex_cache->SetResolvedField(field_idx, resolved);
-  return std::make_pair(cls, resolved);
+  return resolved;
 }
 
-std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::FindResolvedFieldJLS(
-    ObjPtr<mirror::Class> klass,
-    ObjPtr<mirror::DexCache> dex_cache,
-    ObjPtr<mirror::ClassLoader> class_loader,
-    uint32_t field_idx) {
+ArtField* ClassLinker::FindResolvedFieldJLS(ObjPtr<mirror::Class> klass,
+                                            ObjPtr<mirror::DexCache> dex_cache,
+                                            ObjPtr<mirror::ClassLoader> class_loader,
+                                            uint32_t field_idx) {
   DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
-  auto [cls, resolved] = klass->FindField(dex_cache, field_idx);
-  StackHandleScope<1> hs(Thread::Current());
-  Handle<mirror::Class> declaring_class = hs.NewHandle(cls);
-  if (resolved == nullptr ||
-      hiddenapi::ShouldDenyAccessToMember(declaring_class,
-                                          resolved,
+  ArtField* resolved = klass->FindField(dex_cache, field_idx);
+
+  if (resolved != nullptr &&
+      hiddenapi::ShouldDenyAccessToMember(resolved,
                                           hiddenapi::AccessContext(class_loader, dex_cache),
                                           hiddenapi::AccessMethod::kLinking)) {
-    return std::make_pair(nullptr, nullptr);
+    resolved = nullptr;
   }
-  dex_cache->SetResolvedField(field_idx, resolved);
-  return std::make_pair(cls, resolved);
+
+  if (resolved != nullptr) {
+    dex_cache->SetResolvedField(field_idx, resolved);
+  }
+
+  return resolved;
 }
 
 ObjPtr<mirror::MethodType> ClassLinker::ResolveMethodType(
@@ -10835,10 +10826,11 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForField(
       UNREACHABLE();
   }
 
-  auto [target_class, target_field] =
+  ArtField* target_field =
       ResolveField(method_handle.field_or_method_idx_, referrer, is_static);
   if (LIKELY(target_field != nullptr)) {
     DCHECK_EQ(is_static, target_field->IsStatic()) << target_field->PrettyField();
+    ObjPtr<mirror::Class> target_class = target_field->GetDeclaringClass();
     ObjPtr<mirror::Class> referring_class = referrer->GetDeclaringClass();
     if (UNLIKELY(!referring_class->CanAccessMember(target_class, target_field->GetAccessFlags()))) {
       ThrowIllegalAccessErrorField(referring_class, target_field);
@@ -10853,9 +10845,8 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForField(
     return nullptr;
   }
 
-  StackHandleScope<6> hs(self);
+  StackHandleScope<5> hs(self);
   ObjPtr<mirror::Class> array_of_class = GetClassRoot<mirror::ObjectArray<mirror::Class>>(this);
-  Handle<mirror::Class> h_target_class = hs.NewHandle(target_class);
   Handle<mirror::ObjectArray<mirror::Class>> method_params(hs.NewHandle(
       mirror::ObjectArray<mirror::Class>::Alloc(self, array_of_class, num_params)));
   if (UNLIKELY(method_params == nullptr)) {
@@ -10875,13 +10866,13 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForField(
       break;
     }
     case DexFile::MethodHandleType::kInstancePut: {
-      method_params->Set(0, h_target_class.Get());
+      method_params->Set(0, target_field->GetDeclaringClass());
       method_params->Set(1, target_field->ResolveType());
       return_type = hs.NewHandle(GetClassRoot(ClassRoot::kPrimitiveVoid, this));
       break;
     }
     case DexFile::MethodHandleType::kInstanceGet: {
-      method_params->Set(0, h_target_class.Get());
+      method_params->Set(0, target_field->GetDeclaringClass());
       return_type = hs.NewHandle(target_field->ResolveType());
       break;
     }
@@ -10914,10 +10905,7 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForField(
   }
 
   Handle<mirror::Field> target(hs.NewHandle(
-      mirror::Field::CreateFromArtField(self,
-                                        h_target_class,
-                                        target_field,
-                                        /*force_resolve=*/ true)));
+      mirror::Field::CreateFromArtField(self, target_field, /*force_resolve=*/ true)));
   return mirror::MethodHandleImpl::Create(self, target, kind, method_type);
 }
 
@@ -11295,12 +11283,13 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
       hs.NewHandle(dex_elements_class->GetComponentType());
 
   ArtField* element_file_field = WellKnownClasses::dalvik_system_DexPathList__Element_dexFile;
+  DCHECK_EQ(h_dex_element_class.Get(), element_file_field->GetDeclaringClass());
 
   ArtField* cookie_field = WellKnownClasses::dalvik_system_DexFile_cookie;
-  DCHECK_EQ(WellKnownClasses::dalvik_system_DexFile.Get(),
-            element_file_field->LookupResolvedType());
+  DCHECK_EQ(cookie_field->GetDeclaringClass(), element_file_field->LookupResolvedType());
 
   ArtField* file_name_field = WellKnownClasses::dalvik_system_DexFile_fileName;
+  DCHECK_EQ(file_name_field->GetDeclaringClass(), element_file_field->LookupResolvedType());
 
   // Fill the elements array.
   int32_t index = 0;
@@ -11318,7 +11307,7 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
     // Note that this creates a finalizable dalvik.system.DexFile object and a corresponding
     // FinalizerReference which will never get cleaned up without a started runtime.
     Handle<mirror::Object> h_dex_file = hs2.NewHandle(
-        WellKnownClasses::dalvik_system_DexFile->AllocObject(self));
+        cookie_field->GetDeclaringClass()->AllocObject(self));
     DCHECK(h_dex_file != nullptr);
     cookie_field->SetObject<false>(h_dex_file.Get(), h_long_array.Get());
 
@@ -11338,7 +11327,7 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
 
   // Create DexPathList.
   Handle<mirror::Object> h_dex_path_list = hs.NewHandle(
-      WellKnownClasses::dalvik_system_DexPathList.Get()->AllocObject(self));
+      dex_elements_field->GetDeclaringClass()->AllocObject(self));
   DCHECK(h_dex_path_list != nullptr);
   // Set elements.
   dex_elements_field->SetObject<false>(h_dex_path_list.Get(), h_dex_elements.Get());
@@ -11346,7 +11335,7 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
   // Note: this code is uncommon(oatdump)/testing-only, so don't add further WellKnownClasses
   //       elements.
   {
-    ArtField* native_lib_dirs = WellKnownClasses::dalvik_system_DexPathList->
+    ArtField* native_lib_dirs = dex_elements_field->GetDeclaringClass()->
         FindDeclaredInstanceField("nativeLibraryDirectories", "Ljava/util/List;");
     DCHECK(native_lib_dirs != nullptr);
     ObjPtr<mirror::Class> list_class = FindSystemClass(self, "Ljava/util/ArrayList;");

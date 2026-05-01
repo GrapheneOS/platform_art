@@ -51,20 +51,14 @@ class JniIdManager {
   void Init(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_);
 
   EXPORT ArtMethod* DecodeMethodId(jmethodID method) REQUIRES(!Locks::jni_id_lock_);
-  EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeFieldId(jfieldID field)
-      REQUIRES(!Locks::jni_id_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  EXPORT ArtField* DecodeFieldId(jfieldID field) REQUIRES(!Locks::jni_id_lock_);
   EXPORT jmethodID EncodeMethodId(ReflectiveHandle<ArtMethod> method) REQUIRES(!Locks::jni_id_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
   EXPORT jmethodID EncodeMethodId(ArtMethod* method) REQUIRES(!Locks::jni_id_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  EXPORT jfieldID EncodeFieldId(Handle<mirror::Class> declaring_class,
-                                ReflectiveHandle<ArtField> field)
-      REQUIRES(!Locks::jni_id_lock_)
+  EXPORT jfieldID EncodeFieldId(ReflectiveHandle<ArtField> field) REQUIRES(!Locks::jni_id_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  EXPORT jfieldID EncodeFieldId(Handle<mirror::Class> declaring_class,
-                                ArtField* field)
-      REQUIRES(!Locks::jni_id_lock_)
+  EXPORT jfieldID EncodeFieldId(ArtField* field) REQUIRES(!Locks::jni_id_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   void VisitReflectiveTargets(ReflectiveValueVisitor* rvv)
@@ -74,9 +68,7 @@ class JniIdManager {
 
  private:
   template <typename ArtType>
-  uintptr_t EncodeGenericId(Handle<mirror::Class> declaring_class,
-                            ReflectiveHandle<ArtType> t)
-      REQUIRES(!Locks::jni_id_lock_)
+  uintptr_t EncodeGenericId(ReflectiveHandle<ArtType> t) REQUIRES(!Locks::jni_id_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
   template <typename ArtType>
   ArtType* DecodeGenericId(uintptr_t input) REQUIRES(!Locks::jni_id_lock_);
