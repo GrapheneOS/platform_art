@@ -3997,11 +3997,15 @@ static void GenerateVarHandleTarget(HInvoke* invoke,
       ArtField* target_field = GetImageVarHandleField(invoke);
       if (expected_coordinates_count == 0u) {
         ObjPtr<mirror::Class> declaring_class = target_field->GetDeclaringClass();
-        __ movl(CpuRegister(target.object),
-                Address::Absolute(CodeGeneratorX86_64::kPlaceholder32BitOffset, /*no_rip=*/ false));
         if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(declaring_class)) {
+          __ movl(
+              CpuRegister(target.object),
+              Address::Absolute(CodeGeneratorX86_64::kPlaceholder32BitOffset, /*no_rip=*/ false));
           codegen->RecordBootImageRelRoPatch(CodeGenerator::GetBootImageOffset(declaring_class));
         } else {
+          __ leal(
+              CpuRegister(target.object),
+              Address::Absolute(CodeGeneratorX86_64::kPlaceholder32BitOffset, /*no_rip=*/ false));
           codegen->RecordBootImageTypePatch(declaring_class->GetDexFile(),
                                             declaring_class->GetDexTypeIndex());
         }
