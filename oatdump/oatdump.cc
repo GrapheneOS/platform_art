@@ -2016,7 +2016,7 @@ class ImageDumper {
       DumpFields(os, obj, super);
     }
     for (ArtField& field : klass->GetFields()) {
-      if (!field.IsStatic()) {
+      if (field.IsValid() && !field.IsStatic()) {
         PrintField(os, &field, obj);
       }
     }
@@ -2136,7 +2136,7 @@ class ImageDumper {
         os << "STATICS:\n";
         ScopedIndentation indent2(&vios_);
         for (ArtField& field : klass->GetFields()) {
-          if (field.IsStatic()) {
+          if (field.IsValid() && field.IsStatic()) {
             PrintField(os, &field, field.GetDeclaringClass());
           }
         }
