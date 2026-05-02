@@ -15,6 +15,7 @@
  */
 
 import java.util.Vector;
+import java.lang.ref.Reference;
 
 public class Main {
     static char [][] holder;
@@ -58,6 +59,10 @@ public class Main {
     public static void main(String[] args) {
         // Keep holder alive to make instance OOM happen faster.
         holder = new char[128 * 1024][];
+        // In debuggable builds, we may end up unexpectedly generating an OOME in
+        // Reference.reachabilityFence, since it may initialize an internal class used by a
+        // questionable java source implementation. Instead force the initialization here for now.
+        Reference.reachabilityFence(holder);
         if (!triggerArrayOOM(holder)) {
             // The test failed here. To avoid potential OOME during println,
             // make holder unreachable.
