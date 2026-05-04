@@ -1370,11 +1370,11 @@ class Heap {
   std::vector<space::DiscontinuousSpace*> discontinuous_spaces_ GUARDED_BY(Locks::mutator_lock_);
 
   // All-known continuous alloc spaces, where objects may have been allocated.
-  // Using a small array as only 2-3 spaces are expected. Discontinuous spaces
-  // can also be allocated into, but are accessible in discontinuous_spaces_.
-  // We deliberately create it big enough to have at least one nullptr so that
-  // we can avoid checking for the array's end.
-  std::array<space::ContinuousSpace*, 4> alloc_spaces_{};
+  // Using a small array as only 2-3 spaces are expected (adding one extra for
+  // gtests). Discontinuous spaces can also be allocated into, but are accessible
+  // in discontinuous_spaces_. We deliberately create it big enough to have at
+  // least one nullptr so that we can avoid checking for the array's end.
+  std::array<space::ContinuousSpace*, 5> alloc_spaces_{};
 
   // A space where non-movable objects are allocated, when compaction is enabled it contains
   // Classes, ArtMethods, ArtFields, and non moving objects.
