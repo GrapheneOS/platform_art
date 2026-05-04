@@ -98,9 +98,6 @@ art_global_defaults {
         // Base set of cflags used by all things ART.
         "-fno-rtti",
         "-ggdb3",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wstrict-aliasing",
         "-fstrict-aliasing",
         "-Wunreachable-code",

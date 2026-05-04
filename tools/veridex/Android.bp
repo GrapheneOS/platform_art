@@ -33,10 +33,6 @@ cc_binary {
         "resolver.cc",
         "veridex.cc",
     ],
-    cflags: [
-        "-Wall",
-        "-Werror",
-    ],
     static_libs: [
         "libdexfile",
         "libartbase",

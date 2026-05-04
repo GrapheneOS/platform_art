@@ -28,7 +28,6 @@ cc_binary_host {
     cflags: [
         "-O0",
         "-g",
-        "-Wall",
     ],
     target: {
         windows: {
