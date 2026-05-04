@@ -400,7 +400,7 @@ Result<void> FileHolderForCompilation::MaybeEnableVerityOnCommittedFiles() {
   for (NewFile* file : files_to_enable_verity_) {
     const std::string& path = file->FinalPath();
     Result<std::unique_ptr<File>> read_only_file = OpenFileForReading(path);
-    if (!read_only_file.ok()) {
+    if (!read_only_file.has_value()) {
       errors.push_back(ART_FORMAT(
           "Failed to open file '{}' for verity: {}", path, read_only_file.error().message()));
       continue;
@@ -410,7 +410,7 @@ Result<void> FileHolderForCompilation::MaybeEnableVerityOnCommittedFiles() {
       errors.push_back(ART_FORMAT("A rw fd for '{}' is still open", path));
       continue;
     }
-    if (Result<void> result = injector_->EnableFsVerity(**read_only_file); !result.ok()) {
+    if (Result<void> result = injector_->EnableFsVerity(**read_only_file); !result.has_value()) {
       errors.push_back(result.error().message());
     }
   }
