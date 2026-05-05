@@ -5043,10 +5043,7 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
       break;
     case TypeCheckKind::kInterfaceCheck: {
       if (codegen_->GetCompilerOptions().IsAotCompiler()) {
-        {
-          ExactAssemblyScope guard(codegen_->GetVIXLAssembler(), vixl::aarch64::kInstructionSize);
-          codegen_->EmitCheckCastStubBranch();
-        }
+        codegen_->EmitCheckCastStubBranch();
         __ B(ne, type_check_slow_path->GetEntryLabel());
       } else {
         // /* HeapReference<Class> */ temp = obj->klass_
@@ -5716,7 +5713,7 @@ void CodeGeneratorARM64::EmitBakerReadBarrierCbnz(uint32_t custom_data) {
 }
 
 void CodeGeneratorARM64::EmitCheckCastStubBranch() {
-  DCHECK(!__ AllowMacroInstructions());  // In ExactAssemblyScope.
+  ExactAssemblyScope guard(GetVIXLAssembler(), kInstructionSize);
   check_cast_stub_patches_.emplace_back();
   vixl::aarch64::Label* branch_label = &check_cast_stub_patches_.back().label;
   __ bind(branch_label);
