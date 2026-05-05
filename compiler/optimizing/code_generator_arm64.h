@@ -258,6 +258,24 @@ class InvokeRuntimeCallingConvention : public CallingConvention<vixl::aarch64::R
   DISALLOW_COPY_AND_ASSIGN(InvokeRuntimeCallingConvention);
 };
 
+class CheckCastCallingConvention : public InvokeRuntimeCallingConvention {
+ public:
+  CheckCastCallingConvention() {}
+
+  vixl::aarch64::Register GetObjectRegister() const {
+    return GetRegisterAt(0);
+  }
+  vixl::aarch64::Register GetClassRegister() const {
+    return GetRegisterAt(1);
+  }
+  vixl::aarch64::Register GetTempRegister() const {
+    return vixl::aarch64::x15;
+  }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(CheckCastCallingConvention);
+};
+
 class InvokeDexCallingConvention : public CallingConvention<vixl::aarch64::Register,
                                                             vixl::aarch64::VRegister> {
  public:
@@ -950,7 +968,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   // Emit the BL instruction for the check cast stub branch and record the associated patch
   // for AOT.
-  void EmitCheckCastStubBranch();
+  void EmitCheckCastStubBranch(HInstruction* instruction);
 
   vixl::aarch64::Literal<uint32_t>* DeduplicateBootImageAddressLiteral(uint64_t address) {
     return jit_patches_.DeduplicateBootImageAddressLiteral(address);

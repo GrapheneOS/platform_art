@@ -41,11 +41,12 @@ public class Main {
     /// CHECK: CheckCast check_kind:interface_check
     /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
-    /// CHECK-NEXT: b.ne
     /// CHECK: CheckCast check_kind:interface_check
     /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
-    /// CHECK-NEXT: b.ne
+
+    /// CHECK-START-ARM64: void Main.$noinline$testTwoInterfaceCheckCasts(java.lang.Object) disassembly (after)
+    /// CHECK-NOT: TypeCheckSlowPathARM64
     public static void $noinline$testTwoInterfaceCheckCasts(Object obj) {
         I1 i1 = (I1) obj;
         I2 i2 = (I2) obj;
@@ -57,7 +58,9 @@ public class Main {
     /// CHECK: CheckCast check_kind:interface_check
     /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
-    /// CHECK-NEXT: b.ne
+
+    /// CHECK-START-ARM64: void Main.$noinline$testSingleInterfaceCheckCast(java.lang.Object) disassembly (after)
+    /// CHECK-NOT: TypeCheckSlowPathARM64
     public static void $noinline$testSingleInterfaceCheckCast(Object obj) {
         I1 i1 = (I1) obj;
     }

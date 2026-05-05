@@ -4868,9 +4868,10 @@ void LocationsBuilderARM64::VisitCheckCast(HCheckCast* instruction) {
   // inter-method.
   if (codegen_->GetCompilerOptions().IsAotCompiler() &&
       type_check_kind == TypeCheckKind::kInterfaceCheck) {
-    locations->SetInAt(0, Location::CoreRegister(x10.GetCode()));
-    locations->SetInAt(1, Location::CoreRegister(x11.GetCode()));
-    locations->AddTemp(Location::CoreRegister(x12.GetCode()));
+    CheckCastCallingConvention calling_convention;
+    locations->SetInAt(0, LocationFrom(calling_convention.GetObjectRegister()));
+    locations->SetInAt(1, LocationFrom(calling_convention.GetClassRegister()));
+    locations->AddTemp(LocationFrom(calling_convention.GetTempRegister()));
   } else {
     locations->SetInAt(0, Location::RequiresCoreRegister());
     if (type_check_kind == TypeCheckKind::kBitstringCheck) {
@@ -4909,11 +4910,16 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
   const uint32_t object_array_data_offset =
       mirror::Array::DataOffset(kHeapReferenceSize).Uint32Value();
 
-  bool is_type_check_slow_path_fatal = codegen_->IsTypeCheckSlowPathFatal(instruction);
-  SlowPathCodeARM64* type_check_slow_path =
-      new (codegen_->GetScopedAllocator()) TypeCheckSlowPathARM64(
-          instruction, is_type_check_slow_path_fatal);
-  codegen_->AddSlowPath(type_check_slow_path);
+  const bool shared_check_cast_stub = codegen_->GetCompilerOptions().IsAotCompiler() &&
+                                      type_check_kind == TypeCheckKind::kInterfaceCheck;
+  // For the shared stub we don't create a slow path since the shared stub handles this.
+  SlowPathCodeARM64* type_check_slow_path = nullptr;
+  if (!shared_check_cast_stub) {
+    bool is_type_check_slow_path_fatal = codegen_->IsTypeCheckSlowPathFatal(instruction);
+    type_check_slow_path = new (codegen_->GetScopedAllocator())
+        TypeCheckSlowPathARM64(instruction, is_type_check_slow_path_fatal);
+    codegen_->AddSlowPath(type_check_slow_path);
+  }
 
   vixl::aarch64::Label done;
   // Avoid null check if we know obj is not null.
@@ -5043,8 +5049,7 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
       break;
     case TypeCheckKind::kInterfaceCheck: {
       if (codegen_->GetCompilerOptions().IsAotCompiler()) {
-        codegen_->EmitCheckCastStubBranch();
-        __ B(ne, type_check_slow_path->GetEntryLabel());
+        codegen_->EmitCheckCastStubBranch(instruction);
       } else {
         // /* HeapReference<Class> */ temp = obj->klass_
         GenerateReferenceLoadTwoRegisters(
@@ -5087,7 +5092,9 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
   }
   __ Bind(&done);
 
-  __ Bind(type_check_slow_path->GetExitLabel());
+  if (type_check_slow_path != nullptr) {
+    __ Bind(type_check_slow_path->GetExitLabel());
+  }
 }
 
 void LocationsBuilderARM64::VisitIntConstant(HIntConstant* constant) {
@@ -5712,12 +5719,15 @@ void CodeGeneratorARM64::EmitBakerReadBarrierCbnz(uint32_t custom_data) {
   }
 }
 
-void CodeGeneratorARM64::EmitCheckCastStubBranch() {
-  ExactAssemblyScope guard(GetVIXLAssembler(), kInstructionSize);
+void CodeGeneratorARM64::EmitCheckCastStubBranch(HInstruction* instruction) {
+  DCHECK(!GetCompilerOptions().IsJitCompiler());
+  // Ensure the pc position is recorded immediately after the `bl` instruction.
+  ExactAssemblyScope guard(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
   check_cast_stub_patches_.emplace_back();
   vixl::aarch64::Label* branch_label = &check_cast_stub_patches_.back().label;
   __ bind(branch_label);
   __ bl(static_cast<int64_t>(0));  // Placeholder, patched at link-time.
+  RecordPcInfo(instruction);
 }
 
 vixl::aarch64::Label* CodeGeneratorARM64::NewPcRelativePatch(
@@ -8060,13 +8070,15 @@ void CodeGeneratorARM64::CompileBakerReadBarrierThunk(Arm64Assembler& assembler,
 
 void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
                                               /*out*/ std::string* debug_name) {
-  // Inputs: x10 (object), x11 (class), lr (return address)
-  // Temp registers: x12 plus two scratch
-  // Output: set Z flag (Z=1 for success, Z=0 for failure)
+  // The object and class inputs are the same as in the invoke runtime calling convention so that we
+  // can invoke the runtime in the case of failure.
+  // Temp registers: x15 plus two scratch
+  // Output: Success returns to caller, failure tail calls to kQuickCheckInstanceOf.
 
-  Register obj = w10;
-  Register cls = w11;
-  Register temp1 = w12;
+  CheckCastCallingConvention calling_convention;
+  Register obj = calling_convention.GetObjectRegister().W();
+  Register cls = calling_convention.GetClassRegister().W();
+  Register temp1 = calling_convention.GetTempRegister().W();
 
   UseScratchRegisterScope temps(GetVIXLAssembler());
   Register temp2 = temps.AcquireX();
@@ -8104,15 +8116,14 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
   __ Cmp(cls, temp1);
   __ B(ne, &start_loop);
 
-  // Success: Z=1 is already set
+  // Success: Return to caller.
   __ Ret();
 
   __ Bind(&fail);
-  // Failure: Z=0. Note that we have to do an explicit compare to set the flag since we could arrive
-  // here from an empty iftable. If this is the case, the Z flag wasn't set by the compare in the
-  // loop since it never happened.
-  __ Cmp(xzr, 1);
-  __ Ret();
+  // Failure: Tail call to kQuickCheckInstanceOf.
+  ThreadOffset64 entrypoint_offset = GetThreadOffset<kArm64PointerSize>(kQuickCheckInstanceOf);
+  __ Ldr(temp2, MemOperand(tr, entrypoint_offset.Int32Value()));
+  __ Br(temp2);
 
   if (debug_name != nullptr && GetCompilerOptions().GenerateAnyDebugInfo()) {
     *debug_name = "CheckCastStub";
