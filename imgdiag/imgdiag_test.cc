@@ -92,11 +92,7 @@ class ImgDiagTest : public CommonRuntimeTest {
         GetClassPathOption("-Xbootclasspath:", GetLibCoreDexFileNames()),
         "--runtime-arg",
         GetClassPathOption("-Xbootclasspath-locations:", GetLibCoreDexLocations()),
-        "--boot-image=" + boot_image
-    };
-    if (::android::base::GetBoolProperty("dalvik.vm.allow_profile_code", false)) {
-      exec_argv.push_back("--allow-profile-code");
-    }
+        "--boot-image=" + boot_image};
 
     return ::art::Exec(exec_argv, error_msg);
   }

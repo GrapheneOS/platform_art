@@ -540,7 +540,8 @@ OatFileAssistant::OatStatus OatFileAssistant::GivenOatFileStatus(const OatFile& 
     return kOatAssumedValuesOutOfDate;
   }
 
-  if (file.GetOatHeader().IsProfileCodeEnabled() != ShouldEnableProfileCode()) {
+  if (!SkipProfileCodeCheck() &&
+      file.GetOatHeader().IsProfileCodeEnabled() != ShouldEnableProfileCode()) {
     *error_msg = ART_FORMAT("Profile code Enabled mismatch (compiled='{}', runtime='{}')",
                             file.GetOatHeader().IsProfileCodeEnabled(),
                             ShouldEnableProfileCode());

@@ -3173,7 +3173,7 @@ struct OatdumpArgs : public CmdlineArgs {
     } else if (option == "--dump-method-and-offset-as-json") {
       dump_method_and_offset_as_json = true;
     } else if (option == "--allow-profile-code") {
-      allow_profile_code_ = true;
+      // Ignored.
     } else {
       return kParseUnknownArgument;
     }

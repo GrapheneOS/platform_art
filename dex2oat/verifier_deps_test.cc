@@ -32,6 +32,7 @@
 #include "driver/compiler_options.h"
 #include "handle_scope-inl.h"
 #include "mirror/class_loader.h"
+#include "noop_compiler_callbacks.h"
 #include "runtime.h"
 #include "scoped_thread_state_change-inl.h"
 #include "thread.h"
@@ -42,20 +43,13 @@
 namespace art {
 namespace verifier {
 
-class VerifierDepsCompilerCallbacks : public CompilerCallbacks {
+class VerifierDepsCompilerCallbacks : public NoopCompilerCallbacks {
  public:
-  VerifierDepsCompilerCallbacks()
-      : CompilerCallbacks(CompilerCallbacks::CallbackMode::kCompileApp),
-        deps_(nullptr) {}
+  VerifierDepsCompilerCallbacks() : deps_(nullptr) {}
 
   ClassLinker* CreateAotClassLinker(InternTable* intern_table) override {
     return new AotClassLinker(intern_table);
   }
-
-  void AddUncompilableMethod([[maybe_unused]] MethodReference ref) override {}
-  void AddUncompilableClass([[maybe_unused]] ClassReference ref) override {}
-  void ClassRejected([[maybe_unused]] ClassReference ref) override {}
-  bool IsUncompilableMethod([[maybe_unused]] MethodReference ref) override { return false; }
 
   verifier::VerifierDeps* GetVerifierDeps() const override { return deps_; }
   void SetVerifierDeps(verifier::VerifierDeps* deps) override { deps_ = deps; }

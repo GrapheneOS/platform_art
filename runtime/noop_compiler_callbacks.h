@@ -40,6 +40,13 @@ class NoopCompilerCallbacks : public CompilerCallbacks {
 
   verifier::VerifierDeps* GetVerifierDeps() const override { return nullptr; }
 
+  bool ShouldEnableProfileCode() const override {
+    bool build_enabled = GetBoolProperty("dalvik.vm.allow_profile_code", false);
+    return com::android::art::rw::flags::enable_profile_code_rw() && build_enabled;
+  }
+
+  bool SkipProfileCodeCheck() const override { return false; }
+
  private:
   // When we supply compiler callbacks, we need an appropriate `ClassLinker` that can
   // handle `SdkChecker`-related calls that are unimplemented in the base `ClassLinker`.

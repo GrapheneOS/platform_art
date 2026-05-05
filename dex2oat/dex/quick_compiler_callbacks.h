@@ -71,9 +71,11 @@ class QuickCompilerCallbacks final : public CompilerCallbacks {
     dex_files_ = dex_files;
   }
 
-  bool ShouldEnableProfileCode() override { return should_enable_profile_code_; }
+  bool ShouldEnableProfileCode() const override { return should_enable_profile_code_; }
 
   void SetShouldEnableProfileCode(bool flag) { should_enable_profile_code_ = flag; }
+
+  bool SkipProfileCodeCheck() const override { return false; }
 
  private:
   VerificationResults* verification_results_ = nullptr;

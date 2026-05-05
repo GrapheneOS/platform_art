@@ -33,7 +33,6 @@
 #include "base/logging.h"
 #include "base/mutex.h"
 #include "base/utils.h"
-#include "com_android_art_rw_flags.h"
 #include "noop_compiler_callbacks.h"
 #include "oat/oat_file_assistant_context.h"
 #include "runtime.h"
@@ -46,28 +45,27 @@
 
 namespace art {
 
+// Used for cmdline tools such as oatdump and imgdiag.
 class CmdlineCompilerCallbacks : public NoopCompilerCallbacks {
  public:
-  explicit CmdlineCompilerCallbacks(bool allow_profile_code)
-      : allow_profile_code_(allow_profile_code) {}
+  explicit CmdlineCompilerCallbacks() {}
 
-  bool ShouldEnableProfileCode() override {
-    return allow_profile_code_ && com::android::art::rw::flags::enable_profile_code_rw();
-  }
+  // Ignored.
+  bool ShouldEnableProfileCode() const override { return false; }
 
- private:
-  bool allow_profile_code_;
+  // The cmdline tools are for debugging purposes and don't have strict
+  // requirement on profile code.
+  bool SkipProfileCodeCheck() const override { return true; }
 };
 
 static Runtime* StartRuntime(const std::vector<std::string>& boot_image_locations,
                              InstructionSet instruction_set,
-                             bool allow_profile_code,
                              const std::vector<const char*>& runtime_args) {
   RuntimeOptions options;
 
   // We are more like a compiler than a run-time. We don't want to execute code.
   {
-    static CmdlineCompilerCallbacks callbacks(allow_profile_code);
+    static CmdlineCompilerCallbacks callbacks;
     options.push_back(std::make_pair("compilercallbacks", &callbacks));
   }
 
@@ -158,7 +156,7 @@ struct CmdlineArgs {
         }
         os_ = out_.get();
       } else if (option.starts_with("--allow-profile-code")) {
-        allow_profile_code_ = true;
+        // Ignored.
       } else {
         ParseStatus parse_status = ParseCustom(raw_option, option.length(), &error_msg);
 
@@ -239,8 +237,6 @@ struct CmdlineArgs {
   std::ostream* os_ = &std::cout;
   std::unique_ptr<std::ofstream> out_;  // If something besides cout is used
   std::string output_name_;
-  // Enabled by --allow-profiled-code
-  bool allow_profile_code_ = false;
 
   virtual ~CmdlineArgs() {}
 
@@ -463,10 +459,7 @@ struct CmdlineMain {
   Runtime* CreateRuntime(CmdlineArgs* args) {
     CHECK(args != nullptr);
 
-    return StartRuntime(args->boot_image_locations_,
-                        args->instruction_set_,
-                        args->allow_profile_code_,
-                        args_->runtime_args_);
+    return StartRuntime(args->boot_image_locations_, args->instruction_set_, args->runtime_args_);
   }
 };
 }  // namespace art

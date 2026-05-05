@@ -3271,7 +3271,8 @@ bool ImageSpace::ValidateOatFile(const OatFile& oat_file,
       return false;
     }
 
-    if (oat_file.GetOatHeader().IsProfileCodeEnabled() != ShouldEnableProfileCode()) {
+    if (!SkipProfileCodeCheck() &&
+        oat_file.GetOatHeader().IsProfileCodeEnabled() != ShouldEnableProfileCode()) {
       *error_msg =
           ART_FORMAT("ValidateOatFile profile code enabled mismatch (oat file: {}, runtime: {})",
                      oat_file.GetOatHeader().IsProfileCodeEnabled(),

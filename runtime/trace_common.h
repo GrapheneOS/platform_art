@@ -39,6 +39,13 @@ inline bool ShouldEnableProfileCode() {
   return com::android::art::rw::flags::enable_profile_code_rw() && build_enabled;
 }
 
+inline bool SkipProfileCodeCheck() {
+  if (Runtime::Current() != nullptr && Runtime::Current()->IsAotCompiler()) {
+    return Runtime::Current()->GetCompilerCallbacks()->SkipProfileCodeCheck();
+  }
+  return false;
+}
+
 static constexpr double kSecondsToNanoseconds = 1000 * 1000 * 1000;
 
 inline std::string GetMethodInfoLine(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_) {

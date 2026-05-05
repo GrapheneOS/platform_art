@@ -17,28 +17,16 @@
 #include "common_transaction_test.h"
 
 #include "aot_class_linker.h"
+#include "noop_compiler_callbacks.h"
 #include "runtime.h"
 
 namespace art HIDDEN {
 
-class CommonTransactionTestCompilerCallbacks : public CompilerCallbacks {
+class CommonTransactionTestCompilerCallbacks : public NoopCompilerCallbacks {
  public:
-  CommonTransactionTestCompilerCallbacks()
-      : CompilerCallbacks(CompilerCallbacks::CallbackMode::kCompileApp) {}
-
   ClassLinker* CreateAotClassLinker(InternTable* intern_table) override {
     return new AotClassLinker(intern_table);
   }
-
-  void AddUncompilableMethod([[maybe_unused]] MethodReference ref) override {}
-  void AddUncompilableClass([[maybe_unused]] ClassReference ref) override {}
-  void ClassRejected([[maybe_unused]] ClassReference ref) override {}
-  bool IsUncompilableMethod([[maybe_unused]] MethodReference ref) override { return false; }
-
-  verifier::VerifierDeps* GetVerifierDeps() const override { return nullptr; }
-
- private:
-  DISALLOW_COPY_AND_ASSIGN(CommonTransactionTestCompilerCallbacks);
 };
 
 CompilerCallbacks* CommonTransactionTestImpl::CreateCompilerCallbacks() {
