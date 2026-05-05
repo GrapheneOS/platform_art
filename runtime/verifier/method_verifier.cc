@@ -590,7 +590,8 @@ class MethodVerifierImpl : public ::art::verifier::MethodVerifier {
   ArtField* GetStaticField(uint32_t field_idx, bool is_put) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Common checks for `GetInstanceField()` and `GetStaticField()`.
-  ArtField* GetISFieldCommon(ArtField* field, bool is_put) REQUIRES_SHARED(Locks::mutator_lock_);
+  ArtField* GetISFieldCommon(ObjPtr<mirror::Class> field_class, ArtField* field, bool is_put)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Perform verification of an iget/sget/iput/sput instruction.
   template <AccessType kAccType,
@@ -5417,7 +5418,7 @@ ArtField* MethodVerifierImpl::GetStaticField(uint32_t field_idx, bool is_put) {
     return nullptr;  // Can't resolve Class so no more to do here, will do checking at runtime.
   }
   ClassLinker* class_linker = GetClassLinker();
-  ArtField* field = class_linker->ResolveFieldJLS(field_idx, dex_cache_, class_loader_);
+  auto [field_class, field] = class_linker->ResolveFieldJLS(field_idx, dex_cache_, class_loader_);
   if (field == nullptr) {
     VLOG(verifier) << "Unable to resolve static field " << field_idx << " ("
               << dex_file_->GetFieldName(field_id) << ") in "
@@ -5433,7 +5434,7 @@ ArtField* MethodVerifierImpl::GetStaticField(uint32_t field_idx, bool is_put) {
     return nullptr;
   }
 
-  return GetISFieldCommon(field, is_put);
+  return GetISFieldCommon(field_class, field, is_put);
 }
 
 ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_idx, bool is_put) {
@@ -5451,10 +5452,14 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
   DCHECK(klass_type.IsJavaLangObject() ||
          klass_type.IsReference() ||
          klass_type.IsUnresolvedReference());
+  StackHandleScope<1> hs(Thread::Current());
+  MutableHandle<mirror::Class> field_class;
   ArtField* field = nullptr;
   if (!klass_type.IsUnresolvedReference()) {
     ClassLinker* class_linker = GetClassLinker();
-    field = class_linker->ResolveFieldJLS(field_idx, dex_cache_, class_loader_);
+    auto pair = class_linker->ResolveFieldJLS(field_idx, dex_cache_, class_loader_);
+    field_class = hs.NewHandle(pair.first);
+    field = pair.second;
     if (field == nullptr) {
       VLOG(verifier) << "Unable to resolve instance field " << field_idx << " ("
                      << dex_file_->GetFieldName(field_id) << ") in "
@@ -5485,7 +5490,7 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
         DCHECK(GetDeclaringClass().IsJavaLangObject() || GetDeclaringClass().IsReference());
         DCHECK(GetDeclaringClass().Equals(reg_types_.FromUninitialized(obj_type)));
         if (field != nullptr &&
-            field->GetDeclaringClass() == GetDeclaringClass().GetClass() &&
+            field_class.Get() == GetDeclaringClass().GetClass() &&
             !field->IsStatic()) {
           // The field is now fully verified against the `obj_type`.
           return field;
@@ -5498,7 +5503,7 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
     if (!is_put &&
         obj_type.IsUninitializedThisReference() &&
         field != nullptr &&
-        field->GetDeclaringClass() == GetDeclaringClass().GetClass()) {
+        field_class.Get() == GetDeclaringClass().GetClass()) {
       return field;
     }
     Fail(VERIFY_ERROR_BAD_CLASS_HARD)
@@ -5523,12 +5528,11 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
     // Cannot infer and check type, however, access will cause null pointer exception.
     // Fall through into a few last soft failure checks below.
   } else {
-    ObjPtr<mirror::Class> klass = field->GetDeclaringClass();
-    DCHECK_IMPLIES(klass_type.IsJavaLangObject(), klass->IsObjectClass());
+    DCHECK_IMPLIES(klass_type.IsJavaLangObject(), field_class->IsObjectClass());
     const RegType& field_klass =
-        LIKELY(klass_type.IsJavaLangObject() || klass_type.GetClass() == klass)
+        LIKELY(klass_type.IsJavaLangObject() || klass_type.GetClass() == field_class.Get())
             ? klass_type
-            : reg_types_.FromClass(klass);
+            : reg_types_.FromClass(field_class.Get());
     DCHECK(!obj_type.IsUninitializedTypes());
     if (!IsAssignableFrom(field_klass, obj_type)) {
       // Trying to access C1.field1 using reference of type C2, which is neither C1 or a sub-class
@@ -5551,24 +5555,26 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
     return nullptr;
   }
 
-  return GetISFieldCommon(field, is_put);
+  return GetISFieldCommon(field_class.Get(), field, is_put);
 }
 
-ArtField* MethodVerifierImpl::GetISFieldCommon(ArtField* field, bool is_put) {
+ArtField* MethodVerifierImpl::GetISFieldCommon(ObjPtr<mirror::Class> field_class,
+                                               ArtField* field,
+                                               bool is_put) {
   DCHECK(field != nullptr);
-  if (!CanAccessMember(field->GetDeclaringClass(), field->GetAccessFlags())) {
+  if (!CanAccessMember(field_class, field->GetAccessFlags())) {
     Fail(VERIFY_ERROR_ACCESS_FIELD)
         << "cannot access " << (field->IsStatic() ? "static" : "instance") << " field "
         << field->PrettyField() << " from " << GetDeclaringClass();
     return nullptr;
   }
-  if (is_put && field->IsFinal() && field->GetDeclaringClass() != GetDeclaringClass().GetClass()) {
+  if (is_put && field->IsFinal() && field_class != GetDeclaringClass().GetClass()) {
     Fail(VERIFY_ERROR_ACCESS_FIELD)
         << "cannot modify final field " << field->PrettyField()
         << " from other class " << GetDeclaringClass();
     return nullptr;
   }
-  CheckForFinalAbstractClass(field->GetDeclaringClass());
+  CheckForFinalAbstractClass(field_class);
   return field;
 }
 

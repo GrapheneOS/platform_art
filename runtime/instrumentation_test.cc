@@ -94,6 +94,7 @@ class TestInstrumentationListener final : public instrumentation::Instrumentatio
                  [[maybe_unused]] Handle<mirror::Object> this_object,
                  [[maybe_unused]] ArtMethod* method,
                  [[maybe_unused]] uint32_t dex_pc,
+                 [[maybe_unused]] Handle<mirror::Class> declaring_class,
                  [[maybe_unused]] ArtField* field) override REQUIRES_SHARED(Locks::mutator_lock_) {
     received_field_read_event = true;
   }
@@ -102,6 +103,7 @@ class TestInstrumentationListener final : public instrumentation::Instrumentatio
                     [[maybe_unused]] Handle<mirror::Object> this_object,
                     [[maybe_unused]] ArtMethod* method,
                     [[maybe_unused]] uint32_t dex_pc,
+                    [[maybe_unused]] Handle<mirror::Class> declaring_class,
                     [[maybe_unused]] ArtField* field,
                     [[maybe_unused]] Handle<mirror::Object> field_value) override
       REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -112,6 +114,7 @@ class TestInstrumentationListener final : public instrumentation::Instrumentatio
                     [[maybe_unused]] Handle<mirror::Object> this_object,
                     [[maybe_unused]] ArtMethod* method,
                     [[maybe_unused]] uint32_t dex_pc,
+                    [[maybe_unused]] Handle<mirror::Class> declaring_class,
                     [[maybe_unused]] ArtField* field,
                     [[maybe_unused]] const JValue& field_value) override
       REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -207,11 +210,12 @@ class InstrumentationTest : public CommonRuntimeTest {
   }
 
   void TestEvent(uint32_t instrumentation_event) {
-    TestEvent(instrumentation_event, nullptr, nullptr, false);
+    TestEvent(instrumentation_event, nullptr, nullptr, nullptr, false);
   }
 
   void TestEvent(uint32_t instrumentation_event,
                  ArtMethod* event_method,
+                 mirror::Class* declaring_class,
                  ArtField* event_field,
                  bool with_object) {
     ScopedObjectAccess soa(Thread::Current());
@@ -235,6 +239,7 @@ class InstrumentationTest : public CommonRuntimeTest {
                 soa.Self(),
                 event_method,
                 event_obj,
+                declaring_class,
                 event_field,
                 event_dex_pc,
                 *test_frame);
@@ -255,6 +260,7 @@ class InstrumentationTest : public CommonRuntimeTest {
                 soa.Self(),
                 event_method,
                 event_obj,
+                declaring_class,
                 event_field,
                 event_dex_pc,
                 *test_frame);
@@ -376,6 +382,7 @@ class InstrumentationTest : public CommonRuntimeTest {
                           Thread* self,
                           ArtMethod* method,
                           mirror::Object* obj,
+                          mirror::Class* declaring_class,
                           ArtField* field,
                           uint32_t dex_pc,
                           const ShadowFrame& frame)
@@ -396,11 +403,11 @@ class InstrumentationTest : public CommonRuntimeTest {
         instr->DexPcMovedEvent(self, obj, method, dex_pc);
         break;
       case instrumentation::Instrumentation::kFieldRead:
-        instr->FieldReadEvent(self, obj, method, dex_pc, field);
+        instr->FieldReadEvent(self, obj, method, dex_pc, declaring_class, field);
         break;
       case instrumentation::Instrumentation::kFieldWritten: {
         JValue value;
-        instr->FieldWriteEvent(self, obj, method, dex_pc, field, value);
+        instr->FieldWriteEvent(self, obj, method, dex_pc, declaring_class, field, value);
         break;
       }
       case instrumentation::Instrumentation::kExceptionThrown: {
@@ -497,6 +504,7 @@ TEST_F(InstrumentationTest, MethodEntryEvent) {
   ASSERT_TRUE(method->GetDeclaringClass() == klass);
   TestEvent(instrumentation::Instrumentation::kMethodEntered,
             /*event_method=*/ method,
+            /*declaring_class=*/ nullptr,
             /*event_field=*/ nullptr,
             /*with_object=*/ true);
 }
@@ -516,6 +524,7 @@ TEST_F(InstrumentationTest, MethodExitObjectEvent) {
   ASSERT_TRUE(method->GetDeclaringClass() == klass);
   TestEvent(instrumentation::Instrumentation::kMethodExited,
             /*event_method=*/ method,
+            /*declaring_class=*/ nullptr,
             /*event_field=*/ nullptr,
             /*with_object=*/ true);
 }
@@ -533,6 +542,7 @@ TEST_F(InstrumentationTest, MethodExitPrimEvent) {
   ASSERT_TRUE(method->GetDeclaringClass() == klass);
   TestEvent(instrumentation::Instrumentation::kMethodExited,
             /*event_method=*/ method,
+            /*declaring_class=*/ nullptr,
             /*event_field=*/ nullptr,
             /*with_object=*/ false);
 }
@@ -565,6 +575,7 @@ TEST_F(InstrumentationTest, FieldWriteObjectEvent) {
 
   TestEvent(instrumentation::Instrumentation::kFieldWritten,
             /*event_method=*/ nullptr,
+            /*declaring_class=*/ klass.Ptr(),
             /*event_field=*/ field,
             /*with_object=*/ true);
 }
@@ -581,6 +592,7 @@ TEST_F(InstrumentationTest, FieldWritePrimEvent) {
 
   TestEvent(instrumentation::Instrumentation::kFieldWritten,
             /*event_method=*/ nullptr,
+            /*declaring_class=*/ klass.Ptr(),
             /*event_field=*/ field,
             /*with_object=*/ false);
 }

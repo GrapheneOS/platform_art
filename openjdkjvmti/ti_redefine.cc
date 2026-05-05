@@ -2130,11 +2130,6 @@ art::ObjPtr<art::mirror::Class> Redefiner::ClassRedefinition::AllocateNewClassOb
         << " m->GetDeclaringClass(): " << m->GetDeclaringClass()->PrettyClass()
         << " != linked_class.Get(): " << linked_class->PrettyClass();
   }, art::kRuntimePointerSize);
-  if (art::kIsDebugBuild) {
-    linked_class->VisitFields([&](art::ArtField* f) REQUIRES_SHARED(art::Locks::mutator_lock_) {
-      DCHECK_EQ(f->GetDeclaringClass(), linked_class.Get());
-    });
-  }
   // Reset ClinitThreadId back to the thread that loaded the old class. This is needed if we are in
   // the middle of initializing a class.
   linked_class->SetClinitThreadId(old_class->GetClinitThreadId());
@@ -2850,8 +2845,10 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
     }
   }
   // Update live pointers in ART code.
-  auto could_change_resolution_of = [&](auto* field_or_method,
+  auto could_change_resolution_of = [&](art::ObjPtr<art::mirror::Class> f_or_m_class,
+                                        auto* field_or_method,
                                         const auto& info) REQUIRES(art::Locks::mutator_lock_) {
+    art::ScopedAssertNoThreadSuspension sants(__FUNCTION__);
     constexpr bool is_method = std::is_same_v<art::ArtMethod*, decltype(field_or_method)>;
     static_assert(is_method || std::is_same_v<art::ArtField*, decltype(field_or_method)>,
                   "Input is not field or method!");
@@ -2875,7 +2872,6 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
     // We can only shadow things from our superclasses
     auto orig_classes_iter = old_classes->Iterate();
     auto replacement_classes_iter = new_classes->Iterate();
-    art::ObjPtr<art::mirror::Class> f_or_m_class = field_or_method->GetDeclaringClass();
     if (LIKELY(!f_or_m_class->IsAssignableFrom(holder.GetMirrorClass()) &&
                std::find(orig_classes_iter.begin(), orig_classes_iter.end(), f_or_m_class) ==
                    orig_classes_iter.end())) {
@@ -2915,7 +2911,7 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
       [&](art::ArtField* f, const auto& info) REQUIRES(art::Locks::mutator_lock_) {
         DCHECK(f != nullptr) << info;
         auto it = field_map.find(f);
-        if (UNLIKELY(could_change_resolution_of(f, info))) {
+        if (UNLIKELY(could_change_resolution_of(f->GetDeclaringClassDeprecated(), f, info))) {
           // Dex-cache Resolution might change. Just clear the resolved value.
           VLOG(plugin) << "Clearing resolution " << info << " for (field) " << f->PrettyField();
           return static_cast<art::ArtField*>(nullptr);
@@ -2932,7 +2928,7 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
           return static_cast<art::ArtMethod*>(nullptr);
         }
 
-        if (UNLIKELY(could_change_resolution_of(m, info))) {
+        if (UNLIKELY(could_change_resolution_of(m->GetDeclaringClass(), m, info))) {
           // Dex-cache Resolution might change. Just clear the resolved value.
           VLOG(plugin) << "Clearing resolution " << info << " for (method) " << m->PrettyMethod();
           return static_cast<art::ArtMethod*>(nullptr);
@@ -2986,7 +2982,8 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
               method->SetDeclaringClass(orig);
             },
             art::kRuntimePointerSize);
-        orig->VisitFields([&](art::ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
+        orig->VisitFields([&]([[maybe_unused]] art::ObjPtr<art::mirror::Class> declaring_class,
+                              art::ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
           field->SetDeclaringClass(orig);
         });
       });
@@ -3032,9 +3029,11 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
                     << method->GetDeclaringClass()->PrettyClass() << " vs " << orig->PrettyClass();
               },
               art::kRuntimePointerSize);
-          orig->VisitFields([&](art::ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
-            DCHECK_EQ(field->GetDeclaringClass(), orig)
-                << field->GetDeclaringClass()->PrettyClass() << " vs " << orig->PrettyClass();
+          orig->VisitFields([&](art::ObjPtr<art::mirror::Class> declaring_class,
+                                [[maybe_unused]] art::ArtField* field)
+              REQUIRES_SHARED(art::Locks::mutator_lock_) {
+            DCHECK_EQ(declaring_class, orig)
+                << declaring_class->PrettyClass() << " vs " << orig->PrettyClass();
           });
         });
   }

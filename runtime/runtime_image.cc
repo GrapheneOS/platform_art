@@ -1458,7 +1458,7 @@ class RuntimeImageHelper {
       if (!it.HasNext()) {
         break;
       }
-      ArtField* art_field = linker->LookupResolvedField(field.GetIndex(),
+      auto [_, art_field] = linker->LookupResolvedField(field.GetIndex(),
                                                         cls->GetDexCache(),
                                                         cls->GetClassLoader(),
                                                         /* is_static= */ true);

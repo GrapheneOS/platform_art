@@ -51,9 +51,6 @@ class EXPORT ArtField final {
                               LengthPrefixedArray<ArtField>* array)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
-  ObjPtr<mirror::Class> GetDeclaringClass() REQUIRES_SHARED(Locks::mutator_lock_);
-
   ObjPtr<mirror::ClassLoader> GetClassLoader() REQUIRES_SHARED(Locks::mutator_lock_);
 
   void SetDeclaringClass(ObjPtr<mirror::Class> new_declaring_class)
@@ -280,7 +277,15 @@ class EXPORT ArtField final {
     return !declaring_class_.IsNull();
   }
 
+  template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
+  ObjPtr<mirror::Class> GetDeclaringClassDeprecated() REQUIRES_SHARED(Locks::mutator_lock_) {
+    return GetDeclaringClass<kReadBarrierOption>();
+  }
+
  private:
+  template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
+  ObjPtr<mirror::Class> GetDeclaringClass() REQUIRES_SHARED(Locks::mutator_lock_);
+
   bool IsProxyField() REQUIRES_SHARED(Locks::mutator_lock_);
 
   ObjPtr<mirror::Class> ProxyFindSystemClass(std::string_view descriptor)

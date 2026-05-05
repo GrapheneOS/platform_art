@@ -74,6 +74,7 @@ class Tracer final : public art::instrumentation::InstrumentationListener {
                  [[maybe_unused]] art::Handle<art::mirror::Object> this_object,
                  [[maybe_unused]] art::ArtMethod* method,
                  [[maybe_unused]] uint32_t dex_pc,
+                 [[maybe_unused]] art::Handle<art::mirror::Class> declaring_class,
                  [[maybe_unused]] art::ArtField* field) override
       REQUIRES_SHARED(art::Locks::mutator_lock_) {}
 
@@ -81,6 +82,7 @@ class Tracer final : public art::instrumentation::InstrumentationListener {
                     [[maybe_unused]] art::Handle<art::mirror::Object> this_object,
                     [[maybe_unused]] art::ArtMethod* method,
                     [[maybe_unused]] uint32_t dex_pc,
+                    [[maybe_unused]] art::Handle<art::mirror::Class> declaring_class,
                     [[maybe_unused]] art::ArtField* field,
                     [[maybe_unused]] art::Handle<art::mirror::Object> field_value) override
       REQUIRES_SHARED(art::Locks::mutator_lock_) {}
@@ -89,6 +91,7 @@ class Tracer final : public art::instrumentation::InstrumentationListener {
                     [[maybe_unused]] art::Handle<art::mirror::Object> this_object,
                     [[maybe_unused]] art::ArtMethod* method,
                     [[maybe_unused]] uint32_t dex_pc,
+                    [[maybe_unused]] art::Handle<art::mirror::Class> declaring_class,
                     [[maybe_unused]] art::ArtField* field,
                     [[maybe_unused]] const art::JValue& field_value) override
       REQUIRES_SHARED(art::Locks::mutator_lock_) {}

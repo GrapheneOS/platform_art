@@ -224,7 +224,7 @@ static inline ArtField* GetImageVarHandleField(HInvoke* invoke)
   DCHECK(field->IsStatic());
   DCHECK(field->IsFinal());
   DCHECK(var_handle_instruction->InputAt(0)->AsLoadClass()->IsInImage());
-  ObjPtr<mirror::Object> var_handle = field->GetObject(field->GetDeclaringClass());
+  ObjPtr<mirror::Object> var_handle = field->GetObject(field->GetDeclaringClassDeprecated());
   DCHECK(var_handle->GetClass() ==
          (GetExpectedVarHandleCoordinatesCount(invoke) == 0u
              ? GetClassRoot<mirror::StaticFieldVarHandle>()

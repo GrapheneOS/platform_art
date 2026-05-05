@@ -294,9 +294,6 @@ class ClassLinker {
   ObjPtr<mirror::Class> ResolveType(dex::TypeIndex type_idx, ObjPtr<mirror::Class> referrer)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
-  ObjPtr<mirror::Class> ResolveType(dex::TypeIndex type_idx, ArtField* referrer)
-      REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
   ObjPtr<mirror::Class> ResolveType(dex::TypeIndex type_idx, ArtMethod* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
@@ -315,8 +312,6 @@ class ClassLinker {
   // target DexCache and ClassLoader to use for lookup.
   ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_idx,
                                            ObjPtr<mirror::Class> referrer)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-  ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_idx, ArtField* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_);
   ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_idx, ArtMethod* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -379,15 +374,19 @@ class ClassLinker {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
-  ArtField* LookupResolvedField(uint32_t field_idx, ArtMethod* referrer, bool is_static)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> LookupResolvedField(uint32_t field_idx,
+                                                                  ArtMethod* referrer,
+                                                                  bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_);
   // Find a field by its field index.
-  ArtField* LookupResolvedField(uint32_t field_idx,
+  std::pair<ObjPtr<mirror::Class>, ArtField*> LookupResolvedField(uint32_t field_idx,
                                 ObjPtr<mirror::DexCache> dex_cache,
                                 ObjPtr<mirror::ClassLoader> class_loader,
                                 bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  ArtField* ResolveField(uint32_t field_idx, ArtMethod* referrer, bool is_static)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveField(uint32_t field_idx,
+                                                           ArtMethod* referrer,
+                                                           bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
@@ -395,10 +394,10 @@ class ClassLinker {
   // and ClassLoader, storing the result in DexCache. The ClassLinker and ClassLoader
   // are used as in ResolveType. What is unique is the is_static argument which is used
   // to determine if we are resolving a static or non-static field.
-  ArtField* ResolveField(uint32_t field_idx,
-                         Handle<mirror::DexCache> dex_cache,
-                         Handle<mirror::ClassLoader> class_loader,
-                         bool is_static)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveField(uint32_t field_idx,
+                                                           Handle<mirror::DexCache> dex_cache,
+                                                           Handle<mirror::ClassLoader> class_loader,
+                                                           bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
@@ -406,9 +405,10 @@ class ClassLinker {
   // and ClassLoader, storing the result in DexCache. The ClassLinker and ClassLoader
   // are used as in ResolveType. No is_static argument is provided so that Java
   // field resolution semantics are followed.
-  EXPORT ArtField* ResolveFieldJLS(uint32_t field_idx,
-                                   Handle<mirror::DexCache> dex_cache,
-                                   Handle<mirror::ClassLoader> class_loader)
+  EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldJLS(
+      uint32_t field_idx,
+      Handle<mirror::DexCache> dex_cache,
+      Handle<mirror::ClassLoader> class_loader)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
@@ -416,21 +416,23 @@ class ClassLinker {
   // and ClassLoader, storing the result in DexCache. The declaring class is assumed
   // to have been already resolved into `klass`. The `is_static` argument is used to
   // determine if we are resolving a static or non-static field.
-  EXPORT ArtField* FindResolvedField(ObjPtr<mirror::Class> klass,
-                                     ObjPtr<mirror::DexCache> dex_cache,
-                                     ObjPtr<mirror::ClassLoader> class_loader,
-                                     uint32_t field_idx,
-                                     bool is_static)
+  EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> FindResolvedField(
+      ObjPtr<mirror::Class> klass,
+      ObjPtr<mirror::DexCache> dex_cache,
+      ObjPtr<mirror::ClassLoader> class_loader,
+      uint32_t field_idx,
+      bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Find a field with a given ID from the DexFile associated with the given DexCache
   // and ClassLoader, storing the result in DexCache. The declaring class is assumed
   // to have been already resolved into `klass`. No is_static argument is provided
   // so that Java field resolution semantics are followed.
-  ArtField* FindResolvedFieldJLS(ObjPtr<mirror::Class> klass,
-                                 ObjPtr<mirror::DexCache> dex_cache,
-                                 ObjPtr<mirror::ClassLoader> class_loader,
-                                 uint32_t field_idx)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindResolvedFieldJLS(
+      ObjPtr<mirror::Class> klass,
+      ObjPtr<mirror::DexCache> dex_cache,
+      ObjPtr<mirror::ClassLoader> class_loader,
+      uint32_t field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Resolve a method type with a given ID from the DexFile associated with a given DexCache
@@ -1234,10 +1236,8 @@ class ClassLinker {
                                                ObjPtr<mirror::DexCache> dex_cache)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  // Implementation of ResolveType() called when the type was not found in the dex cache. May be
-  // used with ArtField*, ArtMethod* or ObjPtr<Class>.
-  template <typename RefType>
-  EXPORT ObjPtr<mirror::Class> DoResolveType(dex::TypeIndex type_idx, RefType referrer)
+  EXPORT ObjPtr<mirror::Class> DoResolveType(dex::TypeIndex type_idx,
+                                             ObjPtr<mirror::Class> referrer)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
   EXPORT ObjPtr<mirror::Class> DoResolveType(dex::TypeIndex type_idx,

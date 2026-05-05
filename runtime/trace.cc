@@ -1270,6 +1270,7 @@ void Trace::FieldRead([[maybe_unused]] Thread* thread,
                       [[maybe_unused]] Handle<mirror::Object> this_object,
                       ArtMethod* method,
                       uint32_t dex_pc,
+                      [[maybe_unused]] Handle<mirror::Class> declaring_class,
                       [[maybe_unused]] ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_) {
   // We're not recorded to listen to this kind of event, so complain.
   LOG(ERROR) << "Unexpected field read event in tracing " << ArtMethod::PrettyMethod(method)
@@ -1280,6 +1281,7 @@ void Trace::FieldWritten([[maybe_unused]] Thread* thread,
                          [[maybe_unused]] Handle<mirror::Object> this_object,
                          ArtMethod* method,
                          uint32_t dex_pc,
+                         [[maybe_unused]] Handle<mirror::Class> declaring_class,
                          [[maybe_unused]] ArtField* field,
                          [[maybe_unused]] const JValue& field_value)
     REQUIRES_SHARED(Locks::mutator_lock_) {

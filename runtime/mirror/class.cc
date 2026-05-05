@@ -1159,16 +1159,17 @@ ArtField* Class::FindDeclaredInstanceField(ObjPtr<DexCache> dex_cache, uint32_t 
   return nullptr;
 }
 
-ArtField* Class::FindInstanceField(std::string_view name, std::string_view type) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> Class::FindInstanceField(std::string_view name,
+                                                                     std::string_view type) {
   // Is the field in this class, or any of its superclasses?
   // Interfaces are not relevant because they can't contain instance fields.
   for (ObjPtr<Class> c = this; c != nullptr; c = c->GetSuperClass()) {
     ArtField* f = c->FindDeclaredInstanceField(name, type);
     if (f != nullptr) {
-      return f;
+      return std::make_pair(c, f);
     }
   }
-  return nullptr;
+  return std::make_pair(nullptr, nullptr);
 }
 
 ArtField* Class::FindDeclaredStaticField(std::string_view name, std::string_view type) {
@@ -1227,12 +1228,13 @@ ObjPtr<mirror::ObjectArray<mirror::Field>> Class::GetDeclaredFields(
   auto hiddenapi_context = hiddenapi::GetReflectionCallerAccessContext(self);
   static constexpr size_t kMaxStackEntries = 8u;
   InlinedVector<ArtField*, kMaxStackEntries> fields;
+  StackHandleScope<2> hs(self);
+  Handle<mirror::Class> cls = hs.NewHandle(this);
   for (ArtField& field : GetFields()) {
-    if (field.IsValid() && IsDiscoverable(public_only, hiddenapi_context, &field)) {
+    if (field.IsValid() && IsDiscoverable(public_only, hiddenapi_context, cls, &field)) {
       fields.push_back(&field);
     }
   }
-  StackHandleScope<1> hs(self);
   auto object_array = hs.NewHandle(mirror::ObjectArray<mirror::Field>::Alloc(
       self, GetClassRoot<mirror::ObjectArray<mirror::Field>>(), fields.size()));
   if (object_array == nullptr) {
@@ -1241,7 +1243,7 @@ ObjPtr<mirror::ObjectArray<mirror::Field>> Class::GetDeclaredFields(
   size_t array_idx = 0;
   for (ArtField* field : fields.GetArray()) {
     ObjPtr<mirror::Field> reflect_field =
-        mirror::Field::CreateFromArtField(self, field, force_resolve);
+        mirror::Field::CreateFromArtField(self, cls, field, force_resolve);
     if (reflect_field == nullptr) {
       if (kIsDebugBuild) {
         self->AssertPendingException();
@@ -1258,7 +1260,8 @@ ObjPtr<mirror::ObjectArray<mirror::Field>> Class::GetDeclaredFields(
   return object_array.Get();
 }
 
-ArtField* Class::FindStaticField(std::string_view name, std::string_view type) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> Class::FindStaticField(std::string_view name,
+                                                                   std::string_view type) {
   ScopedAssertNoThreadSuspension ants(__FUNCTION__);
   // Is the field in this class (or its interfaces), or any of its
   // superclasses (or their interfaces)?
@@ -1266,19 +1269,19 @@ ArtField* Class::FindStaticField(std::string_view name, std::string_view type) {
     // Is the field in this class?
     ArtField* f = k->FindDeclaredStaticField(name, type);
     if (f != nullptr) {
-      return f;
+      return std::make_pair(k, f);
     }
     // Is this field in any of this class' interfaces?
     for (uint32_t i = 0, num_interfaces = k->NumDirectInterfaces(); i != num_interfaces; ++i) {
       ObjPtr<Class> interface = k->GetDirectInterface(i);
       DCHECK(interface != nullptr);
-      f = interface->FindStaticField(name, type);
-      if (f != nullptr) {
-        return f;
+      auto pair = interface->FindStaticField(name, type);
+      if (pair.first != nullptr) {
+        return pair;
       }
     }
   }
-  return nullptr;
+  return std::make_pair(nullptr, nullptr);
 }
 
 // Find a field using the JLS field resolution order.
@@ -1288,9 +1291,10 @@ ArtField* Class::FindStaticField(std::string_view name, std::string_view type) {
 // if we have previously verified that method and did not find a field type mismatch.
 template <bool kSearchStaticFieldsInInterfaces>
 ALWAYS_INLINE
-ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
-                        ObjPtr<mirror::DexCache> dex_cache,
-                        uint32_t field_idx) REQUIRES_SHARED(Locks::mutator_lock_) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldImpl(ObjPtr<mirror::Class> klass,
+                                                          ObjPtr<mirror::DexCache> dex_cache,
+                                                          uint32_t field_idx)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
   // FIXME: Hijacking a proxy class by a custom class loader can break this assumption.
   DCHECK(!klass->IsProxyClass());
 
@@ -1304,7 +1308,7 @@ ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
               klass_dex_cache->GetDexFile()->GetFieldId(field_idx).class_idx_);
     ArtField* f = klass->FindDeclaredField(klass_dex_cache, field_idx);
     if (f != nullptr) {
-      return f;
+      return std::make_pair(klass, f);
     }
   }
 
@@ -1336,13 +1340,13 @@ ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
       for (uint32_t i = 0; i != num_interfaces; ++i) {
         ObjPtr<Class> interface = k->GetDirectInterface(i);
         DCHECK(interface != nullptr);
-        ArtField* f = interface->FindStaticField(name, type);
-        if (f != nullptr) {
-          return f;
+        auto pair = interface->FindStaticField(name, type);
+        if (pair.first != nullptr) {
+          return pair;
         }
       }
     }
-    return static_cast<ArtField*>(nullptr);
+    return std::make_pair(ObjPtr<mirror::Class>(nullptr), static_cast<ArtField*>(nullptr));
   };
 
   auto find_field_by_name_and_type = [&](ObjPtr<mirror::Class> k, ObjPtr<DexCache> k_dex_cache)
@@ -1362,15 +1366,15 @@ ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
     auto [success, field] = find_field_by_name_and_type(klass, klass_dex_cache);
     DCHECK_EQ(success, field != nullptr);
     if (success) {
-      return field;
+      return std::make_pair(klass, field);
     }
   }
 
   // Search direct interfaces for static fields.
   if (kSearchStaticFieldsInInterfaces) {
-    ArtField* f = search_direct_interfaces(klass);
-    if (f != nullptr) {
-      return f;
+    auto pair = search_direct_interfaces(klass);
+    if (pair.first != nullptr) {
+      return pair;
     }
   }
 
@@ -1386,7 +1390,7 @@ ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
           const dex::FieldId& other_field_id = dex_file.GetFieldId(field.GetDexFieldIndex());
           if (other_field_id.name_idx_ == field_id.name_idx_ &&
               other_field_id.type_idx_ == field_id.type_idx_) {
-            return &field;
+            return std::make_pair(k, &field);
           }
         }
       }
@@ -1394,32 +1398,35 @@ ArtField* FindFieldImpl(ObjPtr<mirror::Class> klass,
       auto [success, field] = find_field_by_name_and_type(k, k_dex_cache);
       DCHECK_EQ(success, field != nullptr);
       if (success) {
-        return field;
+        return std::make_pair(k, field);
       }
     }
     if (kSearchStaticFieldsInInterfaces) {
       // Is this field in any of this class' interfaces?
-      ArtField* f = search_direct_interfaces(k);
-      if (f != nullptr) {
-        return f;
+      auto pair = search_direct_interfaces(k);
+      if (pair.first != nullptr) {
+        return pair;
       }
     }
   }
-  return nullptr;
+  return std::make_pair(nullptr, nullptr);
 }
 
 FLATTEN
-ArtField* Class::FindField(ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> Class::FindField(ObjPtr<mirror::DexCache> dex_cache,
+                                                             uint32_t field_idx) {
   return FindFieldImpl</*kSearchStaticFieldsInInterfaces*/ true>(this, dex_cache, field_idx);
 }
 
 FLATTEN
-ArtField* Class::FindInstanceField(ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> Class::FindInstanceField(
+    ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx) {
   return FindFieldImpl</*kSearchStaticFieldsInInterfaces*/ false>(this, dex_cache, field_idx);
 }
 
 FLATTEN
-ArtField* Class::FindStaticField(ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> Class::FindStaticField(
+    ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx) {
   return FindFieldImpl</*kSearchStaticFieldsInInterfaces*/ true>(this, dex_cache, field_idx);
 }
 
@@ -2011,7 +2018,7 @@ ObjPtr<Method> Class::GetDeclaredMethodInternal(
   //  2) virtual methods over direct
   //  3) non-synthetic methods over synthetic
   // We never return miranda methods that were synthesized by the runtime.
-  StackHandleScope<3> hs(self);
+  StackHandleScope<4> hs(self);
   auto h_method_name = hs.NewHandle(name);
   if (UNLIKELY(h_method_name == nullptr)) {
     ThrowNullPointerException("name == null");
@@ -2019,6 +2026,7 @@ ObjPtr<Method> Class::GetDeclaredMethodInternal(
   }
   auto h_args = hs.NewHandle(args);
   Handle<Class> h_klass = hs.NewHandle(klass);
+  MutableHandle<Class> declaring_class = hs.NewHandle(klass);
   constexpr hiddenapi::AccessMethod access_method = hiddenapi::AccessMethod::kCheckWithPolicy;
   ArtMethod* result = nullptr;
   bool result_hidden = false;
@@ -2037,7 +2045,9 @@ ObjPtr<Method> Class::GetDeclaredMethodInternal(
       }
       continue;
     }
-    bool m_hidden = hiddenapi::ShouldDenyAccessToMember(&m, fn_get_access_context, access_method);
+    declaring_class.Assign(np_method->GetDeclaringClass());
+    bool m_hidden = hiddenapi::ShouldDenyAccessToMember(
+        declaring_class, &m, fn_get_access_context, access_method);
     if (!m_hidden && !m.IsSynthetic()) {
       // Non-hidden, virtual, non-synthetic. Best possible result, exit early.
       return Method::CreateFromArtMethod<kPointerSize>(self, &m);
@@ -2071,7 +2081,9 @@ ObjPtr<Method> Class::GetDeclaredMethodInternal(
         continue;
       }
       DCHECK(!m.IsMiranda());  // Direct methods cannot be miranda methods.
-      bool m_hidden = hiddenapi::ShouldDenyAccessToMember(&m, fn_get_access_context, access_method);
+      declaring_class.Assign(np_method->GetDeclaringClass());
+      bool m_hidden = hiddenapi::ShouldDenyAccessToMember(
+          declaring_class, &m, fn_get_access_context, access_method);
       if (!m_hidden && !m.IsSynthetic()) {
         // Non-hidden, direct, non-synthetic. Any virtual result could only have been
         // hidden, therefore this is the best possible match. Exit now.
@@ -2354,8 +2366,10 @@ static bool IsInterfaceMethodAccessible(ArtMethod* interface_method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   // If the interface method is part of the public SDK, return it.
   if ((hiddenapi::GetRuntimeFlags(interface_method) & kAccPublicApi) != 0) {
-    hiddenapi::ApiList api_list =
-        hiddenapi::ApiList::FromDexFlags(hiddenapi::detail::GetDexFlags(interface_method));
+    StackHandleScope<1> hs(Thread::Current());
+    Handle<mirror::Class> declaring_class = hs.NewHandle(interface_method->GetDeclaringClass());
+    hiddenapi::ApiList api_list = hiddenapi::ApiList::FromDexFlags(
+        hiddenapi::detail::GetDexFlags(declaring_class, interface_method));
     // The kAccPublicApi flag is also used as an optimization to avoid
     // other hiddenapi checks to always go on the slow path. Therefore, we
     // need to check here if the method is in the SDK list.

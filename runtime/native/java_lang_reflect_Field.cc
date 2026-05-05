@@ -353,7 +353,7 @@ ALWAYS_INLINE inline static bool ThrowIAEIfFieldIsNotOverwritable(ObjPtr<mirror:
   ArtField* art_field = field->GetArtField();
 
   if (UNLIKELY(art_field->IsStatic() && art_field->IsFinal())) {
-    if (art_field->GetDeclaringClass()->IsBootStrapClassLoaded()) {
+    if (field->GetDeclaringClass()->IsBootStrapClassLoaded()) {
       Runtime::Current()->GetMetrics()->BcpStaticFinalFieldOverwrite()->AddOne();
     } else {
       Runtime::Current()->GetMetrics()->AppStaticFinalFieldOverwrite()->AddOne();
@@ -518,13 +518,15 @@ static void Field_setShort(JNIEnv* env, jobject javaField, jobject javaObj, jsho
 
 static jobject Field_getAnnotationNative(JNIEnv* env, jobject javaField, jclass annotationType) {
   ScopedFastNativeObjectAccess soa(env);
-  StackHandleScope<1> hs(soa.Self());
-  ArtField* field = soa.Decode<mirror::Field>(javaField)->GetArtField();
+  StackHandleScope<2> hs(soa.Self());
+  ObjPtr<mirror::Field> field = soa.Decode<mirror::Field>(javaField);
   if (field->GetDeclaringClass()->IsProxyClass()) {
     return nullptr;
   }
   Handle<mirror::Class> klass(hs.NewHandle(soa.Decode<mirror::Class>(annotationType)));
-  return soa.AddLocalReference<jobject>(annotations::GetAnnotationForField(field, klass));
+  Handle<mirror::Class> declaring_class(hs.NewHandle(field->GetDeclaringClass()));
+  return soa.AddLocalReference<jobject>(
+      annotations::GetAnnotationForField(declaring_class, field->GetArtField(), klass));
 }
 
 static jlong Field_getArtField(JNIEnv* env, jobject javaField) {
@@ -541,7 +543,7 @@ static jstring Field_getNameInternal(JNIEnv* env, jobject javaField) {
 
 static jobjectArray Field_getDeclaredAnnotations(JNIEnv* env, jobject javaField) {
   ScopedFastNativeObjectAccess soa(env);
-  ArtField* field = soa.Decode<mirror::Field>(javaField)->GetArtField();
+  ObjPtr<mirror::Field> field = soa.Decode<mirror::Field>(javaField);
   if (field->GetDeclaringClass()->IsProxyClass()) {
     // Return an empty array instead of a null pointer.
     ObjPtr<mirror::Class> annotation_array_class =
@@ -550,29 +552,36 @@ static jobjectArray Field_getDeclaredAnnotations(JNIEnv* env, jobject javaField)
         mirror::ObjectArray<mirror::Object>::Alloc(soa.Self(), annotation_array_class, 0);
     return soa.AddLocalReference<jobjectArray>(empty_array);
   }
-  return soa.AddLocalReference<jobjectArray>(annotations::GetAnnotationsForField(field));
+  StackHandleScope<1> hs(soa.Self());
+  Handle<mirror::Class> declaring_class(hs.NewHandle(field->GetDeclaringClass()));
+  return soa.AddLocalReference<jobjectArray>(
+      annotations::GetAnnotationsForField(declaring_class, field->GetArtField()));
 }
 
 static jobjectArray Field_getSignatureAnnotation(JNIEnv* env, jobject javaField) {
   ScopedFastNativeObjectAccess soa(env);
-  ArtField* field = soa.Decode<mirror::Field>(javaField)->GetArtField();
+  ObjPtr<mirror::Field> field = soa.Decode<mirror::Field>(javaField);
   if (field->GetDeclaringClass()->IsProxyClass()) {
     return nullptr;
   }
-  return soa.AddLocalReference<jobjectArray>(annotations::GetSignatureAnnotationForField(field));
+  StackHandleScope<1> hs(soa.Self());
+  Handle<mirror::Class> declaring_class(hs.NewHandle(field->GetDeclaringClass()));
+  return soa.AddLocalReference<jobjectArray>(
+      annotations::GetSignatureAnnotationForField(declaring_class, field->GetArtField()));
 }
 
 static jboolean Field_isAnnotationPresentNative(JNIEnv* env,
                                                 jobject javaField,
                                                 jclass annotationType) {
   ScopedFastNativeObjectAccess soa(env);
-  StackHandleScope<1> hs(soa.Self());
-  ArtField* field = soa.Decode<mirror::Field>(javaField)->GetArtField();
+  StackHandleScope<2> hs(soa.Self());
+  ObjPtr<mirror::Field> field = soa.Decode<mirror::Field>(javaField);
   if (field->GetDeclaringClass()->IsProxyClass()) {
     return false;
   }
   Handle<mirror::Class> klass(hs.NewHandle(soa.Decode<mirror::Class>(annotationType)));
-  return annotations::IsFieldAnnotationPresent(field, klass);
+  Handle<mirror::Class> declaring_class(hs.NewHandle(field->GetDeclaringClass()));
+  return annotations::IsFieldAnnotationPresent(declaring_class, field->GetArtField(), klass);
 }
 
 static jboolean Field_isUnmodifiable0(JNIEnv* env, jobject javaField) {
