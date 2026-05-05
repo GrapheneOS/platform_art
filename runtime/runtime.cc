@@ -1799,32 +1799,25 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
   hidden_api_policy_ = runtime_options.GetOrDefault(Opt::HiddenApiPolicy);
   DCHECK_IMPLIES(is_zygote_, hidden_api_policy_ == hiddenapi::EnforcementPolicy::kDisabled);
 
-  // Set core platform API enforcement policy. Always enabled if the
-  // hiddenapi_platform_enforcement flag is set, otherwise the checks are
-  // disabled by default and can be enabled with a command line flag.
-  // AndroidRuntime will pass the flag if a system property is set.
+  // Set core platform API enforcement policy. Always enabled if platform
+  // enforcement is active, otherwise the checks are disabled by default and can
+  // be enabled with a command line flag. AndroidRuntime will pass the flag if a
+  // system property is set.
   {
-    bool always_enable = false;
-#ifdef ART_TARGET_ANDROID
-    if (hiddenapi::EnableHiddenapiPlatformEnforcement()) {
-      always_enable = true;
-    }
-#endif
     const char* reason;
-    if (always_enable) {
+    if (hiddenapi::EnableHiddenapiPlatformEnforcement()) {
       core_platform_api_policy_ = hiddenapi::EnforcementPolicy::kEnabled;
       reason = "from the hiddenapi_platform_enforcement flag and the device API level";
     } else {
       core_platform_api_policy_ = runtime_options.GetOrDefault(Opt::CorePlatformApiPolicy);
       reason = "by runtime option";
     }
-    if (core_platform_api_policy_ != hiddenapi::EnforcementPolicy::kDisabled) {
-      LOG(INFO) << "Core platform API "
-                << (core_platform_api_policy_ == hiddenapi::EnforcementPolicy::kEnabled
-                        ? "enforcement"
-                        : "reporting")
-                << " enabled " << reason;
-    }
+    LOG(INFO) << "Core platform API enforcement "
+              << (core_platform_api_policy_ != hiddenapi::EnforcementPolicy::kDisabled ? "disabled"
+                  : core_platform_api_policy_ == hiddenapi::EnforcementPolicy::kEnabled
+                      ? "enabled"
+                      : "reporting only")
+              << " " << reason;
   }
 
   // Dex2Oat's Runtime does not need the signal chain or the fault handler

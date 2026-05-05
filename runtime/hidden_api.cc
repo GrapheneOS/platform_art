@@ -316,14 +316,21 @@ bool EnableHiddenapiPlatformEnforcement() {
     return false;
   }
 #ifdef ART_TARGET_ANDROID
+  // If the feature is enabled then it will only take effect if the platform API
+  // level is 38 or higher.
   static bool res = []() {
     int device_api_level = android_get_device_api_level();
     char codename[PROP_VALUE_MAX];
     __system_property_get("ro.build.version.codename", codename);
-    return device_api_level >= 37 || (device_api_level == 36 && strcmp(codename, "REL") != 0);
+    return device_api_level >= 38 || (device_api_level == 37 && strcmp(codename, "REL") != 0);
   }();
   return res;
 #else
+  // On host this applies to both the current release and prebuilt SDKs for
+  // platforms going back to S. Enable it regardless of the targeted API level,
+  // which is safe for dexpreopt because the effect of a hiddenapi access denial
+  // is only that the API signature is left unlinked until runtime, where it
+  // would be allowed on older platforms.
   return true;
 #endif
 }
