@@ -11,7 +11,8 @@
     "libjdwp.so"
   ],
   "requireNativeLibs": [
-    "libicu_jni.so"
+    "libicu_jni.so",
+    "libcom_android_compos_ffi_c.so"
   ]
   // LINT.ThenChange(manifest-art.json)
 }
