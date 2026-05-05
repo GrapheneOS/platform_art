@@ -3643,18 +3643,18 @@ bool Runtime::HasImageWithProfile() const {
   return false;
 }
 
-void Runtime::AppendToBootClassPath(const std::string& filename, const std::string& location) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(filename));
+void Runtime::AppendToBootClassPath(const std::string& filename, const DexLocation& location) {
+  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(filename)));
   boot_class_path_.push_back(filename);
   if (!boot_class_path_locations_.empty()) {
     DCHECK(!DexFileLoader::IsMultiDexLocation(location));
-    boot_class_path_locations_.push_back(location);
+    boot_class_path_locations_.push_back(location.ToString());
   }
 }
 
 void Runtime::AppendToBootClassPath(
     const std::string& filename,
-    const std::string& location,
+    const DexLocation& location,
     const std::vector<std::unique_ptr<const art::DexFile>>& dex_files) {
   AppendToBootClassPath(filename, location);
   ScopedObjectAccess soa(Thread::Current());
@@ -3667,7 +3667,7 @@ void Runtime::AppendToBootClassPath(
 }
 
 void Runtime::AppendToBootClassPath(const std::string& filename,
-                                    const std::string& location,
+                                    const DexLocation& location,
                                     const std::vector<const art::DexFile*>& dex_files) {
   AppendToBootClassPath(filename, location);
   ScopedObjectAccess soa(Thread::Current());
@@ -3681,7 +3681,7 @@ void Runtime::AppendToBootClassPath(const std::string& filename,
 
 void Runtime::AppendToBootClassPath(
     const std::string& filename,
-    const std::string& location,
+    const DexLocation& location,
     const std::vector<std::pair<const art::DexFile*, ObjPtr<mirror::DexCache>>>&
         dex_files_and_cache) {
   AppendToBootClassPath(filename, location);
@@ -3695,7 +3695,7 @@ void Runtime::AppendToBootClassPath(
 }
 
 void Runtime::AddExtraBootDexFiles(const std::string& filename,
-                                   const std::string& location,
+                                   const DexLocation& location,
                                    std::vector<std::unique_ptr<const art::DexFile>>&& dex_files) {
   AppendToBootClassPath(filename, location);
   ScopedObjectAccess soa(Thread::Current());

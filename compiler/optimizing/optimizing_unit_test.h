@@ -248,7 +248,7 @@ class OptimizingUnitTestHelper {
     // functions. Don't use the arena for the StandardDexFile otherwise the dex location leaks.
     auto storage = DexFileLoader::CreateMemoryDexStorage(dex_data, sizeof(StandardDexFile::Header));
     dex_files_.emplace_back(new StandardDexFile(dex_data,
-                                                "no_location",
+                                                DexLocation("no_location"),
                                                 /*location_checksum=*/0,
                                                 /*oat_dex_file=*/nullptr,
                                                 std::move(storage)));

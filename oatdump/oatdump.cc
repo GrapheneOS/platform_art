@@ -148,7 +148,7 @@ bool OpenImageDexFiles(gc::space::ImageSpace* space,
   for (auto dex_cache : dex_caches->Iterate()) {
     std::string dex_file_location(dex_cache->GetLocation()->ToModifiedUtf8());
     std::unique_ptr<const DexFile> dex_file =
-        oat_file->OpenOatDexFile(dex_file_location.c_str(), error_msg);
+        oat_file->OpenOatDexFile(DexLocation(dex_file_location), error_msg);
     if (dex_file == nullptr) {
       return false;
     }
@@ -928,7 +928,7 @@ class OatDumper {
   // Dex file export.
   bool ExportDexFile(std::ostream& os, const DexFile* dex_file) {
     std::string error_msg;
-    std::string dex_file_location = dex_file->GetLocation();
+    std::string dex_file_location = dex_file->GetLocation().ToString();
     size_t fsize = dex_file->GetHeader().ContainerSize();
 
     // Some quick checks just in case
@@ -1850,8 +1850,8 @@ class ImageDumper {
 
     for (const OatDexFile* oat_dex_file : oat_file->GetOatDexFiles()) {
       CHECK(oat_dex_file != nullptr);
-      stats_.oat_dex_file_sizes.push_back(std::make_pair(oat_dex_file->GetDexFileLocation(),
-                                                         oat_dex_file->FileSize()));
+      stats_.oat_dex_file_sizes.push_back(
+          std::make_pair(oat_dex_file->GetDexFileLocation().ToString(), oat_dex_file->FileSize()));
     }
 
     os << "OBJECTS:\n" << std::flush;

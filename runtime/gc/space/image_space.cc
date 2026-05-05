@@ -2007,9 +2007,9 @@ bool ImageSpace::BootImageLayout::CompileBootclasspathElements(
 
     // TODO: Rewrite ProfileCompilationInfo to provide a better interface and
     // to store the dex locations in uncompressed section of the file.
-    auto collect_fn = [&dex_locations](const std::string& dex_location,
+    auto collect_fn = [&dex_locations](const DexLocation& dex_location,
                                        [[maybe_unused]] uint32_t checksum) {
-      dex_locations.insert(dex_location);  // Just collect locations.
+      dex_locations.insert(dex_location.ToString());  // Just collect locations.
       return false;                        // Do not read the profile data.
     };
     ProfileCompilationInfo info(/*for_boot_image=*/ true);
@@ -3181,7 +3181,7 @@ bool ImageSpace::OpenAndSetDexFiles(std::vector<std::unique_ptr<const DexFile>>*
     // is based on the former key. When adding the image space, `ClassLinker` will replace the
     // location in the dex cache with the actual dex location, which is the latter key in the table.
     std::unique_ptr<const DexFile> dex_file =
-        oat_file->OpenOatDexFile(dex_file_location.c_str(), error_msg);
+        oat_file->OpenOatDexFile(DexLocation(dex_file_location), error_msg);
     if (dex_file == nullptr) {
       return false;
     }
@@ -3225,7 +3225,7 @@ bool ImageSpace::ValidateApexVersions(const OatFile& oat_file,
   }
 
   return ValidateApexVersions(
-      *oat_apex_versions, runtime_apex_versions, oat_file.GetLocation(), error_msg);
+      oat_apex_versions.value(), runtime_apex_versions, oat_file.GetLocation().c_str(), error_msg);
 }
 
 bool ImageSpace::ValidateApexVersions(std::string_view oat_apex_versions,
@@ -3285,9 +3285,10 @@ bool ImageSpace::ValidateOatFile(const OatFile& oat_file,
   const std::vector<const OatDexFile*>& oat_dex_files = oat_file.GetOatDexFiles();
   for (size_t i = 0; i < oat_dex_files.size();) {
     DCHECK(dex_filenames.empty() || dex_file_index < dex_filenames.size());
-    const std::string& dex_file_location = dex_filenames.empty() ?
-                                               oat_dex_files[i]->GetDexFileLocation() :
-                                               dex_filenames[dex_file_index];
+    std::string dex_file_location_str = dex_filenames.empty()
+                                            ? oat_dex_files[i]->GetDexFileLocation().ToString()
+                                            : dex_filenames[dex_file_index];
+    const std::string& dex_file_location = dex_file_location_str;
     File no_file;  // Invalid object.
     File& dex_file = dex_file_index < dex_files.size() ? dex_files[dex_file_index] : no_file;
     dex_file_index++;
@@ -3337,8 +3338,8 @@ std::string ImageSpace::GetBootClassPathChecksums(
     const ImageSpace* main_space = image_spaces[image_pos];
     // Caller must make sure that the image spaces correspond to the head of the BCP.
     DCHECK_NE(main_space->oat_file_non_owned_->GetOatDexFiles().size(), 0u);
-    DCHECK_EQ(main_space->oat_file_non_owned_->GetOatDexFiles()[0]->GetDexFileLocation(),
-              boot_class_path[bcp_pos]->GetLocation());
+    DCHECK_EQ(main_space->oat_file_non_owned_->GetOatDexFiles()[0]->GetDexFileLocation().ToString(),
+              boot_class_path[bcp_pos]->GetLocation().ToString());
     const ImageHeader& current_header = main_space->GetImageHeader();
     uint32_t image_space_count = current_header.GetImageSpaceCount();
     DCHECK_NE(image_space_count, 0u);
@@ -3356,8 +3357,8 @@ std::string ImageSpace::GetBootClassPathChecksums(
         CHECK_NE(num_dex_files, 0u);
         CHECK_LE(oat_file->GetOatDexFiles().size(), boot_class_path.size() - bcp_pos);
         for (size_t i = 0; i != num_dex_files; ++i) {
-          CHECK_EQ(oat_file->GetOatDexFiles()[i]->GetDexFileLocation(),
-                   boot_class_path[bcp_pos + i]->GetLocation());
+          CHECK_EQ(oat_file->GetOatDexFiles()[i]->GetDexFileLocation().ToString(),
+                   boot_class_path[bcp_pos + i]->GetLocation().ToString());
         }
       }
       bcp_pos += num_dex_files;
@@ -3474,9 +3475,10 @@ bool ImageSpace::VerifyBootClassPathChecksums(
         const OatFile* oat_file = image_spaces[image_pos + space_index]->oat_file_non_owned_;
         size_t num_dex_files = oat_file->GetOatDexFiles().size();
         CHECK_NE(num_dex_files, 0u);
-        const std::string main_location = oat_file->GetOatDexFiles()[0]->GetDexFileLocation();
+        const std::string main_location =
+            oat_file->GetOatDexFiles()[0]->GetDexFileLocation().ToString();
         CHECK_EQ(main_location, boot_class_path_locations[bcp_pos + space_index]);
-        CHECK(!DexFileLoader::IsMultiDexLocation(main_location));
+        CHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(main_location)));
         size_t num_base_locations = 1u;
         for (size_t i = 1u; i != num_dex_files; ++i) {
           if (!DexFileLoader::IsMultiDexLocation(

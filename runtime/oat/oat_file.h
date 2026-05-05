@@ -214,9 +214,7 @@ class OatFile {
 
   const char* GetCompilationReason() const;
 
-  const std::string& GetLocation() const {
-    return location_;
-  }
+  const std::string& GetLocation() const { return location_; }
 
   EXPORT const OatHeader& GetOatHeader() const;
 
@@ -324,11 +322,11 @@ class OatFile {
   // returned if it has a matching checksum.
   // If error_msg is non-null and no OatDexFile is returned, error_msg will
   // be updated with a description of why no OatDexFile was returned.
-  const OatDexFile* GetOatDexFile(const char* dex_location,
+  const OatDexFile* GetOatDexFile(const DexLocation& dex_location,
                                   /*out*/ std::string* error_msg = nullptr) const
       REQUIRES(!secondary_lookup_lock_);
 
-  EXPORT std::unique_ptr<const DexFile> OpenOatDexFile(const char* location,
+  EXPORT std::unique_ptr<const DexFile> OpenOatDexFile(const DexLocation& location,
                                                        std::string* error_msg) const
       REQUIRES(!secondary_lookup_lock_);
 
@@ -555,17 +553,13 @@ class OatDexFile final {
   EXPORT size_t FileSize() const;
 
   // Returns original path of DexFile that was the source of this OatDexFile.
-  const std::string& GetDexFileLocation() const {
-    return dex_file_location_;
-  }
+  const DexLocation& GetDexFileLocation() const { return dex_file_location_; }
 
   // Returns original path of DexFile that was the source of this OatDexFile.
-  const std::string& GetLocation() const { return dex_file_location_; }
+  const DexLocation& GetLocation() const { return dex_file_location_; }
 
   // Returns the canonical location of DexFile that was the source of this OatDexFile.
-  const std::string& GetCanonicalDexFileLocation() const {
-    return canonical_dex_file_location_;
-  }
+  const DexLocation& GetCanonicalDexFileLocation() const { return canonical_dex_file_location_; }
 
   DexFile::Magic GetMagic() const { return dex_file_magic_; }
 
@@ -646,8 +640,8 @@ class OatDexFile final {
 
  private:
   OatDexFile(const OatFile* oat_file,
-             const std::string& dex_file_location,
-             const std::string& canonical_dex_file_location,
+             DexLocation dex_file_location,
+             DexLocation canonical_dex_file_location,
              DexFile::Magic dex_file_magic,
              uint32_t dex_file_checksum,
              DexFile::Sha1 dex_file_sha1,
@@ -667,8 +661,8 @@ class OatDexFile final {
              DexFile::Magic dex_file_magic,
              uint32_t dex_file_checksum,
              DexFile::Sha1 dex_file_sha1,
-             const std::string& dex_file_location,
-             const std::string& canonical_dex_file_location,
+             DexLocation dex_file_location,
+             DexLocation canonical_dex_file_location,
              const uint8_t* lookup_table_data,
              uint32_t vdex_index);
 
@@ -678,8 +672,8 @@ class OatDexFile final {
   static void AssertAotCompiler();
 
   const OatFile* const oat_file_ = nullptr;
-  const std::string dex_file_location_;
-  const std::string canonical_dex_file_location_;
+  const DexLocation dex_file_location_;
+  const DexLocation canonical_dex_file_location_;
   const DexFile::Magic dex_file_magic_ = {};
   const uint32_t dex_file_location_checksum_ = 0u;
   const DexFile::Sha1 dex_file_sha1_ = {};

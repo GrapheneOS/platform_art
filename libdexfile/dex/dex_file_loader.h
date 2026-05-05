@@ -63,7 +63,7 @@ class DexFileLoader {
 
   // Check whether a location denotes a multidex dex file. This is a very simple check: returns
   // whether the string contains the separator character.
-  static bool IsMultiDexLocation(std::string_view location);
+  static bool IsMultiDexLocation(const DexLocation& location);
 
   // Return the name of the index-th classes.dex in a multidex zip file. This is classes.dex for
   // index == 0, and classes{index + 1}.dex otherwise (i.e. classes.dex, classes2.dex, etc...).
@@ -72,6 +72,9 @@ class DexFileLoader {
   // Return the (possibly synthetic) dex location for a multidex entry. This is dex_location for
   // index == 0, and dex_location + multi-dex-separator + GetMultiDexZipEntryName(index) else.
   static std::string GetMultiDexLocation(const char* dex_location, size_t index);
+
+  // Returns the location that the loader was created with.
+  const std::string& GetLocation() const { return filename_; }
 
   // Return the multidex location and the checksum for each dex file in a zip or a dex container.
   //
@@ -106,7 +109,7 @@ class DexFileLoader {
     std::optional<uint32_t> checksum;
     for (; *i < dex_files.size(); ++(*i)) {
       const auto* dex_file = &*dex_files[*i];
-      bool is_primary_dex = !IsMultiDexLocation(dex_file->GetLocation());
+      bool is_primary_dex = !DexFileLoader::IsMultiDexLocation(dex_file->GetLocation());
       if (!checksum.has_value()) {                         // First dex file.
         CHECK(is_primary_dex) << dex_file->GetLocation();  // Expect primary dex.
       } else if (is_primary_dex) {                         // Later dex file.
@@ -159,8 +162,8 @@ class DexFileLoader {
   // For normal dex files, location and base location coincide. If a dex file is part of a multidex
   // archive, the base location is the name of the originating jar/apk, stripped of any internal
   // classes*.dex path.
-  static std::string GetBaseLocation(std::string_view location) {
-    return std::string(SplitMultiDexLocation(location).first);
+  static std::string GetBaseLocation(const DexLocation& location) {
+    return std::string(SplitMultiDexLocation(location.ToString()).first);
   }
 
   DexFileLoader(const char* filename, const File* file) : filename_(filename), file_(file) {
@@ -192,7 +195,7 @@ class DexFileLoader {
 
   // Open single dex file at the given offset within the storage (usually 0).
   // This intentionally ignores all other dex files in the storage
-  std::unique_ptr<const DexFile> OpenOne(const std::string& location,
+  std::unique_ptr<const DexFile> OpenOne(const DexLocation& location,
                                          size_t header_offset,
                                          uint32_t location_checksum,
                                          const OatDexFile* oat_dex_file,
@@ -202,7 +205,7 @@ class DexFileLoader {
 
   // Open single dex file (starting at offset 0 of the storage).
   // It expects only single dex file to be present and will fail otherwise.
-  std::unique_ptr<const DexFile> Open(const std::string& location,
+  std::unique_ptr<const DexFile> Open(const DexLocation& location,
                                       uint32_t location_checksum,
                                       const OatDexFile* oat_dex_file,
                                       bool verify,
@@ -220,7 +223,7 @@ class DexFileLoader {
     return dex_file;
   }
 
-  std::unique_ptr<const DexFile> Open(const std::string& location,
+  std::unique_ptr<const DexFile> Open(const DexLocation& location,
                                       uint32_t location_checksum,
                                       bool verify,
                                       bool verify_checksum,
@@ -303,7 +306,7 @@ class DexFileLoader {
   static std::unique_ptr<DexFile> OpenCommon(std::shared_ptr<DexStorage> storage,
                                              const uint8_t* base,
                                              size_t size,
-                                             const std::string& location,
+                                             const DexLocation& location,
                                              std::optional<uint32_t> location_checksum,
                                              const OatDexFile* oat_dex_file,
                                              bool verify,
@@ -340,7 +343,7 @@ class DexFileLoader {
   // Open .dex files from the entry_name in a zip archive.
   bool OpenFromZipEntry(const ZipArchive& zip_archive,
                         const char* entry_name,
-                        const std::string& location,
+                        const DexLocation& location,
                         bool verify,
                         bool verify_checksum,
                         /*inout*/ size_t* multidex_count,

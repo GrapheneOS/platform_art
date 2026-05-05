@@ -215,7 +215,7 @@ jvmtiError GetClassLocation(ArtJvmTiEnv* env, jclass klass, /*out*/std::string* 
   art::StackHandleScope<1> hs(art::Thread::Current());
   art::Handle<art::mirror::Class> hs_klass(hs.NewHandle(soa.Decode<art::mirror::Class>(klass)));
   const art::DexFile& dex = hs_klass->GetDexFile();
-  *location = dex.GetLocation();
+  *location = dex.GetLocation().ToString();
   return OK;
 }
 

@@ -1618,7 +1618,8 @@ class Dex2Oat final {
       size_t bcp_df_pos = 0u;
       size_t bcp_df_end = bcp_dex_files.size();
       for (const std::string& bcp_location : runtime_->GetBootClassPathLocations()) {
-        if (bcp_df_pos == bcp_df_end || bcp_dex_files[bcp_df_pos]->GetLocation() != bcp_location) {
+        if (bcp_df_pos == bcp_df_end ||
+            bcp_dex_files[bcp_df_pos]->GetLocation().ToString() != bcp_location) {
           LOG(ERROR) << "Missing dex file for boot class component " << bcp_location;
           return dex2oat::ReturnCode::kOther;
         }
@@ -1930,10 +1931,10 @@ class Dex2Oat final {
             // Use dex_file->GetLocation() rather than dex_file->GetBaseLocation(). This
             // allows tests to specify <test-dexfile>!classes2.dex if needed but if the
             // base location passes the `starts_with()` test, so do all extra locations.
-            std::string dex_location = dex_file->GetLocation();
+            std::string dex_location = dex_file->GetLocation().ToString();
             if (filter.find('/') == std::string::npos) {
               // The filter does not contain the path. Remove the path from dex_location as well.
-              size_t last_slash = dex_file->GetLocation().rfind('/');
+              size_t last_slash = dex_location.rfind('/');
               if (last_slash != std::string::npos) {
                 dex_location = dex_location.substr(last_slash + 1);
               }
@@ -2449,8 +2450,8 @@ class Dex2Oat final {
       }
     }
 
-    std::map<std::string, uint32_t> old_profile_keys, new_profile_keys;
-    auto filter_fn = [&](const std::string& profile_key, uint32_t checksum) {
+    std::map<art::DexLocation, uint32_t> old_profile_keys, new_profile_keys;
+    auto filter_fn = [&](const art::DexLocation& profile_key, uint32_t checksum) {
       auto it = old_profile_keys.find(profile_key);
       if (it != old_profile_keys.end() && it->second != checksum) {
         // Filter out this entry. We have already loaded data for the same profile key with a

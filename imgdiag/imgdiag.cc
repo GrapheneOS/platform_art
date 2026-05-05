@@ -469,7 +469,8 @@ std::string GetPathFromClass(mirror::Object* obj, const ParentMap& parent_map)
   while (klass->IsArrayClass()) {
     klass = klass->GetComponentType();
   }
-  std::string dex_location = klass->IsPrimitive() ? "primitive" : klass->GetDexFile().GetLocation();
+  std::string dex_location =
+      klass->IsPrimitive() ? "primitive" : klass->GetDexFile().GetLocation().ToString();
   path = ART_FORMAT("{} {}", dex_location, path);
 
   return path;

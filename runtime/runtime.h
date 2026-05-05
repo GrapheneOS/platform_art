@@ -344,24 +344,24 @@ class Runtime {
   // Dynamically adds an element to boot class path.
   EXPORT void AppendToBootClassPath(
       const std::string& filename,
-      const std::string& location,
+      const DexLocation& location,
       const std::vector<std::unique_ptr<const art::DexFile>>& dex_files);
 
   // Same as above, but takes raw pointers.
   EXPORT void AppendToBootClassPath(const std::string& filename,
-                                    const std::string& location,
+                                    const DexLocation& location,
                                     const std::vector<const art::DexFile*>& dex_files);
 
   // Same as above, but also takes a dex cache for each dex file.
   EXPORT void AppendToBootClassPath(
       const std::string& filename,
-      const std::string& location,
+      const DexLocation& location,
       const std::vector<std::pair<const art::DexFile*, ObjPtr<mirror::DexCache>>>&
           dex_files_and_cache);
 
   // Dynamically adds an element to boot class path and takes ownership of the dex files.
   EXPORT void AddExtraBootDexFiles(const std::string& filename,
-                                   const std::string& location,
+                                   const DexLocation& location,
                                    std::vector<std::unique_ptr<const art::DexFile>>&& dex_files);
 
   ArrayRef<File> GetBootClassPathFiles() { return ArrayRef<File>(boot_class_path_files_); }
@@ -1245,7 +1245,7 @@ class Runtime {
   // Caches the apex versions produced by `GetApexVersions`.
   void InitializeApexVersions();
 
-  void AppendToBootClassPath(const std::string& filename, const std::string& location);
+  void AppendToBootClassPath(const std::string& filename, const DexLocation& location);
 
   void DCheckNoTransactionCheckAllowed();
 

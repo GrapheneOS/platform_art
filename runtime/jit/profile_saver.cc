@@ -472,7 +472,8 @@ bool ProfileSaver::GetClassesAndMethodsHelper::IsClassLoaderRelevant(
 
   bool is_relevant = false;
   VisitClassLoaderDexFiles(Thread::Current(), class_loader, [&](const DexFile* dex_file) {
-    if (dex_file != nullptr && tracked_dex_base_location_set_.contains(dex_file->GetLocation())) {
+    if (dex_file != nullptr &&
+        tracked_dex_base_location_set_.contains(dex_file->GetLocation().ToString())) {
       is_relevant = true;
       return false;
     }
@@ -1107,7 +1108,7 @@ void ProfileSaver::Start(const ProfileSaverOptions& options,
     }
     for (const DexFile* dex_file : runtime->GetClassLinker()->GetBootClassPath()) {
       // Don't check ShouldProfileLocation since the boot class path may be speed compiled.
-      const std::string& location = dex_file->GetLocation();
+      const DexLocation& location = dex_file->GetLocation();
       std::string base_location = DexFileLoader::GetBaseLocation(location);
       const std::string key(ProfileCompilationInfo::GetLocationBasename(base_location));
       VLOG(profiler) << "Registering boot dex file " << location;
@@ -1118,7 +1119,7 @@ void ProfileSaver::Start(const ProfileSaverOptions& options,
         // dexes.
         // We still do the collision check above. This handles any secondary dexes that conflict
         // with the boot class path dex files.
-        code_paths_to_profile.push_back(location);
+        code_paths_to_profile.push_back(location.ToString());
       }
     }
   }

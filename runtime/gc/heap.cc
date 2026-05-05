@@ -5318,10 +5318,12 @@ bool Heap::HasAppImageSpaceFor(const std::string& dex_location) const {
   ScopedObjectAccess soa(Thread::Current());
   for (space::ContinuousSpace* space : continuous_spaces_) {
     // An image space is either a boot image space or an app image space.
-    if (space->IsImageSpace() &&
-        !IsBootImageAddress(space->Begin()) &&
-        (space->AsImageSpace()->GetOatFile()->GetOatDexFiles()[0]->GetDexFileLocation() ==
-              dex_location)) {
+    if (space->IsImageSpace() && !IsBootImageAddress(space->Begin()) &&
+        (space->AsImageSpace()
+             ->GetOatFile()
+             ->GetOatDexFiles()[0]
+             ->GetDexFileLocation()
+             .ToString() == dex_location)) {
       return true;
     }
   }

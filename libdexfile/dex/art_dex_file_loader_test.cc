@@ -116,15 +116,18 @@ TEST_F(ArtDexFileLoaderTest, GetMultiDexChecksum) {
   std::optional<uint32_t> checksum;
   std::string multidex_file = GetTestDexFileName("MultiDex");
   ArtDexFileLoader dex_loader(multidex_file);
-  EXPECT_TRUE(dex_loader.GetMultiDexChecksum(multidex_file, &checksum, &error_msg)) << error_msg;
+  EXPECT_TRUE(dex_loader.GetMultiDexChecksum(dex_loader.GetLocation(), &checksum, &error_msg))
+      << error_msg;
 
   std::vector<std::unique_ptr<const DexFile>> dexes = OpenTestDexFiles("MultiDex");
   ASSERT_EQ(2U, dexes.size());
   ASSERT_TRUE(checksum.has_value());
 
   uint32_t expected_checksum = DexFileLoader::GetMultiDexChecksum(dexes);
-  EXPECT_EQ(dexes[0]->GetLocation(), DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 0));
-  EXPECT_EQ(dexes[1]->GetLocation(), DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 1));
+  EXPECT_EQ(dexes[0]->GetLocation(),
+            DexLocation(DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 0)));
+  EXPECT_EQ(dexes[1]->GetLocation(),
+            DexLocation(DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 1)));
   EXPECT_EQ(expected_checksum, checksum.value());
 }
 
@@ -345,7 +348,7 @@ TEST_F(ArtDexFileLoaderTest, FindFieldId) {
 TEST_F(ArtDexFileLoaderTest, GetDexCanonicalLocation) {
   ScratchFile file;
   UniqueCPtr<const char[]> dex_location_real(realpath(file.GetFilename().c_str(), nullptr));
-  std::string dex_location(dex_location_real.get());
+  std::string dex_location = dex_location_real.get();
 
   ASSERT_EQ(dex_location, DexFileLoader::GetDexCanonicalLocation(dex_location.c_str()));
   std::string multidex_location = DexFileLoader::GetMultiDexLocation(dex_location.c_str(), 1);

@@ -86,6 +86,30 @@ class DexFileContainer {
 
 using DexStorage = DexFileContainer;
 
+/**
+ * A dex location, which is a filename and a suffix identifying a dex file within it.
+ * For example "base.apk!classes2.dex".
+ */
+class DexLocation {
+ public:
+  static constexpr char kSeparator = '!';
+
+  explicit DexLocation(std::string_view location) : data_(location) {}
+
+  inline const std::string& ToString() const { return data_; }
+  inline const char* c_str() const { return data_.c_str(); }
+
+  bool operator==(const DexLocation& other) const { return data_ == other.data_; }
+  bool operator<(const DexLocation& other) const { return data_ < other.data_; }
+
+ private:
+  std::string data_;
+};
+
+inline std::ostream& operator<<(std::ostream& os, const DexLocation& location) {
+  return os << location.ToString();
+}
+
 // Dex file is the API that exposes native dex files (ordinary dex files).
 // The dex file format used by ART is mostly the same as APKs, but this
 // abstraction is present to allow ART internal dex files.
@@ -252,9 +276,7 @@ class DexFile {
   // Closes a .dex file.
   virtual ~DexFile();
 
-  const std::string& GetLocation() const {
-    return location_;
-  }
+  const DexLocation& GetLocation() const { return location_; }
 
   // For DexFiles directly from .dex files, this is the checksum from the DexFile::Header.
   // For DexFiles opened from a zip files, this will be the ZipEntry CRC32 of classes.dex.
@@ -909,7 +931,7 @@ class DexFile {
   static constexpr uint32_t kDefaultMethodsVersion = 37;
 
   DexFile(const uint8_t* base,
-          const std::string& location,
+          const DexLocation& location,
           uint32_t location_checksum,
           const OatDexFile* oat_dex_file,
           // Shared since several dex files may be stored in the same logical storage.
@@ -959,7 +981,7 @@ class DexFile {
   //
   // The ClassLinker will use this to match DexFiles the boot class
   // path to DexCache::GetLocation when loading from an image.
-  const std::string location_;
+  const art::DexLocation location_;
 
   const uint32_t location_checksum_;
 

@@ -1239,11 +1239,12 @@ TEST_F(ProfileCompilationInfoTest, FilteredLoading) {
   ProfileCompilationInfo loaded_info;
 
   // Filter out dex locations. Keep only dex_location1 and dex_location3.
-  ProfileCompilationInfo::ProfileLoadFilterFn filter_fn =
-      [&dex1 = dex1, &dex3 = dex3](const std::string& dex_location, uint32_t checksum) -> bool {
-          return (dex_location == dex1->GetLocation() && checksum == dex1->GetLocationChecksum())
-              || (dex_location == dex3->GetLocation() && checksum == dex3->GetLocationChecksum());
-        };
+  ProfileCompilationInfo::ProfileLoadFilterFn filter_fn = [&dex1 = dex1, &dex3 = dex3](
+                                                              const art::DexLocation& dex_location,
+                                                              uint32_t checksum) -> bool {
+    return (dex_location == dex1->GetLocation() && checksum == dex1->GetLocationChecksum()) ||
+           (dex_location == dex3->GetLocation() && checksum == dex3->GetLocationChecksum());
+  };
   ASSERT_TRUE(loaded_info.Load(GetFd(profile), true, filter_fn));
 
   // Verify that we filtered out locations during load.
@@ -1294,8 +1295,8 @@ TEST_F(ProfileCompilationInfoTest, FilteredLoadingRemoveAll) {
   ProfileCompilationInfo loaded_info;
 
   // Remove all elements.
-  ProfileCompilationInfo::ProfileLoadFilterFn filter_fn =
-      [](const std::string&, uint32_t) -> bool { return false; };
+  ProfileCompilationInfo::ProfileLoadFilterFn filter_fn = [](const art::DexLocation&,
+                                                             uint32_t) -> bool { return false; };
   ASSERT_TRUE(loaded_info.Load(GetFd(profile), true, filter_fn));
 
   // Verify that we filtered out everything.
@@ -1324,8 +1325,8 @@ TEST_F(ProfileCompilationInfoTest, FilteredLoadingKeepAll) {
   ProfileCompilationInfo loaded_info;
 
   // Keep all elements.
-  ProfileCompilationInfo::ProfileLoadFilterFn filter_fn =
-      [](const std::string&, uint32_t) -> bool { return true; };
+  ProfileCompilationInfo::ProfileLoadFilterFn filter_fn = [](const art::DexLocation&,
+                                                             uint32_t) -> bool { return true; };
   ASSERT_TRUE(loaded_info.Load(GetFd(profile), true, filter_fn));
 
 
@@ -1372,14 +1373,12 @@ TEST_F(ProfileCompilationInfoTest, FilteredLoadingWithClasses) {
   ASSERT_TRUE(saved_info.Save(GetFd(profile)));
   ASSERT_EQ(0, profile.GetFile()->Flush());
 
-
   // Filter out dex locations: keep only `dex2_1000->GetLocation()`.
   ProfileCompilationInfo loaded_info;
   ProfileCompilationInfo::ProfileLoadFilterFn filter_fn =
-      [dex2_1000](const std::string& dex_location, uint32_t checksum) -> bool {
-          return dex_location == dex2_1000->GetLocation() &&
-                 checksum == dex2_1000->GetLocationChecksum();
-        };
+      [dex2_1000](const art::DexLocation& dex_location, uint32_t checksum) -> bool {
+    return dex_location == dex2_1000->GetLocation() && checksum == dex2_1000->GetLocationChecksum();
+  };
   ASSERT_TRUE(loaded_info.Load(GetFd(profile), true, filter_fn));
   EXPECT_EQ(1000u, loaded_info.GetNumberOfStartupClasses(0));
 

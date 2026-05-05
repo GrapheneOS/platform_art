@@ -200,13 +200,13 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
                                  /*out*/ CompilationHelper& out_helper) {
   CompilerDriver* driver = compiler_driver_.get();
   Runtime::Current()->AppendToBootClassPath(
-      out_helper.extra_dex, out_helper.extra_dex, out_helper.extra_dex_files);
+      out_helper.extra_dex, DexLocation(out_helper.extra_dex), out_helper.extra_dex_files);
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
   std::vector<const DexFile*> class_path = class_linker->GetBootClassPath();
 
   // Enable write for dex2dex.
   for (const DexFile* dex_file : class_path) {
-    out_helper.dex_file_locations.push_back(dex_file->GetLocation());
+    out_helper.dex_file_locations.push_back(dex_file->GetLocation().ToString());
     if (dex_file->IsReadOnly()) {
       dex_file->EnableWrite();
     }

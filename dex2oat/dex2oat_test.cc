@@ -1122,9 +1122,9 @@ TEST_F(Dex2oatClassLoaderContextTest, ContextWithOtherDexFiles) {
 
   uint32_t expected_checksum = DexFileLoader::GetMultiDexChecksum(dex_files);
 
-  std::string context = "PCL[" + dex_files[0]->GetLocation() + "]";
-  std::string expected_classpath_key =
-      "PCL[" + dex_files[0]->GetLocation() + "*" + std::to_string(expected_checksum) + "]";
+  std::string context = "PCL[" + dex_files[0]->GetLocation().ToString() + "]";
+  std::string expected_classpath_key = "PCL[" + dex_files[0]->GetLocation().ToString() + "*" +
+                                       std::to_string(expected_checksum) + "]";
   RunTest(context.c_str(), expected_classpath_key.c_str(), /*expect_status=*/Status::kSuccess);
 }
 
@@ -1276,13 +1276,13 @@ TEST_F(Dex2oatVerifierAbort, HardFail) {
   std::string out_dir = GetScratchDir();
   const std::string base_oat_name = out_dir + "/base.oat";
 
-  EXPECT_THAT(GenerateOdexForTestWithStatus({dex->GetLocation()},
+  EXPECT_THAT(GenerateOdexForTestWithStatus({dex->GetLocation().ToString()},
                                             base_oat_name,
                                             CompilerFilter::Filter::kVerify,
                                             {"--abort-on-hard-verifier-error"}),
               HasValue(Ne(0)));
 
-  EXPECT_THAT(GenerateOdexForTestWithStatus({dex->GetLocation()},
+  EXPECT_THAT(GenerateOdexForTestWithStatus({dex->GetLocation().ToString()},
                                             base_oat_name,
                                             CompilerFilter::Filter::kVerify,
                                             {"--no-abort-on-hard-verifier-error"}),
@@ -1298,7 +1298,7 @@ TEST_F(Dex2oatDedupeCode, DedupeTest) {
   const std::string base_oat_name = out_dir + "/base.oat";
   size_t no_dedupe_size = 0;
   ASSERT_TRUE(
-      GenerateOdexForTest(dex->GetLocation(),
+      GenerateOdexForTest(dex->GetLocation().ToString(),
                           base_oat_name,
                           CompilerFilter::Filter::kSpeed,
                           {"--deduplicate-code=false"},
@@ -1308,7 +1308,7 @@ TEST_F(Dex2oatDedupeCode, DedupeTest) {
                           [&no_dedupe_size](const OatFile& o) { no_dedupe_size = o.Size(); }));
 
   size_t dedupe_size = 0;
-  ASSERT_TRUE(GenerateOdexForTest(dex->GetLocation(),
+  ASSERT_TRUE(GenerateOdexForTest(dex->GetLocation().ToString(),
                                   base_oat_name,
                                   CompilerFilter::Filter::kSpeed,
                                   {"--deduplicate-code=true"},
@@ -1324,7 +1324,7 @@ TEST_F(Dex2oatTest, UncompressedTest) {
   std::unique_ptr<const DexFile> dex(OpenTestDexFile("MainUncompressedAligned"));
   std::string out_dir = GetScratchDir();
   const std::string base_oat_name = out_dir + "/base.oat";
-  ASSERT_TRUE(GenerateOdexForTest(dex->GetLocation(),
+  ASSERT_TRUE(GenerateOdexForTest(dex->GetLocation().ToString(),
                                   base_oat_name,
                                   CompilerFilter::Filter::kVerify,
                                   {},
@@ -1439,7 +1439,7 @@ TEST_F(Dex2oatTest, DontExtract) {
   std::unique_ptr<const DexFile> dex(OpenTestDexFile("ManyMethods"));
   std::string error_msg;
   const std::string out_dir = GetScratchDir();
-  const std::string dex_location = dex->GetLocation();
+  const std::string dex_location = dex->GetLocation().ToString();
   const std::string odex_location = out_dir + "/base.oat";
   const std::string vdex_location = out_dir + "/base.vdex";
   ASSERT_TRUE(GenerateOdexForTest(dex_location,
@@ -1784,7 +1784,7 @@ TEST_F(Dex2oatTest, DontCopyPlainDex) {
   std::unique_ptr<const DexFile> dex(OpenTestDexFile("VerifierDepsMulti"));
   std::string error_msg;
   const std::string out_dir = GetScratchDir();
-  const std::string dex_location = dex->GetLocation();
+  const std::string dex_location = dex->GetLocation().ToString();
   const std::string odex_location = out_dir + "/base.oat";
   const std::string vdex_location = out_dir + "/base.vdex";
   ASSERT_TRUE(GenerateOdexForTest(dex_location,
@@ -1931,7 +1931,7 @@ TEST_F(Dex2oatClassLoaderContextTest, StoredClassLoaderContext) {
   std::vector<std::unique_ptr<const DexFile>> dex_files = OpenTestDexFiles("MultiDex");
   const std::string out_dir = GetScratchDir();
   const std::string odex_location = out_dir + "/base.odex";
-  const std::string valid_context = "PCL[" + dex_files[0]->GetLocation() + "]";
+  const std::string valid_context = "PCL[" + dex_files[0]->GetLocation().ToString() + "]";
   const std::string stored_context = "PCL[/system/not_real_lib.jar]";
   uint32_t checksum = DexFileLoader::GetMultiDexChecksum(dex_files);
   std::string expected_stored_context =
@@ -1969,8 +1969,8 @@ TEST_F(Dex2oatClassLoaderContextTest, StoredClassLoaderContextDuplicateEntries) 
   std::vector<std::unique_ptr<const DexFile>> dex_files = OpenTestDexFiles("MultiDex");
   const std::string out_dir = GetScratchDir();
   const std::string odex_location = out_dir + "/base.odex";
-  const std::string valid_context =
-      "PCL[" + dex_files[0]->GetLocation() + ":" + dex_files[0]->GetLocation() + "]";
+  const std::string valid_context = "PCL[" + dex_files[0]->GetLocation().ToString() + ":" +
+                                    dex_files[0]->GetLocation().ToString() + "]";
   const std::string stored_context = "PCL[/system/not_real_lib.jar:/system/not_real_lib.jar]";
   uint32_t checksum = DexFileLoader::GetMultiDexChecksum(dex_files);
   std::string expected_stored_context =
@@ -2029,13 +2029,13 @@ TEST_F(LinkageTest, LinkageEnabled) {
   std::string out_dir = GetScratchDir();
   const std::string base_oat_name = out_dir + "/base.oat";
   EXPECT_THAT(
-      GenerateOdexForTestWithStatus({dex->GetLocation()},
+      GenerateOdexForTestWithStatus({dex->GetLocation().ToString()},
                                     base_oat_name,
                                     CompilerFilter::Filter::kSpeed,
                                     {"--check-linkage-conditions", "--crash-on-linkage-violation"}),
       Not(Ok()));
 
-  EXPECT_THAT(GenerateOdexForTestWithStatus({dex->GetLocation()},
+  EXPECT_THAT(GenerateOdexForTestWithStatus({dex->GetLocation().ToString()},
                                             base_oat_name,
                                             CompilerFilter::Filter::kSpeed,
                                             {"--check-linkage-conditions"}),
@@ -2047,7 +2047,7 @@ TEST_F(Dex2oatTest, LoadOutOfDateOatFile) {
   std::unique_ptr<const DexFile> dex(OpenTestDexFile("ManyMethods"));
   std::string out_dir = GetScratchDir();
   const std::string base_oat_name = out_dir + "/base.oat";
-  ASSERT_TRUE(GenerateOdexForTest(dex->GetLocation(),
+  ASSERT_TRUE(GenerateOdexForTest(dex->GetLocation().ToString(),
                                   base_oat_name,
                                   CompilerFilter::Filter::kSpeed,
                                   {"--deduplicate-code=false"},
@@ -2063,7 +2063,7 @@ TEST_F(Dex2oatTest, LoadOutOfDateOatFile) {
                                                      base_oat_name,
                                                      /*executable=*/true,
                                                      /*low_4gb=*/false,
-                                                     dex->GetLocation(),
+                                                     dex->GetLocation().ToString(),
                                                      &error_msg));
     ASSERT_TRUE(odex_file != nullptr) << error_msg;
   }
@@ -2136,7 +2136,7 @@ TEST_F(Dex2oatTest, LoadOutOfDateOatFile) {
                                                      base_oat_name,
                                                      /*executable=*/true,
                                                      /*low_4gb=*/false,
-                                                     dex->GetLocation(),
+                                                     dex->GetLocation().ToString(),
                                                      &error_msg));
     ASSERT_FALSE(odex_file != nullptr);
   }
