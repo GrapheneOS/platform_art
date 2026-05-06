@@ -289,22 +289,39 @@
         "variant": "optimizing & ndebuggable | speed-profile & ndebuggable | jit & ndebuggable | jit-on-first-use & ndebuggable"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2409-app-images-optional"
+        ],
         "description": "no image generated in configuration",
         "variant": "no-image | no-prebuild"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2409-app-images-optional"
+        ],
         "description": "not generated when using the access check configuration",
         "variant": "interp-ac"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2409-app-images-optional"
+        ],
         "description": "jvmti does not interact well with images",
         "variant": "field-stress | jvmti-stress | redefine-stress | step-stress | trace-stress"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader", "661-oat-writer-layout"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2409-app-images-optional",
+            "661-oat-writer-layout"
+        ],
         "description": "app images are not loaded when debuggable",
         "variant": "debuggable"
     },
@@ -1832,5 +1849,12 @@
         "variant": "no-image",
         "description": ["This test expects java.lang.Integer.toString to be in",
                         " the boot image for the pattern match."]
+    },
+    {
+        "tests": ["2409-app-images-optional"],
+        "variant": "jit | interpreter | jvm",
+        "description": ["Test asserts AOT compilation and app image loading, ",
+                        "which are not available in JIT, interpreter, or JVM modes."]
     }
 ]
+

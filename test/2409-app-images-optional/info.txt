@@ -1,0 +1,1 @@
+Test for optional app image generation and fallback, verifying that the app image is loaded or not loaded in the runtime.
