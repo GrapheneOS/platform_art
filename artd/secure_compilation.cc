@@ -56,6 +56,12 @@ ExecResult::Status GetExecStatus(const compos::Dex2OatStatus& status) {
   }
 }
 
+// Escapes '!' to '\!' as required by the AVerifiedDex2Oat API for literal exclamation marks,
+// so they are not confused with FD placeholders.
+std::string EscapeExclamation(std::string_view s) {
+  return android::base::StringReplace(s, "!", "\\!", /*replace_all=*/true);
+}
+
 }  // namespace
 
 SecureCompilationResultBarrier::SecureCompilationResultBarrier(
@@ -118,8 +124,23 @@ void SecureCompilationResultBarrier::OnFailure(const CompOsFailureMetrics& metri
 std::string GuestCmdlineBuilder::FormatFdArg(std::string_view flag,
                                              const std::vector<int>& fds,
                                              std::string_view delimiter) {
-  std::vector<std::string> format(fds.size(), "!");
-  std::string result(flag);
+  // AVerifiedDex2Oat API expects '!' as a placeholder for FDs. We format the FDs into
+  // a delimited string of '!' (for valid FDs) or the negative FD number.
+  // -1 FDs are preserved in the string because they are a special
+  // value for ART to signal "look for the file on the filesystem". We cannot pass them
+  // as actual FDs to CompOS, so they are kept in the string but filtered out of the
+  // FD list in DoAddArgs.
+  // For example, `-Xbootclasspathimagefds:!:!:!:!:!` with FDs [5, -1, -1, 3, -1] becomes
+  // `-Xbootclasspathimagefds:!:-1:-1:!:-1` in the string, with actual FDs [5, 3] passed.
+  std::string result = EscapeExclamation(flag);
+  std::vector<std::string> format;
+  for (int fd : fds) {
+    if (fd >= 0) {
+      format.push_back("!");
+    } else {
+      format.push_back(std::to_string(fd));
+    }
+  }
   constexpr std::string_view kFormatSpecifier("%D");
   size_t pos = result.find(kFormatSpecifier, 0);
   DCHECK_NE(pos, std::string::npos);
@@ -130,7 +151,25 @@ std::string GuestCmdlineBuilder::FormatFdArg(std::string_view flag,
 tools::CmdlineBuilderBase& GuestCmdlineBuilder::DoAddArgs(
     std::vector<CmdlineBuilderBase::ArgsWithFds>&& args) {
   for (auto& [arg, fds] : args) {
-    compiler_args_.push_back({std::string(arg), std::move(fds)});
+    std::string final_arg(arg);
+    if (fds.empty()) {
+      // The fds.empty() case doesn't go through FormatFdArg, so we need to escape
+      // literal '!' here manually to match AVerifiedDex2Oat API expectations.
+      final_arg = EscapeExclamation(final_arg);
+    }
+
+    // For arguments with FDs, `FormatFdArg` has already replaced valid FDs with '!' and
+    // kept negative FDs as they are (as placeholders). Here we filter out the negative
+    // FDs from the file descriptor list, as they are not real FDs that need to be
+    // mapped into the secure compilation environment.
+    std::vector<int> filtered_fds;
+    for (int fd : fds) {
+      if (fd >= 0) {
+        filtered_fds.push_back(fd);
+      }
+    }
+
+    compiler_args_.push_back({std::move(final_arg), std::move(filtered_fds)});
   }
   return *this;
 }
