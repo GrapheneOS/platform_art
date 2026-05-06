@@ -30,11 +30,11 @@ using ::android::base::Result;
 
 TEST(OdrCommonTest, ParseSecurityPatchStr) {
   Result<int> result = ParseSecurityPatchStr("2022-03-08");
-  EXPECT_TRUE(result.ok());
+  EXPECT_TRUE(result.has_value());
   EXPECT_EQ(result.value(), 20220308);
-  EXPECT_FALSE(ParseSecurityPatchStr("").ok());
-  EXPECT_FALSE(ParseSecurityPatchStr("20-2203-08").ok());
-  EXPECT_FALSE(ParseSecurityPatchStr("20220308").ok());
+  EXPECT_FALSE(ParseSecurityPatchStr("").has_value());
+  EXPECT_FALSE(ParseSecurityPatchStr("20-2203-08").has_value());
+  EXPECT_FALSE(ParseSecurityPatchStr("20220308").has_value());
 }
 
 TEST(OdrCommonTest, ShouldDisablePartialCompilation) {

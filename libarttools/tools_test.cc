@@ -232,7 +232,7 @@ TEST_F(ArtToolsEnsureNoProcessInDirTest, TimesOut) {
   NanoSleep(100'000'000);  // Wait for child processes to exec.
 
   Result<void> result = EnsureNoProcessInDir(related_dir_, /*timeout_ms=*/200, /*try_kill=*/false);
-  EXPECT_FALSE(result.ok());
+  EXPECT_FALSE(result.has_value());
   EXPECT_EQ(result.error().message(), "Some process(es) are still running after 200ms");
 
   // The process should not have exited.

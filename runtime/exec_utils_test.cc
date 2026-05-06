@@ -80,7 +80,7 @@ class TestingExecUtils : public ExecUtils {
   // to a conflict between gmock and android-base/logging.h (b/132668253).
   std::optional<int64_t> GetUptimeMs(std::string* error_msg) const override {
     Result<int64_t> result = DoGetUptimeMs();
-    if (result.ok()) {
+    if (result.has_value()) {
       return *result;
     }
     *error_msg = result.error().message();

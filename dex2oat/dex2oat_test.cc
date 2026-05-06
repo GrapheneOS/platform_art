@@ -164,12 +164,12 @@ class Dex2oatTest : public Dex2oatEnvironmentTest {
     Result<int> status =
         GenerateOdexForTestWithStatus(dex_locations, odex_location, filter, extra_args, use_fd);
 
-    bool success = status.ok() && status.value() == 0;
+    bool success = status.has_value() && status.value() == 0;
     if (expect_status != Status::kFailCompile) {
       if (!success) {
         return AssertionFailure() << "Failed to compile odex ("
-                                  << (status.ok() ? StringPrintf("status=%d", status.value()) :
-                                                    status.error().message())
+                                  << (status.has_value() ? StringPrintf("status=%d", status.value())
+                                                         : status.error().message())
                                   << "): " << output_;
       }
 
