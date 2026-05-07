@@ -121,10 +121,29 @@ std::unique_ptr<Jit> Jit::Create(JitCodeCache* code_cache, JitOptions* options) 
 
   // We want to know whether the compiler is compiling baseline, as this
   // affects how we GC ProfilingInfos.
+  bool use_baseline = false;
+  bool use_fast = false;
   for (const std::string& option : Runtime::Current()->GetCompilerOptions()) {
     if (option == "--baseline") {
-      options->SetUseBaselineCompiler();
-      break;
+      use_baseline = true;
+    } else if (option == "--fast") {
+      use_fast = true;
+    }
+  }
+
+  if (use_baseline && use_fast) {
+    LOG(WARNING) << "Both --baseline and --fast JIT compiler options were passed. "
+                 << "Defaulting to baseline compilation.";
+  }
+
+  if (use_baseline) {
+    options->SetUseBaselineCompiler();
+  } else if (use_fast) {
+    if (kRuntimeISA == InstructionSet::kArm64 && !Runtime::Current()->IsJavaDebuggableAtInit()) {
+      options->SetUseFastCompilerOnly();
+    } else {
+      LOG(WARNING) << "Fast JIT compiler requested but not supported on this configuration "
+                   << "(requires arm64 and non-debuggable runtime).";
     }
   }
 
@@ -1498,6 +1517,12 @@ void Jit::EnqueueBaselineCompilation(ArtMethod* method, Thread* self) {
   method->ResetCounter(Runtime::Current()->GetJITOptions()->GetWarmupThreshold());
   method->SetPreviouslyWarm();
 
+  // If the fast compiler is explicitly enabled, we want to lock the compilation
+  // to the fast tier and avoid upgrading to baseline.
+  if (options_->UseFastCompilerOnly()) {
+    return;
+  }
+
   // Check if we already have non-fast code. We might still be executing fast code even
   // when we have optimized code.
   if (GetCodeCache()->HasCompiledCodeFor(method, self, CompilationKind::kBaseline)) {
@@ -1803,7 +1828,10 @@ void Jit::MaybeEnqueueCompilation(ArtMethod* method, Thread* self) {
     }
   }
 
-  if (UseFastCompiler()) {
+  // We only check for startup completion if the fast compiler was enabled automatically
+  // (e.g., for primary APKs). If it was explicitly requested via --fast (developer/test mode),
+  // we want to JIT compile immediately without waiting for startup to complete.
+  if (UseFastCompiler() && !options_->UseFastCompilerOnly()) {
     if (!Runtime::Current()->GetStartupCompleted()) {
       // If startup hasn't completed yet, avoid JIT compiling to not be in the
       // way of startup.
