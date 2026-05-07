@@ -258,22 +258,19 @@ class InvokeRuntimeCallingConvention : public CallingConvention<vixl::aarch64::R
   DISALLOW_COPY_AND_ASSIGN(InvokeRuntimeCallingConvention);
 };
 
-class CheckCastCallingConvention : public InvokeRuntimeCallingConvention {
+class CheckCastStubCallingConvention {
  public:
-  CheckCastCallingConvention() {}
+  CheckCastStubCallingConvention() {}
 
-  vixl::aarch64::Register GetObjectRegister() const {
-    return GetRegisterAt(0);
+  static vixl::aarch64::Register GetObjectRegister() {
+    return vixl::aarch64::x0;
   }
-  vixl::aarch64::Register GetClassRegister() const {
-    return GetRegisterAt(1);
-  }
-  vixl::aarch64::Register GetTempRegister() const {
-    return vixl::aarch64::x15;
+  static vixl::aarch64::Register GetTempRegister() {
+    return vixl::aarch64::x1;
   }
 
  private:
-  DISALLOW_COPY_AND_ASSIGN(CheckCastCallingConvention);
+  DISALLOW_COPY_AND_ASSIGN(CheckCastStubCallingConvention);
 };
 
 class InvokeDexCallingConvention : public CallingConvention<vixl::aarch64::Register,
@@ -967,8 +964,8 @@ class CodeGeneratorARM64 : public CodeGenerator {
   void EmitBakerReadBarrierCbnz(uint32_t custom_data);
 
   // Emit the BL instruction for the check cast stub branch and record the associated patch
-  // for AOT.
-  void EmitCheckCastStubBranch(HInstruction* instruction);
+  // for AOT. `class_reg` contains the class register to be used in the stub.
+  void EmitCheckCastStubBranch(HInstruction* instruction, uint32_t class_reg);
 
   vixl::aarch64::Literal<uint32_t>* DeduplicateBootImageAddressLiteral(uint64_t address) {
     return jit_patches_.DeduplicateBootImageAddressLiteral(address);
@@ -1230,6 +1227,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
                                     /*out*/ std::string* debug_name);
 
   void CompileCheckCastStub(Arm64Assembler& assembler,
+                            uint32_t class_reg,
                             /*out*/ std::string* debug_name);
 
   // The PcRelativePatchInfo is used for PC-relative addressing of methods/strings/types,
@@ -1249,8 +1247,9 @@ class CodeGeneratorARM64 : public CodeGenerator {
   };
 
   struct CheckCastStubPatchInfo {
-    CheckCastStubPatchInfo() : label() {}
+    explicit CheckCastStubPatchInfo(uint32_t data) : label(), custom_data(data) {}
     vixl::aarch64::Label label;
+    uint32_t custom_data;
   };
 
   vixl::aarch64::Label* NewPcRelativePatch(const DexFile* dex_file,

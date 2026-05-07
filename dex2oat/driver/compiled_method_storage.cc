@@ -244,8 +244,10 @@ CompiledMethodStorage::ThunkMapKey CompiledMethodStorage::GetThunkMapKey(
       custom_value2 = linker_patch.GetBakerCustomValue2();
       break;
     case linker::LinkerPatch::Type::kCallRelative:
-    case linker::LinkerPatch::Type::kCheckCastStub:
       // No custom values.
+      break;
+    case linker::LinkerPatch::Type::kCheckCastStub:
+      custom_value1 = linker_patch.GetCheckCastStubClassRegister();
       break;
     default:
       LOG(FATAL) << "Unexpected patch type: " << linker_patch.GetType();

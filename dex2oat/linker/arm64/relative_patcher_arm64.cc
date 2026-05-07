@@ -348,7 +348,7 @@ void Arm64RelativePatcher::PatchCheckCastStub(std::vector<uint8_t>* code,
   uint32_t insn = GetInsn(code, literal_offset);
   DCHECK_EQ(insn, 0x94000000u);  // BL +0 (unpatched)
 
-  ThunkKey key(ThunkType::kInterfaceCheck);
+  ThunkKey key = GetCheckCastStubKey(patch);
   uint32_t target_offset = GetThunkTargetOffset(key, patch_offset);
   uint32_t displacement = target_offset - patch_offset;
   PatchBl(code, literal_offset, displacement);

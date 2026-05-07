@@ -4868,9 +4868,9 @@ void LocationsBuilderARM64::VisitCheckCast(HCheckCast* instruction) {
   // inter-method.
   if (codegen_->GetCompilerOptions().IsAotCompiler() &&
       type_check_kind == TypeCheckKind::kInterfaceCheck) {
-    CheckCastCallingConvention calling_convention;
+    CheckCastStubCallingConvention calling_convention;
     locations->SetInAt(0, LocationFrom(calling_convention.GetObjectRegister()));
-    locations->SetInAt(1, LocationFrom(calling_convention.GetClassRegister()));
+    locations->SetInAt(1, Location::RequiresCoreRegister());
     locations->AddTemp(LocationFrom(calling_convention.GetTempRegister()));
   } else {
     locations->SetInAt(0, Location::RequiresCoreRegister());
@@ -5049,7 +5049,7 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
       break;
     case TypeCheckKind::kInterfaceCheck: {
       if (codegen_->GetCompilerOptions().IsAotCompiler()) {
-        codegen_->EmitCheckCastStubBranch(instruction);
+        codegen_->EmitCheckCastStubBranch(instruction, cls.GetCode());
       } else {
         // /* HeapReference<Class> */ temp = obj->klass_
         GenerateReferenceLoadTwoRegisters(
@@ -5719,11 +5719,11 @@ void CodeGeneratorARM64::EmitBakerReadBarrierCbnz(uint32_t custom_data) {
   }
 }
 
-void CodeGeneratorARM64::EmitCheckCastStubBranch(HInstruction* instruction) {
+void CodeGeneratorARM64::EmitCheckCastStubBranch(HInstruction* instruction, uint32_t class_reg) {
   DCHECK(!GetCompilerOptions().IsJitCompiler());
   // Ensure the pc position is recorded immediately after the `bl` instruction.
   ExactAssemblyScope guard(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
-  check_cast_stub_patches_.emplace_back();
+  check_cast_stub_patches_.emplace_back(class_reg);
   vixl::aarch64::Label* branch_label = &check_cast_stub_patches_.back().label;
   __ bind(branch_label);
   __ bl(static_cast<int64_t>(0));  // Placeholder, patched at link-time.
@@ -5941,7 +5941,8 @@ void CodeGeneratorARM64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* lin
         info.label.GetLocation(), info.custom_data));
   }
   for (const CheckCastStubPatchInfo& info : check_cast_stub_patches_) {
-    linker_patches->push_back(linker::LinkerPatch::CheckCastStubPatch(info.label.GetLocation()));
+    linker_patches->push_back(
+        linker::LinkerPatch::CheckCastStubPatch(info.label.GetLocation(), info.custom_data));
   }
   DCHECK_EQ(size, linker_patches->size());
 }
@@ -5988,7 +5989,7 @@ void CodeGeneratorARM64::EmitThunkCode(const linker::LinkerPatch& patch,
       break;
     }
     case linker::LinkerPatch::Type::kCheckCastStub: {
-      CompileCheckCastStub(assembler, debug_name);
+      CompileCheckCastStub(assembler, patch.GetCheckCastStubClassRegister(), debug_name);
       break;
     }
     default:
@@ -8069,18 +8070,19 @@ void CodeGeneratorARM64::CompileBakerReadBarrierThunk(Arm64Assembler& assembler,
 }
 
 void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
+                                              uint32_t class_reg,
                                               /*out*/ std::string* debug_name) {
-  // The object and class inputs are the same as in the invoke runtime calling convention so that we
-  // can invoke the runtime in the case of failure.
-  // Temp registers: x15 plus two scratch
+  // The object is expected in x0. The class is expected in the register in class_reg,
+  // and we move it to w1 on failure to match the runtime calling convention.
+  // Temp registers: x1 (fixed) plus two scratch (ip0, ip1)
   // Output: Success returns to caller, failure tail calls to kQuickCheckInstanceOf.
 
-  CheckCastCallingConvention calling_convention;
+  CheckCastStubCallingConvention calling_convention;
   Register obj = calling_convention.GetObjectRegister().W();
-  Register cls = calling_convention.GetClassRegister().W();
+  Register cls = Register(class_reg, 32);
   Register temp1 = calling_convention.GetTempRegister().W();
 
-  UseScratchRegisterScope temps(GetVIXLAssembler());
+  UseScratchRegisterScope temps(assembler.GetVIXLAssembler());
   Register temp2 = temps.AcquireX();
   Register temp3 = temps.AcquireX();
 
@@ -8120,7 +8122,9 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
   __ Ret();
 
   __ Bind(&fail);
-  // Failure: Tail call to kQuickCheckInstanceOf.
+  // Failure: Tail call to kQuickCheckInstanceOf. Move class to w1 to match the expectations of the
+  // runtime entrypoint.
+  __ Mov(w1, cls);
   ThreadOffset64 entrypoint_offset = GetThreadOffset<kArm64PointerSize>(kQuickCheckInstanceOf);
   __ Ldr(temp2, MemOperand(tr, entrypoint_offset.Int32Value()));
   __ Br(temp2);

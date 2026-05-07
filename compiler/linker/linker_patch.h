@@ -244,10 +244,12 @@ class LinkerPatch {
     return patch;
   }
 
-  static LinkerPatch CheckCastStubPatch(size_t literal_offset) {
-    return LinkerPatch(literal_offset,
-                       Type::kCheckCastStub,
-                       /* target_dex_file= */ nullptr);
+  static LinkerPatch CheckCastStubPatch(size_t literal_offset, uint32_t class_reg) {
+    LinkerPatch patch(literal_offset,
+                      Type::kCheckCastStub,
+                      /* target_dex_file= */ nullptr);
+    patch.check_cast_stub_class_register_ = class_reg;
+    return patch;
   }
 
   LinkerPatch(const LinkerPatch& other) = default;
@@ -335,6 +337,11 @@ class LinkerPatch {
     return baker_custom_value2_;
   }
 
+  uint32_t GetCheckCastStubClassRegister() const {
+    DCHECK(patch_type_ == Type::kCheckCastStub);
+    return check_cast_stub_class_register_;
+  }
+
  private:
   LinkerPatch(size_t literal_offset, Type patch_type, const DexFile* target_dex_file)
       : target_dex_file_(target_dex_file),
@@ -361,12 +368,15 @@ class LinkerPatch {
     uint32_t intrinsic_data_;     // Data for IntrinsicObjects.
     uint32_t entrypoint_offset_;  // Entrypoint offset in the Thread object.
     uint32_t baker_custom_value1_;
+    uint32_t check_cast_stub_class_register_;
     static_assert(sizeof(method_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(type_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(string_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(proto_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(intrinsic_data_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(baker_custom_value1_) == sizeof(cmp1_), "needed by relational operators");
+    static_assert(sizeof(check_cast_stub_class_register_) == sizeof(cmp1_),
+                  "needed by relational operators");
   };
   union {
     // Note: To avoid uninitialized padding on 64-bit systems, we use `size_t` for `cmp2_`.
