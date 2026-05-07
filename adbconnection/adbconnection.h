@@ -158,6 +158,8 @@ class AdbConnectionState {
                      uint32_t ddm_type,
                      art::ArrayRef<const uint8_t> data);
 
+  void SendJdwpError(uint32_t id, uint16_t error);
+
   std::string agent_name_;
 
   AdbConnectionDebuggerController controller_;

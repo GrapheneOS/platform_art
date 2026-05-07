@@ -19,6 +19,7 @@
 #include <android-base/logging.h>
 
 #include "base/array_ref.h"
+#include "com_android_art_rw_flags.h"
 #include "debugger.h"
 #include "jni/jni_internal.h"
 #include "native_util.h"
@@ -38,8 +39,13 @@ static void DdmServer_nativeSendChunk(JNIEnv* env, jclass, jint type,
   Runtime::Current()->GetRuntimeCallbacks()->DdmPublishChunk(static_cast<uint32_t>(type), chunk);
 }
 
+static jboolean DdmServer_isDdmDisabled([[maybe_unused]] JNIEnv* env, jclass) {
+  return com::android::art::rw::flags::reject_ddm_packets_in_jdwp();
+}
+
 static JNINativeMethod gMethods[] = {
-  FAST_NATIVE_METHOD(DdmServer, nativeSendChunk, "(I[BII)V"),
+    FAST_NATIVE_METHOD(DdmServer, nativeSendChunk, "(I[BII)V"),
+    NATIVE_METHOD(DdmServer, isDdmDisabled, "()Z"),
 };
 
 void register_org_apache_harmony_dalvik_ddmc_DdmServer(JNIEnv* env) {
