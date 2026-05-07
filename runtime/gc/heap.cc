@@ -143,6 +143,7 @@ void DisableHeapSamplerCallback(void* disable_ptr,
 
 }  // namespace
 #endif
+extern bool ReduceImmuneSpaceZramReads();
 
 namespace gc {
 
@@ -225,7 +226,6 @@ uint8_t* const Heap::kPreferredAllocSpaceBegin = reinterpret_cast<uint8_t*>(0x20
 uint8_t* const Heap::kPreferredAllocSpaceBegin = reinterpret_cast<uint8_t*>(0x40000000);
 #endif
 #endif
-
 // Log GC on regular (but fairly large) intervals during GC stress mode.
 // It is expected that the other runtime options will be used to reduce the usual logging.
 // This allows us to make the logging much less verbose while still reporting some
@@ -2722,8 +2722,16 @@ void Heap::PreZygoteFork() {
   }
 
   // Create the zygote space mod union table.
-  accounting::ModUnionTable* mod_union_table =
-      new accounting::ModUnionTableCardCache("zygote space mod-union table", this, zygote_space_);
+  accounting::ModUnionTable* mod_union_table;
+  if (ReduceImmuneSpaceZramReads()) {
+    mod_union_table = new accounting::ModUnionTableToAllocspace("zygote space mod-union table",
+                                                                this,
+                                                                zygote_space_);
+  } else {
+    mod_union_table = new accounting::ModUnionTableCardCache("zygote space mod-union table",
+                                                             this,
+                                                             zygote_space_);
+  }
   CHECK(mod_union_table != nullptr) << "Failed to create zygote space mod-union table";
 
   if (collector_type_ != kCollectorTypeCC && collector_type_ != kCollectorTypeCMC) {
