@@ -924,8 +924,11 @@ void HConstantFoldingVisitor::VisitInstanceFieldGet(HInstanceFieldGet* inst) {
 
 void HConstantFoldingVisitor::VisitLoadConstantTableEntry(HLoadConstantTableEntry* inst) {
   if (inst->GetIndex()->IsIntConstant()) {
-    size_t index = dchecked_integral_cast<size_t>(inst->GetIndex()->AsIntConstant()->GetValue());
-    DCHECK_LT(index, inst->GetNumEntries());
+    size_t index = static_cast<size_t>(inst->GetIndex()->AsIntConstant()->GetValue());
+    if (index >= inst->GetNumEntries()) {
+      // This instruction should be dead. The next DCE should eliminate it.
+      return;
+    }
     int64_t value = inst->GetEntry(index);
     HInstruction* constant = nullptr;
     if (inst->GetType() == DataType::Type::kInt64) {
