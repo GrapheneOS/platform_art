@@ -1145,7 +1145,9 @@ class Heap {
   // Checks whether we should garbage collect:
   enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
   ALWAYS_INLINE NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
-  float NativeMemoryOverTarget(size_t current_native_bytes, bool is_gc_concurrent);
+  float NativeMemoryOverTarget(size_t current_native_bytes,
+                               bool is_gc_concurrent,
+                               /*out*/ bool* prefer_full);
   void CheckGCForNative(Thread* self)
       REQUIRES(!*pending_task_lock_, !gc_complete_lock_, !process_state_update_lock_);
 
@@ -1597,7 +1599,10 @@ class Heap {
   Atomic<size_t> native_bytes_registered_;
 
   // Approximately the smallest value of GetNativeBytes() we've seen since the last GC.
-  Atomic<size_t> old_native_bytes_allocated_;
+  Atomic<size_t> min_native_bytes_since_last_gc_;
+
+  // Approximately the smallest value of GetNativeBytes() we've seen since the last full GC.
+  Atomic<size_t> min_native_bytes_since_last_full_gc_;
 
   // Total number of native objects of which we were notified since the beginning of time, mod 2^32.
   // Allows us to check for GC only roughly every kNotifyNativeInterval allocations.
@@ -1757,6 +1762,15 @@ class Heap {
   // bytes allocated is less than this threshold, otherwise we'll do a young
   // GC.
   size_t gc_type_bytes_allocated_threshold_ = 0;
+
+  // The next GC for native should be young if the number of bytes allocated
+  // since the last GC is not less than the number of bytes allocated since
+  // last full GC scaled by this factor. This is set in GrowForUtilization and
+  // used in NativeMemoryOverTarget to decide whether the next GC for native
+  // should be young or full. It is set to 0.0 to indicate the next GC should
+  // be young regardless. Otherwise it is the ratio of how much CPU a young GC
+  // takes to how much CPU a full GC takes.
+  double gc_type_native_bytes_allocated_scale_factor_ = 0.0;
 
   // How much more we grow the heap when we are a foreground app instead of background.
   double foreground_heap_growth_multiplier_;

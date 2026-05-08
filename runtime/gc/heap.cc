@@ -365,7 +365,8 @@ Heap::Heap(size_t initial_size,
       num_bytes_allocated_(0),
       last_reported_heap_size_(0),
       native_bytes_registered_(0),
-      old_native_bytes_allocated_(0),
+      min_native_bytes_since_last_gc_(0),
+      min_native_bytes_since_last_full_gc_(0),
       native_objects_notified_(0),
       num_bytes_freed_revoke_(0),
       num_bytes_alive_after_gc_(0),
@@ -1390,7 +1391,7 @@ void Heap::DumpGcPerformanceInfo(std::ostream& os) {
      << " registered: " << native_bytes_registered_.load(std::memory_order_relaxed) << "\n";
 
   os << "Total native bytes at last GC: "
-     << old_native_bytes_allocated_.load(std::memory_order_relaxed) << "\n";
+     << min_native_bytes_since_last_gc_.load(std::memory_order_relaxed) << "\n";
 
   BaseMutex::DumpAll(os);
 }
@@ -3070,7 +3071,13 @@ collector::GcType Heap::CollectGarbageInternal(collector::GcType gc_type,
     clear = reference_processor_->CollectClearedReferences(self);
     // Grow the heap so that we know when to perform the next GC.
     GrowForUtilization(collector, bytes_allocated_before_gc);
-    old_native_bytes_allocated_.store(GetNativeBytes());
+
+    size_t native_bytes = GetNativeBytes();
+    min_native_bytes_since_last_gc_.store(native_bytes);
+    if (collector->GetGcType() != collector::kGcTypeSticky) {
+      min_native_bytes_since_last_full_gc_.store(native_bytes);
+    }
+
     LogGC(gc_cause, collector);
     FinishGC(self, gc_type);
     // We're suspended up to this point.
@@ -4102,6 +4109,7 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
           // Right after a full GC we want to do a young GC. Keep the
           // threshold at 0 in that case. We only need to update the threshold
           // if we just did a young GC.
+          gc_type_native_bytes_allocated_scale_factor_ = 0.0;
           if (gc_type == collector::kGcTypeSticky) {
             // Expected collection throughputs for young and full GCs are:
             //   young: bytes_allocated_since_last_gc / young_cpu_time
@@ -4110,6 +4118,7 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
             collector::GarbageCollector* full_collector = non_sticky_collector;
             double young_cpu_time = young_collector->GetMeanCpuTime();
             double full_cpu_time = full_collector->GetMeanCpuTime();
+            gc_type_native_bytes_allocated_scale_factor_ = young_cpu_time / full_cpu_time;
 
             // X: bytes allocated
             // Ny: num bytes alive after last gc
@@ -4704,22 +4713,41 @@ static constexpr float kStopForNativeFactor = 4.0;
 // Return the ratio of the weighted native + java allocated bytes to its target value.
 // A return value > 1.0 means we should collect. Significantly larger values mean we're falling
 // behind.
-inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes, bool is_gc_concurrent) {
+inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes,
+                                          bool is_gc_concurrent,
+                                          /*out*/ bool* prefer_full) {
+  // Historically we prefer full for native allocations.
+  *prefer_full = true;
+
   // Collection check for native allocation. Does not enforce Java heap bounds.
   // With adj_start_bytes defined below, effectively checks
   // <java bytes allocd> + c1*<old native allocd> + c2*<new native allocd) >= adj_start_bytes,
   // where c3 > 1, and currently c1 and c2 are 1 divided by the values defined above.
-  size_t old_native_bytes = old_native_bytes_allocated_.load(std::memory_order_relaxed);
-  if (old_native_bytes > current_native_bytes) {
-    // Net decrease; skip the check, but update old value.
+  size_t min_native_bytes_since_last_gc =
+      min_native_bytes_since_last_gc_.load(std::memory_order_relaxed);
+  if (min_native_bytes_since_last_gc > current_native_bytes) {
+    // Net decrease; update old value.
     // It's OK to lose an update if two stores race.
-    old_native_bytes_allocated_.store(current_native_bytes, std::memory_order_relaxed);
+    min_native_bytes_since_last_gc_.store(current_native_bytes, std::memory_order_relaxed);
+  }
+
+  size_t min_native_bytes_since_last_full_gc =
+      min_native_bytes_since_last_full_gc_.load(std::memory_order_relaxed);
+  if (min_native_bytes_since_last_full_gc > current_native_bytes) {
+    // Net decrease; update old value.
+    // It's OK to lose an update if two stores race.
+    min_native_bytes_since_last_full_gc_.store(current_native_bytes, std::memory_order_relaxed);
+  }
+
+  if (min_native_bytes_since_last_gc > current_native_bytes) {
+    // Net decrease; skip the check.
     return 0.0;
   }
 
-  size_t new_native_bytes = UnsignedDifference(current_native_bytes, old_native_bytes);
-  size_t weighted_native_bytes =
-      new_native_bytes / kNewNativeDiscountFactor + old_native_bytes / kOldNativeDiscountFactor;
+  size_t new_native_bytes =
+      UnsignedDifference(current_native_bytes, min_native_bytes_since_last_gc);
+  size_t weighted_native_bytes = new_native_bytes / kNewNativeDiscountFactor +
+                                 min_native_bytes_since_last_gc / kOldNativeDiscountFactor;
   size_t java_gc_start_bytes = is_gc_concurrent ? concurrent_start_bytes_
                                                 : target_footprint_.load(std::memory_order_relaxed);
   size_t weighted_num_bytes_allocated = GetBytesAllocated() + weighted_native_bytes;
@@ -4734,6 +4762,7 @@ inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes, bool is_g
              static_cast<float>(java_gc_start_bytes);
     }
 
+    uint64_t time_since_last_gc_ms = NsToMs(NanoTime() - last_gc_start_time_);
     uint64_t threshold_progress;
     if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
       size_t bytes_allocated_since_last_gc_kb =
@@ -4746,9 +4775,29 @@ inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes, bool is_g
       size_t new_num_bytes_allocated = GetBytesAllocated() + new_native_bytes;
       size_t bytes_allocated_since_last_gc_kb =
           (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
-      uint64_t time_since_last_gc_ms = NsToMs(NanoTime() - last_gc_start_time_);
       threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
     }
+
+    if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+      size_t java_bytes_allocated = GetBytesAllocated();
+      size_t growth_since_last_gc =
+          UnsignedDifference(java_bytes_allocated + current_native_bytes,
+                             num_bytes_alive_after_gc_ + min_native_bytes_since_last_gc);
+      size_t growth_since_last_full_gc =
+          UnsignedDifference(java_bytes_allocated + current_native_bytes,
+                             num_bytes_alive_after_full_gc_ + min_native_bytes_since_last_full_gc);
+
+      if (growth_since_last_gc >=
+          growth_since_last_full_gc * gc_type_native_bytes_allocated_scale_factor_) {
+        *prefer_full = false;
+      } else {
+        *prefer_full = true;
+        threshold_progress +=
+            time_since_last_gc_ms *
+            (UnsignedDifference(growth_since_last_full_gc, growth_since_last_gc) / KB);
+      }
+    }
+
     return static_cast<float>(threshold_progress) / static_cast<float>(time_based_gc_threshold_);
   }
 
@@ -4763,11 +4812,12 @@ inline void Heap::CheckGCForNative(Thread* self) {
   bool is_gc_concurrent = IsGcConcurrent();
   uint32_t starting_gc_num = GetCurrentGcNum();
   size_t current_native_bytes = GetNativeBytes();
-  float gc_urgency = NativeMemoryOverTarget(current_native_bytes, is_gc_concurrent);
+  bool force_full;
+  float gc_urgency = NativeMemoryOverTarget(current_native_bytes, is_gc_concurrent, &force_full);
   if (UNLIKELY(gc_urgency >= 1.0)) {
     if (is_gc_concurrent) {
       bool requested =
-          RequestConcurrentGC(self, kGcCauseForNativeAlloc, /*force_full=*/true, starting_gc_num);
+          RequestConcurrentGC(self, kGcCauseForNativeAlloc, force_full, starting_gc_num);
       if (requested && gc_urgency > kStopForNativeFactor
           && current_native_bytes > stop_for_native_allocs_) {
         // We're in danger of running out of memory due to rampant native allocation.
