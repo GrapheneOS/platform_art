@@ -45,7 +45,7 @@ ArrayRef<const uint8_t> NterpImpl();
 static constexpr size_t kNterpInterfaceOnObjectFlag = 0x1;
 static constexpr size_t kNterpInterfaceOnObjectClassFinalFlag = 0x2;
 static constexpr size_t kNterpInterfaceOnObjectFinalFlag =
-    kNterpInterfaceOnObjectFlag | kNterpInterfaceOnObjectClassFinalFlag; // 0x3
+    kNterpInterfaceOnObjectFlag | kNterpInterfaceOnObjectClassFinalFlag;  // 0x3
 
 constexpr uint16_t kNterpHotnessValue = 0;
 
