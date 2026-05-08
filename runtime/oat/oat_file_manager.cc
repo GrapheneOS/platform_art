@@ -42,6 +42,7 @@
 #include "dex/dex_file_loader.h"
 #include "dex/dex_file_profile.h"
 #include "dex/dex_file_tracking_registrar.h"
+#include "gc/accounting/mod_union_table-inl.h"
 #include "gc/scoped_gc_critical_section.h"
 #include "gc/space/image_space.h"
 #include "handle_scope-inl.h"
@@ -76,6 +77,7 @@ static const bool kEnableRuntimeAppImage = true;
 #if defined(__ANDROID__)
 static const char* kDisableAppImageKeyword = "_disable_art_image_";
 #endif
+extern bool ReduceImmuneSpaceZramReads();
 
 const OatFile* OatFileManager::RegisterOatFile(std::unique_ptr<const OatFile> oat_file,
                                                bool in_memory) {
@@ -399,12 +401,24 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat(
         // Add image space has a race condition since other threads could be reading from the
         // spaces array.
         {
+          gc::Heap* heap = runtime->GetHeap();
+          gc::accounting::ModUnionTable* mod_union_table = nullptr;
+          if (ReduceImmuneSpaceZramReads()) {
+            mod_union_table =
+                new gc::accounting::ModUnionTableToAllocspace("image space mod-union table",
+                                                              heap,
+                                                              image_space.get());
+            DCHECK(mod_union_table != nullptr);
+          }
           ScopedThreadSuspension sts(self, ThreadState::kSuspended);
           gc::ScopedGCCriticalSection gcs(self,
                                           gc::kGcCauseAddRemoveAppImageSpace,
                                           gc::kCollectorTypeAddRemoveAppImageSpace);
           ScopedSuspendAll ssa("Add image space");
-          runtime->GetHeap()->AddSpace(image_space.get());
+          heap->AddSpace(image_space.get());
+          if (mod_union_table != nullptr) {
+            heap->AddModUnionTable(mod_union_table);
+          }
         }
         {
           ScopedTrace image_space_timing("Adding image space");
@@ -434,6 +448,7 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat(
                                             gc::kCollectorTypeAddRemoveAppImageSpace);
             ScopedSuspendAll ssa("Remove image space");
             runtime->GetHeap()->RemoveSpace(image_space.get());
+            runtime->GetHeap()->RemoveModUnionTableForSpace(image_space.get());
           }
           // Non-fatal, don't update error_msg.
         }

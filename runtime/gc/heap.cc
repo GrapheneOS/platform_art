@@ -4693,6 +4693,11 @@ void Heap::AddModUnionTable(accounting::ModUnionTable* mod_union_table) {
   mod_union_tables_.Put(mod_union_table->GetSpace(), mod_union_table);
 }
 
+bool Heap::RemoveModUnionTableForSpace(space::Space* space) {
+  DCHECK(space != nullptr);
+  return mod_union_tables_.erase(space) != 0;
+}
+
 void Heap::CheckPreconditionsForAllocObject(ObjPtr<mirror::Class> c, size_t byte_count) {
   // Compare rounded sizes since the allocation may have been retried after rounding the size.
   // See b/37885600
