@@ -23,7 +23,6 @@ import com.android.internal.annotations.Immutable;
 
 import com.google.auto.value.AutoValue;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
 @AutoValue

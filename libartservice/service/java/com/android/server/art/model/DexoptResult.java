@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
 @AutoValue
@@ -205,8 +204,6 @@ public abstract class DexoptResult {
 
     /**
      * Describes the result of a package.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @Immutable
@@ -255,8 +252,6 @@ public abstract class DexoptResult {
 
     /**
      * Describes the result of dexopting a dex container file.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @Immutable

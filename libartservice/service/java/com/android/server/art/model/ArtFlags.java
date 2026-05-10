@@ -32,7 +32,6 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.List;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public class ArtFlags {
     // Common flags.

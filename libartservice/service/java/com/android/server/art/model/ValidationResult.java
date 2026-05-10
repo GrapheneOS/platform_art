@@ -31,8 +31,6 @@ import java.lang.annotation.RetentionPolicy;
 
 /**
  * The result of {@link ArtManagedInstallFileHelper#validateFiles}.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)

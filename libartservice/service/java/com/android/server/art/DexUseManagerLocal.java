@@ -103,8 +103,6 @@ import java.util.stream.Collectors;
  * possible.
  *
  * To avoid overwriting data, {@link #load()} must be called exactly once, during initialization.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

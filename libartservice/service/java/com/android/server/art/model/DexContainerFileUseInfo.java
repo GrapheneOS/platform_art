@@ -29,8 +29,6 @@ import java.util.Set;
 
 /**
  * The information about the use of a dex container file.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable

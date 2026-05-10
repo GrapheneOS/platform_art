@@ -27,8 +27,6 @@ import java.util.List;
 
 /**
  * Describes the dexopt status of a package.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
@@ -51,8 +49,6 @@ public abstract class DexoptStatus {
 
     /**
      * Describes the dexopt status of a dex container file.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @Immutable

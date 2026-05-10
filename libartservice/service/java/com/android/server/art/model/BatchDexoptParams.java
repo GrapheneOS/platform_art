@@ -31,13 +31,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @Immutable
 @AutoValue
 public abstract class BatchDexoptParams {
-    /** @hide */
+
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     public static final class Builder {
         private @NonNull List<String> mPackageNames; // This is assumed immutable.

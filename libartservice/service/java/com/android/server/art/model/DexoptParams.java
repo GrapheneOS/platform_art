@@ -32,12 +32,11 @@ import com.android.server.art.model.ArtFlags.PriorityClassApi;
 import com.android.server.art.proto.DexoptParamsProto;
 import com.android.server.art.utils.Utils;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @Immutable
 public class DexoptParams {
-    /** @hide */
+
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     public static final class Builder {
         private DexoptParams mParams = new DexoptParams();

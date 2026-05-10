@@ -29,8 +29,6 @@ import java.util.Map;
 
 /**
  * Statistics of the files managed by ART of a package.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable

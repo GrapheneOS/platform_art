@@ -27,8 +27,6 @@ import com.google.auto.value.AutoValue;
 
 /**
  * Represents the progress of an operation. Currently, this is only for batch dexopt.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable

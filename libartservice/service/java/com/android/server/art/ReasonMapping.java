@@ -52,8 +52,6 @@ import java.util.stream.Stream;
 
 /**
  * Maps a compilation reason to a compiler filter and a priority class.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

@@ -128,8 +128,6 @@ import java.util.stream.Stream;
  * system_server process, registered in {@link LocalManagerRegistry}. {@link LocalManagerRegistry}
  * specifies that in-process module interfaces should be named with the suffix {@code ManagerLocal}
  * for consistency.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public final class ArtManagerLocal {
@@ -1590,7 +1588,6 @@ public final class ArtManagerLocal {
         }
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface BatchDexoptStartCallback {
@@ -1622,7 +1619,6 @@ public final class ArtManagerLocal {
                 @NonNull CancellationSignal cancellationSignal);
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface ScheduleBackgroundDexoptJobCallback {
@@ -1650,14 +1646,12 @@ public final class ArtManagerLocal {
         void onOverrideJobInfo(@NonNull JobInfo.Builder builder);
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface DexoptDoneCallback {
         void onDexoptDone(@NonNull DexoptResult result);
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface AdjustCompilerFilterCallback {
@@ -1708,8 +1702,6 @@ public final class ArtManagerLocal {
 
     /**
      * Represents an error that happens when snapshotting profiles.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

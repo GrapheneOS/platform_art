@@ -30,8 +30,6 @@ import java.util.Objects;
 
 /**
  * Class for performing registration for the ART mainline module.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

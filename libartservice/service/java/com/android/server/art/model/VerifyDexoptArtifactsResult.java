@@ -28,8 +28,6 @@ import com.android.internal.annotations.Immutable;
 
 /**
  * Result of {@link ArtManagerLocal#verifyDexoptArtifacts}.
- *
- * @hide
  */
 // TODO(b/419024976): when available: @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN_1)
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)

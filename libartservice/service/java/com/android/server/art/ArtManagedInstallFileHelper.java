@@ -59,8 +59,6 @@ import java.util.stream.Stream;
 /**
  * Helper class for <i>ART-managed install files</i> (files installed by Package Manager
  * and managed by ART).
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
