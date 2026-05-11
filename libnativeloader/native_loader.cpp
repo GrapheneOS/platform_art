@@ -537,29 +537,6 @@ void NativeLoaderFreeErrorMessage(char* msg) {
   free(msg);
 }
 
-void* NativeLoaderGetJniTrampoline(struct NativeLoaderNamespace* ns,
-                                   void* handle,
-                                   const char* name,
-                                   const char* shorty,
-                                   uint32_t len,
-                                   JNICallType jni_call_type) {
-#if defined(ART_TARGET_ANDROID)
-  if (ns != nullptr) {
-    return ns->GetTrampoline(handle, name, shorty, len, jni_call_type);
-  }
-#else
-  UNUSED(ns);
-#endif
-  if (android::NativeBridgeInitialized()) {
-    void* trampoline =
-        android::NativeBridgeGetTrampoline2(handle, name, shorty, len, jni_call_type);
-    if (trampoline != nullptr) {
-      return trampoline;
-    }
-  }
-  return dlsym(handle, name);
-}
-
 #if defined(ART_TARGET_ANDROID)
 void* OpenNativeLibraryInNamespace(NativeLoaderNamespace* ns, const char* path,
                                    bool* needs_native_bridge, char** error_msg) {

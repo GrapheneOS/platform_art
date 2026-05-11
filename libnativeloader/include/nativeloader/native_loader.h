@@ -24,11 +24,8 @@
 #include <android/dlext.h>
 #endif
 
-#include "nativebridge/native_bridge.h"
-
 #ifdef __cplusplus
 namespace android {
-
 extern "C" {
 #endif  // __cplusplus
 
@@ -53,31 +50,6 @@ __attribute__((visibility("default"))) bool CloseNativeLibrary(void* handle,
 
 __attribute__((visibility("default"))) void NativeLoaderFreeErrorMessage(char* msg);
 
-struct NativeLoaderNamespace;
-
-/**
- * Resolves a JNI function from a native library.
- *
- * If the library is loaded in a bridged namespace (e.g., ARM code on an x86
- * device), this returns a trampoline function that handles the architecture
- * transition. Otherwise, it is equivalent to calling dlsym(handle, name).
- *
- * @param ns The namespace the library belongs to.
- * @param handle The handle of the native library (e.g., from OpenNativeLibrary).
- * @param name The name of the JNI function to find.
- * @param shorty The shorty descriptor of the function signature (e.g., "VII" for void(int, int)).
- * @param len The length of the shorty descriptor.
- * @param jni_call_type The type of JNI call (regular or critical native).
- * @return A pointer to the resolved JNI function or trampoline, or nullptr if not found.
- */
-__attribute__((visibility("default"))) void* NativeLoaderGetJniTrampoline(
-    struct NativeLoaderNamespace* ns,
-    void* handle,
-    const char* name,
-    const char* shorty,
-    uint32_t len,
-    enum JNICallType jni_call_type);
-
 #if defined(__ANDROID__)
 // Look up linker namespace by class_loader. Returns nullptr if
 // there is no namespace associated with the class_loader.
@@ -85,6 +57,7 @@ __attribute__((visibility("default"))) void* NativeLoaderGetJniTrampoline(
 __attribute__((visibility("default"))) struct android_namespace_t* FindNamespaceByClassLoader(
     JNIEnv* env, jobject class_loader);
 // That version works with native bridge namespaces, but requires use of OpenNativeLibrary.
+struct NativeLoaderNamespace;
 __attribute__((visibility("default"))) struct NativeLoaderNamespace*
 FindNativeLoaderNamespaceByClassLoader(JNIEnv* env, jobject class_loader);
 // Load library.  Unlinke OpenNativeLibrary above couldn't create namespace on demand, but does

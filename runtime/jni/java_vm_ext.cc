@@ -72,17 +72,10 @@ bool JavaVMExt::IsBadJniVersion(int version) {
 
 class SharedLibrary {
  public:
-  SharedLibrary(JNIEnv* env,
-                Thread* self,
-                const std::string& path,
-                void* handle,
-                android::NativeLoaderNamespace* ns,
-                bool needs_native_bridge,
-                jobject class_loader,
-                void* class_loader_allocator)
+  SharedLibrary(JNIEnv* env, Thread* self, const std::string& path, void* handle,
+                bool needs_native_bridge, jobject class_loader, void* class_loader_allocator)
       : path_(path),
         handle_(handle),
-        ns_(ns),
         needs_native_bridge_(needs_native_bridge),
         class_loader_(env->NewWeakGlobalRef(class_loader)),
         class_loader_allocator_(class_loader_allocator),
@@ -100,7 +93,7 @@ class SharedLibrary {
     }
 
     char* error_msg = nullptr;
-    if (!android::CloseNativeLibrary(handle_, NeedsNativeBridge(), &error_msg)) {
+    if (!android::CloseNativeLibrary(handle_, needs_native_bridge_, &error_msg)) {
       LOG(WARNING) << "Error while unloading native library \"" << path_ << "\": " << error_msg;
       android::NativeLoaderFreeErrorMessage(error_msg);
     }
@@ -159,14 +152,39 @@ class SharedLibrary {
     jni_on_load_cond_.Broadcast(self);
   }
 
-  bool NeedsNativeBridge() const { return needs_native_bridge_; }
+  void SetNeedsNativeBridge(bool needs) {
+    needs_native_bridge_ = needs;
+  }
+
+  bool NeedsNativeBridge() const {
+    return needs_native_bridge_;
+  }
 
   // No mutator lock since dlsym may block for a while if another thread is doing dlopen.
   void* FindSymbol(const std::string& symbol_name,
                    const char* shorty,
                    android::JNICallType jni_call_type) REQUIRES(!Locks::mutator_lock_) {
-    return android::NativeLoaderGetJniTrampoline(
-        ns_, handle_, symbol_name.c_str(), shorty, 0, jni_call_type);
+    return NeedsNativeBridge() ? FindSymbolWithNativeBridge(symbol_name, shorty, jni_call_type) :
+                                 FindSymbolWithoutNativeBridge(symbol_name);
+  }
+
+  // No mutator lock since dlsym may block for a while if another thread is doing dlopen.
+  void* FindSymbolWithoutNativeBridge(const std::string& symbol_name)
+      REQUIRES(!Locks::mutator_lock_) {
+    CHECK(!NeedsNativeBridge());
+
+    return dlsym(handle_, symbol_name.c_str());
+  }
+
+  void* FindSymbolWithNativeBridge(const std::string& symbol_name,
+                                   const char* shorty,
+                                   android::JNICallType jni_call_type)
+      REQUIRES(!Locks::mutator_lock_) {
+    CHECK(NeedsNativeBridge());
+
+    uint32_t len = 0;
+    return android::NativeBridgeGetTrampoline2(
+        handle_, symbol_name.c_str(), shorty, len, jni_call_type);
   }
 
  private:
@@ -182,16 +200,12 @@ class SharedLibrary {
   // The void* returned by dlopen(3).
   void* const handle_;
 
-  // The NativeLoaderNamespace this library is associated with.
-  android::NativeLoaderNamespace* const ns_;
-
   // True if a native bridge is required.
-  const bool needs_native_bridge_;
+  bool needs_native_bridge_;
 
   // The ClassLoader this library is associated with, a weak global JNI reference that is
   // created/deleted with the scope of the library.
   const jweak class_loader_;
-
   // Used to do equality check on class loaders so we can avoid decoding the weak root and read
   // barriers that mess with class unloading.
   const void* class_loader_allocator_;
@@ -1072,11 +1086,6 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
     return false;
   }
 
-  android::NativeLoaderNamespace* ns = nullptr;
-#if defined(__ANDROID__)
-  ns = android::FindNativeLoaderNamespaceByClassLoader(env, class_loader);
-#endif
-
   if (env->ExceptionCheck() == JNI_TRUE) {
     LOG(ERROR) << "Unexpected exception:";
     env->ExceptionDescribe();
@@ -1087,8 +1096,14 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
   bool created_library = false;
   {
     // Create SharedLibrary ahead of taking the libraries lock to maintain lock ordering.
-    std::unique_ptr<SharedLibrary> new_library(new SharedLibrary(
-        env, self, path, handle, ns, needs_native_bridge, class_loader, class_loader_allocator));
+    std::unique_ptr<SharedLibrary> new_library(
+        new SharedLibrary(env,
+                          self,
+                          path,
+                          handle,
+                          needs_native_bridge,
+                          class_loader,
+                          class_loader_allocator));
 
     MutexLock mu(self, *Locks::jni_libraries_lock_);
     library = libraries_->Get(path);
