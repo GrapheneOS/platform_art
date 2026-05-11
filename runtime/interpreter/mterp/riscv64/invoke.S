@@ -161,14 +161,9 @@
 %def op_invoke_interface(range=""):
    EXPORT_PC
    FETCH s7, count=2               // s7 := F|E|D|C or CCCC (range)
-   // T0 is eventually used to carry the "hidden argument" in the managed ABI.
-   // This handler is tight on space, so we cache this arg in A0 and move it to T0 later.
-   // Here, A0 is one of
-   // (1) ArtMethod*
-   // (2) ArtMethod* with LSB #1 set (default method)
-   // (3) method index << 16 with LSB #0 set (j.l.Object method)
-%  fetch_from_thread_cache("a0", /*slow path*/"6f", "t0", "t1")
-1:
+%  slow_path = add_slow_path(op_invoke_interface_slow_path, range)
+%  fetch_from_thread_cache("a0", miss_label=slow_path, z0="t0", z1="t1")
+.L${opcode}_resume:
 %  fetch_receiver(reg="a1", vreg="s7", range=range)
                           // a1 := fp[C] (this)
    // Note: null case handled by SEGV handler.
@@ -176,39 +171,44 @@
                           // t0 := klass object (32-bit addr)
    UNPOISON_HEAP_REF t0
    slliw t1, a0, 30       // test LSB #0 and #1
-   bltz t1, 3f            // LSB #1 is set; handle default or final Object method
-   bgtz t1, 4f            // LSB #0 is set; handle object method
+   bnez t1, .L${opcode}_slow_path_edge_cases
    // no signal bits; it is a clean ArtMethod*
    lhu t1, ART_METHOD_IMT_INDEX_OFFSET(a0)
                           // t1 := idx into interface method table (16-bit value)
-2:
+.L${opcode}_resume_with_imt_index:
    ld t0, MIRROR_CLASS_IMT_PTR_OFFSET_64(t0)
                           // t0 := base address of imt
    sh3add t0, t1, t0      // t0 := entry's address in imt
    ld a2, (t0)            // a2 := ArtMethod*
    tail NterpInvokeInterface${range}  // a0 (hidden arg), a1 (this), a2 (ArtMethod*), s7 (vregs)
-3:
+
+%def op_invoke_interface_slow_path(range):
+%  resolve_method_into_a0()
+   j .L${opcode}_resume
+
+.L${opcode}_slow_path_edge_cases:
+   bltz t1, 1f            // LSB #1 is set; handle default or final Object method
+   // LSB #0 is set; handle object method
+   // Interface methods on j.l.Object have a contract with NterpGetMethod.
+   srliw t1, a0, 16       // t3 := method index
+   sh3add t0, t1, t0      // t0 := entry's byte offset, before vtable offset adjustment
+   ld a0, MIRROR_CLASS_VTABLE_OFFSET_64(t0)
+   tail NterpInvokeDirect${range}  // args a0, a1, s7
+
+1:
    andi t2, a0, 1
-   bnez t2, 5f
+   bnez t2, 2f
    andi a0, a0, ~2        // a0 := default ArtMethod*, LSB #1 cleared
    lhu t1, ART_METHOD_METHOD_INDEX_OFFSET(a0)
                           // t1 := method_index_ (16-bit value)
    // Default methods have a contract with art::IMTable.
    andi t1, t1, ART_METHOD_IMT_MASK
                           // t1 := idx into interface method table
-   j 2b
-4:
-   // Interface methods on j.l.Object have a contract with NterpGetMethod.
-   srliw t1, a0, 16       // t3 := method index
-   sh3add t0, t1, t0      // t0 := entry's byte offset, before vtable offset adjustment
-   ld a0, MIRROR_CLASS_VTABLE_OFFSET_64(t0)
-   tail NterpInvokeDirect${range}  // args a0, a1, s7
-5:
+   j .L${opcode}_resume_with_imt_index
+
+2:
    andi a0, a0, ~3        // a0 := final Object method, clear flags
    tail NterpInvokeDirect${range}  // args a0, a1, s7
-6:
-%  resolve_method_into_a0()
-   j 1b
 
 
 //
