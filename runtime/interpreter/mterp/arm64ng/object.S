@@ -555,16 +555,20 @@
 %  op_sput(store="str", volatile_store="stlr", is_object=True)
 
 %def op_new_instance():
-%  slow_path = add_slow_path(op_new_instance_slow_path)
+%  slow_path = add_slow_path_for_last_prefix(op_new_instance_slow_path)
    EXPORT_PC
    // Fast-path which gets the class from thread-local cache.
 %  fetch_from_thread_cache("x0", miss_label=slow_path)
-   TEST_IF_MARKING .L${opcode}_slow_path_read_barrier
-.L${opcode}_resume_after_read_barrier:
+   TEST_IF_MARKING .L${slow_path}_read_barrier
+%  op_new_instance_allocate()
+%  op_new_instance_store_and_dispatch()
+
+%def op_new_instance_allocate():
    ldr     lr, [xSELF, #THREAD_ALLOC_OBJECT_ENTRYPOINT_OFFSET]
    blr     lr
    dmb     ishst                       // need fence for making object's class visible
-.L${opcode}_resume:
+
+%def op_new_instance_store_and_dispatch():
    lsr     w1, wINST, #8               // w1 <- A
    SET_VREG_OBJECT w0, w1              // fp[A] <- value
    FETCH_ADVANCE_INST 2
@@ -576,7 +580,9 @@
    ldr     x1, [sp]
    mov     x2, xPC
    bl      nterp_allocate_object
-   b       .L${opcode}_resume
+.L${opcode}_slow_path_store_and_dispatch:
+%  op_new_instance_store_and_dispatch()
 .L${opcode}_slow_path_read_barrier:
    bl      art_quick_read_barrier_mark_reg00
-   b       .L${opcode}_resume_after_read_barrier
+%  op_new_instance_allocate()
+   b       .L${opcode}_slow_path_store_and_dispatch
