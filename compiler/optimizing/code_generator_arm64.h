@@ -965,7 +965,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   // Emit the BL instruction for the check cast stub branch and record the associated patch
   // for AOT. `class_reg` contains the class register to be used in the stub.
-  void EmitCheckCastStubBranch(HInstruction* instruction, uint32_t class_reg);
+  void EmitCheckCastStubBranch(HCheckCast* instruction, uint32_t class_reg);
 
   vixl::aarch64::Literal<uint32_t>* DeduplicateBootImageAddressLiteral(uint64_t address) {
     return jit_patches_.DeduplicateBootImageAddressLiteral(address);
@@ -1185,6 +1185,14 @@ class CodeGeneratorARM64 : public CodeGenerator {
                kBitsForBakerReadBarrierKind + kBakerReadBarrierBitsForRegister,
                kBakerReadBarrierBitsForRegister>;
 
+  static constexpr size_t kBitsForCheckCastTypeCheckKind =
+      MinimumBitsToStore(static_cast<size_t>(TypeCheckKind::kLast));
+  // 5 bits to encode any of the 32 ARM64 registers.
+  static constexpr size_t kBitsForCheckCastRegister = 5;
+  using CheckCastTypeCheckKindField = BitField<TypeCheckKind, 0, kBitsForCheckCastTypeCheckKind>;
+  using CheckCastRegisterField =
+      BitField<uint32_t, kBitsForCheckCastTypeCheckKind, kBitsForCheckCastRegister>;
+
   static void CheckValidReg(uint32_t reg) {
     DCHECK(reg < vixl::aarch64::lr.GetCode() &&
            reg != vixl::aarch64::ip0.GetCode() &&
@@ -1227,7 +1235,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
                                     /*out*/ std::string* debug_name);
 
   void CompileCheckCastStub(Arm64Assembler& assembler,
-                            uint32_t class_reg,
+                            uint32_t encoded_data,
                             /*out*/ std::string* debug_name);
 
   // The PcRelativePatchInfo is used for PC-relative addressing of methods/strings/types,

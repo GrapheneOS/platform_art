@@ -4867,7 +4867,10 @@ void LocationsBuilderARM64::VisitCheckCast(HCheckCast* instruction) {
   // TODO(solanes): Worth it to do it for JIT too? We could only share intra-method and not
   // inter-method.
   if (codegen_->GetCompilerOptions().IsAotCompiler() &&
-      type_check_kind == TypeCheckKind::kInterfaceCheck) {
+      (type_check_kind == TypeCheckKind::kInterfaceCheck ||
+       type_check_kind == TypeCheckKind::kAbstractClassCheck ||
+       type_check_kind == TypeCheckKind::kClassHierarchyCheck ||
+       type_check_kind == TypeCheckKind::kArrayObjectCheck)) {
     CheckCastStubCallingConvention calling_convention;
     locations->SetInAt(0, LocationFrom(calling_convention.GetObjectRegister()));
     locations->SetInAt(1, Location::RequiresCoreRegister());
@@ -4911,7 +4914,10 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
       mirror::Array::DataOffset(kHeapReferenceSize).Uint32Value();
 
   const bool shared_check_cast_stub = codegen_->GetCompilerOptions().IsAotCompiler() &&
-                                      type_check_kind == TypeCheckKind::kInterfaceCheck;
+                                      (type_check_kind == TypeCheckKind::kInterfaceCheck ||
+                                       type_check_kind == TypeCheckKind::kAbstractClassCheck ||
+                                       type_check_kind == TypeCheckKind::kClassHierarchyCheck ||
+                                       type_check_kind == TypeCheckKind::kArrayObjectCheck);
   // For the shared stub we don't create a slow path since the shared stub handles this.
   SlowPathCodeARM64* type_check_slow_path = nullptr;
   if (!shared_check_cast_stub) {
@@ -4946,92 +4952,104 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
     }
 
     case TypeCheckKind::kAbstractClassCheck: {
-      // /* HeapReference<Class> */ temp = obj->klass_
-      GenerateReferenceLoadTwoRegisters(instruction,
-                                        temp_loc,
-                                        obj_loc,
-                                        class_offset,
-                                        maybe_temp2_loc,
-                                        kWithoutReadBarrier);
+      if (shared_check_cast_stub) {
+        codegen_->EmitCheckCastStubBranch(instruction, cls.GetCode());
+      } else {
+        // /* HeapReference<Class> */ temp = obj->klass_
+        GenerateReferenceLoadTwoRegisters(instruction,
+                                          temp_loc,
+                                          obj_loc,
+                                          class_offset,
+                                          maybe_temp2_loc,
+                                          kWithoutReadBarrier);
 
-      // If the class is abstract, we eagerly fetch the super class of the
-      // object to avoid doing a comparison we know will fail.
-      vixl::aarch64::Label loop;
-      __ Bind(&loop);
-      // /* HeapReference<Class> */ temp = temp->super_class_
-      GenerateReferenceLoadOneRegister(instruction,
-                                       temp_loc,
-                                       super_offset,
-                                       maybe_temp2_loc,
-                                       kWithoutReadBarrier);
+        // If the class is abstract, we eagerly fetch the super class of the
+        // object to avoid doing a comparison we know will fail.
+        vixl::aarch64::Label loop;
+        __ Bind(&loop);
+        // /* HeapReference<Class> */ temp = temp->super_class_
+        GenerateReferenceLoadOneRegister(instruction,
+                                         temp_loc,
+                                         super_offset,
+                                         maybe_temp2_loc,
+                                         kWithoutReadBarrier);
 
-      // If the class reference currently in `temp` is null, jump to the slow path to throw the
-      // exception.
-      __ Cbz(temp, type_check_slow_path->GetEntryLabel());
-      // Otherwise, compare classes.
-      __ Cmp(temp, cls);
-      __ B(ne, &loop);
+        // If the class reference currently in `temp` is null, jump to the slow path to throw the
+        // exception.
+        __ Cbz(temp, type_check_slow_path->GetEntryLabel());
+        // Otherwise, compare classes.
+        __ Cmp(temp, cls);
+        __ B(ne, &loop);
+      }
       break;
     }
 
     case TypeCheckKind::kClassHierarchyCheck: {
-      // /* HeapReference<Class> */ temp = obj->klass_
-      GenerateReferenceLoadTwoRegisters(instruction,
-                                        temp_loc,
-                                        obj_loc,
-                                        class_offset,
-                                        maybe_temp2_loc,
-                                        kWithoutReadBarrier);
+      if (shared_check_cast_stub) {
+        codegen_->EmitCheckCastStubBranch(instruction, cls.GetCode());
+      } else {
+        // /* HeapReference<Class> */ temp = obj->klass_
+        GenerateReferenceLoadTwoRegisters(instruction,
+                                          temp_loc,
+                                          obj_loc,
+                                          class_offset,
+                                          maybe_temp2_loc,
+                                          kWithoutReadBarrier);
 
-      // Walk over the class hierarchy to find a match.
-      vixl::aarch64::Label loop;
-      __ Bind(&loop);
-      __ Cmp(temp, cls);
-      __ B(eq, &done);
+        // Walk over the class hierarchy to find a match.
+        vixl::aarch64::Label loop;
+        __ Bind(&loop);
+        __ Cmp(temp, cls);
+        __ B(eq, &done);
 
-      // /* HeapReference<Class> */ temp = temp->super_class_
-      GenerateReferenceLoadOneRegister(instruction,
-                                       temp_loc,
-                                       super_offset,
-                                       maybe_temp2_loc,
-                                       kWithoutReadBarrier);
+        // /* HeapReference<Class> */ temp = temp->super_class_
+        GenerateReferenceLoadOneRegister(instruction,
+                                         temp_loc,
+                                         super_offset,
+                                         maybe_temp2_loc,
+                                         kWithoutReadBarrier);
 
-      // If the class reference currently in `temp` is not null, jump
-      // back at the beginning of the loop.
-      __ Cbnz(temp, &loop);
-      // Otherwise, jump to the slow path to throw the exception.
-      __ B(type_check_slow_path->GetEntryLabel());
+        // If the class reference currently in `temp` is not null, jump
+        // back at the beginning of the loop.
+        __ Cbnz(temp, &loop);
+        // Otherwise, jump to the slow path to throw the exception.
+        __ B(type_check_slow_path->GetEntryLabel());
+      }
       break;
     }
 
     case TypeCheckKind::kArrayObjectCheck: {
-      // /* HeapReference<Class> */ temp = obj->klass_
-      GenerateReferenceLoadTwoRegisters(instruction,
-                                        temp_loc,
-                                        obj_loc,
-                                        class_offset,
-                                        maybe_temp2_loc,
-                                        kWithoutReadBarrier);
+      if (shared_check_cast_stub) {
+        codegen_->EmitCheckCastStubBranch(instruction, cls.GetCode());
+      } else {
+        // /* HeapReference<Class> */ temp = obj->klass_
+        GenerateReferenceLoadTwoRegisters(instruction,
+                                          temp_loc,
+                                          obj_loc,
+                                          class_offset,
+                                          maybe_temp2_loc,
+                                          kWithoutReadBarrier);
 
-      // Do an exact check.
-      __ Cmp(temp, cls);
-      __ B(eq, &done);
+        // Do an exact check.
+        __ Cmp(temp, cls);
+        __ B(eq, &done);
 
-      // Otherwise, we need to check that the object's class is a non-primitive array.
-      // /* HeapReference<Class> */ temp = temp->component_type_
-      GenerateReferenceLoadOneRegister(instruction,
-                                       temp_loc,
-                                       component_offset,
-                                       maybe_temp2_loc,
-                                       kWithoutReadBarrier);
+        // Otherwise, we need to check that the object's class is a non-primitive array.
+        // /* HeapReference<Class> */ temp = temp->component_type_
+        GenerateReferenceLoadOneRegister(instruction,
+                                         temp_loc,
+                                         component_offset,
+                                         maybe_temp2_loc,
+                                         kWithoutReadBarrier);
 
-      // If the component type is null, jump to the slow path to throw the exception.
-      __ Cbz(temp, type_check_slow_path->GetEntryLabel());
-      // Otherwise, the object is indeed an array. Further check that this component type is not a
-      // primitive type.
-      __ Ldrh(temp, HeapOperand(temp, primitive_offset));
-      static_assert(Primitive::kPrimNot == 0, "Expected 0 for kPrimNot");
-      __ Cbnz(temp, type_check_slow_path->GetEntryLabel());
+        // If the component type is null, jump to the slow path to throw the exception.
+        __ Cbz(temp, type_check_slow_path->GetEntryLabel());
+        // Otherwise, the object is indeed an array. Further check that this component type is not a
+        // primitive type.
+        __ Ldrh(temp, HeapOperand(temp, primitive_offset));
+        static_assert(Primitive::kPrimNot == 0, "Expected 0 for kPrimNot");
+        __ Cbnz(temp, type_check_slow_path->GetEntryLabel());
+      }
       break;
     }
 
@@ -5719,11 +5737,14 @@ void CodeGeneratorARM64::EmitBakerReadBarrierCbnz(uint32_t custom_data) {
   }
 }
 
-void CodeGeneratorARM64::EmitCheckCastStubBranch(HInstruction* instruction, uint32_t class_reg) {
+void CodeGeneratorARM64::EmitCheckCastStubBranch(HCheckCast* instruction, uint32_t class_reg) {
   DCHECK(!GetCompilerOptions().IsJitCompiler());
   // Ensure the pc position is recorded immediately after the `bl` instruction.
   ExactAssemblyScope guard(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
-  check_cast_stub_patches_.emplace_back(class_reg);
+  TypeCheckKind kind = instruction->GetTypeCheckKind();
+  uint32_t encoded_data =
+      CheckCastTypeCheckKindField::Encode(kind) | CheckCastRegisterField::Encode(class_reg);
+  check_cast_stub_patches_.emplace_back(encoded_data);
   vixl::aarch64::Label* branch_label = &check_cast_stub_patches_.back().label;
   __ bind(branch_label);
   __ bl(static_cast<int64_t>(0));  // Placeholder, patched at link-time.
@@ -8070,12 +8091,16 @@ void CodeGeneratorARM64::CompileBakerReadBarrierThunk(Arm64Assembler& assembler,
 }
 
 void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
-                                              uint32_t class_reg,
+                                              uint32_t encoded_data,
                                               /*out*/ std::string* debug_name) {
-  // The object is expected in x0. The class is expected in the register in class_reg,
-  // and we move it to w1 on failure to match the runtime calling convention.
+  // The object is expected in x0. The class is expected in the register encoded in
+  // encoded_data (along with the TypeCheckKind).
+  // We move the class to w1 on failure to match the runtime calling convention.
   // Temp registers: x1 (fixed) plus two scratch (ip0, ip1)
   // Output: Success returns to caller, failure tail calls to kQuickCheckInstanceOf.
+
+  TypeCheckKind kind = CheckCastTypeCheckKindField::Decode(encoded_data);
+  uint32_t class_reg = CheckCastRegisterField::Decode(encoded_data);
 
   CheckCastStubCallingConvention calling_convention;
   Register obj = calling_convention.GetObjectRegister().W();
@@ -8091,32 +8116,95 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
   const uint32_t array_length_offset = mirror::Array::LengthOffset().Uint32Value();
   const uint32_t object_array_data_offset =
       mirror::Array::DataOffset(kHeapReferenceSize).Uint32Value();
+  const uint32_t super_offset = mirror::Class::SuperClassOffset().Int32Value();
+  const uint32_t component_offset = mirror::Class::ComponentTypeOffset().Int32Value();
+  const uint32_t primitive_offset = mirror::Class::PrimitiveTypeOffset().Int32Value();
 
   // temp2 = obj->klass_
   __ Ldr(temp2.W(), HeapOperand(obj, class_offset));
   assembler.MaybeUnpoisonHeapReference(temp2.W());
 
-  // temp2 = temp2->iftable_
-  __ Ldr(temp2.W(), HeapOperand(temp2.W(), iftable_offset));
-  assembler.MaybeUnpoisonHeapReference(temp2.W());
-
-  // Load the size of the `IfTable` into temp3.W().
-  __ Ldr(temp3.W(), HeapOperand(temp2.W(), array_length_offset));
-
-  vixl::aarch64::Label start_loop;
   vixl::aarch64::Label fail;
-  __ Bind(&start_loop);
-  __ Cbz(temp3.W(), &fail);
 
-  // Load interface from iftable
-  __ Ldr(temp1, HeapOperand(temp2.W(), object_array_data_offset));
-  assembler.MaybeUnpoisonHeapReference(temp1);
+  if (kind == TypeCheckKind::kInterfaceCheck) {
+    // temp2 = temp2->iftable_
+    __ Ldr(temp2.W(), HeapOperand(temp2.W(), iftable_offset));
+    assembler.MaybeUnpoisonHeapReference(temp2.W());
 
-  __ Add(temp2.W(), temp2.W(), 2 * kHeapReferenceSize);
-  __ Sub(temp3.W(), temp3.W(), 2);
+    // Load the size of the `IfTable` into temp3.W().
+    __ Ldr(temp3.W(), HeapOperand(temp2.W(), array_length_offset));
 
-  __ Cmp(cls, temp1);
-  __ B(ne, &start_loop);
+    vixl::aarch64::Label start_loop;
+    __ Bind(&start_loop);
+    __ Cbz(temp3.W(), &fail);
+
+    // Load interface from iftable
+    __ Ldr(temp1, HeapOperand(temp2.W(), object_array_data_offset));
+    assembler.MaybeUnpoisonHeapReference(temp1);
+
+    __ Add(temp2.W(), temp2.W(), 2 * kHeapReferenceSize);
+    __ Sub(temp3.W(), temp3.W(), 2);
+
+    __ Cmp(cls, temp1);
+    __ B(ne, &start_loop);
+  } else if (kind == TypeCheckKind::kAbstractClassCheck) {
+    // If the class is abstract, we eagerly fetch the super class of the
+    // object to avoid doing a comparison we know will fail.
+    vixl::aarch64::Label loop;
+    __ Bind(&loop);
+    // temp2 = temp2->super_class_
+    __ Ldr(temp2.W(), HeapOperand(temp2.W(), super_offset));
+    assembler.MaybeUnpoisonHeapReference(temp2.W());
+
+    // If the class reference currently in `temp` is null, jump to the slow path to throw the
+    // exception.
+    __ Cbz(temp2.W(), &fail);
+    // Otherwise, compare classes.
+    __ Cmp(temp2.W(), cls);
+    __ B(ne, &loop);
+  } else if (kind == TypeCheckKind::kClassHierarchyCheck) {
+    // Walk over the class hierarchy to find a match.
+    vixl::aarch64::Label loop;
+    vixl::aarch64::Label success;
+    __ Bind(&loop);
+    __ Cmp(temp2.W(), cls);
+    __ B(eq, &success);
+
+    // temp2 = temp2->super_class_
+    __ Ldr(temp2.W(), HeapOperand(temp2.W(), super_offset));
+    assembler.MaybeUnpoisonHeapReference(temp2.W());
+
+    // If the class reference currently in `temp` is not null, jump
+    // back at the beginning of the loop.
+    __ Cbnz(temp2.W(), &loop);
+    // Otherwise, jump to the slow path to throw the exception.
+    __ B(&fail);
+
+    __ Bind(&success);
+  } else {
+    DCHECK_EQ(kind, TypeCheckKind::kArrayObjectCheck);
+    vixl::aarch64::Label success;
+
+    // Do an exact check.
+    __ Cmp(temp2.W(), cls);
+    __ B(eq, &success);
+
+    // Otherwise, we need to check that the object's class is a non-primitive array.
+    // /* HeapReference<Class> */ temp2 = temp2->component_type_
+    __ Ldr(temp2.W(), HeapOperand(temp2.W(), component_offset));
+    assembler.MaybeUnpoisonHeapReference(temp2.W());
+
+    // If the component type is null, jump to the slow path to throw the exception.
+    __ Cbz(temp2.W(), &fail);
+
+    // Otherwise, the object is indeed an array. Further check that this component type is not a
+    // primitive type.
+    __ Ldrh(temp2.W(), HeapOperand(temp2.W(), primitive_offset));
+    static_assert(Primitive::kPrimNot == 0, "Expected 0 for kPrimNot");
+    __ Cbnz(temp2.W(), &fail);
+
+    __ Bind(&success);
+  }
 
   // Success: Return to caller.
   __ Ret();
@@ -8130,7 +8218,22 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
   __ Br(temp2);
 
   if (debug_name != nullptr && GetCompilerOptions().GenerateAnyDebugInfo()) {
-    *debug_name = "CheckCastStub";
+    switch (kind) {
+      case TypeCheckKind::kInterfaceCheck:
+        *debug_name = "CheckCastStub_Interface_r" + std::to_string(class_reg);
+        break;
+      case TypeCheckKind::kAbstractClassCheck:
+        *debug_name = "CheckCastStub_Abstract_r" + std::to_string(class_reg);
+        break;
+      case TypeCheckKind::kClassHierarchyCheck:
+        *debug_name = "CheckCastStub_Hierarchy_r" + std::to_string(class_reg);
+        break;
+      case TypeCheckKind::kArrayObjectCheck:
+        *debug_name = "CheckCastStub_ArrayObject_r" + std::to_string(class_reg);
+        break;
+      default:
+        LOG(FATAL) << "Unexpected TypeCheckKind";
+    }
   }
 }
 

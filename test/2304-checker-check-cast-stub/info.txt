@@ -1,0 +1,1 @@
+Checker test for check-cast deduplication thunks.
