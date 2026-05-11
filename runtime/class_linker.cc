@@ -1982,7 +1982,6 @@ void AppImageLoadingHelper::HandleAppImageStrings(ClassLinker* class_linker,
                     const_cast<uint8_t*>(unprotect_begin),
                     unprotect_end - unprotect_begin,
                     PROT_READ | PROT_WRITE);
-        WriterMutexLock mu(Thread::Current(), *Locks::classlinker_classes_lock_);
         // Redirect .data.img.rel.ro entries to target interns, remember image addresses.
         // Prune entries for image spaces and the zygote space; strings
         // in these spaces are non-moving and never collected.
@@ -2031,10 +2030,11 @@ void AppImageLoadingHelper::HandleAppImageStrings(ClassLinker* class_linker,
           // Remember the required entries for GC processing.
           mirror::String* first_str =
               reinterpret_cast32<mirror::String*>(intern_mappings.front().app_image_address);
-          class_linker->oat_file_rel_ro_roots_.emplace_back(oat_file, std::move(intern_mappings));
           LOG(WARNING) << "Duplicate interns in the .data.img.rel.ro section of "
                        << oat_file->GetLocation() << " recorded for GC processing, count: "
                        << intern_mappings.size() << " first: " << first_str->ToModifiedUtf8();
+          WriterMutexLock mu(Thread::Current(), *Locks::classlinker_classes_lock_);
+          class_linker->oat_file_rel_ro_roots_.emplace_back(oat_file, std::move(intern_mappings));
         }
       }
     }
