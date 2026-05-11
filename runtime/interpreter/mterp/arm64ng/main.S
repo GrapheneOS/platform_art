@@ -1905,7 +1905,7 @@ artNterpAsmInstructionEnd:
 %   if opcode_name_prefix != "nterp3_":
 %     return re.sub(r"nterp._", r"nterp3_", opcode) + suffix
 %   else:
-%     return add_slow_path(write_fn=write_fn, *write_args, suffix=suffix)
+%     return add_slow_path(write_fn, *write_args, suffix=suffix)
 
 %def opcode_name_prefixes():
 %   return ["nterp0_", "nterp1_", "nterp2_", "nterp3_"]

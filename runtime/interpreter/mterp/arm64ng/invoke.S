@@ -75,6 +75,8 @@
 
 %def invoke_interface(range=False):
 %  slow_path = add_slow_path(invoke_interface_slow_path, range)
+%  slow_path_edge_cases = add_slow_path_for_last_prefix( \
+%      invoke_interface_edge_cases, range, suffix="_edge_cases")
    EXPORT_PC
    // Fast-path which gets the method from thread-local cache.
 %  fetch_from_thread_cache("xHIDDEN_ARG", miss_label=slow_path)
@@ -89,18 +91,17 @@
    // - If the first bit is set, this is a method on j.l.Object
    // - If the second bit is set, this is a default method.
    tst xHIDDEN_ARG, #0x3
-   b.ne .L${opcode}_slow_path_edge_cases
+   b.ne ${slow_path_edge_cases}
    ldrh w3, [xHIDDEN_ARG, #ART_METHOD_IMT_INDEX_OFFSET]
-.L${opcode}_resume_with_imt_index:
    ldr x2, [x2, #MIRROR_CLASS_IMT_PTR_OFFSET_64]
 %  if range:
      ldr x0, [x2, w3, uxtw #3]
      b NterpCommonInvokeInstanceRange
 %  else:
 #ifdef USE_HEAP_POISONING
-     // The unpoisoning above means we need to move the LDR to the
+     // The unpoisoning above means we need to use the LDR and branch in the
      // slow path to keep the handler size 64B.
-     b .L${opcode}_slow_path_load_method_for_heap_poisoning
+     b .L${slow_path_edge_cases}_load_method_for_heap_poisoning
 #else
      ldr x0, [x2, w3, uxtw #3]
      b NterpCommonInvokeInstance
@@ -115,15 +116,25 @@
    bl nterp_get_method
    mov xHIDDEN_ARG, x0
    b .L${opcode}_resume
-.L${opcode}_slow_path_edge_cases:
-   tbnz xHIDDEN_ARG, #0, .L${opcode}_jlObject
+
+%def invoke_interface_edge_cases(range):
+   tbnz xHIDDEN_ARG, #0, .L${opcode}_edge_cases_jlObject
    and xHIDDEN_ARG, xHIDDEN_ARG, #-4
    ldrh w3, [xHIDDEN_ARG, #ART_METHOD_METHOD_INDEX_OFFSET]
    and w3, w3, #ART_METHOD_IMT_MASK
-   b .L${opcode}_resume_with_imt_index
-.L${opcode}_jlObject:
+   ldr x2, [x2, #MIRROR_CLASS_IMT_PTR_OFFSET_64]
+#ifdef USE_HEAP_POISONING
+.L${opcode}_edge_cases_load_method_for_heap_poisoning:
+#endif
+   ldr x0, [x2, w3, uxtw #3]
+%  if range:
+     b NterpCommonInvokeInstanceRange
+%  else:
+     b NterpCommonInvokeInstance
+%  pass
+.L${opcode}_edge_cases_jlObject:
    // The method resolved to a non-interface method in j.l.Object.
-   tbnz xHIDDEN_ARG, #1, .L${opcode}_jlObjectFinal
+   tbnz xHIDDEN_ARG, #1, .L${opcode}_edge_cases_jlObjectFinal
    // Perform virtual call with the vtable index in bits 31:16 of xHIDDEN_ARG.
    lsr ip, xHIDDEN_ARG, #16
    add w2, w2, #MIRROR_CLASS_VTABLE_OFFSET_64
@@ -133,18 +144,12 @@
 %  else:
      b NterpCommonInvokeInstance
 %  pass
-.L${opcode}_jlObjectFinal:
+.L${opcode}_edge_cases_jlObjectFinal:
    and x0, xHIDDEN_ARG, #-4
 %  if range:
      b NterpCommonInvokeInstanceRange
 %  else:
      b NterpCommonInvokeInstance
-%  pass
-#ifdef USE_HEAP_POISONING
-.L${opcode}_slow_path_load_method_for_heap_poisoning:
-   ldr x0, [x2, w3, uxtw #3]
-   b NterpCommonInvokeInstance
-#endif
 %  pass
 
 %def op_invoke_interface():
