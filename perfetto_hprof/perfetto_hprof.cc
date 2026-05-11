@@ -54,6 +54,7 @@
 #include "perfetto/profiling/parse_smaps.h"
 #include "perfetto/protozero/packed_repeated_fields.h"
 #include "perfetto/trace/interned_data/interned_data.pbzero.h"
+#include "perfetto/trace/profiling/art_process_metadata.pbzero.h"
 #include "perfetto/trace/profiling/heap_graph.pbzero.h"
 #include "perfetto/trace/profiling/profile_common.pbzero.h"
 #include "perfetto/trace/profiling/smaps.pbzero.h"
@@ -171,6 +172,16 @@ bool IsDebugBuild() {
   return !build_type.empty() && build_type != "user";
 }
 
+bool ProcessNameFromCmdline(std::string* out) {
+  std::string cmdline;
+  if (!android::base::ReadFileToString("/proc/self/cmdline", &cmdline)) {
+    return false;
+  }
+  const char* argv0 = cmdline.c_str();
+  *out = std::string(argv0);
+  return true;
+}
+
 // Verifies the manifest restrictions are respected.
 // For regular heap dumps this is already handled by heapprofd.
 bool IsOomeHeapDumpAllowed(const perfetto::DataSourceConfig& ds_config) {
@@ -286,15 +297,14 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
   bool IsOome() const { return oome_sessions_pending_ > 0; }
 
   static bool IsOomeDumpEnabled(const perfetto::protos::pbzero::JavaHprofConfig::Decoder& cfg) {
-    std::string cmdline;
-    if (!android::base::ReadFileToString("/proc/self/cmdline", &cmdline)) {
+    std::string process_name;
+    if (!ProcessNameFromCmdline(&process_name)) {
       return false;
     }
-    const char* argv0 = cmdline.c_str();
 
     for (auto it = cfg.process_cmdline(); it; ++it) {
       std::string pattern = (*it).ToStdString();
-      if (fnmatch(pattern.c_str(), argv0, FNM_NOESCAPE) == 0) {
+      if (fnmatch(pattern.c_str(), process_name.c_str(), FNM_NOESCAPE) == 0) {
         return true;
       }
     }
@@ -660,6 +670,8 @@ class HeapGraphDumper {
 
   // Dumps a heap graph from `*runtime` and writes it to `writer`.
   void Dump(art::Runtime* runtime, Writer& writer) REQUIRES(art::Locks::mutator_lock_) {
+    writer.GetHeapGraph()->set_heap_bytes_allocated(runtime->GetHeap()->GetBytesAllocated());
+
     DumpRootObjects(runtime, writer);
 
     DumpObjects(runtime, writer);
@@ -1011,6 +1023,13 @@ class HeapGraphDumper {
       } else if (com::android::art::rw::flags::bitmap_metadata_values() &&
                  cls->DescriptorEquals("Landroid/graphics/Bitmap;")) {
         FillBitmapFieldValues(obj, cls, object_proto);
+      } else if (com::android::art::rw::flags::hprof_process_metadata() &&
+                 cls->DescriptorEquals("Landroid/content/pm/ApplicationInfo;")) {
+        art::ArtField* af = cls->FindDeclaredInstanceField(
+            "longVersionCode", art::Primitive::Descriptor(art::Primitive::kPrimLong));
+        if (af) {
+          object_proto->set_application_info_long_version_code_field(af->GetLong(obj));
+        }
       }
     }
   }
@@ -1172,6 +1191,20 @@ void WriteHeapPackets(pid_t parent_pid, uint64_t timestamp) {
               ignored_types = ds->ignored_types();
             }
             art::ScopedTrace trace("ART heap dump for " + std::to_string(parent_pid));
+            if (com::android::art::rw::flags::hprof_process_metadata()) {
+              auto metadata_packet = ctx.NewTracePacket();
+              auto* proc_metadata = metadata_packet->set_art_process_metadata();
+              // This runs in the context of the forked process. Use the original process pid
+              // and match what the heap graph writer does.
+              proc_metadata->set_pid(parent_pid);
+              proc_metadata->set_uid(getuid());
+              proc_metadata->set_package_name(art::Runtime::Current()->GetProcessPackageName());
+              std::string process_name;
+              if (ProcessNameFromCmdline(&process_name)) {
+                proc_metadata->set_process_name(process_name);
+              }
+            }
+
             if (dump_smaps) {
               DumpSmaps(&ctx);
             }

@@ -199,6 +199,13 @@ flag {
 }
 
 flag {
+  name: "hprof_process_metadata"
+  namespace: "perfetto"
+  description: "Flag to collect process metadata (pid, uid, process name, version) from a perfetto heap dump."
+  bug: "511177236"
+}
+
+flag {
   name: "reduce_immune_space_zram_reads"
   namespace: "art_performance"
   description: "Optimizing immune space access to reduce zram reads"
