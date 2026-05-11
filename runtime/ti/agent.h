@@ -28,6 +28,10 @@
 #include "nativebridge/native_bridge.h"
 #include "ti/agent_spec.h"
 
+namespace android {
+struct NativeLoaderNamespace;
+}  // namespace android
+
 namespace art HIDDEN {
 namespace ti {
 
@@ -62,9 +66,13 @@ class Agent {
   ~Agent();
 
  private:
-  Agent(const std::string& name, void* dlopen_handle, bool needs_native_bridge)
+  Agent(const std::string& name,
+        void* dlopen_handle,
+        android::NativeLoaderNamespace* ns,
+        bool needs_native_bridge)
       : name_(name),
         dlopen_handle_(dlopen_handle),
+        ns_{ns},
         needs_native_bridge_{needs_native_bridge},
         onload_(nullptr),
         onattach_(nullptr),
@@ -76,6 +84,7 @@ class Agent {
 
   std::string name_;
   void* dlopen_handle_;
+  android::NativeLoaderNamespace* ns_;
   bool needs_native_bridge_;
 
   // The entrypoints.

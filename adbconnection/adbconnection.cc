@@ -964,7 +964,7 @@ void AdbConnectionState::AttachJdwpAgent(art::Thread* self) {
   std::string args = MakeAgentArg();
   VLOG(jdwp) << "Attaching JDWP agent with args '" << args << "'";
 
-  runtime->AttachAgent(/* env= */ nullptr,
+  runtime->AttachAgent(self->GetJniEnv(),
                        args,
                        /* class_loader= */ nullptr);
   if (self->IsExceptionPending()) {
