@@ -804,7 +804,7 @@
 .macro LOCK_OBJECT_FAST_PATH obj, slow_lock, can_be_null
     // Use scratch registers T1-T6 as temporaries.
     // Note: T0 is used as the argument register for `art_jni_lock_object` and passed as `obj`.
-    lw      t2, THREAD_ID_OFFSET(xSELF)
+    lw      t2, THREAD_MONITOR_ID_OFFSET(xSELF)
     .if \can_be_null
         beqz    \obj, \slow_lock
     .endif
@@ -849,7 +849,7 @@
 .macro UNLOCK_OBJECT_FAST_PATH obj, slow_unlock, can_be_null
     // Use scratch registers T1-T6 as temporaries.
     // Note: T0 is used as the argument register for `art_jni_unlock_object` and passed as `obj`.
-    lw      t2, THREAD_ID_OFFSET(xSELF)
+    lw      t2, THREAD_MONITOR_ID_OFFSET(xSELF)
     .if \can_be_null
         beqz    \obj, \slow_unlock
     .endif

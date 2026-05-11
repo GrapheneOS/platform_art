@@ -1039,6 +1039,7 @@ class EXPORT Thread {
   ALWAYS_INLINE void SetMountedVirtualThreadData(MountedVirtualThreadData* data)
       REQUIRES(Locks::thread_list_lock_) {
     DCHECK_EQ(this, Thread::Current());
+    tls32_.monitor_thread_id = data == nullptr ? tls32_.thread_id : data->virtual_thread_id_;
     tlsPtr_.mounted_virtual_thread_data.store(data, std::memory_order_release);
   }
 
@@ -1137,6 +1138,13 @@ class EXPORT Thread {
   static constexpr ThreadOffset<pointer_size> ThreadIdOffset() {
     return ThreadOffset<pointer_size>(OFFSETOF_MEMBER(Thread, tls32_) +
                                       OFFSETOF_MEMBER(tls_32bit_sized_values, thread_id));
+  }
+
+  template<PointerSize pointer_size>
+  static constexpr ThreadOffset<pointer_size> MonitorThreadIdOffset() {
+    return ThreadOffset<pointer_size>(
+        OFFSETOF_MEMBER(Thread, tls32_) +
+        OFFSETOF_MEMBER(tls_32bit_sized_values, monitor_thread_id));
   }
 
   template<PointerSize pointer_size>
@@ -2277,6 +2285,7 @@ class EXPORT Thread {
         : state_and_flags(0u),
           suspend_count(0),
           thread_id(0),
+          monitor_thread_id(0),
           tid(0),
           daemon(is_daemon),
           throwing_OutOfMemoryError(false),
@@ -2311,6 +2320,10 @@ class EXPORT Thread {
     // important difference between this id and the ids visible to managed code is that these
     // ones get reused (to ensure that they fit in the number of bits available).
     uint32_t thread_id;
+
+    // It's the virtual thread id if a virtual thread is mounted onto this carrier thread.
+    // Otherwise, this value should have the same value as thread_id.
+    uint32_t monitor_thread_id;
 
     // System thread id.
     uint32_t tid;

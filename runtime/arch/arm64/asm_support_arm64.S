@@ -545,7 +545,7 @@ reloc_addr\@:
         .arch_extension lse
     .endif
     // Use scratch registers x8-x11 (x12 for LSE) as temporaries.
-    ldr    w9, [xSELF, #THREAD_ID_OFFSET]
+    ldr    w9, [xSELF, #THREAD_MONITOR_ID_OFFSET]
     .if \can_be_null
         BRANCH_SYMBOL_CBZ \obj, \slow_lock
     .endif
@@ -610,7 +610,7 @@ reloc_addr\@:
         .arch_extension lse
     .endif
     // Use scratch registers x8-x11 as temporaries.
-    ldr    w9, [xSELF, #THREAD_ID_OFFSET]
+    ldr    w9, [xSELF, #THREAD_MONITOR_ID_OFFSET]
     .if \can_be_null
         BRANCH_SYMBOL_CBZ \obj, \slow_unlock
     .endif

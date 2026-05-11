@@ -28,6 +28,8 @@ ASM_DEFINE(THREAD_FLAGS_OFFSET,
            art::Thread::ThreadFlagsOffset<art::kRuntimePointerSize>().Int32Value())
 ASM_DEFINE(THREAD_ID_OFFSET,
            art::Thread::ThreadIdOffset<art::kRuntimePointerSize>().Int32Value())
+ASM_DEFINE(THREAD_MONITOR_ID_OFFSET,
+           art::Thread::MonitorThreadIdOffset<art::kRuntimePointerSize>().Int32Value())
 ASM_DEFINE(THREAD_INTERPRETER_CACHE_OFFSET,
            art::Thread::InterpreterCacheOffset<art::kRuntimePointerSize>().Int32Value())
 ASM_DEFINE(THREAD_INTERPRETER_CACHE_SIZE_LOG2,

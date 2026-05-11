@@ -367,7 +367,7 @@
 
 // Locking is needed for both managed code and JNI stubs.
 .macro LOCK_OBJECT_FAST_PATH obj, tmp1, tmp2, tmp3, slow_lock, can_be_null
-    ldr    \tmp1, [rSELF, #THREAD_ID_OFFSET]
+    ldr    \tmp1, [rSELF, #THREAD_MONITOR_ID_OFFSET]
     .if \can_be_null
         cbz \obj, \slow_lock
     .endif
@@ -414,7 +414,7 @@
 
 // Unlocking is needed for both managed code and JNI stubs.
 .macro UNLOCK_OBJECT_FAST_PATH obj, tmp1, tmp2, tmp3, slow_unlock, can_be_null
-    ldr    \tmp1, [rSELF, #THREAD_ID_OFFSET]
+    ldr    \tmp1, [rSELF, #THREAD_MONITOR_ID_OFFSET]
     .if \can_be_null
         cbz    \obj, \slow_unlock
     .endif

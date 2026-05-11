@@ -1163,6 +1163,7 @@ bool Thread::Init(ThreadList* thread_list, JavaVMExt* java_vm, JNIEnvExt* jni_en
   DCHECK_EQ(Thread::Current(), this);
 
   tls32_.thread_id = thread_list->AllocThreadId(this);
+  tls32_.monitor_thread_id = tls32_.thread_id;
 
   if (jni_env_ext != nullptr) {
     DCHECK_EQ(jni_env_ext->GetVm(), java_vm);
