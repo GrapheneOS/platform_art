@@ -560,20 +560,6 @@ void* NativeLoaderGetJniTrampoline(struct NativeLoaderNamespace* ns,
   return dlsym(handle, name);
 }
 
-void* NativeLoaderGetGenericTrampoline(struct NativeLoaderNamespace* ns,
-                                       void* handle,
-                                       const char* name,
-                                       const char* signature) {
-#if defined(ART_TARGET_ANDROID)
-  if (ns != nullptr) {
-    return ns->GetGenericTrampoline(handle, name, signature);
-  }
-#else
-  UNUSED(ns, signature);
-#endif
-  return dlsym(handle, name);
-}
-
 #if defined(ART_TARGET_ANDROID)
 void* OpenNativeLibraryInNamespace(NativeLoaderNamespace* ns, const char* path,
                                    bool* needs_native_bridge, char** error_msg) {

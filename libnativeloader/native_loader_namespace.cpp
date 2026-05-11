@@ -191,16 +191,6 @@ void* NativeLoaderNamespace::GetTrampoline(void* handle,
   }
 }
 
-void* NativeLoaderNamespace::GetGenericTrampoline(void* handle,
-                                                  const char* name,
-                                                  const char* signature) const {
-  if (!IsBridged()) {
-    return dlsym(handle, name);
-  } else {
-    return NativeBridgeGetTrampolineGeneric(handle, name, signature);
-  }
-}
-
 }  // namespace android
 
 #endif  // defined(ART_TARGET_ANDROID)

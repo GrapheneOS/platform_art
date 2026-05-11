@@ -97,14 +97,6 @@ void* NativeLoaderGetJniTrampoline(struct NativeLoaderNamespace* ns,
   return f(ns, handle, name, shorty, len, jni_call_type);
 }
 
-void* NativeLoaderGetGenericTrampoline(struct NativeLoaderNamespace* ns,
-                                       void* handle,
-                                       const char* name,
-                                       const char* signature) {
-  static auto f = GET_FUNC_PTR(NativeLoaderGetGenericTrampoline);
-  return f(ns, handle, name, signature);
-}
-
 #undef GET_FUNC_PTR
 
 }  // namespace android
