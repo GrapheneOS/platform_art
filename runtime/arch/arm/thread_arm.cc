@@ -23,12 +23,12 @@
 
 namespace art HIDDEN {
 
-void Thread::InitCpu() {
-  CHECK_EQ(THREAD_FLAGS_OFFSET, ThreadFlagsOffset<PointerSize::k32>().Int32Value());
-  CHECK_EQ(THREAD_CARD_TABLE_OFFSET, CardTableOffset<PointerSize::k32>().Int32Value());
-  CHECK_EQ(THREAD_EXCEPTION_OFFSET, ExceptionOffset<PointerSize::k32>().Int32Value());
-  CHECK_EQ(THREAD_ID_OFFSET, ThinLockIdOffset<PointerSize::k32>().Int32Value());
-}
+static_assert(THREAD_FLAGS_OFFSET == Thread::ThreadFlagsOffset<PointerSize::k32>().Int32Value());
+static_assert(THREAD_CARD_TABLE_OFFSET == Thread::CardTableOffset<PointerSize::k32>().Int32Value());
+static_assert(THREAD_EXCEPTION_OFFSET == Thread::ExceptionOffset<PointerSize::k32>().Int32Value());
+static_assert(THREAD_ID_OFFSET == Thread::ThreadIdOffset<PointerSize::k32>().Int32Value());
+
+void Thread::InitCpu() {}
 
 void Thread::CleanupCpu() {
   // Do nothing.

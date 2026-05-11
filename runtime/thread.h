@@ -717,9 +717,7 @@ class EXPORT Thread {
   int GetCachedNiceness() const REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Guaranteed to be non-zero.
-  uint32_t GetThreadId() const {
-    return tls32_.thin_lock_thread_id;
-  }
+  uint32_t GetThreadId() const { return tls32_.thread_id; }
 
   // Returns the thread id used for java monitor lock purpose. If a virtual thread is mounted on
   // this platform thread, the thread id of the virtual thread is returned.
@@ -1135,11 +1133,10 @@ class EXPORT Thread {
   // Offsets of various members of native Thread class, used by compiled code.
   //
 
-  template<PointerSize pointer_size>
-  static constexpr ThreadOffset<pointer_size> ThinLockIdOffset() {
-    return ThreadOffset<pointer_size>(
-        OFFSETOF_MEMBER(Thread, tls32_) +
-        OFFSETOF_MEMBER(tls_32bit_sized_values, thin_lock_thread_id));
+  template <PointerSize pointer_size>
+  static constexpr ThreadOffset<pointer_size> ThreadIdOffset() {
+    return ThreadOffset<pointer_size>(OFFSETOF_MEMBER(Thread, tls32_) +
+                                      OFFSETOF_MEMBER(tls_32bit_sized_values, thread_id));
   }
 
   template<PointerSize pointer_size>
@@ -2279,7 +2276,7 @@ class EXPORT Thread {
     explicit tls_32bit_sized_values(bool is_daemon)
         : state_and_flags(0u),
           suspend_count(0),
-          thin_lock_thread_id(0),
+          thread_id(0),
           tid(0),
           daemon(is_daemon),
           throwing_OutOfMemoryError(false),
@@ -2308,12 +2305,12 @@ class EXPORT Thread {
     // at the next poll.
     int suspend_count GUARDED_BY(Locks::thread_suspend_count_lock_);
 
-    // Thin lock thread id. This is a small integer used by the thin lock implementation.
+    // Thread id. This is a small integer used by the thin lock implementation.
     // This is not to be confused with the native thread's tid, nor is it the value returned
     // by java.lang.Thread.getId --- this is a distinct value, used only for locking. One
     // important difference between this id and the ids visible to managed code is that these
     // ones get reused (to ensure that they fit in the number of bits available).
-    uint32_t thin_lock_thread_id;
+    uint32_t thread_id;
 
     // System thread id.
     uint32_t tid;

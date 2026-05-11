@@ -1162,7 +1162,7 @@ bool Thread::Init(ThreadList* thread_list, JavaVMExt* java_vm, JNIEnvExt* jni_en
 #endif
   DCHECK_EQ(Thread::Current(), this);
 
-  tls32_.thin_lock_thread_id = thread_list->AllocThreadId(this);
+  tls32_.thread_id = thread_list->AllocThreadId(this);
 
   if (jni_env_ext != nullptr) {
     DCHECK_EQ(jni_env_ext->GetVm(), java_vm);
@@ -4052,7 +4052,7 @@ void Thread::DumpThreadOffset(std::ostream& os, uint32_t offset) {
   DO_THREAD_OFFSET(JniEnvOffset<ptr_size>(), "jni_env")
   DO_THREAD_OFFSET(SelfOffset<ptr_size>(), "self")
   DO_THREAD_OFFSET(StackEndOffset<ptr_size>(), "stack_end")
-  DO_THREAD_OFFSET(ThinLockIdOffset<ptr_size>(), "thin_lock_thread_id")
+  DO_THREAD_OFFSET(ThreadIdOffset<ptr_size>(), "thread_id")
   DO_THREAD_OFFSET(IsGcMarkingOffset<ptr_size>(), "is_gc_marking")
   DO_THREAD_OFFSET(TopOfManagedStackOffset<ptr_size>(), "top_quick_frame_method")
   DO_THREAD_OFFSET(TopShadowFrameOffset<ptr_size>(), "top_shadow_frame")
