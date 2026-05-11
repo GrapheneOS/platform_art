@@ -1692,6 +1692,10 @@ void HBasicBlock::TakeGotoBlockSuccessorsOtherPredecessorsAndMergePhis() {
 
   // All `Phi`s in `this` are now dead. Remove them.
   while (GetFirstPhi() != nullptr) {
+    if (UNLIKELY(GetFirstPhi()->HasNonEnvironmentUses())) {
+      // There can be catch phi uses associated with dead instructions.
+      RemoveCatchPhiUsesOfDeadInstruction(GetFirstPhi());
+    }
     DCHECK(!GetFirstPhi()->HasUses());
     RemovePhi(GetFirstPhi()->AsPhi());
   }
