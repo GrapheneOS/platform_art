@@ -1165,7 +1165,8 @@
           "2400-setstaticfield-uninitialized",
           "2404-checker-string-concat",
           "2408-singlearg-invoke-polymorphic-range",
-          "2412-invokeinterface-range"
+          "2412-invokeinterface-range",
+          "2417-proxy-getclass"
         ],
         "variant": "jvm",
         "bug": "b/73888836",
