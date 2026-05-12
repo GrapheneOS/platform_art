@@ -1170,8 +1170,15 @@
           "2417-proxy-getclass"
         ],
         "variant": "jvm",
-        "bug": "b/73888836",
-        "description": ["Failing on RI. Needs further investigating. Some of these use smali."]
+        "bug": "b/73888836"
+    },
+    {
+        "tests": ["2410-too-many-methods"],
+        "variant": "jvm",
+        "description": [
+            "Fails on JVM because the JVM successfully loads the class without throwing a ",
+            "LinkageError, whereas ART strictly limits the total vtable size to 65,535."
+        ]
     },
     {
         "tests": ["2416-proxy-many-methods"],

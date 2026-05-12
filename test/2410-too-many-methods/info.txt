@@ -1,0 +1,1 @@
+Test that loading a class with too many virtual methods fails due to vtable limit.
