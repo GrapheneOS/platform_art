@@ -1172,6 +1172,16 @@
         "description": ["Failing on RI. Needs further investigating. Some of these use smali."]
     },
     {
+        "tests": ["2416-proxy-many-methods"],
+        "variant": "jvm",
+        "description": [
+            "Fails on JVM (RI) with MethodTooLargeException during proxy generation. ",
+            "The RI JVM generates a monolithic class initializer (<clinit>) to lookup ",
+            "and store static Method objects for all 30,000 proxy methods, which ",
+            "exceeds the 64KB compiled method code length limit in JVM class files."
+        ]
+    },
+    {
         "tests": ["2411-invokeinterface-on-final-object-method"],
         "variant": "jvm",
         "description": [
