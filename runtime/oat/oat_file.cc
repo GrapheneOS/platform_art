@@ -2521,6 +2521,8 @@ OatFile::OatClass OatDexFile::GetOatClass(uint16_t class_def_index) const {
   return OatFile::OatClass(oat_file_, status, type, num_methods, bitmap_pointer, methods_pointer);
 }
 
+DEFINE_RUNTIME_DEBUG_FLAG(OatDexFile, kCheckTypeLookupTable);
+
 const dex::ClassDef* OatDexFile::FindClassDef(const DexFile& dex_file,
                                               std::string_view descriptor,
                                               size_t hash) {
@@ -2535,7 +2537,7 @@ const dex::ClassDef* OatDexFile::FindClassDef(const DexFile& dex_file,
       CHECK_LT(class_def_idx, dex_file.NumClassDefs()) << oat_dex_file->GetOatFile()->GetLocation();
       lookup_table_classdef = &dex_file.GetClassDef(class_def_idx);
     }
-    if (!kIsDebugBuild) {
+    if (!kCheckTypeLookupTable) {
       return lookup_table_classdef;
     }
   }

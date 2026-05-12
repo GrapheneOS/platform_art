@@ -29,6 +29,7 @@
 #include "base/macros.h"
 #include "base/mutex.h"
 #include "base/os.h"
+#include "base/runtime_debug.h"
 #include "base/safe_map.h"
 #include "base/tracking_safe_map.h"
 #include "class_status.h"
@@ -640,6 +641,8 @@ class OatDexFile final {
 
   // Optional per-dex startup information.
   const DexProfileMetadata* GetDexProfileMetadata() const { return dex_profile_metadata_; }
+
+  DECLARE_RUNTIME_DEBUG_FLAG(kCheckTypeLookupTable);
 
  private:
   OatDexFile(const OatFile* oat_file,
