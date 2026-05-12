@@ -6436,6 +6436,8 @@ void IntrinsicCodeGeneratorARM64::VisitMethodHandleInvokeExact(HInvoke* invoke) 
 
     // MethodIndex is uint16_t.
     __ Ldrh(temp, MemOperand(method, ArtMethod::MethodIndexOffset().Int32Value()));
+    __ Cmp(temp, Operand(ArtMethod::kVTableIndexNonOverridable));
+    __ B(eq, &execute_target_method);
 
     // Re-using receiver class register to store vtable.
     constexpr uint32_t vtable_offset =

@@ -5093,8 +5093,11 @@ ArtMethod* MethodVerifierImpl::VerifyInvocationArgs(
         VerifyInvocationArgsUnresolvedMethod(inst, method_type, is_range);
         return nullptr;
       }
+
       if (!IsStrictlyAssignableFrom(reference_type, GetDeclaringClass()) ||
-          (res_method->GetMethodIndex() >= GetRegTypeClass(super)->GetVTableLength())) {
+          (res_method->IsFinalMethodWithoutVTableEntry()
+              ? res_method->GetDeclaringClass() == GetDeclaringClass().GetClass()
+              : res_method->GetMethodIndex() >= GetRegTypeClass(super)->GetVTableLength())) {
         Fail(VERIFY_ERROR_NO_METHOD) << "invalid invoke-super from "
                                     << dex_file_->PrettyMethod(dex_method_idx_)
                                     << " to super " << super

@@ -17,10 +17,11 @@
 public class Main {
 
   /// CHECK-START: int Main.bar(Main) inliner (before)
-  /// CHECK: InvokeVirtual
+  /// CHECK: InvokeStaticOrDirect
   /// CHECK: InvokeVirtual
 
   /// CHECK-START: int Main.bar(Main) inliner (after)
+  /// CHECK-NOT: InvokeStaticOrDirect
   /// CHECK-NOT: InvokeVirtual
   public static int bar(Main m) {
     if (m.getClass() == Main.class) {

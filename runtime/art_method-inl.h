@@ -314,6 +314,12 @@ inline bool ArtMethod::IsOverridableByDefaultMethod() {
   return GetDeclaringClass<kWithoutReadBarrier>()->IsInterface();
 }
 
+inline bool ArtMethod::IsFinalMethodWithoutVTableEntry() {
+  bool result = IsVirtual() && GetVtableIndex() == kVTableIndexNonOverridable;
+  DCHECK_IMPLIES(result, IsFinal());
+  return result;
+}
+
 inline bool ArtMethod::CheckIncompatibleClassChange(InvokeType type) {
   switch (type) {
     case kStatic:

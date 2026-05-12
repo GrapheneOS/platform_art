@@ -485,6 +485,11 @@ ArtMethod* RefineTargetMethod(Thread* self,
     if (!declaring_class->IsInterface()) {
       ObjPtr<mirror::Class> super_class = referrer_class->GetSuperClass();
       uint16_t vtable_index = target_method->GetMethodIndex();
+      if (target_method->IsFinalMethodWithoutVTableEntry()) {
+        // The method is non-overridable and omitted from the vtable.
+        // We can safely target it directly.
+        return target_method;
+      }
       DCHECK(super_class != nullptr);
       DCHECK(super_class->HasVTable());
       // Note that super_class is a super of referrer_class and target_method

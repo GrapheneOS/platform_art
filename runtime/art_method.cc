@@ -92,6 +92,17 @@ ArtMethod* ArtMethod::GetNonObsoleteMethod() {
   DCHECK_EQ(kRuntimePointerSize, Runtime::Current()->GetClassLinker()->GetImagePointerSize());
   if (IsDirect()) {
     return &GetDeclaringClass()->GetMethodsSlice(kRuntimePointerSize)[GetMethodIndex()];
+  } else if (IsFinalMethodWithoutVTableEntry()) {
+    // The method is not in the vtable. If we have an obsolete version,
+    // we must find the current version by searching the declaring class's methods.
+    for (ArtMethod& m : GetDeclaringClass()->GetMethodsSlice(kRuntimePointerSize)) {
+      if (m.HasSameNameAndSignature(this)) {
+        DCHECK(m.IsFinalMethodWithoutVTableEntry());
+        return &m;
+      }
+    }
+    LOG(FATAL) << "Could not find non-obsolete final method " << PrettyMethod();
+    UNREACHABLE();
   } else {
     return GetDeclaringClass()->GetVTableEntry(GetMethodIndex(), kRuntimePointerSize);
   }

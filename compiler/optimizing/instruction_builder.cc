@@ -1172,6 +1172,14 @@ bool HInstructionBuilder::BuildInvoke(const Instruction& instruction,
     return HandleInvoke(invoke, operands, shorty, /* is_unresolved= */ true);
   }
 
+  if (invoke_type == kVirtual) {
+    ScopedObjectAccess soa(Thread::Current());
+    if (resolved_method->IsFinalMethodWithoutVTableEntry()) {
+      // Call it directly since it is not in the vtable.
+      invoke_type = kDirect;
+    }
+  }
+
   // Replace calls to String.<init> with StringFactory.
   if (is_string_constructor) {
     uint32_t string_init_entry_point = WellKnownClasses::StringInitToEntryPoint(resolved_method);

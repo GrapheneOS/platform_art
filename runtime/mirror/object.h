@@ -80,7 +80,10 @@ class EXPORT MANAGED LOCKABLE Object {
   MIRROR_CLASS("Ljava/lang/Object;");
 
   // The number of vtable entries in java.lang.Object.
-  static constexpr size_t kVTableLength = 11;
+  static constexpr size_t kVTableLength = 5;
+
+  // The total number of declared virtual methods in java.lang.Object (including final ones).
+  static constexpr size_t kNumVirtualMethods = 11;
 
   // The size of the java.lang.Class representing a java.lang.Object.
   static uint32_t ClassSize(PointerSize pointer_size);

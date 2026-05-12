@@ -1568,6 +1568,11 @@ bool FastCompilerARM64::HandleInvoke(const Instruction& instruction,
       }
     }
 
+    // If the method is not in the vtable, call it directly.
+    if (invoke_type == kVirtual && resolved_method->IsFinalMethodWithoutVTableEntry()) {
+      invoke_type = kDirect;
+    }
+
     if (resolved_method->IsStringConstructor()) {
       unimplemented_reason_ = "StringConstructor";
       return false;

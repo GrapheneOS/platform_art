@@ -48,21 +48,21 @@ public class Main {
     //
 
     /// CHECK-START: int Main.set32(java.lang.Object, long, int) builder (after)
-    /// CHECK-DAG: <<Result:i\d+>> InvokeVirtual intrinsic:UnsafeGetAndSetInt
+    /// CHECK-DAG: <<Result:i\d+>> InvokeStaticOrDirect intrinsic:UnsafeGetAndSetInt
     /// CHECK-DAG:                 Return [<<Result>>]
     private static int set32(Object o, long offset, int newValue) {
         return unsafe.getAndSetInt(o, offset, newValue);
     }
 
     /// CHECK-START: long Main.set64(java.lang.Object, long, long) builder (after)
-    /// CHECK-DAG: <<Result:j\d+>> InvokeVirtual intrinsic:UnsafeGetAndSetLong
+    /// CHECK-DAG: <<Result:j\d+>> InvokeStaticOrDirect intrinsic:UnsafeGetAndSetLong
     /// CHECK-DAG:                 Return [<<Result>>]
     private static long set64(Object o, long offset, long newValue) {
         return unsafe.getAndSetLong(o, offset, newValue);
     }
 
     /// CHECK-START: java.lang.Object Main.setObj(java.lang.Object, long, java.lang.Object) builder (after)
-    /// CHECK-DAG: <<Result:l\d+>> InvokeVirtual intrinsic:UnsafeGetAndSetObject
+    /// CHECK-DAG: <<Result:l\d+>> InvokeStaticOrDirect intrinsic:UnsafeGetAndSetObject
     /// CHECK-DAG:                 Return [<<Result>>]
     private static Object setObj(Object o, long offset, Object newValue) {
         return unsafe.getAndSetObject(o, offset, newValue);
@@ -73,14 +73,14 @@ public class Main {
     //
 
     /// CHECK-START: int Main.add32(java.lang.Object, long, int) builder (after)
-    /// CHECK-DAG: <<Result:i\d+>> InvokeVirtual intrinsic:UnsafeGetAndAddInt
+    /// CHECK-DAG: <<Result:i\d+>> InvokeStaticOrDirect intrinsic:UnsafeGetAndAddInt
     /// CHECK-DAG:                 Return [<<Result>>]
     private static int add32(Object o, long offset, int delta) {
         return unsafe.getAndAddInt(o, offset, delta);
     }
 
     /// CHECK-START: long Main.add64(java.lang.Object, long, long) builder (after)
-    /// CHECK-DAG: <<Result:j\d+>> InvokeVirtual intrinsic:UnsafeGetAndAddLong
+    /// CHECK-DAG: <<Result:j\d+>> InvokeStaticOrDirect intrinsic:UnsafeGetAndAddLong
     /// CHECK-DAG:                 Return [<<Result>>]
     private static long add64(Object o, long offset, long delta) {
         return unsafe.getAndAddLong(o, offset, delta);

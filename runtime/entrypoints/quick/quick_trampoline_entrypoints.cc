@@ -1325,8 +1325,16 @@ extern "C" const void* artQuickResolutionTrampoline(
         if (ref_class->IsInterface()) {
           called = ref_class->FindVirtualMethodForInterfaceSuper(called, kRuntimePointerSize);
         } else {
-          called = caller->GetDeclaringClass()->GetSuperClass()->GetVTableEntry(
-              called->GetMethodIndex(), kRuntimePointerSize);
+          // If the method is in the vtable, get the entry from the super class.
+          // Otherwise (sentinel index), the method is not in the vtable, call it directly.
+          if (!called->IsFinalMethodWithoutVTableEntry()) {
+            called = caller->GetDeclaringClass()->GetSuperClass()->GetVTableEntry(
+                called->GetVtableIndex(), kRuntimePointerSize);
+          } else {
+            // The same-class invoke-super case should have been handled
+            // when looking up the method.
+            DCHECK_NE(called->GetDeclaringClass(), caller->GetDeclaringClass());
+          }
         }
       }
 

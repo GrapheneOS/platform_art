@@ -667,7 +667,20 @@ ALWAYS_INLINE ArtMethod* FindSuperMethodToCall(uint32_t method_idx,
   DCHECK(resolved_method->IsCopied() ||
          !resolved_method->GetDeclaringClass()->IsInterface());
 
-  uint16_t vtable_index = resolved_method->GetMethodIndex();
+  if (resolved_method->IsFinalMethodWithoutVTableEntry()) {
+    if (access_check) {
+      if (resolved_method->GetDeclaringClass() == referrer->GetDeclaringClass()) {
+        ThrowNoSuchMethodError(kSuper,
+                               resolved_method->GetDeclaringClass(),
+                               resolved_method->GetName(),
+                               resolved_method->GetSignature());
+        return nullptr;
+      }
+    }
+    return resolved_method;
+  }
+
+  uint16_t vtable_index = resolved_method->GetVtableIndex();
   ObjPtr<mirror::Class> super_class = referrer->GetDeclaringClass()->GetSuperClass();
   if (access_check) {
     DCHECK(super_class == nullptr || super_class->HasVTable());

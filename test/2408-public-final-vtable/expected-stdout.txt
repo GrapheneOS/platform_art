@@ -1,0 +1,19 @@
+JNI_OnLoad called
+Base: foo00
+Base: foo00
+Base: foo00
+Base: foo00
+Base: foo01
+Base: foo01
+Base: foo02
+Base: foo02
+AccessModifiers: protectedFinal
+AccessModifiers: packageFinal
+ConcreteSub: abstractMethod
+AbstractBase: finalInAbstract
+Implementer: interfaceMethod
+Implementer: interfaceMethod
+OverridingFinal: nonFinal
+FinalOverride: nonFinal
+FinalOverride: nonFinal
+Passed

@@ -1332,6 +1332,9 @@ static void InitializeObjectVirtualMethodHashes(ObjPtr<mirror::Class> java_lang_
   ArraySlice<ArtMethod> methods = java_lang_Object->GetMethods(pointer_size);
   for (size_t i = 0, j = 0; i != methods.size(); ++i) {
     if (methods[i].IsVirtual()) {
+      if (methods[i].IsFinal()) {
+        continue;
+      }
       virtual_method_hashes[j++] = ComputeMethodHash(&methods[i]);
     }
   }
@@ -4144,7 +4147,8 @@ LinearAlloc* ClassLinker::GetAllocatorForClassLoader(ObjPtr<mirror::ClassLoader>
   return allocator;
 }
 
-LinearAlloc* ClassLinker::GetOrCreateAllocatorForClassLoader(ObjPtr<mirror::ClassLoader> class_loader) {
+LinearAlloc* ClassLinker::GetOrCreateAllocatorForClassLoader(
+    ObjPtr<mirror::ClassLoader> class_loader) {
   if (class_loader == nullptr) {
     return Runtime::Current()->GetLinearAlloc();
   }
@@ -7919,6 +7923,28 @@ class ClassLinker::LinkMethodsHelper {
       REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
   void ReallocMethods(ObjPtr<mirror::Class> klass) REQUIRES_SHARED(Locks::mutator_lock_);
+
+  ArtMethod* FindOverriddenFinalMethod(ObjPtr<mirror::Class> klass,
+                                       ArtMethod& m,
+                                       ObjPtr<mirror::Class> super_class)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
+
+  ArtMethod* FindNonOverridableMethod(ObjPtr<mirror::Class> klass, ArtMethod& interface_method)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    ArtMethod* method = klass->FindClassMethod(interface_method.GetNameView(),
+                                               interface_method.GetSignature().ToString(),
+                                               kPointerSize);
+    if (method != nullptr && method->IsVirtual() && method->IsPublic()) {
+      DCHECK(method->IsFinal());
+      return method;
+    } else {
+      return nullptr;
+    }
+  }
+
+
+
   bool FinalizeIfTable(Handle<mirror::Class> klass,
                        MutableHandle<mirror::IfTable> iftable,
                        Handle<mirror::PointerArray> vtable,
@@ -8771,8 +8797,9 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
       ArtMethod* super_implementation = method_array->GetElementPtrSize<ArtMethod*, kPointerSize>(
           interface_method.GetMethodIndex());
       size_t vtable_index = super_implementation->GetMethodIndex();
-      ArtMethod* implementation =
-          vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
+      ArtMethod* implementation = (vtable_index == ArtMethod::kVTableIndexNonOverridable)
+          ? super_implementation
+          : vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
       // Check if we need to update IMT with this method, see above.
       if (reinterpret_cast<uintptr_t>(implementation) - imt_methods_begin < imt_methods_size) {
         update_imt(interface_method.GetImtIndex(), implementation);
@@ -8813,8 +8840,9 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
       ArtMethod* super_implementation = method_array->GetElementPtrSize<ArtMethod*, kPointerSize>(
           interface_method.GetMethodIndex());
       size_t vtable_index = super_implementation->GetMethodIndex();
-      ArtMethod* implementation =
-          vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
+      ArtMethod* implementation = (vtable_index == ArtMethod::kVTableIndexNonOverridable)
+          ? super_implementation
+          : vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
       method_array->SetElementPtrSize(
           interface_method.GetMethodIndex(), implementation, kPointerSize);
       // Check if we need to update IMT with this method, see above.
@@ -8836,10 +8864,11 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
       if (!interface_method.IsVirtual()) {
         continue;
       }
-      size_t vtable_index =
-          method_array->GetElementPtrSize<size_t, kPointerSize>(interface_method.GetMethodIndex());
-      ArtMethod* implementation =
-          vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
+      size_t vtable_index = method_array->GetElementPtrSize<size_t, kPointerSize>(
+          interface_method.GetMethodIndex());
+      ArtMethod* implementation = (vtable_index == ArtMethod::kVTableIndexNonOverridable)
+          ? FindNonOverridableMethod(klass.Get(), interface_method)
+          : vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
       method_array->SetElementPtrSize(
           interface_method.GetMethodIndex(), implementation, kPointerSize);
       if (!is_klass_abstract) {
@@ -8899,6 +8928,26 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::AllocateIfTableMethodArrays(
     }
   }
   return true;
+}
+
+template <PointerSize kPointerSize>
+ArtMethod* ClassLinker::LinkMethodsHelper<kPointerSize>::FindOverriddenFinalMethod(
+    ObjPtr<mirror::Class> klass,
+    ArtMethod& m,
+    ObjPtr<mirror::Class> super_class) {
+  ArtMethod* real_m = m.GetInterfaceMethodIfProxy(kPointerSize);
+  for (ObjPtr<mirror::Class> current_super = super_class;
+       current_super != nullptr;
+       current_super = current_super->GetSuperClass()) {
+    for (ArtMethod& super_m : current_super->GetMethods(kPointerSize)) {
+      if (super_m.IsFinalMethodWithoutVTableEntry() &&
+          super_m.HasSameNameAndSignature(real_m) &&
+          klass->CanAccessMember(current_super, super_m.GetAccessFlags())) {
+        return &super_m;
+      }
+    }
+  }
+  return nullptr;
 }
 
 template <PointerSize kPointerSize>
@@ -9049,8 +9098,20 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
     for (ArtMethod& m : klass->GetMethods(kPointerSize)) {
       DCHECK(!m.IsCopied());
       if (m.IsVirtual() && !initialized_methods.IsBitSet(index)) {
-        m.SetMethodIndex(vtable_length);
-        ++vtable_length;
+        ArtMethod* overridden_final = FindOverriddenFinalMethod(klass, m, super_class);
+        if (overridden_final != nullptr) {
+          sants.reset();
+          ThrowLinkageError(klass.Ptr(), "Method %s overrides final method in class %s",
+                            m.PrettyMethod().c_str(),
+                            overridden_final->GetDeclaringClass()->PrettyDescriptor().c_str());
+          return 0;
+        }
+        if (m.IsFinal()) {
+          m.SetMethodIndex(ArtMethod::kVTableIndexNonOverridable);
+        } else {
+          m.SetMethodIndex(vtable_length);
+          ++vtable_length;
+        }
       }
       ++index;
     }
@@ -9089,7 +9150,7 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
         continue;
       }
       size_t hash = ComputeMethodHash(&interface_method);
-      ArtMethod* vtable_method = nullptr;
+      ArtMethod* virtual_method = nullptr;
       auto it1 = declared_virtual_signatures.FindWithHash(&interface_method, hash);
       if (it1 != declared_virtual_signatures.end()) {
         ArtMethod& found_method = klass->GetMethods(kPointerSize)[*it1];
@@ -9097,7 +9158,7 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
         DCHECK(!found_method.IsCopied());
         // For interface overriding, we only look at public methods.
         if (found_method.IsPublic()) {
-          vtable_method = &found_method;
+          virtual_method = &found_method;
         }
       } else {
         // This situation should be rare (a superclass implements a method
@@ -9126,14 +9187,17 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
         }
         auto it2 = super_vtable_signatures.FindWithHash(&interface_method, hash);
         if (it2 != super_vtable_signatures.end()) {
-          vtable_method = super_vtable_accessor.GetVTableEntry(*it2);
+          virtual_method = super_vtable_accessor.GetVTableEntry(*it2);
+        } else {
+          // If not in super's vtable, check if it's implemented by a final method instead.
+          virtual_method = FindNonOverridableMethod(klass->GetSuperClass(), interface_method);
         }
       }
 
       uint32_t vtable_index = vtable_length;
-      if (vtable_method != nullptr) {
-        vtable_index = vtable_method->GetMethodIndexDuringLinking();
-        if (!vtable_method->IsOverridableByDefaultMethod()) {
+      if (virtual_method != nullptr) {
+        vtable_index = virtual_method->GetMethodIndexDuringLinking();
+        if (!virtual_method->IsOverridableByDefaultMethod()) {
           method_array->SetElementPtrSize(
               interface_method.GetMethodIndex(), vtable_index, kPointerSize);
           continue;
@@ -9142,7 +9206,7 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
 
       auto [it, inserted] = copied_method_records_.InsertWithHash(
           CopiedMethodRecord(&interface_method, vtable_index), hash);
-      if (vtable_method != nullptr) {
+      if (virtual_method != nullptr) {
         DCHECK_EQ(vtable_index, it->GetMethodIndex());
       } else if (inserted) {
         DCHECK_EQ(vtable_index, it->GetMethodIndex());
@@ -9166,7 +9230,7 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
   for (CopiedMethodRecord& record : copied_method_records_) {
     uint32_t vtable_index = record.GetMethodIndex();
     if (vtable_index < super_vtable_length) {
-      ArtMethod* super_method = super_vtable_accessor.GetVTableEntry(record.GetMethodIndex());
+      ArtMethod* super_method = super_vtable_accessor.GetVTableEntry(vtable_index);
       DCHECK(super_method->IsOverridableByDefaultMethod());
       record.FinalizeState(
           super_method, vtable_index, iftable, ifcount, super_iftable, super_ifcount);
@@ -9177,7 +9241,7 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
   }
   num_new_copied_methods_ = num_new_copied_methods;
 
-  if (UNLIKELY(!IsUint<16>(vtable_length))) {
+  if (UNLIKELY(vtable_length >= ArtMethod::kVTableIndexNonOverridable)) {
     sants.reset();
     ThrowClassFormatError(klass, "Too many methods defined on class: %zd", vtable_length);
     return 0u;
@@ -9493,6 +9557,9 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::LinkMethods(
         continue;
       }
       uint32_t vtable_index = method.GetMethodIndexDuringLinking();
+      if (vtable_index == ArtMethod::kVTableIndexNonOverridable) {
+        continue;
+      }
       vtable->SetElementPtrSize(vtable_index, &method, kPointerSize);
       if (UNLIKELY(vtable_index < same_signature_vtable_lists.size())) {
         // We may override more than one method according to JLS, see b/211854716.
@@ -9547,7 +9614,7 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::LinkJavaLangObjectMethods(
     Thread* self,
     Handle<mirror::Class> klass) {
   DCHECK_EQ(klass.Get(), GetClassRoot<mirror::Object>(class_linker_));
-  DCHECK_EQ(klass->NumVirtualMethods(), mirror::Object::kVTableLength);
+  DCHECK_EQ(klass->NumVirtualMethods(), mirror::Object::kNumVirtualMethods);
   static_assert(IsUint<16>(mirror::Object::kVTableLength));
   ObjPtr<mirror::PointerArray> vtable = AllocPointerArray(self, mirror::Object::kVTableLength);
   if (UNLIKELY(vtable == nullptr)) {
@@ -9557,6 +9624,10 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::LinkJavaLangObjectMethods(
   size_t index = 0;
   for (ArtMethod& m : klass->GetMethods(kPointerSize)) {
     if (m.IsVirtual()) {
+      if (m.IsFinal()) {
+        m.SetMethodIndex(ArtMethod::kVTableIndexNonOverridable);
+        continue;
+      }
       vtable->SetElementPtrSize(index, &m, kPointerSize);
       m.SetMethodIndex(index);
       ++index;

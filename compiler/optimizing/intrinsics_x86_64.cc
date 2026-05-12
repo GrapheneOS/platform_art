@@ -4272,6 +4272,8 @@ void IntrinsicCodeGeneratorX86_64::VisitMethodHandleInvokeExact(HInvoke* invoke)
 
     // MethodIndex is uint16_t.
     __ movzxw(temp, Address(method, ArtMethod::MethodIndexOffset()));
+    __ cmpl(temp, Immediate(ArtMethod::kVTableIndexNonOverridable));
+    __ j(kEqual, &execute_target_method);
 
     constexpr uint32_t class_offset = mirror::Object::ClassOffset().Int32Value();
     // Re-using method register for receiver class.

@@ -5812,6 +5812,9 @@ void IntrinsicCodeGeneratorRISCV64::VisitMethodHandleInvokeExact(HInvoke* invoke
 
     // MethodIndex is uint16_t.
     __ Loadhu(temp, method, ArtMethod::MethodIndexOffset().Int32Value());
+    XRegister temp2 = locations->GetTemp(2).AsCoreRegister<XRegister>();
+    __ Li(temp2, ArtMethod::kVTableIndexNonOverridable);
+    __ Beq(temp, temp2, &execute_target_method);
 
     constexpr uint32_t vtable_offset =
         mirror::Class::EmbeddedVTableOffset(art::PointerSize::k64).Int32Value();

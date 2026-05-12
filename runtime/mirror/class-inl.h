@@ -245,6 +245,7 @@ inline int32_t Class::GetVTableLength() {
 
 template<VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
 inline ArtMethod* Class::GetVTableEntry(uint32_t i, PointerSize pointer_size) {
+  DCHECK_NE(i, static_cast<uint32_t>(ArtMethod::kVTableIndexNonOverridable));
   if (ShouldHaveEmbeddedVTable<kVerifyFlags>()) {
     return GetEmbeddedVTableEntry(i, pointer_size);
   }
@@ -516,6 +517,11 @@ inline ArtMethod* Class::FindVirtualMethodForVirtual(ArtMethod* method, PointerS
   DCHECK(method->GetDeclaringClass()->IsAssignableFrom(this))
       << "Method " << method->PrettyMethod()
       << " is not declared in " << PrettyDescriptor() << " or its super classes";
+  if (method->IsFinal()) {
+    // Final methods cannot be overridden, so we can return the method itself;
+    // it may not even be in the vtable.
+    return method;
+  }
   // The argument method may from a super class.
   // Use the index to a potentially overridden one for this instance's class.
   return GetVTableEntry(method->GetMethodIndex(), pointer_size);
@@ -526,6 +532,11 @@ inline ArtMethod* Class::FindVirtualMethodForSuper(ArtMethod* method, PointerSiz
   DCHECK(method->GetDeclaringClass()->IsAssignableFrom(this))
       << "Method " << method->PrettyMethod()
       << " is not declared in " << PrettyDescriptor() << " or its super classes";
+  if (method->IsFinal()) {
+    // Final methods cannot be overridden, so we can return the method itself;
+    // it may not even be in the vtable.
+    return method;
+  }
   return GetSuperClass()->GetVTableEntry(method->GetMethodIndex(), pointer_size);
 }
 

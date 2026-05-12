@@ -95,6 +95,11 @@ class EXPORT ArtMethod final {
   // constexpr, and ensure that the value is correct in art_method.cc.
   static constexpr uint32_t kRuntimeMethodDexMethodIndex = 0xFFFFFFFF;
 
+  // Sentinel value for virtual methods that are final and non-overridable.
+  // Such methods are omitted from the vtable to save memory.
+  // Callers can devirtualize invocations to these methods.
+  static constexpr uint16_t kVTableIndexNonOverridable = 0xFFFF;
+
   ArtMethod() : access_flags_(0), dex_method_index_(0),
       method_index_(0), hotness_count_(0) { }
 
@@ -547,6 +552,10 @@ class EXPORT ArtMethod final {
   bool IsProxyMethod() REQUIRES_SHARED(Locks::mutator_lock_);
 
   bool IsSignaturePolymorphic() REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Returns true if this method is final and non-overridable, and thus needs
+  // to be called directly.
+  bool IsFinalMethodWithoutVTableEntry() REQUIRES_SHARED(Locks::mutator_lock_);
 
   bool SkipAccessChecks() const {
     // The kAccSkipAccessChecks flag value is used with a different meaning for native methods,
