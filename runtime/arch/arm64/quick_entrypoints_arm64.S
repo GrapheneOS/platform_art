@@ -972,41 +972,34 @@ END art_quick_unlock_object_no_inline
     /*
      * Entry from managed code that calls artInstanceOfFromCode and on failure calls
      * artThrowClassCastExceptionForObject.
+     * Custom calling convention: all registers saved.
      */
     .extern artInstanceOfFromCode
     .extern artThrowClassCastExceptionForObject
 ENTRY art_quick_check_instance_of
+    // Spill eagerly, do not optimize for the non-throwing case which happens only for
+    // false positives due to deliberately omitted read barriers in compiled code.
+    SETUP_SAVE_EVERYTHING_FRAME          // Save all registers for stack walk.
+
     // Type check using the bit string passes null as the target class. In that case just throw.
     cbz x1, .Lthrow_class_cast_exception_for_bitstring_check
-
-    // Store arguments and link register
-    // Stack needs to be 16B aligned on calls.
-    SAVE_TWO_REGS_INCREASE_FRAME x0, x1, 32
-    SAVE_REG xLR, 24
 
     // Call runtime code
     CALL_SYMBOL artInstanceOfFromCode
 
-    // Restore LR.
-    RESTORE_REG xLR, 24
-
     // Check for exception
-    CFI_REMEMBER_STATE
     cbz x0, .Lthrow_class_cast_exception
 
-    // Restore and return
-    // TODO: We do not need to restore X0 and X1 on success. We also do not need
-    // to record CFI for them as the information is not very useful.
-    RESTORE_TWO_REGS_DECREASE_FRAME x0, x1, 32
+    // Restore and return, no need to `REFRESH_MARKING_REGISTER` after `artInstanceOfFromCode()`.
+    CFI_REMEMBER_STATE
+    RESTORE_SAVE_EVERYTHING_FRAME
     ret
+    CFI_RESTORE_STATE_AND_DEF_CFA sp, FRAME_SIZE_SAVE_EVERYTHING
 
 .Lthrow_class_cast_exception:
-    CFI_RESTORE_STATE_AND_DEF_CFA sp, 32
-    // Restore
-    RESTORE_TWO_REGS_DECREASE_FRAME x0, x1, 32
+    ldp x0, x1, [sp, #272]               // Reload arguments x0, x1.
 
 .Lthrow_class_cast_exception_for_bitstring_check:
-    SETUP_SAVE_ALL_CALLEE_SAVES_FRAME // save all registers as basis for long jump context
     mov x2, xSELF                     // pass Thread::Current
     CALL_SYMBOL artThrowClassCastExceptionForObject  // (Object*, Class*, Thread*)
     CALL_SYMBOL art_quick_do_long_jump               // (Context*)
