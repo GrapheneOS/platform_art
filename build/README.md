@@ -5,17 +5,25 @@ That package can be installed with `adb install` on a device running Android S
 or later. It is also included in the system partition (in the `system/apex`
 directory) of platform releases, to ensure it is always available.
 
-The recommended way to build the ART Module is to use the `master-art` manifest,
-which only has the sources and dependencies required for the module.
+The way to check out and build the ART module depends on your development needs:
 
-The ART Module is available as a debug variant, `com.android.art.debug.apex`,
-which has extra internal consistency checks enabled, and some debug tools. A
-device cannot have both the non-debug and debug variants installed at once - it
-may not boot then.
+- If your development focuses on the runtime and the compiler, the recommended
+  way to build the ART Module is to use the `master-art` manifest, which
+  contains only the sources and dependencies required for the module and builds
+  much faster than normal.
+- If your development involves changes to the platform or components that
+  integrate deeply with the platform, such as ART Service, please use the full
+  Android source tree.
+
+## Other variants
+
+The ART Module is also available as a debug variant,
+`com.android.art.debug.apex`, which has extra internal consistency checks
+(e.g., `DCHECK`s) enabled, and some debug tools. A device cannot have both the
+non-debug and debug variants installed at once - it may not boot then.
 
 `com.google.android.art.apex` (note `.google.`) is the Google signed variant of
 the module. It is also mutually exclusive with the other ones.
-
 
 ## Building as a module on `master-art`
 
@@ -65,48 +73,95 @@ the module. It is also mutually exclusive with the other ones.
     The name of the APEX file depends on what you passed to `banchan`.
 
 
-## Building as part of the base system image
+## Building from the full Android source tree
 
-NOTE: This method of building is slated to be obsoleted in favor of the
-module build on `master-art` above (b/172480617).
+1.  Check out a full Android source tree.
 
-1.  Check out a full Android platform tree and lunch the appropriate product the
-    normal way.
+    ```
+    repo init -b main -u <repository url>
+    ```
 
-2.  Ensure the ART Module is built from source:
+    See the [Android source access
+    instructions](https://source.android.com/setup/build/downloading) for
+    further details. Google internal users please see [go/sync](http://go/sync).
+
+2.  Lunch the appropriate product the normal way.
+
+    ```
+    source build/envsetup.sh
+    lunch <product>-<release_config>-<variant> # E.g., lunch aosp_cf_x86_64_phone-trunk_staging-userdebug
+    ```
+
+3.  Ensure the ART Module is built from source:
+
+    On a full Android source tree, the ART module may be built from source or
+    from prebuilts (binaries checked into the source tree), depending on the
+    release configuration. On a release configuration that uses prebuilts,
+    changes to ART source code will not take any effect, unless manually switch
+    to building from source.
 
     Active development on ART module happens in `trunk_staging` release
-    configuration. Whenever possible, use this configuration for local development.
+    configuration, which always builds ART from source. Whenever possible, use
+    this configuration for local development.
 
     ```
     lunch <product>-trunk_staging-<variant>
     ```
 
     Some release configurations use prebuilts of ART module. To verify whether a
-    particular release configuration uses ART prebuilts, run the following command
+    particular release configuration uses ART prebuilts, run the following
+    command.
 
     ```
-    get_build_var RELEASE_APEX_CONTRIBUTIONS_ART
+    build-flag get RELEASE_APEX_CONTRIBUTIONS_ART
     ```
 
-    If this returns a non-empty value, it usually means that this release
-    configuration uses ART prebuilts. (To verify, you can inspect the `contents` of
-    the `apex_contributions` Android.bp module reported by the above command.)
+    You may ignore the warnings in the output and only look at the last line.
+    If it shows a non-empty value, it usually means that this release
+    configuration uses ART prebuilts. (To verify, you can inspect the `contents`
+    of the `apex_contributions` Android.bp module reported by the above
+    command.)
 
-    For troubleshooting, it might be desirable to build ART from source in that
-    release configuration. To do so, please modify the <release>.scl file and unset
-    the `RELEASE_APEX_CONTIRBUTIONS_ART` build flag. To determine which .scl files
-    are used in the current release configuration, please refer to
-    `out/release_config_entrypoint.scl`.
+    For troubleshooting in that release configuration, it might be desirable to
+    manually switch to building from source. To do so,
 
-3.  Build the system image the normal way, for example:
+    1. Find the `.textproto` file that sets the build flag value.
+
+      ```
+      build-flag trace RELEASE_APEX_CONTRIBUTIONS_ART
+      ```
+
+    2. Use `rm` command to remove it.
+
+4. Use uncompressed APEXes.
+
+    By default, the build system builds the ART APEX compressed (into a
+    `.capex` file), which is not suitable for `adb install`. Configure it to
+    use uncompressed APEXes.
 
     ```
-    m droid
+    export OVERRIDE_PRODUCT_COMPRESSED_APEX=false
     ```
 
+5.  Build the ART module.
 
-## Prebuilts
+    ```
+    m com.android.art
+    ```
+
+    If you want other variants, specify `com.android.art.debug` or
+    `com.google.android.art` instead of `com.android.art`.
+
+6.  Install the module and reboot:
+
+    ```
+    adb install $ANDROID_PRODUCT_OUT/system/apex/com.android.art.apex
+    adb reboot
+    ```
+
+    The name of the APEX file depends on what you passed to `m`.
+
+## Prebuilts (Advanced)
 
 Prebuilts are used for the ART Module dependencies that have sources outside the
 `master-art` manifest. Conversely the ART Module may be a prebuilt when used in
