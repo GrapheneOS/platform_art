@@ -107,7 +107,6 @@ def parse_args(argv):
   argp.add_argument("--verify-soft-fail", action="store_true")
   argp.add_argument("--with-agent", default=[], action="append")
   argp.add_argument("--zygote", action="store_true")
-  argp.add_argument("--app-image-missing-at-runtime", action="store_true")
   argp.add_argument("--test_args", default=[], action="append")
   argp.add_argument("--stdout_file", default="")
   argp.add_argument("--stderr_file", default="")
@@ -748,7 +747,6 @@ def default_run(ctx, args, **kwargs):
   mkdir_locations = f"{DEX_LOCATION}/dalvik-cache/{ISA}"
   strip_cmdline = "true"
   sync_cmdline = "true"
-  pre_dalvikvm_cmdline = "true"
   linkroot_cmdline = "true"
   linkroot_overlay_cmdline = "true"
 
@@ -923,9 +921,6 @@ def default_run(ctx, args, **kwargs):
 
   if SYNC_BEFORE_RUN:
     sync_cmdline = "sync"
-
-  if args.app_image_missing_at_runtime:
-    pre_dalvikvm_cmdline = f"rm -f {DEX_LOCATION}/oat/{ISA}/*.art"
 
   DALVIKVM_ISA_FEATURES_ARGS = ""
   if INSTRUCTION_SET_FEATURES != "":
@@ -1103,7 +1098,6 @@ def default_run(ctx, args, **kwargs):
     ctx.run(f"{vdex_cmdline}")
     ctx.run(f"{strip_cmdline}")
     ctx.run(f"{sync_cmdline}")
-    ctx.run(f"{pre_dalvikvm_cmdline}")
     ctx.run(tee(f"{timeout_prefix} {dalvikvm_cmdline}"),
             expected_exit_code=args.expected_exit_code, desc="DalvikVM")
 
@@ -1181,7 +1175,6 @@ def default_run(ctx, args, **kwargs):
     ctx.run(vdex_cmdline)
     ctx.run(strip_cmdline)
     ctx.run(sync_cmdline)
-    ctx.run(pre_dalvikvm_cmdline)
 
     if DRY_RUN:
       return
