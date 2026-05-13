@@ -67,6 +67,8 @@ class QuickCompilerCallbacks final : public CompilerCallbacks {
   bool CanUseOatStatusForVerification(mirror::Class* klass) override
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  bool IsInDexFiles(mirror::Class* klass) override REQUIRES_SHARED(Locks::mutator_lock_);
+
   void SetDexFiles(const std::vector<const DexFile*>* dex_files) {
     dex_files_ = dex_files;
   }

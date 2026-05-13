@@ -73,28 +73,40 @@ bool AotClassLinker::InitializeClass(Thread* self,
     CHECK(klass->IsThrowableClass()) << klass->PrettyDescriptor();
   }
 
-  // When in strict_mode, don't initialize a class if it belongs to boot but not initialized.
-  if (strict_mode && klass->IsBootStrapClassLoaded()) {
-    AbortTransactionF(self,
-                      "Can't resolve %s because it is an uninitialized boot class.",
-                      klass->PrettyTypeOf().c_str());
-    return false;
-  }
-
-  // Don't initialize klass if it's superclass is not initialized, because superclass might abort
-  // the transaction and rolled back after klass's change is commited.
-  if (strict_mode && !klass->IsInterface() && klass->HasSuperClass()) {
-    if (klass->GetSuperClass()->GetStatus() == ClassStatus::kInitializing) {
+  if (strict_mode) {
+    // When in strict_mode, don't initialize a class if it belongs to boot but not initialized.
+    if (klass->IsBootStrapClassLoaded()) {
       AbortTransactionF(self,
-                        "Can't resolve %s because it's superclass is not initialized.",
+                        "Can't resolve %s because it is an uninitialized boot class.",
                         klass->PrettyTypeOf().c_str());
       return false;
     }
-  }
 
-  if (strict_mode) {
+    // Don't initialize klass if it's superclass is not initialized, because superclass might abort
+    // the transaction and rolled back after klass's change is committed.
+    if (!klass->IsInterface() && klass->HasSuperClass()) {
+      if (klass->GetSuperClass()->GetStatus() == ClassStatus::kInitializing) {
+        AbortTransactionF(self,
+                          "Can't resolve %s because it's superclass is not initialized.",
+                          klass->PrettyTypeOf().c_str());
+        return false;
+      }
+    }
+
+    // Don't initialize klass if it comes from a class loader context library (not the app itself).
+    // Such classes may be unverified. Verification attempt may fail, causing aborted transaction,
+    // which is ignored by the verifier (it attempts to proceed instead of returning immediately).
+    if (!klass->IsBootStrapClassLoaded() &&
+        !Runtime::Current()->GetCompilerCallbacks()->IsInDexFiles(klass.Get())) {
+      AbortTransactionF(self,
+                        "Can't resolve %s because it's in unverified class loader context library.",
+                        klass->PrettyTypeOf().c_str());
+      return false;
+    }
+
     EnterTransactionMode(/*strict=*/ true, klass.Get());
   }
+
   bool success = ClassLinker::InitializeClass(self, klass, can_init_statics, can_init_parents);
 
   if (strict_mode) {

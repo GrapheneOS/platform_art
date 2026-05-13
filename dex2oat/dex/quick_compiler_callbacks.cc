@@ -81,4 +81,10 @@ bool QuickCompilerCallbacks::CanUseOatStatusForVerification(mirror::Class* klass
   return std::find(dex_files_->begin(), dex_files_->end(), dex_file) == dex_files_->end();
 }
 
+bool QuickCompilerCallbacks::IsInDexFiles(mirror::Class* klass) {
+  return dex_files_ != nullptr &&
+         std::find(dex_files_->begin(), dex_files_->end(), &klass->GetDexFile()) !=
+             dex_files_->end();
+}
+
 }  // namespace art
