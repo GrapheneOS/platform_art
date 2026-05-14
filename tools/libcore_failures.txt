@@ -340,11 +340,5 @@
    result: EXEC_FAILED,
    modes: [host],
    names: ["test.java.util.concurrent.tck.ScheduledExecutorTest#testFixedRateSequenceSkipMultipleMissedFixedRateTasksDisabled"]
-},
-{
-  description: "ErrnoException when writing to the output stream",
-  result: EXEC_FAILED,
-  modes: [host],
-  names: ["libcore.java.lang.ProcessBuilderTest#testPid"]
 }
 ]
