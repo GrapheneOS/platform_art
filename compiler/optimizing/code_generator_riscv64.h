@@ -92,6 +92,7 @@ static constexpr int32_t kFClassNaNMinValue = 0x100;
   V(MethodHandleInvoke)                         \
   V(UnsafeArrayBaseOffset)                      \
   V(JdkUnsafeArrayBaseOffset)                   \
+  V(IdentityHashCode)                           \
 
 // Method register on invoke.
 static const XRegister kArtMethodRegister = A0;

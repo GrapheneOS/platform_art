@@ -225,6 +225,41 @@ void IntrinsicCodeGeneratorARMVIXL::VisitFloatIntBitsToFloat(HInvoke* invoke) {
   MoveIntToFP(invoke->GetLocations(), /* is64bit= */ false, GetAssembler());
 }
 
+void IntrinsicLocationsBuilderARMVIXL::VisitIdentityHashCode(HInvoke* invoke) {
+  LocationSummary* locations =
+      LocationSummary::Create(allocator_, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
+}
+
+void IntrinsicCodeGeneratorARMVIXL::VisitIdentityHashCode(HInvoke* invoke) {
+  ArmVIXLAssembler* assembler = GetAssembler();
+  LocationSummary* locations = invoke->GetLocations();
+  vixl32::Register obj = RegisterFrom(locations->InAt(0));
+  vixl32::Register out = RegisterFrom(locations->Out());
+
+  UseScratchRegisterScope temps(assembler->GetVIXLAssembler());
+  vixl32::Register lock_word = temps.Acquire();
+
+  // Load monitor field.
+  __ Ldr(lock_word, MemOperand(obj, mirror::Object::MonitorOffset().Int32Value()));
+
+  SlowPathCodeARMVIXL* slow_path =
+      new (codegen_->GetScopedAllocator()) IntrinsicSlowPathARMVIXL(invoke);
+  codegen_->AddSlowPath(slow_path);
+  // Check state.
+  vixl32::Label end;
+  __ And(out, lock_word, LockWord::kStateMaskShifted);
+  __ Lsr(out, out, LockWord::kStateShift);
+  __ Cmp(out, LockWord::kStateHash);
+  __ B(ne, slow_path->GetEntryLabel());
+
+  // Extract hash if lock word is in kStateHash.
+  __ And(out, lock_word, LockWord::kHashMask);
+
+  __ Bind(slow_path->GetExitLabel());
+}
+
 static void CreateIntToIntLocations(ArenaAllocator* allocator, HInvoke* invoke) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator, invoke, kIntrinsified);
   locations->SetInAt(0, Location::RequiresCoreRegister());

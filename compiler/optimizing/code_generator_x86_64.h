@@ -96,6 +96,7 @@ static constexpr FloatRegister non_volatile_xmm_regs[] = { XMM12, XMM13, XMM14, 
   V(StringBuilderLength)                       \
   V(StringBuilderToString)                     \
   V(UnsafeArrayBaseOffset)                     \
+  V(IdentityHashCode)                          \
   /* 1.8 */                                    \
   V(JdkUnsafeArrayBaseOffset)                  \
   V(MethodHandleInvoke)                        \

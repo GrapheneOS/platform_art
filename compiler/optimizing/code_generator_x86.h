@@ -96,6 +96,7 @@ static constexpr size_t kRuntimeParameterFpuRegistersLength =
   V(StringBuilderLength)                    \
   V(StringBuilderToString)                  \
   V(UnsafeArrayBaseOffset)                  \
+  V(IdentityHashCode)                       \
   /* 1.8 */                                 \
   V(MethodHandleInvokeExact)                \
   V(MethodHandleInvoke)                     \
