@@ -151,13 +151,12 @@ public class Main {
         Object[] arr = (Object[]) obj;
     }
 
-    /// CHECK-START-ARM64: void Main.$noinline$testCustomArrayObjectCheckCast(java.lang.Object) disassembly (after)
-    /// CHECK: CheckCast check_kind:array_object_check
-    /// CHECK-NEXT: cbz
-    /// CHECK-NEXT: bl #+0x0
+    // Array object check is limited to the Object class. We do exact / array checks for subclasses
+    // of j.l.Object
 
     /// CHECK-START-ARM64: void Main.$noinline$testCustomArrayObjectCheckCast(java.lang.Object) disassembly (after)
-    /// CHECK-NOT: TypeCheckSlowPathARM64
+    /// CHECK: CheckCast check_kind:array_check
+    /// CHECK: TypeCheckSlowPathARM64
     public static void $noinline$testCustomArrayObjectCheckCast(Object obj) {
         CustomObject[] arr = (CustomObject[]) obj;
     }
