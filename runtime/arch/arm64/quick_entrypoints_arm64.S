@@ -977,8 +977,9 @@ END art_quick_unlock_object_no_inline
     .extern artInstanceOfFromCode
     .extern artThrowClassCastExceptionForObject
 ENTRY art_quick_check_instance_of
-    // Spill eagerly, do not optimize for the non-throwing case which happens only for
-    // false positives due to deliberately omitted read barriers in compiled code.
+    // Spill eagerly, do not optimize for the non-throwing case. This entrypoint is reached
+    // when checks cannot determine assignability, as well as for false positives due to
+    // deliberately omitted read barriers in compiled code.
     SETUP_SAVE_EVERYTHING_FRAME          // Save all registers for stack walk.
 
     // Type check using the bit string passes null as the target class. In that case just throw.
