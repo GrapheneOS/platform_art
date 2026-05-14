@@ -74,13 +74,12 @@ struct FieldReflectiveValueCallback : public art::ReflectiveValueVisitCallback {
     event_handler->ForEachEnv(self, [&](ArtJvmTiEnv* env) NO_THREAD_SAFETY_ANALYSIS {
       art::Locks::mutator_lock_->AssertExclusiveHeld(self);
       art::WriterMutexLock mu(self, env->event_info_mutex_);
-      std::vector<std::pair<jfieldID, jfieldID>> updated_access_fields;
-      for (auto it : env->access_watched_fields) {
-        auto [cls, decoded] = art::jni::DecodeArtField(it);
-        art::ArtField* af =
-            visitor->VisitField(decoded, JvmtiFieldReflectionSource(/*is_access=*/true, decoded));
-        if (af != decoded) {
-          updated_access_fields.push_back({ art::jni::EncodeArtField(cls, af), it });
+      std::vector<std::pair<art::ArtField*, art::ArtField*>> updated_access_fields;
+      for (art::ArtField* af : env->access_watched_fields) {
+        art::ArtField* new_af =
+            visitor->VisitField(af, JvmtiFieldReflectionSource(/*is_access=*/true, af));
+        if (new_af != af) {
+          updated_access_fields.push_back({ new_af, af });
         }
       }
       for (auto it : updated_access_fields) {
@@ -88,13 +87,12 @@ struct FieldReflectiveValueCallback : public art::ReflectiveValueVisitCallback {
         env->access_watched_fields.erase(it.second);
         env->access_watched_fields.insert(it.first);
       }
-      std::vector<std::pair<jfieldID, jfieldID>> updated_modify_fields;
-      for (auto it : env->modify_watched_fields) {
-        auto [cls, decoded] = art::jni::DecodeArtField(it);
-        art::ArtField* af =
-            visitor->VisitField(decoded, JvmtiFieldReflectionSource(/*is_access=*/false, decoded));
-        if (af != decoded) {
-          updated_modify_fields.push_back({ art::jni::EncodeArtField(cls, af), it });
+      std::vector<std::pair<art::ArtField*, art::ArtField*>> updated_modify_fields;
+      for (art::ArtField* af : env->modify_watched_fields) {
+        art::ArtField* new_af =
+            visitor->VisitField(af, JvmtiFieldReflectionSource(/*is_access=*/false, af));
+        if (new_af != af) {
+          updated_modify_fields.push_back({ new_af, af });
         }
       }
       for (auto it : updated_modify_fields) {
@@ -272,15 +270,24 @@ jvmtiError FieldUtil::IsFieldSynthetic([[maybe_unused]] jvmtiEnv* env,
 }
 
 jvmtiError FieldUtil::SetFieldModificationWatch(jvmtiEnv* jenv, jclass klass, jfieldID field) {
-  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
-  art::WriterMutexLock lk(art::Thread::Current(), env->event_info_mutex_);
   if (klass == nullptr) {
     return ERR(INVALID_CLASS);
   }
   if (field == nullptr) {
     return ERR(INVALID_FIELDID);
   }
-  auto res_pair = env->modify_watched_fields.insert(field);
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field).second;
+  }
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
+  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
+  art::WriterMutexLock lk(self, env->event_info_mutex_);
+  auto res_pair = env->modify_watched_fields.insert(art_field);
   if (!res_pair.second) {
     // Didn't get inserted because it's already present!
     return ERR(DUPLICATE);
@@ -289,15 +296,24 @@ jvmtiError FieldUtil::SetFieldModificationWatch(jvmtiEnv* jenv, jclass klass, jf
 }
 
 jvmtiError FieldUtil::ClearFieldModificationWatch(jvmtiEnv* jenv, jclass klass, jfieldID field) {
-  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
-  art::WriterMutexLock lk(art::Thread::Current(), env->event_info_mutex_);
   if (klass == nullptr) {
     return ERR(INVALID_CLASS);
   }
   if (field == nullptr) {
     return ERR(INVALID_FIELDID);
   }
-  auto pos = env->modify_watched_fields.find(field);
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field).second;
+  }
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
+  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
+  art::WriterMutexLock lk(self, env->event_info_mutex_);
+  auto pos = env->modify_watched_fields.find(art_field);
   if (pos == env->modify_watched_fields.end()) {
     return ERR(NOT_FOUND);
   }
@@ -306,15 +322,24 @@ jvmtiError FieldUtil::ClearFieldModificationWatch(jvmtiEnv* jenv, jclass klass, 
 }
 
 jvmtiError FieldUtil::SetFieldAccessWatch(jvmtiEnv* jenv, jclass klass, jfieldID field) {
-  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
-  art::WriterMutexLock lk(art::Thread::Current(), env->event_info_mutex_);
   if (klass == nullptr) {
     return ERR(INVALID_CLASS);
   }
   if (field == nullptr) {
     return ERR(INVALID_FIELDID);
   }
-  auto res_pair = env->access_watched_fields.insert(field);
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field).second;
+  }
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
+  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
+  art::WriterMutexLock lk(self, env->event_info_mutex_);
+  auto res_pair = env->access_watched_fields.insert(art_field);
   if (!res_pair.second) {
     // Didn't get inserted because it's already present!
     return ERR(DUPLICATE);
@@ -323,15 +348,24 @@ jvmtiError FieldUtil::SetFieldAccessWatch(jvmtiEnv* jenv, jclass klass, jfieldID
 }
 
 jvmtiError FieldUtil::ClearFieldAccessWatch(jvmtiEnv* jenv, jclass klass, jfieldID field) {
-  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
-  art::WriterMutexLock lk(art::Thread::Current(), env->event_info_mutex_);
   if (klass == nullptr) {
     return ERR(INVALID_CLASS);
   }
   if (field == nullptr) {
     return ERR(INVALID_FIELDID);
   }
-  auto pos = env->access_watched_fields.find(field);
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field).second;
+  }
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
+  ArtJvmTiEnv* env = ArtJvmTiEnv::AsArtJvmTiEnv(jenv);
+  art::WriterMutexLock lk(self, env->event_info_mutex_);
+  auto pos = env->access_watched_fields.find(art_field);
   if (pos == env->access_watched_fields.end()) {
     return ERR(NOT_FOUND);
   }

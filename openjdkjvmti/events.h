@@ -324,6 +324,11 @@ class EventHandler {
 
   template <ArtJvmtiEvent kEvent, typename ...Args>
   ALWAYS_INLINE
+  inline void DispatchEventInternal(art::Thread* thread, Args... args) const
+      REQUIRES(!envs_lock_);
+
+  template <ArtJvmtiEvent kEvent, typename ...Args>
+  ALWAYS_INLINE
   inline std::vector<impl::EventHandlerFunc<kEvent>> CollectEvents(art::Thread* thread,
                                                                    Args... args) const
       REQUIRES(!envs_lock_);
