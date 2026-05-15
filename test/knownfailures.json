@@ -803,6 +803,7 @@
         "tests": ["961-default-iface-resolution-gen",
                   "964-default-iface-init-gen",
                   "968-default-partial-compile-gen",
+                  "2410-too-many-methods",
                   "2416-proxy-many-methods"],
         "env_vars": {"SANITIZE_HOST": "address"},
         "description": ["Test hits dex2oat watchdog timeout (60sec) on art-asan"]
