@@ -2510,15 +2510,14 @@ Result<bool> Artd::PreRebootInitBootImages(ArtdCancellationSignal* cancellation_
         .Add("--keep-fds=%d", new_system_dir.get());
   }
 
+  uint32_t sdk_version = GetSdkVersion();
+
   args.Add("--")
       .Add(OR_RETURN(BuildArtBinPath("odrefresh")))
       .Add("--only-boot-images")
+      .AddIf(sdk_version != static_cast<uint32_t>(SdkVersion::kUnset),
+             ART_FORMAT("--platform-sdk-version={}", sdk_version))
       .Add("--compile");
-
-  const uint32_t sdk_version = GetSdkVersion();
-  if (sdk_version != static_cast<uint32_t>(SdkVersion::kUnset)) {
-    args.Add(ART_FORMAT("--platform-sdk-version={}", sdk_version));
-  }
 
   LOG(INFO) << "Running odrefresh: " << Join(args.Get(), /*separator=*/" ");
 

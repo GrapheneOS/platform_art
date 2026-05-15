@@ -269,6 +269,15 @@ MATCHER_P(FdHasContent, matcher, "") {
   return ExplainMatchResult(matcher, actual_content, result_listener);
 }
 
+// Matches a container whose last element matches `matcher`.
+MATCHER_P(LastElement, matcher, "") {
+  if (arg.empty()) {
+    *result_listener << "container is empty";
+    return false;
+  }
+  return ExplainMatchResult(matcher, arg[arg.size() - 1], result_listener);
+}
+
 template <typename T, typename U>
 Result<std::pair<ArrayRef<const T>, ArrayRef<const T>>> SplitBy(const std::vector<T>& list,
                                                                 const U& separator) {
@@ -3439,15 +3448,17 @@ TEST_F(ArtdPreRebootTest, preRebootInit) {
                     /*data=*/nullptr))
       .WillOnce(Return(0));
 
-  EXPECT_CALL(*mock_exec_utils_,
-              DoExecAndReturnCode(WhenSplitBy("--",
-                                              AllOf(Contains(art_root_ + "/bin/art_exec"),
-                                                    Contains("--drop-capabilities")),
-                                              AllOf(Contains(art_root_ + "/bin/odrefresh"),
-                                                    Contains("--only-boot-images"),
-                                                    Contains("--compile"))),
-                                  _,
-                                  _))
+  EXPECT_CALL(
+      *mock_exec_utils_,
+      DoExecAndReturnCode(
+          WhenSplitBy("--",
+                      AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
+                      AllOf(Contains(art_root_ + "/bin/odrefresh"),
+                            Contains("--only-boot-images"),
+                            Contains(Flag("--platform-sdk-version=", kDefaultBuildVersionSdk)),
+                            LastElement("--compile"))),
+          _,
+          _))
       .WillOnce(Return(0));
 
   EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456"));
