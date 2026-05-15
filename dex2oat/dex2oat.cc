@@ -1998,7 +1998,7 @@ class Dex2Oat final {
           class_loader_context_->CreateClassLoader(compiler_options_->GetDexFilesForOatFile());
     }
     if (!IsBootImage()) {
-      callbacks_->SetDexFiles(&dex_files);
+      down_cast<AotClassLinker*>(class_linker)->SetDexFiles(&dex_files);
 
       // We need to set this after we create the class loader so that the runtime can access
       // the hidden fields of the well known class loaders.

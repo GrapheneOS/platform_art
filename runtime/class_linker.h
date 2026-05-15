@@ -617,11 +617,10 @@ class ClassLinker {
       verifier::HardFailLogMode log_level = verifier::HardFailLogMode::kLogNone)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_);
-  EXPORT  // For `libarttest.so`.
-  bool VerifyClassUsingOatFile(Thread* self,
-                               const DexFile& dex_file,
-                               Handle<mirror::Class> klass,
-                               ClassStatus& oat_file_class_status)
+  EXPORT virtual bool VerifyClassUsingOatFile(Thread* self,
+                                              const DexFile& dex_file,
+                                              Handle<mirror::Class> klass,
+                                              ClassStatus& oat_file_class_status)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_);
   void ResolveClassExceptionHandlerTypes(Handle<mirror::Class> klass)

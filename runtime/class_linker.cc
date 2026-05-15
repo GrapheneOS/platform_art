@@ -5603,18 +5603,6 @@ bool ClassLinker::VerifyClassUsingOatFile(Thread* self,
                                           const DexFile& dex_file,
                                           Handle<mirror::Class> klass,
                                           ClassStatus& oat_file_class_status) {
-  // If we're compiling, we can only verify the class using the oat file if
-  // we are not compiling the image or if the class we're verifying is not part of
-  // the compilation unit (app - dependencies). We will let the compiler callback
-  // tell us about the latter.
-  if (Runtime::Current()->IsAotCompiler()) {
-    CompilerCallbacks* callbacks = Runtime::Current()->GetCompilerCallbacks();
-    // We are compiling an app (not the image).
-    if (!callbacks->CanUseOatStatusForVerification(klass.Get())) {
-      return false;
-    }
-  }
-
   const OatDexFile* oat_dex_file = dex_file.GetOatDexFile();
   // In case we run without an image there won't be a backing oat file.
   if (oat_dex_file == nullptr || oat_dex_file->GetOatFile() == nullptr) {

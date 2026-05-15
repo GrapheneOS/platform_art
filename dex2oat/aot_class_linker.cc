@@ -33,7 +33,8 @@ namespace art HIDDEN {
 
 AotClassLinker::AotClassLinker(InternTable* intern_table)
     : ClassLinker(intern_table, /*fast_class_not_found_exceptions=*/ false),
-      preinitialization_transactions_() {}
+      preinitialization_transactions_(),
+      dex_files_(nullptr) {}
 
 AotClassLinker::~AotClassLinker() {}
 
@@ -44,6 +45,12 @@ bool AotClassLinker::CanAllocClass() {
     return false;
   }
   return ClassLinker::CanAllocClass();
+}
+
+bool AotClassLinker::IsInDexFiles(mirror::Class* klass) {
+  return dex_files_ != nullptr &&
+         std::find(dex_files_->begin(), dex_files_->end(), &klass->GetDexFile()) !=
+             dex_files_->end();
 }
 
 // Wrap the original InitializeClass with creation of transaction when in strict mode.
@@ -74,10 +81,18 @@ bool AotClassLinker::InitializeClass(Thread* self,
   }
 
   if (strict_mode) {
-    // When in strict_mode, don't initialize a class if it belongs to boot but not initialized.
     if (klass->IsBootStrapClassLoaded()) {
+      // When in strict_mode, don't initialize a class if it belongs to boot but not initialized.
       AbortTransactionF(self,
                         "Can't resolve %s because it is an uninitialized boot class.",
+                        klass->PrettyTypeOf().c_str());
+      return false;
+    } else if (!IsInDexFiles(klass.Get())) {
+      // Don't initialize klass that comes from a class loader context library (not the app itself).
+      // Such classes may be unverified. Verification attempt may fail, causing aborted transaction,
+      // which is ignored by the verifier (it attempts to proceed instead of returning immediately).
+      AbortTransactionF(self,
+                        "Can't resolve %s because it's in unverified class loader context library.",
                         klass->PrettyTypeOf().c_str());
       return false;
     }
@@ -93,16 +108,6 @@ bool AotClassLinker::InitializeClass(Thread* self,
       }
     }
 
-    // Don't initialize klass if it comes from a class loader context library (not the app itself).
-    // Such classes may be unverified. Verification attempt may fail, causing aborted transaction,
-    // which is ignored by the verifier (it attempts to proceed instead of returning immediately).
-    if (!klass->IsBootStrapClassLoaded() &&
-        !Runtime::Current()->GetCompilerCallbacks()->IsInDexFiles(klass.Get())) {
-      AbortTransactionF(self,
-                        "Can't resolve %s because it's in unverified class loader context library.",
-                        klass->PrettyTypeOf().c_str());
-      return false;
-    }
 
     EnterTransactionMode(/*strict=*/ true, klass.Get());
   }
@@ -120,6 +125,22 @@ bool AotClassLinker::InitializeClass(Thread* self,
     }
   }
   return success;
+}
+
+bool AotClassLinker::VerifyClassUsingOatFile(Thread* self,
+                                             const DexFile& dex_file,
+                                             Handle<mirror::Class> klass,
+                                             ClassStatus& oat_file_class_status) {
+  // If we're compiling, we can only verify the class using the oat file if
+  // we are not compiling the image or if the class we're verifying is not part of
+  // the compilation unit (app - dependencies).
+  // Be conservative (forbid verification) in case there aren't any dex files.
+  if (dex_files_ == nullptr ||
+      std::find(dex_files_->begin(), dex_files_->end(), &dex_file) != dex_files_->end()) {
+    return false;
+  }
+
+  return ClassLinker::VerifyClassUsingOatFile(self, dex_file, klass, oat_file_class_status);
 }
 
 verifier::FailureKind AotClassLinker::PerformClassVerification(

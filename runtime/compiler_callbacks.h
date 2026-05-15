@@ -80,16 +80,6 @@ class CompilerCallbacks {
   virtual void UpdateClassState([[maybe_unused]] ClassReference ref,
                                 [[maybe_unused]] ClassStatus state) {}
 
-  virtual bool CanUseOatStatusForVerification([[maybe_unused]] mirror::Class* klass)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    return false;
-  }
-
-  virtual bool IsInDexFiles([[maybe_unused]] mirror::Class* klass)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    return false;
-  }
-
   virtual bool ShouldEnableProfileCode() const = 0;
 
   // Returns true if the runtime should skip the profile code check when loading an OAT file.
