@@ -95,6 +95,7 @@ static art::ConditionVariable& GetStateCV() {
 
 static int requested_tracing_session_id = 0;
 static State g_state = State::kUninitialized;
+static std::atomic<bool> g_runtime_shutting_down{false};
 static bool g_oome_triggered = false;
 static uint32_t g_oome_sessions_started = 0;
 
@@ -1395,20 +1396,24 @@ extern "C" bool ArtPlugin_Initialize() {
   }
 
   std::thread th([] {
-    art::Runtime* runtime = art::Runtime::Current();
-    if (!runtime) {
-      LOG(FATAL_WITHOUT_ABORT) << "no runtime in perfetto_hprof_listener";
-      return;
-    }
-    if (!runtime->AttachCurrentThread("perfetto_hprof_listener", /*as_daemon=*/ true,
-                                      runtime->GetSystemThreadGroup(), /*create_peer=*/ false)) {
-      LOG(ERROR) << "failed to attach thread.";
-      {
-        art::MutexLock lk(nullptr, GetStateMutex());
-        g_state = State::kUninitialized;
-        GetStateCV().Broadcast(nullptr);
+    {
+      art::Runtime* runtime = art::Runtime::Current();
+      if (runtime == nullptr) {
+        LOG(FATAL_WITHOUT_ABORT) << "no runtime in perfetto_hprof_listener";
+        return;
       }
-      return;
+      if (!runtime->AttachCurrentThread("perfetto_hprof_listener",
+                                        /*as_daemon=*/true,
+                                        runtime->GetSystemThreadGroup(),
+                                        /*create_peer=*/false)) {
+        LOG(ERROR) << "failed to attach thread.";
+        {
+          art::MutexLock lk(nullptr, GetStateMutex());
+          g_state = State::kUninitialized;
+          GetStateCV().Broadcast(nullptr);
+        }
+        return;
+      }
     }
     // After attaching, any early thread exit must be paired with DetachCurrentThread.
     art::Thread* self = art::Thread::Current();
@@ -1431,8 +1436,11 @@ extern "C" bool ArtPlugin_Initialize() {
           PLOG(ERROR) << "hprof pipe read failed";
         }
         close(g_signal_pipe_fds[0]);
-        if (!runtime->IsShuttingDown(self)) {
-          runtime->DetachCurrentThread();
+        if (!g_runtime_shutting_down.load()) {
+          art::Runtime* runtime = art::Runtime::Current();
+          if (runtime != nullptr) {
+            runtime->DetachCurrentThread();
+          }
         }
         return;
       }
@@ -1449,6 +1457,13 @@ extern "C" bool ArtPlugin_Initialize() {
 }
 
 extern "C" bool ArtPlugin_Deinitialize() {
+  art::Thread* self = art::Thread::Current();
+  // We cannot safely evaluate whether the runtime is shutting down in the
+  // listener thread since it is always possible that the Runtime object is
+  // destroyed by the time we get to evaluate it. However, we can evaluate
+  // it at the time of plugin unload (as it would not be possible to destroy
+  // the runtime object before the plugin deinitialization is complete).
+  g_runtime_shutting_down.store(art::Runtime::Current()->IsShuttingDown(self));
   art::Runtime::Current()->SetOutOfMemoryErrorHook(nullptr);
 
   if (sigaction(kJavaHeapprofdSignal, &g_orig_act, nullptr) != 0) {
@@ -1459,13 +1474,12 @@ extern "C" bool ArtPlugin_Deinitialize() {
   }
   close(g_signal_pipe_fds[1]);
 
-  art::Thread* self = art::Thread::Current();
   art::MutexLock lk(self, GetStateMutex());
   // Wait until after the thread was registered to the runtime. This is so
   // we do not attempt to register it with the runtime after it had been torn
   // down (ArtPlugin_Deinitialize gets called in the Runtime dtor).
   while (g_state == State::kWaitForListener) {
-    GetStateCV().Wait(art::Thread::Current());
+    GetStateCV().Wait(self);
   }
   g_state = State::kUninitialized;
   GetStateCV().Broadcast(self);
