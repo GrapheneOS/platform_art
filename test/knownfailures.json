@@ -762,10 +762,10 @@
         "tests": ["2031-zygote-compiled-frame-deopt"],
         "variant": "continuous-gc",
         "bug": "b/463464286",
-        "env_vars": {"ART_USE_READ_BARRIER": "false"},
         "description": [ "Deadlock between marking-pause and reclaim-phase of CMC as we have a ",
              "window not holding the mutator-lock, wherein another thread can acquire ",
-             "mutator-lock exclusively and then wait for weak-ref access." ]
+             "mutator-lock exclusively and then wait for weak-ref access. CC also has similar",
+	     "issue as empty-checkpoint is done without mutator-lock helld." ]
     },
     {
         "tests": ["656-checker-simd-opt-no-interp-ac"],
