@@ -139,12 +139,14 @@ void Array::ThrowArrayStoreException(ObjPtr<Object> object) {
   art::ThrowArrayStoreException(object->GetClass(), this->GetClass());
 }
 
-ObjPtr<Array> Array::CopyOf(Handle<Array> h_this, Thread* self, int32_t new_length) {
+ObjPtr<Array> Array::CopyOfMovable(Handle<Array> h_this, Thread* self, int32_t new_length) {
   ObjPtr<Class> klass = h_this->GetClass();
   CHECK(klass->IsPrimitiveArray()) << "Will miss write barriers";
   DCHECK_GE(new_length, 0);
   auto* heap = Runtime::Current()->GetHeap();
-  DCHECK(!heap->IsNonMovable(h_this.Get()));
+  // Copying an array that has been pinned, and could be known to native code seems dubious,
+  // and it's unclear whether the result should be movable. We don't need that, so simply refuse.
+  DCHECK(heap->PossiblyAllocatedMovable(h_this.Get()));
   gc::AllocatorType allocator_type = heap->GetCurrentAllocator();
   const auto component_size = klass->GetComponentSize();
   const auto component_shift = klass->GetComponentSizeShift();

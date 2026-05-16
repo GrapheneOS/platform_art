@@ -60,12 +60,14 @@ inline ObjPtr<ObjectArray<T>> ObjectArray<T>::Alloc(Thread* self,
                Runtime::Current()->GetHeap()->GetCurrentAllocator());
 }
 
-template<class T>
-inline ObjPtr<ObjectArray<T>> ObjectArray<T>::CopyOf(Handle<ObjectArray<T>> h_this,
-                                                     Thread* self,
-                                                     int32_t new_length) {
+template <class T>
+inline ObjPtr<ObjectArray<T>> ObjectArray<T>::CopyOfMovable(Handle<ObjectArray<T>> h_this,
+                                                            Thread* self,
+                                                            int32_t new_length) {
   DCHECK_GE(new_length, 0);
   gc::Heap* heap = Runtime::Current()->GetHeap();
+  // Copying an array that has been pinned, and could be known to native code seems dubious,
+  // and it's unclear whether the result should be movable. We don't need that, so simply refuse.
   DCHECK(heap->PossiblyAllocatedMovable(h_this.Get()));
   gc::AllocatorType allocator_type = heap->GetCurrentAllocator();
   ObjPtr<ObjectArray<T>> new_array = Alloc(self, h_this->GetClass(), new_length, allocator_type);

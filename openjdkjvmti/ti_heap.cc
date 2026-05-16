@@ -1938,7 +1938,7 @@ jvmtiError HeapExtensions::ChangeArraySize(jvmtiEnv* env, jobject arr, jsize new
   } else {
     // NB This also copies the old array but since we aren't suspended we need to do this again to
     // catch any concurrent modifications.
-    new_arr.Assign(art::mirror::Array::CopyOf(old_arr, self, new_size));
+    new_arr.Assign(art::mirror::Array::CopyOfMovable(old_arr, self, new_size));
   }
   if (new_arr.IsNull()) {
     self->AssertPendingOOMException();

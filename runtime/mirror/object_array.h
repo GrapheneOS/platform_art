@@ -110,11 +110,11 @@ class MANAGED ObjectArray: public Array {
                                 bool throw_exception)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  static ObjPtr<ObjectArray<T>> CopyOf(Handle<ObjectArray<T>> h_this,
-                                       Thread* self,
-                                       int32_t new_length)
-      REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!Roles::uninterruptible_);
+  // Return a copy of the h_this array, which should not have been allocated nonmovable.
+  static ObjPtr<ObjectArray<T>> CopyOfMovable(Handle<ObjectArray<T>> h_this,
+                                              Thread* self,
+                                              int32_t new_length)
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);
 
   static MemberOffset OffsetOfElement(int32_t i);
 

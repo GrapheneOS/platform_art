@@ -3931,7 +3931,9 @@ bool Heap::PossiblyAllocatedMovable(ObjPtr<mirror::Object> obj) const {
   // The CC collector may copy movable objects into NonMovingSpace. It does that only when it
   // runs out of space, so we assume this does not affect ZygoteSpace.
   if (!gUseReadBarrier && GetNonMovingSpace()->Contains(obj.Ptr())) {
-    return false;
+    // In some unusual configurations, we use the non-moving space as the main space, and do not
+    // explicitly track nonmovable objects.
+    return main_space_ == GetNonMovingSpace();
   }
   if ((zygote_space_ != nullptr && zygote_space_->Contains(obj.Ptr())) ||
       (GetLargeObjectsSpace() != nullptr && GetLargeObjectsSpace()->Contains(obj.Ptr()))) {

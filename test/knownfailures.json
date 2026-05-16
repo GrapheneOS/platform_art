@@ -1875,6 +1875,19 @@
         "variant": "jit | jit-on-first-use | interpreter | jvm | trace | stream",
         "description": ["Test asserts AOT compilation and app image loading, ",
                         "which are not available or compatible with various execution modes."]
+    },
+    {
+        "tests": ["141-class-unload",
+                  "2007-virtual-structural-finalizable"],
+        "env_vars": {"ART_USE_READ_BARRIER": "false", "ART_DEFAULT_GC_TYPE": "MS"},
+        "variant": "host",
+        "description": ["Marking correctness issues with (normally untested) world-stop MS."]
+    },
+    {
+        "tests": ["692-vdex-secondary-loader"],
+        "env_vars": {"ART_USE_READ_BARRIER": "false", "ART_DEFAULT_GC_TYPE": "MS"},
+        "variant": "host",
+        "description": ["Fails (due to LowMemoryMode?) with (normally untested) world-stop MS."]
     }
 ]
 

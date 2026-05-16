@@ -8783,8 +8783,8 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
         Handle<mirror::PointerArray> old_method_array = hs.NewHandle(method_array);
         HandleWrapperObjPtr<mirror::Class> h_iface = hs.NewHandleWrapper(&iface);
         if (ifcount == super_ifcount && iftable.Get() == klass->GetSuperClass()->GetIfTable()) {
-          ObjPtr<mirror::IfTable> new_iftable = ObjPtr<mirror::IfTable>::DownCast(
-              mirror::ObjectArray<mirror::Object>::CopyOf(
+          ObjPtr<mirror::IfTable> new_iftable =
+              ObjPtr<mirror::IfTable>::DownCast(mirror::ObjectArray<mirror::Object>::CopyOfMovable(
                   iftable, self, ifcount * mirror::IfTable::kMax));
           if (new_iftable == nullptr) {
             return false;
@@ -8792,7 +8792,7 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
           iftable.Assign(new_iftable);
         }
         method_array = ObjPtr<mirror::PointerArray>::DownCast(
-            mirror::Array::CopyOf(old_method_array, self, old_method_array->GetLength()));
+            mirror::Array::CopyOfMovable(old_method_array, self, old_method_array->GetLength()));
         if (method_array == nullptr) {
           return false;
         }
