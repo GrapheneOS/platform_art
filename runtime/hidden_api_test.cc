@@ -144,7 +144,7 @@ class HiddenApiTest : public CommonRuntimeTest {
     jclass klass = env->FindClass(class_name);
     jfieldID field_id = env->GetFieldID(klass, name, signature);
     ScopedObjectAccess soa(Thread::Current());
-    auto [cls, art_field] = jni::DecodeArtField(field_id);
+    auto [cls, art_field] = jni::DecodeArtField(field_id, soa.Decode<mirror::Class>(klass));
     return art_field;
   }
 

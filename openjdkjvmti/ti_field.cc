@@ -142,7 +142,11 @@ jvmtiError FieldUtil::GetFieldName(jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  auto [declaring_class, art_field] = art::jni::DecodeArtField(field);
+  art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+  auto [declaring_class, art_field] = art::jni::DecodeArtField(field, mirror_klass);
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
   art::StackHandleScope<1> hs(soa.Self());
   art::Handle<art::mirror::Class> h_class = hs.NewHandle(declaring_class);
 
@@ -217,7 +221,11 @@ jvmtiError FieldUtil::GetFieldDeclaringClass([[maybe_unused]] jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  auto [field_klass, art_field] = art::jni::DecodeArtField(field);
+  art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+  auto [field_klass, art_field] = art::jni::DecodeArtField(field, mirror_klass);
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
 
   *declaring_class_ptr = soa.AddLocalReference<jclass>(field_klass);
 
@@ -239,7 +247,11 @@ jvmtiError FieldUtil::GetFieldModifiers([[maybe_unused]] jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  auto [declaring_class, art_field] = art::jni::DecodeArtField(field);
+  art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+  auto [declaring_class, art_field] = art::jni::DecodeArtField(field, mirror_klass);
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
   // Note: Keep this code in sync with Field.getModifiers.
   uint32_t modifiers = art_field->GetAccessFlags() & 0xFFFF;
 
@@ -262,7 +274,11 @@ jvmtiError FieldUtil::IsFieldSynthetic([[maybe_unused]] jvmtiEnv* env,
   }
 
   art::ScopedObjectAccess soa(art::Thread::Current());
-  auto [declaring_class, art_field] = art::jni::DecodeArtField(field);
+  art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+  auto [declaring_class, art_field] = art::jni::DecodeArtField(field, mirror_klass);
+  if (art_field == nullptr) {
+    return ERR(INVALID_FIELDID);
+  }
   uint32_t modifiers = art_field->GetAccessFlags();
 
   *is_synthetic_ptr = ((modifiers & art::kAccSynthetic) != 0) ? JNI_TRUE : JNI_FALSE;
@@ -280,7 +296,8 @@ jvmtiError FieldUtil::SetFieldModificationWatch(jvmtiEnv* jenv, jclass klass, jf
   art::ArtField* art_field = nullptr;
   {
     art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field).second;
+    art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+    art_field = art::jni::DecodeArtField(field, mirror_klass).second;
   }
   if (art_field == nullptr) {
     return ERR(INVALID_FIELDID);
@@ -306,7 +323,8 @@ jvmtiError FieldUtil::ClearFieldModificationWatch(jvmtiEnv* jenv, jclass klass, 
   art::ArtField* art_field = nullptr;
   {
     art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field).second;
+    art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+    art_field = art::jni::DecodeArtField(field, mirror_klass).second;
   }
   if (art_field == nullptr) {
     return ERR(INVALID_FIELDID);
@@ -332,7 +350,8 @@ jvmtiError FieldUtil::SetFieldAccessWatch(jvmtiEnv* jenv, jclass klass, jfieldID
   art::ArtField* art_field = nullptr;
   {
     art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field).second;
+    art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+    art_field = art::jni::DecodeArtField(field, mirror_klass).second;
   }
   if (art_field == nullptr) {
     return ERR(INVALID_FIELDID);
@@ -358,7 +377,8 @@ jvmtiError FieldUtil::ClearFieldAccessWatch(jvmtiEnv* jenv, jclass klass, jfield
   art::ArtField* art_field = nullptr;
   {
     art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field).second;
+    art::ObjPtr<art::mirror::Class> mirror_klass = soa.Decode<art::mirror::Class>(klass);
+    art_field = art::jni::DecodeArtField(field, mirror_klass).second;
   }
   if (art_field == nullptr) {
     return ERR(INVALID_FIELDID);

@@ -84,12 +84,31 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldJNI(
     bool is_static,
     void* caller_address) REQUIRES_SHARED(Locks::mutator_lock_);
 
-EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(jfieldID fid)
+EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(
+    jfieldID fid, ObjPtr<mirror::Class> klass)
     REQUIRES_SHARED(Locks::mutator_lock_);
 EXPORT jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField* field)
     REQUIRES_SHARED(Locks::mutator_lock_);
 
 namespace jni {
+
+constexpr uintptr_t kOffsetIdTag = 2;
+constexpr uintptr_t kOffsetIdMask = 3;
+constexpr uintptr_t kOffsetShift = 2;
+
+static inline bool IsOffsetId(jfieldID fid) {
+  return (reinterpret_cast<uintptr_t>(fid) & kOffsetIdMask) == kOffsetIdTag;
+}
+
+static inline jfieldID EncodeOffsetId(uint32_t offset) {
+  uintptr_t val = (static_cast<uintptr_t>(offset) << kOffsetShift) | kOffsetIdTag;
+  return reinterpret_cast<jfieldID>(val);
+}
+
+static inline uint32_t DecodeOffsetId(jfieldID fid) {
+  DCHECK(IsOffsetId(fid));
+  return reinterpret_cast<uintptr_t>(fid) >> kOffsetShift;
+}
 
 // We want to maintain a branchless fast-path for performance reasons. The JniIdManager is the
 // ultimate source of truth for how the IDs are handed out but we inline the normal non-index cases
@@ -109,12 +128,13 @@ static bool IsIndexId(jfieldID fid) {
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
-static inline std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtField(jfieldID fid)
+static inline std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtField(
+    jfieldID fid, ObjPtr<mirror::Class> klass)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (IsIndexId<kEnableIndexIds>(fid)) {
     return Runtime::Current()->GetJniIdManager()->DecodeFieldId(fid);
   } else {
-    return DecodeArtFieldInternal(fid);
+    return DecodeArtFieldInternal(fid, klass);
   }
 }
 

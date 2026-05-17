@@ -431,7 +431,7 @@ inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldModification>(
     [[maybe_unused]] jthread jni_thread,
     [[maybe_unused]] jmethodID method,
     [[maybe_unused]] jlocation location,
-    [[maybe_unused]] jclass field_klass,
+    jclass field_klass,
     [[maybe_unused]] jobject object,
     jfieldID field,
     [[maybe_unused]] char type_char,
@@ -440,7 +440,7 @@ inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldModification>(
   art::ArtField* art_field = nullptr;
   {
     art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field).second;
+    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
   }
   art::ReaderMutexLock lk(self, env->event_info_mutex_);
   return ShouldDispatchOnThread<ArtJvmtiEvent::kFieldModification>(env, thread) &&
@@ -455,14 +455,14 @@ inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldAccess>(
     [[maybe_unused]] jthread jni_thread,
     [[maybe_unused]] jmethodID method,
     [[maybe_unused]] jlocation location,
-    [[maybe_unused]] jclass field_klass,
+    jclass field_klass,
     [[maybe_unused]] jobject object,
     jfieldID field) const {
   art::Thread* self = art::Thread::Current();
   art::ArtField* art_field = nullptr;
   {
     art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field).second;
+    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
   }
   art::ReaderMutexLock lk(self, env->event_info_mutex_);
   return ShouldDispatchOnThread<ArtJvmtiEvent::kFieldAccess>(env, thread) &&

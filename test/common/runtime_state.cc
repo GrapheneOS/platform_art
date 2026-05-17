@@ -35,6 +35,7 @@
 #include "jni/jni_internal.h"
 #include "mirror/class-inl.h"
 #include "mirror/class.h"
+#include "mirror/field-inl.h"
 #include "mirror/executable.h"
 #include "nativehelper/ScopedUtfChars.h"
 #include "oat/oat.h"
@@ -575,7 +576,9 @@ extern "C" JNIEXPORT void JNICALL Java_Main_setTargetSdkVersion(JNIEnv*, jclass,
 extern "C" JNIEXPORT jlong JNICALL Java_Main_genericFieldOffset(JNIEnv* env, jclass, jobject fld) {
   jfieldID fid = env->FromReflectedField(fld);
   ScopedObjectAccess soa(env);
-  auto [cls, af] = jni::DecodeArtField(fid);
+  ObjPtr<mirror::Object> obj_field = soa.Decode<mirror::Object>(fld);
+  ObjPtr<mirror::Field> f_field = ObjPtr<mirror::Field>::DownCast(obj_field);
+  auto [cls, af] = jni::DecodeArtField(fid, f_field->GetDeclaringClass());
   return af->GetOffset().Int32Value();
 }
 

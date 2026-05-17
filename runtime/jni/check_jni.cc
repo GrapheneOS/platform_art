@@ -376,7 +376,7 @@ class ScopedCheck {
       return false;
     }
 
-    auto [cls, f] = CheckFieldID(fid);
+    auto [cls, f] = CheckFieldID(fid, o->GetClass());
     if (f == nullptr) {
       return false;
     }
@@ -456,8 +456,10 @@ class ScopedCheck {
   bool CheckStaticFieldID(ScopedObjectAccess& soa, jclass java_class, jfieldID fid)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     ObjPtr<mirror::Class> c = soa.Decode<mirror::Class>(java_class);
-    auto [cls, f] = CheckFieldID(fid);
-    if (f == nullptr) {
+    auto [cls, f] = CheckFieldID(fid, c);
+    if (f == nullptr || cls == nullptr) {
+      AbortF("static jfieldID %p not valid for class %s", fid,
+             mirror::Class::PrettyClass(c).c_str());
       return false;
     }
     if (!cls->IsAssignableFrom(c)) {
@@ -780,7 +782,10 @@ class ScopedCheck {
     if (!is_static && !CheckInstanceFieldID(soa, obj, fid)) {
       return false;
     }
-    auto [cls, field] = jni::DecodeArtField(fid);
+    ObjPtr<mirror::Class> klass = is_static
+        ? soa.Decode<mirror::Class>(down_cast<jclass>(obj))
+        : soa.Decode<mirror::Object>(obj)->GetClass();
+    auto [cls, field] = jni::DecodeArtField(fid, klass);
     DCHECK(field != nullptr);  // Already checked by Check.
     if (is_static != field->IsStatic()) {
       AbortF("attempt to access %s field %s: %p",
@@ -975,7 +980,11 @@ class ScopedCheck {
       case 'c':  // jclass
         return CheckInstance(soa, kClass, arg.c, false);
       case 'f':  // jfieldID
-        return CheckFieldID(arg.f).second != nullptr;
+        if (arg.f == nullptr) {
+          AbortF("jfieldID was NULL");
+          return false;
+        }
+        return true;
       case 'm':  // jmethodID
         return CheckMethodID(arg.m) != nullptr;
       case 'r':  // release int
@@ -1096,10 +1105,10 @@ class ScopedCheck {
       }
       case 'f': {  // jfieldID
         jfieldID fid = arg.f;
-        auto [cls, f] = jni::DecodeArtField(fid);
-        *msg += ArtField::PrettyField(f);
-        if (!entry) {
-          StringAppendF(msg, " (%p)", fid);
+        if (fid == nullptr) {
+          *msg += "NULL";
+        } else {
+          StringAppendF(msg, "%p", fid);
         }
         break;
       }
@@ -1321,13 +1330,18 @@ class ScopedCheck {
     return true;
   }
 
-  std::pair<ObjPtr<mirror::Class>, ArtField*> CheckFieldID(jfieldID fid)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> CheckFieldID(
+      jfieldID fid, ObjPtr<mirror::Class> klass)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     if (fid == nullptr) {
       AbortF("jfieldID was NULL");
       return std::make_pair(nullptr, nullptr);
     }
-    auto pair = jni::DecodeArtField(fid);
+    auto pair = jni::DecodeArtField(fid, klass);
+    if (pair.second == nullptr) {
+      AbortF("invalid jfieldID: %p", fid);
+      return std::make_pair(nullptr, nullptr);
+    }
     // TODO: Better check here.
     if (!Runtime::Current()->GetHeap()->IsValidObjectAddress(pair.first.Ptr())) {
       Runtime::Current()->GetHeap()->DumpSpaces(LOG_STREAM(ERROR));

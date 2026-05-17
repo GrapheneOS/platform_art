@@ -273,7 +273,9 @@ class JniInternalTest : public CommonRuntimeTest {
       EXPECT_EQ(field, nullptr);
       check_jni_abort_catcher.Check("ToReflectedField received NULL jclass");
     } else {
-      EXPECT_NE(field, nullptr);
+      // With offset JNI IDs, we cannot support null class even when check_jni is false.
+      // So we now return nullptr.
+      EXPECT_EQ(field, nullptr);
     }
 
     field = env_->ToReflectedField(c, nullptr, JNI_FALSE);

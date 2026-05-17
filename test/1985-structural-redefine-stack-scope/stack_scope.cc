@@ -25,6 +25,7 @@
 #include "jni.h"
 #include "jni/jni_internal.h"
 #include "mirror/class.h"
+#include "mirror/field-inl.h"
 #include "mirror/method_handle_impl.h"
 #include "mirror/object-inl.h"
 #include "mirror/object_array-alloc-inl.h"
@@ -46,11 +47,14 @@ extern "C" JNICALL jobject JNIEXPORT Java_Main_NativeFieldScopeCheck(JNIEnv* env
   jclass runnable_klass = env->FindClass("java/lang/Runnable");
   jmethodID run = env->GetMethodID(runnable_klass, "run", "()V");
   ScopedObjectAccess soa(Thread::Current());
+  ObjPtr<mirror::Object> obj_field = soa.Decode<mirror::Object>(field);
+  ObjPtr<mirror::Field> f_field = ObjPtr<mirror::Field>::DownCast(obj_field);
+  ObjPtr<mirror::Class> klass = f_field->GetDeclaringClass();
   StackHandleScope<4> hs(soa.Self());
   StackArtFieldHandleScope<1> fhs(soa.Self());
   StackArtFieldHandleScope<1> bhs(soa.Self());
-  ReflectiveHandle<ArtField> rf(fhs.NewHandle(jni::DecodeArtField(fid).second));
-  ReflectiveHandle<ArtField> bf(bhs.NewHandle(jni::DecodeArtField(fid).second));
+  ReflectiveHandle<ArtField> rf(fhs.NewHandle(jni::DecodeArtField(fid, klass).second));
+  ReflectiveHandle<ArtField> bf(bhs.NewHandle(jni::DecodeArtField(fid, klass).second));
   ArtField* pre_ptr = rf.Get();
   {
     ScopedThreadSuspension sts(soa.Self(), ThreadState::kNative);
