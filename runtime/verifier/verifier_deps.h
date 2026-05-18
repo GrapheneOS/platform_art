@@ -77,6 +77,9 @@ class VerifierDeps {
   EXPORT void MergeWith(std::unique_ptr<VerifierDeps> other,
                         const std::vector<const DexFile*>& dex_files);
 
+  // Sort extra strings lexicographically for deterministic `dex2oat` output.
+  EXPORT void SortExtraStrings();
+
   // Record information that a class was verified.
   // Note that this function is different from MaybeRecordVerificationStatus() which
   // looks up thread-local VerifierDeps first.

@@ -2047,17 +2047,12 @@ void CompilerDriver::Verify(jobject jclass_loader,
 
   {
     TimingLogger::ScopedTiming t("Verify Classes", timings);
-    // Verification updates VerifierDeps and needs to run single-threaded to be deterministic.
-    bool force_determinism = GetCompilerOptions().IsForceDeterminism();
-    ThreadPool* verify_thread_pool =
-        force_determinism ? single_thread_pool_.get() : parallel_thread_pool_.get();
-    size_t verify_thread_count = force_determinism ? 1U : parallel_thread_count_;
     for (const DexFile* dex_file : dex_files) {
       CHECK(dex_file != nullptr);
       VerifyDexFile(jclass_loader,
                     *dex_file,
-                    verify_thread_pool,
-                    verify_thread_count,
+                    parallel_thread_pool_.get(),
+                    parallel_thread_count_,
                     timings);
     }
   }
@@ -2071,6 +2066,7 @@ void CompilerDriver::Verify(jobject jclass_loader,
                                     GetCompilerOptions().GetDexFilesForOatFile());
     }
     Thread::Current()->SetVerifierDeps(nullptr);
+    main_verifier_deps->SortExtraStrings();  // For deterministic output.
   }
 }
 
