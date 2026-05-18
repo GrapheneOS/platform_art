@@ -539,10 +539,10 @@ inline uint64_t Heap::TimeIntegral::AddSample(uint64_t value) {
 }
 
 inline void Heap::RemoveStrayNonMovableObject(mirror::Object* obj) {
-  MutexLock mu(Thread::Current(), stray_objects_lock_);
   // FromMirrorPtr normally needs the mutator lock. But we only traffic unreachable and
   // nonmovable objects, so we don't care.
   FakeMutexLock mu2(*Locks::mutator_lock_);
+  MutexLock mu(Thread::Current(), stray_objects_lock_);
   auto iter = stray_non_movable_objects_.find(
       mirror::CompressedReference<mirror::Object>::FromMirrorPtr(obj));
   if (iter != stray_non_movable_objects_.end()) {
