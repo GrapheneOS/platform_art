@@ -42,9 +42,11 @@
 #include "android-base/file.h"
 #include "android-base/logging.h"
 #include "android-base/properties.h"
+#include "art_method-inl.h"
 #include "base/fast_exit.h"
 #include "base/systrace.h"
 #include "com_android_art_rw_flags.h"
+#include "dex/code_item_accessors-inl.h"
 #include "dex/descriptors_names.h"
 #include "gc/heap-visit-objects-inl.h"
 #include "gc/heap.h"
@@ -56,6 +58,7 @@
 #include "perfetto/ext/profiling/smaps.h"
 #include "perfetto/profiling/parse_smaps.h"
 #include "perfetto/protozero/packed_repeated_fields.h"
+#include "perfetto/protozero/scattered_heap_buffer.h"
 #include "perfetto/trace/interned_data/interned_data.pbzero.h"
 #include "perfetto/trace/profiling/art_process_metadata.pbzero.h"
 #include "perfetto/trace/profiling/heap_graph.pbzero.h"
@@ -65,6 +68,7 @@
 #include "runtime-inl.h"
 #include "runtime_callbacks.h"
 #include "scoped_thread_state_change-inl.h"
+#include "stack.h"
 #include "thread_list.h"
 #include "well_known_classes.h"
 
@@ -101,6 +105,12 @@ static State g_state = State::kUninitialized;
 static std::atomic<bool> g_runtime_shutting_down{false};
 static bool g_oome_triggered = false;
 static uint32_t g_oome_sessions_started = 0;
+struct OutOfMemoryStats {
+  size_t byte_count = 0;
+  size_t total_bytes_free = 0;
+  size_t free_bytes_until_oom = 0;
+  std::string error_msg;
+};
 
 // Pipe to signal from the signal handler into a worker thread that handles the
 // dump requests.
@@ -1204,10 +1214,63 @@ void ForkAndRun(art::Thread* self,
   art::FastExit(0);
 }
 
-void WriteHeapPackets(pid_t parent_pid, uint64_t timestamp) {
+// We need a structured format for the stack trace (for aggregated analysis,
+// deobfuscation, auditability). We therefore avoid using other helper methods
+// (e.g. Thread::DumpJavaStack) which serialize into a string format and would
+// require additional effort to parse.
+void DumpJavaStack(art::Thread* thread, perfetto::protos::pbzero::JavaStack* java_stack)
+    REQUIRES_SHARED(art::Locks::mutator_lock_) {
+  art::StackVisitor::WalkStack(
+      [java_stack](const art::StackVisitor* visitor) REQUIRES_SHARED(art::Locks::mutator_lock_) {
+        art::ArtMethod* m = visitor->GetMethod();
+        if (m == nullptr || m->IsRuntimeMethod()) {
+          return true;
+        }
+        m = m->GetInterfaceMethodIfProxy(art::kRuntimePointerSize);
+        auto* frame_proto = java_stack->add_frames();
+        frame_proto->set_method_name(m->PrettyMethod());
+
+        if (m->IsNative()) {
+          // No source files or line numbers available.
+          frame_proto->set_source_file("Native method");
+          return true;
+        }
+        const char* source_file = m->GetDeclaringClassSourceFile();
+        if (source_file != nullptr) {
+          frame_proto->set_source_file(source_file);
+        }
+
+        uint32_t line_number = std::numeric_limits<uint32_t>::max();
+        const art::dex::CodeItem* code_item = m->GetCodeItem();
+        if (code_item != nullptr) {
+          uint32_t dex_pc = visitor->GetDexPc(/*abort_on_failure=*/false);
+          art::CodeItemDebugInfoAccessor accessor(
+              *m->GetDexFile(), code_item, m->GetDexMethodIndex());
+          accessor.GetLineNumForPc(dex_pc, &line_number);
+        }
+        if (line_number != std::numeric_limits<uint32_t>::max()) {
+          frame_proto->set_line_number(line_number);
+        }
+        return true;
+      },
+      thread,
+      /*context=*/nullptr,
+      art::StackVisitor::StackWalkKind::kIncludeInlinedFrames,
+      /*check_suspended=*/false);
+}
+
+void WriteHeapPackets(pid_t parent_pid,
+                      uint64_t timestamp,
+                      const std::optional<OutOfMemoryStats>& oome_stats = std::nullopt,
+                      const std::vector<uint8_t>& serialized_java_stack = {}) {
   JavaHprofDataSource::Trace(
-      [parent_pid, timestamp](JavaHprofDataSource::TraceContext ctx)
-          NO_THREAD_SAFETY_ANALYSIS {
+      [parent_pid, timestamp, oome_stats, serialized_java_stack](
+              JavaHprofDataSource::TraceContext ctx) {
+            // This lambda is only called in the forked child. At this point there are
+            // no other runtime threads and we have already acquired the mutator_lock_ pre-fork
+            // via ScopedSuspendAll
+            art::FakeMutexLock mu(*art::Locks::mutator_lock_);
+
             std::vector<std::string> ignored_types;
             bool dump_legacy_smaps;
             std::optional<std::string> smaps_config_pb;
@@ -1234,6 +1297,18 @@ void WriteHeapPackets(pid_t parent_pid, uint64_t timestamp) {
               std::string process_name;
               if (ProcessNameFromCmdline(&process_name)) {
                 proc_metadata->set_process_name(process_name);
+              }
+              if (oome_stats.has_value()) {
+                proc_metadata->set_oom_allocation_size(oome_stats->byte_count);
+                proc_metadata->set_oom_total_bytes_free(oome_stats->total_bytes_free);
+                proc_metadata->set_oom_free_bytes_until_oom(oome_stats->free_bytes_until_oom);
+                proc_metadata->set_oom_error_msg(oome_stats->error_msg);
+              }
+              if (!serialized_java_stack.empty()) {
+                proc_metadata->AppendBytes(
+                    perfetto::protos::pbzero::ArtProcessMetadata::kOomThreadJavaStackFieldNumber,
+                    serialized_java_stack.data(),
+                    serialized_java_stack.size());
               }
             }
 
@@ -1324,8 +1399,12 @@ void DumpPerfetto(art::Thread* self) {
     });
 }
 
-void DumpPerfettoOutOfMemory() REQUIRES_SHARED(art::Locks::mutator_lock_) {
-  art::Thread* self = art::Thread::Current();
+void DumpPerfettoOutOfMemory(art::Thread* self,
+                             size_t byte_count,
+                             size_t total_bytes_free,
+                             size_t free_bytes_until_oom,
+                             const std::string& error_msg)
+    REQUIRES_SHARED(art::Locks::mutator_lock_) {
   if (!self) {
     LOG(FATAL_WITHOUT_ABORT) << "no thread in DumpPerfettoOutOfMemory";
     return;
@@ -1346,6 +1425,13 @@ void DumpPerfettoOutOfMemory() REQUIRES_SHARED(art::Locks::mutator_lock_) {
     }
     g_oome_triggered = true;
   }
+
+  OutOfMemoryStats oome_stats{
+      .byte_count = byte_count,
+      .total_bytes_free = total_bytes_free,
+      .free_bytes_until_oom = free_bytes_until_oom,
+      .error_msg = error_msg,
+  };
 
   art::ScopedThreadSuspension sts(self, art::ThreadState::kSuspended);
   // If we fork & resume the original process execution it will most likely exit
@@ -1370,7 +1456,8 @@ void DumpPerfettoOutOfMemory() REQUIRES_SHARED(art::Locks::mutator_lock_) {
       BusyWaitpid(child, kWatchdogTimeoutSec * 1000);
     },
     // child process
-    [self, session_cnt](pid_t dumped_pid, uint64_t timestamp) {
+    [self, session_cnt, oome_stats](pid_t dumped_pid, uint64_t timestamp)
+        REQUIRES_SHARED(art::Locks::mutator_lock_) {
       ArmWatchdogOrDie();
       art::SetThreadName("perfetto_oome_hprof");
       art::ScopedTrace trace("perfetto_hprof oome");
@@ -1382,7 +1469,13 @@ void DumpPerfettoOutOfMemory() REQUIRES_SHARED(art::Locks::mutator_lock_) {
       // We should wait for a limited amount of time and still flush to established sessions.
       TimedWaitForDataSource(self, 1000);
       if (g_oome_sessions_started > 0) {
-        WriteHeapPackets(dumped_pid, timestamp);
+        std::vector<uint8_t> serialized_java_stack;
+        if (com::android::art::rw::flags::hprof_oome_thread_dump()) {
+          protozero::HeapBuffered<perfetto::protos::pbzero::JavaStack> java_stack;
+          DumpJavaStack(self, java_stack.get());
+          serialized_java_stack = java_stack.SerializeAsArray();
+        }
+        WriteHeapPackets(dumped_pid, timestamp, oome_stats, serialized_java_stack);
         LOG(INFO) << "OOME hprof complete for " << dumped_pid << ", written to "
                   << g_oome_sessions_started << "/" << session_cnt << " sessions";
       } else {

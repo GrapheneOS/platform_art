@@ -206,6 +206,13 @@ flag {
 }
 
 flag {
+  name: "hprof_oome_thread_dump"
+  namespace: "perfetto"
+  description: "Flag to collect the stack trace for the thread doing the OOME allocation"
+  bug: "502598449"
+}
+
+flag {
   name: "reduce_immune_space_zram_reads"
   namespace: "art_performance"
   description: "Optimizing immune space access to reduce zram reads"

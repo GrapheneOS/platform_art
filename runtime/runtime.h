@@ -1186,13 +1186,22 @@ class Runtime {
   bool AllowInMemoryCompilation() const { return allow_in_memory_compilation_; }
 
   // Used by plugin code to attach a hook for OOME.
-  void SetOutOfMemoryErrorHook(void (*hook)()) {
+  void SetOutOfMemoryErrorHook(void (*hook)(Thread* self,
+                                            size_t byte_count,
+                                            size_t total_bytes_free,
+                                            size_t free_bytes_until_oom,
+                                            const std::string& error_msg)) {
     out_of_memory_error_hook_ = hook;
   }
 
-  void OutOfMemoryErrorHook() {
+  void OutOfMemoryErrorHook(Thread* self,
+                            size_t byte_count,
+                            size_t total_bytes_free,
+                            size_t free_bytes_until_oom,
+                            const std::string& error_msg) {
     if (out_of_memory_error_hook_ != nullptr) {
-      out_of_memory_error_hook_();
+      out_of_memory_error_hook_(
+          self, byte_count, total_bytes_free, free_bytes_until_oom, error_msg);
     }
   }
 
@@ -1631,7 +1640,11 @@ class Runtime {
   bool perfetto_javaheapprof_enabled_;
 
   // Called on out of memory error
-  void (*out_of_memory_error_hook_)();
+  void (*out_of_memory_error_hook_)(Thread* self,
+                                    size_t byte_count,
+                                    size_t total_bytes_free,
+                                    size_t free_bytes_until_oom,
+                                    const std::string& error_msg);
 
   metrics::ArtMetrics metrics_;
   std::unique_ptr<metrics::MetricsReporter> metrics_reporter_;

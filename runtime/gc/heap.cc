@@ -1568,16 +1568,14 @@ void Heap::ThrowOutOfMemoryError(Thread* self, size_t byte_count, AllocatorType 
         Runtime::Current()->GetPreAllocatedOutOfMemoryErrorWhenHandlingStackOverflow());
     return;
   }
-  // Allow plugins to intercept out of memory errors.
-  Runtime::Current()->OutOfMemoryErrorHook();
+  const size_t total_bytes_free = GetFreeMemory();
+  const size_t free_bytes_until_oom = GetFreeMemoryUntilOOME();
 
   std::ostringstream oss;
-  size_t total_bytes_free = GetFreeMemory();
   oss << "Failed to allocate a " << byte_count << " byte allocation with " << total_bytes_free
-      << " free bytes and " << PrettySize(GetFreeMemoryUntilOOME()) << " until OOM,"
+      << " free bytes and " << PrettySize(free_bytes_until_oom) << " until OOM,"
       << " target footprint " << target_footprint_.load(std::memory_order_relaxed)
-      << ", growth limit "
-      << growth_limit_;
+      << ", growth limit " << growth_limit_;
   // If the allocation failed due to fragmentation, print out the largest continuous allocation.
   if (total_bytes_free >= byte_count) {
     space::AllocSpace* space = nullptr;
@@ -1611,7 +1609,14 @@ void Heap::ThrowOutOfMemoryError(Thread* self, size_t byte_count, AllocatorType 
       }
     }
   }
-  self->ThrowOutOfMemoryError(oss.str().c_str());
+
+  std::string error_msg = oss.str();
+
+  // Allow plugins to intercept out of memory errors.
+  Runtime::Current()->OutOfMemoryErrorHook(
+      self, byte_count, total_bytes_free, free_bytes_until_oom, error_msg);
+
+  self->ThrowOutOfMemoryError(error_msg.c_str());
 }
 
 void Heap::DoPendingCollectorTransition() {
