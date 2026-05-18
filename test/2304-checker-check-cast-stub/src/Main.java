@@ -92,10 +92,8 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testTwoInterfaceCheckCasts(java.lang.Object) disassembly (after)
     /// CHECK: CheckCast check_kind:interface_check
-    /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
     /// CHECK: CheckCast check_kind:interface_check
-    /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
 
     /// CHECK-START-ARM64: void Main.$noinline$testTwoInterfaceCheckCasts(java.lang.Object) disassembly (after)
@@ -109,7 +107,6 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testSingleInterfaceCheckCast(java.lang.Object) disassembly (after)
     /// CHECK: CheckCast check_kind:interface_check
-    /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
 
     /// CHECK-START-ARM64: void Main.$noinline$testSingleInterfaceCheckCast(java.lang.Object) disassembly (after)
@@ -120,7 +117,6 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testAbstractClassCheckCast(java.lang.Object) disassembly (after)
     /// CHECK: CheckCast check_kind:abstract_class_check
-    /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
 
     /// CHECK-START-ARM64: void Main.$noinline$testAbstractClassCheckCast(java.lang.Object) disassembly (after)
@@ -131,7 +127,6 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testClassHierarchyCheckCast(java.lang.Object) disassembly (after)
     /// CHECK: CheckCast check_kind:class_hierarchy_check
-    /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
 
     /// CHECK-START-ARM64: void Main.$noinline$testClassHierarchyCheckCast(java.lang.Object) disassembly (after)
@@ -142,7 +137,6 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testArrayObjectCheckCast(java.lang.Object) disassembly (after)
     /// CHECK: CheckCast check_kind:array_object_check
-    /// CHECK-NEXT: cbz
     /// CHECK-NEXT: bl #+0x0
 
     /// CHECK-START-ARM64: void Main.$noinline$testArrayObjectCheckCast(java.lang.Object) disassembly (after)

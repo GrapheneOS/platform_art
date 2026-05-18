@@ -4856,11 +4856,23 @@ void LocationsBuilderARM64::VisitCheckCast(HCheckCast* instruction) {
   TypeCheckKind type_check_kind = instruction->GetTypeCheckKind();
   LocationSummary::CallKind call_kind = codegen_->GetCheckCastCallKind(instruction);
   LocationSummary* locations = LocationSummary::Create(allocator_, instruction, call_kind);
-  if (locations->OnlyCallsOnSlowPath() &&
-      CanUseFaultingSlowPathForCheckCast(codegen_, instruction)) {
+  if (locations->OnlyCallsOnSlowPath()) {
+    RegisterSet caller_saves = RegisterSet::Empty();
     // For fatal faulting slow paths we don't need to save caller-saved registers because the
     // corresponding runtime entry point saves them.
-    locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());
+    if (!CanUseFaultingSlowPathForCheckCast(codegen_, instruction)) {
+      InvokeRuntimeCallingConvention calling_convention;
+      caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(0).GetCode());
+      caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(1).GetCode());
+      if (kIsDebugBuild) {
+        CheckCastStubCallingConvention stub_calling_convention;
+        DCHECK_EQ(calling_convention.GetRegisterAt(0).GetCode(),
+                  stub_calling_convention.GetObjectRegister().GetCode());
+        DCHECK_EQ(calling_convention.GetRegisterAt(1).GetCode(),
+                  stub_calling_convention.GetTempRegister().GetCode());
+      }
+    }
+    locations->SetCustomSlowPathCallerSaves(caller_saves);
   }
   // For AOT compilation, use a fixed register contract for interface checks to call the shared
   // stub.
@@ -4918,19 +4930,16 @@ void InstructionCodeGeneratorARM64::VisitCheckCast(HCheckCast* instruction) {
                                        type_check_kind == TypeCheckKind::kAbstractClassCheck ||
                                        type_check_kind == TypeCheckKind::kClassHierarchyCheck ||
                                        type_check_kind == TypeCheckKind::kArrayObjectCheck);
-  // For the shared stub we don't create a slow path since the shared stub handles this.
+  vixl::aarch64::Label done;
   SlowPathCodeARM64* type_check_slow_path = nullptr;
   if (!shared_check_cast_stub) {
     bool is_type_check_slow_path_fatal = codegen_->IsTypeCheckSlowPathFatal(instruction);
     type_check_slow_path = new (codegen_->GetScopedAllocator())
         TypeCheckSlowPathARM64(instruction, is_type_check_slow_path_fatal);
     codegen_->AddSlowPath(type_check_slow_path);
-  }
-
-  vixl::aarch64::Label done;
-  // Avoid null check if we know obj is not null.
-  if (instruction->MustDoNullCheck()) {
-    __ Cbz(obj, &done);
+    if (instruction->MustDoNullCheck()) {
+      __ Cbz(obj, &done);
+    }
   }
 
   switch (type_check_kind) {
@@ -8111,6 +8120,9 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
   Register temp2 = temps.AcquireX();
   Register temp3 = temps.AcquireX();
 
+  vixl::aarch64::Label success;
+  __ Cbz(obj.X(), &success);
+
   const uint32_t class_offset = mirror::Object::ClassOffset().Int32Value();
   const uint32_t iftable_offset = mirror::Class::IfTableOffset().Uint32Value();
   const uint32_t array_length_offset = mirror::Array::LengthOffset().Uint32Value();
@@ -8165,7 +8177,6 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
   } else if (kind == TypeCheckKind::kClassHierarchyCheck) {
     // Walk over the class hierarchy to find a match.
     vixl::aarch64::Label loop;
-    vixl::aarch64::Label success;
     __ Bind(&loop);
     __ Cmp(temp2.W(), cls);
     __ B(eq, &success);
@@ -8179,11 +8190,8 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
     __ Cbnz(temp2.W(), &loop);
     // Otherwise, jump to the slow path to throw the exception.
     __ B(&fail);
-
-    __ Bind(&success);
   } else {
     DCHECK_EQ(kind, TypeCheckKind::kArrayObjectCheck);
-    vixl::aarch64::Label success;
 
     // Do an exact check.
     __ Cmp(temp2.W(), cls);
@@ -8202,11 +8210,10 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
     __ Ldrh(temp2.W(), HeapOperand(temp2.W(), primitive_offset));
     static_assert(Primitive::kPrimNot == 0, "Expected 0 for kPrimNot");
     __ Cbnz(temp2.W(), &fail);
-
-    __ Bind(&success);
   }
 
   // Success: Return to caller.
+  __ Bind(&success);
   __ Ret();
 
   __ Bind(&fail);
