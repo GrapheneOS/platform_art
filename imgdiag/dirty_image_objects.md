@@ -1,3 +1,14 @@
+# Introduction
+
+There are two ways to update dirty-image-objects:
+
+- using ATP top 100 run (this may be problematic if the tests are broken for an
+  unrelated reason)
+
+- manually by installing a cusotm ART apex on a developer's device
+
+Both options are described below.
+
 # How to update dirty-image-objects (from ATP top 100 run)
 
 ## 1. Collect dirty objects from most used apps using ATP top100 test run (use specific branch/Android release)
