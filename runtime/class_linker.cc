@@ -1776,7 +1776,7 @@ static bool PatchDexCacheLocations(Handle<mirror::ObjectArray<mirror::DexCache>>
     std::string dex_file_location =
         dex_cache->GetLocation(/*allow_location_mismatch=*/true)->ToModifiedUtf8();
     const DexFile* dex_file = dex_cache->GetDexFile();
-    if (dex_file_location != dex_file->GetLocation().ToString()) {
+    if (dex_file_location != dex_file->GetLocation()) {
       ObjPtr<mirror::String> location =
           mirror::String::AllocFromModifiedUtf8(self, dex_file->GetLocation().c_str());
       if (location == nullptr) {
@@ -4695,7 +4695,7 @@ void ClassLinker::RegisterDexFileLocked(const DexFile& dex_file,
   const std::string dex_cache_location = dex_cache->GetLocation()->ToModifiedUtf8();
   const size_t dex_cache_length = dex_cache_location.length();
   CHECK_GT(dex_cache_length, 0u) << dex_file.GetLocation();
-  std::string dex_file_location = dex_file.GetLocation().ToString();
+  std::string dex_file_location = dex_file.GetLocation();
   // The following paths checks don't work on preopt when using boot dex files, where the dex
   // cache location is the one on device, and the dex_file's location is the one on host.
   Runtime* runtime = Runtime::Current();
@@ -4972,13 +4972,15 @@ ObjPtr<mirror::DexCache> ClassLinker::FindDexCache(Thread* self, const OatDexFil
       const OatDexFile* other_oat_dex_file = data.dex_file->GetOatDexFile();
       const OatFile* oat_file =
           (other_oat_dex_file == nullptr) ? nullptr : other_oat_dex_file->GetOatFile();
-      LOG(FATAL_WITHOUT_ABORT) << "Registered dex file " << data.dex_file->GetLocation()
-                               << " oat_dex_file=" << other_oat_dex_file << " oat_file=" << oat_file
-                               << " oat_location="
-                               << (oat_file == nullptr ? "null" : oat_file->GetLocation())
-                               << " dex_file=" << &entry.first << " weak_root=" << data.weak_root
-                               << " decoded_weak_root=" << self->DecodeJObject(data.weak_root)
-                               << " dex_cache_data=" << &data;
+      LOG(FATAL_WITHOUT_ABORT)
+          << "Registered dex file " << data.dex_file->GetLocation()
+          << " oat_dex_file=" << other_oat_dex_file
+          << " oat_file=" << oat_file
+          << " oat_location=" << (oat_file == nullptr ? "null" : oat_file->GetLocation())
+          << " dex_file=" << &entry.first
+          << " weak_root=" << data.weak_root
+          << " decoded_weak_root=" << self->DecodeJObject(data.weak_root)
+          << " dex_cache_data=" << &data;
     }
   }
   LOG(FATAL) << "Failed to find DexCache for OatDexFile "

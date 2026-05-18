@@ -246,7 +246,7 @@ jvmtiError SearchUtil::AddToBootstrapClassLoaderSearch(jvmtiEnv* env,
     return ERR(ILLEGAL_ARGUMENT);
   }
 
-  current->AddExtraBootDexFiles(segment, art::DexLocation(segment), std::move(dex_files));
+  current->AddExtraBootDexFiles(segment, segment, std::move(dex_files));
   return OK;
 }
 

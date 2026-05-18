@@ -147,7 +147,7 @@ ALWAYS_INLINE const T* DexFile::GetSection(const uint32_t* offset, DexStorage* s
 }
 
 DexFile::DexFile(const uint8_t* base,
-                 const DexLocation& location,
+                 const std::string& location,
                  uint32_t location_checksum,
                  const OatDexFile* oat_dex_file,
                  std::shared_ptr<DexStorage> storage)

@@ -474,7 +474,7 @@ TEST_F(OatTest, WriteRead) {
 
   ASSERT_TRUE(java_lang_dex_file_ != nullptr);
   const DexFile& dex_file = *java_lang_dex_file_;
-  const OatDexFile* oat_dex_file = oat_file->GetOatDexFile(dex_file.GetLocation());
+  const OatDexFile* oat_dex_file = oat_file->GetOatDexFile(dex_file.GetLocation().c_str());
   ASSERT_TRUE(oat_dex_file != nullptr);
   CHECK_EQ(dex_file.GetLocationChecksum(), oat_dex_file->GetDexFileLocationChecksum());
   ScopedObjectAccess soa(Thread::Current());
@@ -863,14 +863,14 @@ void OatTest::TestZipFileInput(bool verify, CopyOption copy) {
       ASSERT_EQ(0, memcmp(&dex_file1_data->GetHeader(),
                           &opened_dex_file1->GetHeader(),
                           dex_file1_data->GetHeader().file_size_));
-      ASSERT_EQ(DexLocation(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 0)),
+      ASSERT_EQ(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 0),
                 opened_dex_file1->GetLocation());
 
       ASSERT_EQ(dex_file2_data->GetHeader().file_size_, opened_dex_file2->GetHeader().file_size_);
       ASSERT_EQ(0, memcmp(&dex_file2_data->GetHeader(),
                           &opened_dex_file2->GetHeader(),
                           dex_file2_data->GetHeader().file_size_));
-      ASSERT_EQ(DexLocation(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 1)),
+      ASSERT_EQ(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 1),
                 opened_dex_file2->GetLocation());
     }
   }
@@ -912,14 +912,14 @@ void OatTest::TestZipFileInput(bool verify, CopyOption copy) {
       ASSERT_EQ(0, memcmp(&dex_file1_data->GetHeader(),
                           &opened_dex_file1->GetHeader(),
                           dex_file1_data->GetHeader().file_size_));
-      ASSERT_EQ(DexLocation(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 0)),
+      ASSERT_EQ(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 0),
                 opened_dex_file1->GetLocation());
 
       ASSERT_EQ(dex_file2_data->GetHeader().file_size_, opened_dex_file2->GetHeader().file_size_);
       ASSERT_EQ(0, memcmp(&dex_file2_data->GetHeader(),
                           &opened_dex_file2->GetHeader(),
                           dex_file2_data->GetHeader().file_size_));
-      ASSERT_EQ(DexLocation(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 1)),
+      ASSERT_EQ(DexFileLoader::GetMultiDexLocation(zip_file.GetFilename().c_str(), 1),
                 opened_dex_file2->GetLocation());
     }
   }
@@ -976,7 +976,7 @@ TEST_F(OatTest, AlignmentCheck) {
   // which may result in a "file not found" error.
   ASSERT_TRUE(java_lang_dex_file_ != nullptr);
   const DexFile& dex_file = *java_lang_dex_file_;
-  std::string dex_location = dex_file.GetLocation().ToString();
+  std::string dex_location = dex_file.GetLocation();
   std::vector<std::string> filenames = GetLibCoreDexFileNames();
   auto it = std::find_if(
       filenames.cbegin(),
@@ -1019,7 +1019,7 @@ TEST_F(OatTest, AlignmentCheck) {
   }
 
   // Check code alignment.
-  const OatDexFile* oat_dex_file = oat_file->GetOatDexFile(dex_file.GetLocation());
+  const OatDexFile* oat_dex_file = oat_file->GetOatDexFile(dex_file.GetLocation().c_str());
   for (ClassAccessor accessor : dex_file.GetClasses()) {
     const OatFile::OatClass oat_class = oat_dex_file->GetOatClass(accessor.GetClassDefIndex());
     if (oat_class.GetType() == OatClassType::kNoneCompiled) {

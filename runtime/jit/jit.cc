@@ -978,7 +978,7 @@ class JitProfileTask final : public Task {
     Handle<mirror::ClassLoader> loader = hs.NewHandle<mirror::ClassLoader>(
         soa.Decode<mirror::ClassLoader>(class_loader_));
 
-    std::string profile = GetProfileFile(dex_files_[0]->GetLocation().ToString());
+    std::string profile = GetProfileFile(dex_files_[0]->GetLocation());
     std::string boot_profile = GetBootProfileFile(profile);
 
     Jit* jit = Runtime::Current()->GetJit();

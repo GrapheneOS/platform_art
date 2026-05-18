@@ -633,7 +633,7 @@ std::string ProfileCompilationInfo::GetProfileDexFileAugmentedKey(
 
 // Returns the basename of the location (e.g. "base.apk" from "/dir/base.apk").
 std::string_view ProfileCompilationInfo::GetLocationBasename(std::string_view base_location) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(base_location)));
+  DCHECK(!DexFileLoader::IsMultiDexLocation(base_location));
   size_t last_sep_index = base_location.find_last_of('/');
   return base_location.substr(last_sep_index == std::string_view::npos ? 0 : last_sep_index + 1);
 }
@@ -644,27 +644,23 @@ std::string_view ProfileCompilationInfo::GetLocationBasename(std::string_view ba
 // collide with other entries.
 std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(std::string_view base_location,
                                                              std::string_view entry_name) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(base_location)));
+  DCHECK(!DexFileLoader::IsMultiDexLocation(base_location));
   std::string_view filename = GetLocationBasename(base_location);
   if (entry_name.empty() || entry_name == "classes.dex" || entry_name == "0") {
     return std::string(filename);  // No suffix for the first dex file. It is implicit.
   }
-  return std::string(filename) + DexLocation::kSeparator + std::string(entry_name);
+  return std::string(filename) + DexFileLoader::kMultiDexSeparator + std::string(entry_name);
 }
 
 std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(const DexFile* dex_file) {
   DCHECK(dex_file != nullptr);
-  const DexLocation& location = dex_file->GetLocation();
-  size_t index = DexFileLoader::SplitMultiDexLocation(location.ToString()).second;
+  auto [base_location, index] = DexFileLoader::SplitMultiDexLocation(dex_file->GetLocation());
   if (dex_file->HasDexContainer()) {
     // Use the new "!1" syntax for container dex files, since just the zip entry name isn't unique.
-    return GetProfileDexFileBaseKey(DexFileLoader::GetBaseLocation(location),
-                                    std::to_string(index));
+    return GetProfileDexFileBaseKey(base_location, std::to_string(index));
   } else {
     // Use the old "!classes2.dex" syntax for backwards compatibility.
-    return GetProfileDexFileBaseKey(
-        DexFileLoader::GetBaseLocation(location),
-        index == 0 ? "" : DexFileLoader::GetMultiDexZipEntryName(index));
+    return GetProfileDexFileBaseKey(base_location, DexFileLoader::GetMultiDexZipEntryName(index));
   }
 }
 
@@ -1494,7 +1490,7 @@ bool ProfileCompilationInfo::VerifyProfileData(const std::vector<const DexFile*>
       continue;
     }
     const DexFile* dex_file = it->second;
-    std::string dex_location = dex_file->GetLocation().ToString();
+    const std::string& dex_location = dex_file->GetLocation();
     if (!ChecksumMatch(dex_data->checksum, dex_file->GetLocationChecksum())) {
       LOG(ERROR) << "Dex checksum mismatch while verifying profile "
                  << "dex location " << dex_location << " (checksum="
@@ -1716,7 +1712,7 @@ ProfileCompilationInfo::ProfileLoadStatus ProfileCompilationInfo::ReadDexFilesSe
       return ProfileLoadStatus::kBadData;
     }
     std::string profile_key(profile_key_view);
-    if (!filter_fn(DexLocation(GetBaseKeyViewFromAugmentedKey(profile_key)), checksum)) {
+    if (!filter_fn(profile_key, checksum)) {
       // Do not load data for this key. Store invalid index to `dex_profile_index_remap`.
       VLOG(compiler) << "Profile: Filtered out " << profile_key << " 0x" << std::hex << checksum;
       dex_profile_index_remap->push_back(MaxProfileIndex());
@@ -2206,8 +2202,7 @@ std::string ProfileCompilationInfo::DumpInfo(const std::vector<const DexFile*>& 
     } else {
       // Replace the (empty) multidex suffix of the first key with a substitute for easier reading.
       std::string base_key = GetBaseKeyFromAugmentedKey(dex_data->profile_key);
-      DexLocation multidex = DexLocation(base_key);
-      std::string filename = DexFileLoader::GetBaseLocation(multidex);
+      auto [filename, index] = DexFileLoader::SplitMultiDexLocation(base_key);
       if (filename.size() == base_key.size()) {
         os << kFirstDexFileKeySubstitute;
       } else {
@@ -2673,7 +2668,7 @@ bool ProfileCompilationInfo::UpdateProfileKeys(
 }
 
 bool ProfileCompilationInfo::ProfileFilterFnAcceptAll(
-    [[maybe_unused]] const DexLocation& dex_location, [[maybe_unused]] uint32_t checksum) {
+    [[maybe_unused]] const std::string& dex_location, [[maybe_unused]] uint32_t checksum) {
   return true;
 }
 

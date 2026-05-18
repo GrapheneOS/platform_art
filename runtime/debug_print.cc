@@ -14,14 +14,13 @@
  * limitations under the License.
  */
 
-#include "debug_print.h"
-
 #include <sstream>
 
+#include "debug_print.h"
+
 #include "class_linker.h"
-#include "class_loader_utils.h"
 #include "class_table.h"
-#include "dex/dex_file_loader.h"
+#include "class_loader_utils.h"
 #include "dex/utf.h"
 #include "gc/heap.h"
 #include "gc/space/space-inl.h"
@@ -108,16 +107,12 @@ std::string DescribeLoaders(ObjPtr<mirror::ClassLoader> loader, const char* clas
               oss << path_separator;
               path_separator = ":";
               if (base_dex_file != nullptr &&
-                  dex_file->GetLocation().ToString().length() >
-                      base_dex_file->GetLocation().ToString().length() &&
-                  dex_file->GetLocation().ToString().compare(
-                      0u,
-                      base_dex_file->GetLocation().ToString().length(),
-                      base_dex_file->GetLocation().ToString()) == 0) {
+                  dex_file->GetLocation().length() > base_dex_file->GetLocation().length() &&
+                  dex_file->GetLocation().compare(0u,
+                                                  base_dex_file->GetLocation().length(),
+                                                  base_dex_file->GetLocation()) == 0) {
                 // Replace the base location with "+" to shorten the output.
-                oss << "+"
-                    << dex_file->GetLocation().ToString().substr(
-                           base_dex_file->GetLocation().ToString().length());
+                oss << "+" << dex_file->GetLocation().substr(base_dex_file->GetLocation().length());
               } else {
                 oss << dex_file->GetLocation();
                 base_dex_file = dex_file;

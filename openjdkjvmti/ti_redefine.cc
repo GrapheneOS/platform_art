@@ -508,7 +508,7 @@ art::MemMap Redefiner::MoveDataToMemMap(const std::string& original_location,
   std::string modified_location = StringPrintf("%s-transformed", original_location.c_str());
   // A dangling multi-dex location appended to bootclasspath can cause inaccuracy in oat file
   // validation. For simplicity, just convert it to a normal location.
-  size_t pos = modified_location.find(art::DexLocation::kSeparator);
+  size_t pos = modified_location.find(art::DexFileLoader::kMultiDexSeparator);
   if (pos != std::string::npos) {
     modified_location[pos] = '-';
   }
@@ -708,7 +708,7 @@ jvmtiError Redefiner::AddRedefinition(ArtJvmTiEnv* env, const ArtClassDefinition
   std::string name = map.GetName();
   uint32_t checksum = reinterpret_cast<const art::DexFile::Header*>(map.Begin())->checksum_;
   art::ArtDexFileLoader dex_file_loader(std::move(map));
-  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(art::DexLocation(name),
+  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(name,
                                                                     checksum,
                                                                     /*verify=*/true,
                                                                     /*verify_checksum=*/true,
@@ -2485,9 +2485,8 @@ jvmtiError Redefiner::Run() {
     if (data.GetSourceClassLoader() == nullptr) {
       // AppendToBootClassPath includes dex file registration.
       const art::DexFile& dex_file = data.GetRedefinition().GetDexFile();
-      runtime_->AppendToBootClassPath(dex_file.GetLocation().ToString(),
-                                      dex_file.GetLocation(),
-                                      {{&dex_file, data.GetNewDexCache()}});
+      runtime_->AppendToBootClassPath(
+          dex_file.GetLocation(), dex_file.GetLocation(), {{&dex_file, data.GetNewDexCache()}});
     } else {
       cl->RegisterExistingDexCache(data.GetNewDexCache(), data.GetSourceClassLoader());
     }

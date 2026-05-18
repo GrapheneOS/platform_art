@@ -119,7 +119,7 @@ ALWAYS_INLINE std::unique_ptr<StandardDexFile> VerifyDexFile(const uint8_t* data
 
   std::unique_ptr<StandardDexFile> dex_file(
       new StandardDexFile(data,
-                          DexLocation(location),
+                          location,
                           /*location_checksum=*/0,
                           /*oat_dex_file=*/nullptr,
                           DexFileLoader::CreateMemoryDexStorage(data, size)));
@@ -413,7 +413,7 @@ ALWAYS_INLINE int FuzzerTestOneInputCommon(
 
   dex_files_to_delete.emplace_back(
       new StandardDexFile(new_data,
-                          DexLocation("fuzz.dex"),
+                          /*location=*/"fuzz.dex",
                           /*location_checksum=*/0,
                           /*oat_dex_file=*/nullptr,
                           DexFileLoader::CreateMemoryDexStorage(new_data, size)));

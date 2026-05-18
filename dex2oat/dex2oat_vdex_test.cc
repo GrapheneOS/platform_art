@@ -116,7 +116,7 @@ class Dex2oatVdexTest : public Dex2oatEnvironmentTest {
   }
 
   std::string GetFilename(const std::unique_ptr<const DexFile>& dex_file) {
-    std::string str = dex_file->GetLocation().ToString();
+    const std::string& str = dex_file->GetLocation();
     size_t idx = str.rfind('/');
     if (idx == std::string::npos) {
       return str;
@@ -148,7 +148,7 @@ TEST_F(Dex2oatVdexTest, VerifyPublicSdkStubs) {
   const std::string api_dex_location = GetTestDexFileName("Dex2oatVdexPublicSdkDex");
 
   // Compile the subject app using the predefined API-stubs
-  ASSERT_THAT(RunDex2oat(dex_file->GetLocation().ToString(), GetOdex(dex_file), &api_dex_location),
+  ASSERT_THAT(RunDex2oat(dex_file->GetLocation(), GetOdex(dex_file), &api_dex_location),
               HasValue(true));
 
   std::unique_ptr<VerifierDeps> deps =
@@ -178,9 +178,8 @@ TEST_F(Dex2oatVdexTest, VerifyPublicSdkStubs) {
   std::vector<std::string> extra_args;
   extra_args.push_back("--dm-file=" + dm_file);
   output_ = "";
-  ASSERT_THAT(
-      RunDex2oat(dex_file->GetLocation().ToString(), GetOdex(dex_file), nullptr, false, extra_args),
-      HasValue(true));
+  ASSERT_THAT(RunDex2oat(dex_file->GetLocation(), GetOdex(dex_file), nullptr, false, extra_args),
+              HasValue(true));
 
   std::unique_ptr<VerifierDeps> deps2 =
       OR_ASSERT_FAIL(GetVerifierDeps(GetVdex(dex_file), dex_file.get()));
@@ -204,7 +203,7 @@ TEST_F(Dex2oatVdexTest, VerifyPublicSdkStubsWithDexFiles) {
   std::unique_ptr<const DexFile> dex_file(OpenTestDexFile("Dex2oatVdexTestDex"));
 
   // Compile the subject app using the predefined API-stubs
-  ASSERT_THAT(RunDex2oat(dex_file->GetLocation().ToString(),
+  ASSERT_THAT(RunDex2oat(dex_file->GetLocation(),
                          GetOdex(dex_file),
                          /*public_sdk=*/nullptr,
                          /*copy_dex_files=*/true),
@@ -218,7 +217,7 @@ TEST_F(Dex2oatVdexTest, VerifyPublicSdkStubsWithDexFiles) {
 
   // Recompile again with the .dm file which contains a vdex with code.
   // The compilation will pass, but dex2oat will not use the vdex file.
-  ASSERT_THAT(RunDex2oat(dex_file->GetLocation().ToString(),
+  ASSERT_THAT(RunDex2oat(dex_file->GetLocation(),
                          GetOdex(dex_file, "v2"),
                          /*public_sdk=*/nullptr,
                          /*copy_dex_files=*/true,
@@ -235,12 +234,12 @@ TEST_F(Dex2oatVdexTest, VerifyCorruptVdexFile) {
   // Instead passing the vdex files, pass the actual dex file. This will simulate a vdex corruption.
   // The compiler should ignore it.
   std::string dm_file = GetScratchDir() + "/base.dm";
-  CreateDexMetadata(dex_file->GetLocation().ToString(), dm_file);
+  CreateDexMetadata(dex_file->GetLocation(), dm_file);
   std::vector<std::string> extra_args;
   extra_args.push_back("--dm-file=" + dm_file);
 
   // Compile the dex file. Despite having a corrupt input .vdex, we should not crash.
-  ASSERT_THAT(RunDex2oat(dex_file->GetLocation().ToString(),
+  ASSERT_THAT(RunDex2oat(dex_file->GetLocation(),
                          GetOdex(dex_file),
                          /*public_sdk=*/nullptr,
                          /*copy_dex_files=*/true,
@@ -254,7 +253,7 @@ TEST_F(Dex2oatVdexTest, VerifyInputDmWithMismatchedChecksums) {
   // Generate a vdex file for Dex2oatVdexTestDex.
   std::unique_ptr<const DexFile> dex_file(OpenTestDexFile("Dex2oatVdexTestDex"));
 
-  ASSERT_THAT(RunDex2oat(dex_file->GetLocation().ToString(),
+  ASSERT_THAT(RunDex2oat(dex_file->GetLocation(),
                          GetOdex(dex_file),
                          /*public_sdk=*/nullptr,
                          /*copy_dex_files=*/false),
@@ -269,7 +268,7 @@ TEST_F(Dex2oatVdexTest, VerifyInputDmWithMismatchedChecksums) {
   // Try to compile Main using an input dm which contains the vdex for
   // Dex2oatVdexTestDex. It should fail.
   std::unique_ptr<const DexFile> dex_file2(OpenTestDexFile("Main"));
-  ASSERT_THAT(RunDex2oat(dex_file2->GetLocation().ToString(),
+  ASSERT_THAT(RunDex2oat(dex_file2->GetLocation(),
                          GetOdex(dex_file2, "v2"),
                          /*public_sdk=*/nullptr,
                          /*copy_dex_files=*/false,

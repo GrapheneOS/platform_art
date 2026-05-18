@@ -145,7 +145,7 @@ class OatFileAssistantTest : public OatFileAssistantBaseTest,
       return false;
     }
 
-    runtime_->AppendToBootClassPath(src, DexLocation(src), dex_files);
+    runtime_->AppendToBootClassPath(src, src, dex_files);
     std::move(dex_files.begin(), dex_files.end(), std::back_inserter(opened_dex_files_));
 
     return true;
@@ -2581,7 +2581,8 @@ TEST_P(OatFileAssistantTest, SdmApexVersionMismatch) {
 
 class CollectDexCacheVisitor : public DexCacheVisitor {
  public:
-  explicit CollectDexCacheVisitor(std::map<DexLocation, ObjPtr<mirror::DexCache>>& dex_caches)
+  explicit CollectDexCacheVisitor(
+      std::unordered_map<std::string, ObjPtr<mirror::DexCache>>& dex_caches)
       : dex_caches_(dex_caches) {}
 
   void Visit(ObjPtr<mirror::DexCache> dex_cache)
@@ -2590,14 +2591,14 @@ class CollectDexCacheVisitor : public DexCacheVisitor {
   }
 
  private:
-  std::map<DexLocation, ObjPtr<mirror::DexCache>>& dex_caches_;
+  std::unordered_map<std::string, ObjPtr<mirror::DexCache>>& dex_caches_;
 };
 
 // Test that, no matter the dex file is backed by an oat file or not, the location fields in
 // DexFile, OatDexFile, and DexCache are the same as the actual dex location.
 TEST_F(OatFileAssistantBaseTest, GetDexLocation) {
-  DexLocation dex_location(GetScratchDir() + "/TestDex.jar");
-  DexLocation dex_location_multidex(dex_location.ToString() + "!classes2.dex");
+  std::string dex_location = GetScratchDir() + "/TestDex.jar";
+  std::string dex_location_multidex = dex_location + "!classes2.dex";
   std::string oat_location = GetOdexDir() + "/TestDex.odex";
   std::string art_location = GetOdexDir() + "/TestDex.art";
 
@@ -2605,7 +2606,7 @@ TEST_F(OatFileAssistantBaseTest, GetDexLocation) {
   Thread::Current()->TransitionFromSuspendedToRunnable();
   runtime_->Start();
 
-  Copy(GetMultiDexSrc1(), dex_location.ToString());
+  Copy(GetMultiDexSrc1(), dex_location);
 
   std::vector<std::unique_ptr<const DexFile>> dex_files;
   std::vector<std::string> error_msgs;
@@ -2625,7 +2626,7 @@ TEST_F(OatFileAssistantBaseTest, GetDexLocation) {
   {
     // Create the oat file.
     std::vector<std::string> args;
-    args.push_back("--dex-file=" + dex_location.ToString());
+    args.push_back("--dex-file=" + dex_location);
     args.push_back("--dex-location=TestDex.jar");
     args.push_back("--oat-file=" + oat_location);
     args.push_back("--app-image-file=" + art_location);
@@ -2645,16 +2646,16 @@ TEST_F(OatFileAssistantBaseTest, GetDexLocation) {
   EXPECT_EQ(oat_file->GetOatDexFiles()[0]->GetLocation(), dex_location);
   EXPECT_EQ(oat_file->GetOatDexFiles()[1]->GetLocation(), dex_location_multidex);
 
-  std::map<DexLocation, ObjPtr<mirror::DexCache>> dex_caches;
+  std::unordered_map<std::string, ObjPtr<mirror::DexCache>> dex_caches;
   CollectDexCacheVisitor visitor(dex_caches);
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
   {
     ScopedObjectAccess soa(Thread::Current());
     ReaderMutexLock mu(Thread::Current(), *Locks::dex_lock_);
     class_linker->VisitDexCaches(&visitor);
-    EXPECT_EQ(dex_caches[dex_location]->GetLocation()->ToModifiedUtf8(), dex_location.ToString());
+    EXPECT_EQ(dex_caches[dex_location]->GetLocation()->ToModifiedUtf8(), dex_location);
     EXPECT_EQ(dex_caches[dex_location_multidex]->GetLocation()->ToModifiedUtf8(),
-              dex_location_multidex.ToString());
+              dex_location_multidex);
   }
 }
 
@@ -2707,7 +2708,7 @@ TEST_F(OatFileAssistantBaseTest, SystemFrameworkDir) {
         *dex_files_first[0],
         soa.Decode<mirror::ClassLoader>(Runtime::Current()->GetSystemClassLoader()));
   }
-  DexLocation stored_dex_location = dex_files_first[0]->GetLocation();
+  std::string stored_dex_location = dex_files_first[0]->GetLocation();
   EXPECT_EQ(dex_files_first[0]->GetHiddenapiDomain(), hiddenapi::Domain::kPlatform);
   {
     // Create the oat file.
@@ -2737,7 +2738,7 @@ TEST_F(OatFileAssistantBaseTest, SystemFrameworkDir) {
         *dex_files_second[0],
         soa.Decode<mirror::ClassLoader>(Runtime::Current()->GetSystemClassLoader()));
   }
-  DexLocation oat_stored_dex_location = dex_files_second[0]->GetLocation();
+  std::string oat_stored_dex_location = dex_files_second[0]->GetLocation();
   EXPECT_EQ(oat_stored_dex_location, stored_dex_location);
   EXPECT_EQ(dex_files_second[0]->GetHiddenapiDomain(), hiddenapi::Domain::kPlatform);
   EXPECT_EQ(0, remove(oat_location.c_str()));

@@ -67,7 +67,7 @@ bool ClassLoaderHelper::AddToClassLoader(art::Thread* self,
   art::StackHandleScope<3> hs(self);
   if (art::ClassLinker::IsBootClassLoader(loader.Get())) {
     art::Runtime::Current()->AppendToBootClassPath(
-        dex_file->GetLocation().ToString(), dex_file->GetLocation(), {dex_file});
+        dex_file->GetLocation(), dex_file->GetLocation(), {dex_file});
     return true;
   }
   art::Handle<art::mirror::Object> java_dex_file_obj(

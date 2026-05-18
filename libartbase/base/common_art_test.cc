@@ -453,11 +453,9 @@ std::string CommonArtTestImpl::GetCoreFileLocation(const char* suffix) {
 std::string CommonArtTestImpl::CreateClassPath(
     const std::vector<std::unique_ptr<const DexFile>>& dex_files) {
   CHECK(!dex_files.empty());
-  DexLocation dex_location = dex_files[0]->GetLocation();
-  std::string classpath = dex_location.ToString();
+  std::string classpath = dex_files[0]->GetLocation();
   for (size_t i = 1; i < dex_files.size(); i++) {
-    DexLocation loc = dex_files[i]->GetLocation();
-    classpath += ":" + loc.ToString();
+    classpath += ":" + dex_files[i]->GetLocation();
   }
   return classpath;
 }
@@ -466,8 +464,7 @@ std::string CommonArtTestImpl::CreateClassPathWithChecksums(
     const std::vector<std::unique_ptr<const DexFile>>& dex_files) {
   CHECK(!dex_files.empty());
   uint32_t checksum = DexFileLoader::GetMultiDexChecksum(dex_files);
-  DexLocation dex_location = dex_files[0]->GetLocation();
-  return dex_location.ToString() + "*" + std::to_string(checksum);
+  return dex_files[0]->GetLocation() + "*" + std::to_string(checksum);
 }
 
 CommonArtTestImpl::ForkAndExecResult CommonArtTestImpl::ForkAndExec(

@@ -59,7 +59,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
   dex_files_to_delete.emplace_back(
       new StandardDexFile(new_data,
-                          DexLocation("fuzz.dex"),
+                          /*location=*/"fuzz.dex",
                           /*location_checksum=*/0,
                           /*oat_dex_file=*/nullptr,
                           DexFileLoader::CreateMemoryDexStorage(new_data, size)));

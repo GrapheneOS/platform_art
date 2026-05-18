@@ -223,15 +223,14 @@ static std::optional<Domain> DetermineDomainForApexLocation(const std::string& d
   return std::nullopt;
 }
 
-static Domain DetermineDomainFromDexLocation(const DexLocation& dex_location,
+static Domain DetermineDomainFromDexLocation(const std::string& dex_location,
                                              ObjPtr<mirror::ClassLoader> class_loader) {
-  if (std::optional<Domain> dex_domain = DetermineDomainForApexLocation(dex_location.ToString());
+  if (std::optional<Domain> dex_domain = DetermineDomainForApexLocation(dex_location);
       dex_domain.has_value()) {
     return dex_domain.value();
   }
 
-  if (LocationIsOnSystemFramework(dex_location.ToString()) ||
-      LocationIsOnSystemExtFramework(dex_location.ToString())) {
+  if (LocationIsOnSystemFramework(dex_location) || LocationIsOnSystemExtFramework(dex_location)) {
     return Domain::kPlatform;
   }
 

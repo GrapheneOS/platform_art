@@ -114,7 +114,7 @@ static std::unique_ptr<const art::DexFile> MakeSingleDexFile(art::Thread* self,
   uint32_t checksum = reinterpret_cast<const art::DexFile::Header*>(map.Begin())->checksum_;
   std::string map_name = map.GetName();
   art::ArtDexFileLoader dex_file_loader(std::move(map));
-  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(art::DexLocation(map_name),
+  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(map_name,
                                                                     checksum,
                                                                     /*verify=*/true,
                                                                     /*verify_checksum=*/true,
@@ -248,12 +248,11 @@ struct ClassCallback : public art::ClassLoadCallback {
         return;
       }
 
-      std::unique_ptr<const art::DexFile> dex_file(
-          MakeSingleDexFile(self,
-                            descriptor,
-                            initial_dex_file.GetLocation().ToString(),
-                            def.GetDexData().size(),
-                            def.GetDexData().data()));
+      std::unique_ptr<const art::DexFile> dex_file(MakeSingleDexFile(self,
+                                                                     descriptor,
+                                                                     initial_dex_file.GetLocation(),
+                                                                     def.GetDexData().size(),
+                                                                     def.GetDexData().data()));
       if (dex_file.get() == nullptr) {
         return;
       }

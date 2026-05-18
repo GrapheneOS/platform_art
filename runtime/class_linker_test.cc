@@ -935,13 +935,12 @@ TEST_F(ClassLinkerTest, GetDexFiles) {
   jobject jclass_loader = LoadDex("Nested");
   std::vector<const DexFile*> dex_files(GetDexFiles(jclass_loader));
   ASSERT_EQ(dex_files.size(), 1U);
-  DexLocation dex_location = dex_files[0]->GetLocation();
-  EXPECT_TRUE(dex_location.ToString().ends_with("Nested.jar"));
+  EXPECT_TRUE(dex_files[0]->GetLocation().ends_with("Nested.jar"));
 
   jobject jclass_loader2 = LoadDex("MultiDex");
   std::vector<const DexFile*> dex_files2(GetDexFiles(jclass_loader2));
   ASSERT_EQ(dex_files2.size(), 2U);
-  EXPECT_TRUE(dex_files2[0]->GetLocation().ToString().ends_with("MultiDex.jar"));
+  EXPECT_TRUE(dex_files2[0]->GetLocation().ends_with("MultiDex.jar"));
 }
 
 TEST_F(ClassLinkerTest, GetDexFilesFromMultiDexContainer) {
@@ -950,7 +949,7 @@ TEST_F(ClassLinkerTest, GetDexFilesFromMultiDexContainer) {
   jobject jclass_loader = LoadDex("MultiDexContainer");
   std::vector<const DexFile*> dex_files(GetDexFiles(jclass_loader));
   ASSERT_EQ(dex_files.size(), 2U);
-  EXPECT_TRUE(dex_files[0]->GetLocation().ToString().ends_with("MultiDexContainer.jar"));
+  EXPECT_TRUE(dex_files[0]->GetLocation().ends_with("MultiDexContainer.jar"));
 }
 
 TEST_F(ClassLinkerTest, FindClassNested) {
@@ -1556,11 +1555,8 @@ TEST_F(ClassLinkerTest, RegisterDexFileName) {
   class_linker->RemoveDexFromCaches(*old_dex_file);
 
   auto storage = DexFileLoader::CreateMemoryDexStorage(old_dex_file->Begin(), old_dex_file->Size());
-  std::unique_ptr<DexFile> dex_file(new StandardDexFile(old_dex_file->Begin(),
-                                                        DexLocation(location->ToModifiedUtf8()),
-                                                        0u,
-                                                        nullptr,
-                                                        std::move(storage)));
+  std::unique_ptr<DexFile> dex_file(new StandardDexFile(
+      old_dex_file->Begin(), location->ToModifiedUtf8(), 0u, nullptr, std::move(storage)));
   // Make a copy of the dex cache with changed name.
   dex_cache.Assign(class_linker->AllocAndInitializeDexCache(Thread::Current(),
                                                             *dex_file,

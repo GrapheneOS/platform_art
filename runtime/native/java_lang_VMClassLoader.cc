@@ -148,20 +148,18 @@ static jobjectArray VMClassLoader_getBootClassPathEntries(JNIEnv* env, jclass) {
     // out multidex locations using the fact that they follow the base location.
     if (kIsDebugBuild) {
       if (is_base_dex(dex_file)) {
-        CHECK_EQ(DexFileLoader::GetBaseLocation(dex_file->GetLocation()),
-                 dex_file->GetLocation().ToString());
+        CHECK_EQ(DexFileLoader::GetBaseLocation(dex_file->GetLocation().c_str()),
+                 dex_file->GetLocation());
       } else {
         CHECK(last_dex_file != nullptr);
-        CHECK_EQ(DexFileLoader::GetBaseLocation(dex_file->GetLocation()),
-                 DexFileLoader::GetBaseLocation(last_dex_file->GetLocation()));
+        CHECK_EQ(DexFileLoader::GetBaseLocation(dex_file->GetLocation().c_str()),
+                 DexFileLoader::GetBaseLocation(last_dex_file->GetLocation().c_str()));
       }
       last_dex_file = dex_file;
     }
     return is_base_dex(dex_file);
   };
-  auto get_location = [](const DexFile* dex_file) {
-    return DexFileLoader::GetBaseLocation(dex_file->GetLocation());
-  };
+  auto get_location = [](const DexFile* dex_file) { return dex_file->GetLocation(); };
   ScopedObjectAccess soa(Thread::ForEnv(env));
   return soa.AddLocalReference<jobjectArray>(CreateStringArray(
       soa.Self(),

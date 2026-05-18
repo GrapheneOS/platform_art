@@ -137,7 +137,7 @@ extern "C" JNIEXPORT jint JNICALL Java_Main_appendToBootClassLoader(JNIEnv* env,
 
   Java_Main_setDexDomain(env, klass, int_index, is_core_platform);
 
-  Runtime::Current()->AppendToBootClassPath(path, DexLocation(path), opened_dex_files[index]);
+  Runtime::Current()->AppendToBootClassPath(path, path, opened_dex_files[index]);
 
   return int_index;
 }

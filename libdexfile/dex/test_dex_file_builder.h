@@ -238,7 +238,7 @@ class TestDexFileBuilder {
     static constexpr bool kVerifyChecksum = false;
     std::string error_msg;
     DexFileLoader dex_file_loader(std::move(dex_file_data));
-    std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(DexLocation(dex_location),
+    std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(dex_location,
                                                                  location_checksum,
                                                                  /*oat_dex_file=*/nullptr,
                                                                  kVerify,

@@ -882,7 +882,7 @@ static jobjectArray DexFile_getDexFileOutputPaths(JNIEnv* env,
       const std::vector<const OatDexFile*>& oat_dex_files = oat_file->GetOatDexFiles();
       for (const OatDexFile* oat_dex_file : oat_dex_files) {
         if (DexFileLoader::GetBaseLocation(oat_dex_file->GetDexFileLocation()) ==
-            filename.c_str()) {
+                filename.c_str()) {
           oat_filename = oat_file->GetLocation();
           is_vdex_only = oat_file->IsBackedByVdexOnly();
           break;
