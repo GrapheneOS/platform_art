@@ -234,6 +234,13 @@ flag {
 }
 
 flag {
+  name: "skip_nonowned_optional_app_image"
+  namespace: "system_performance"
+  description: "Skips the loading of optional app images for non-owned dex files from other packages"
+  bug: "493255920"
+}
+
+flag {
   name: "compact_object_header"
   namespace: "art_performance"
   description: "Reduce the size of object header to 32-bit by maintaining lock word in a hash table"
