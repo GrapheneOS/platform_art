@@ -27,6 +27,7 @@ import com.android.tradefed.device.TestDevice;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
 
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -158,7 +159,9 @@ public class CompOsTestUtils {
     }
 
     private void checkCompOsCompilationResult(long timeSinceEpochMillis) throws Exception {
-        String startTimestamp = String.format("%.3f", timeSinceEpochMillis / 1000.0);
+        // Explicitly use Locale.US to ensure the decimal separator is a period, as expected by
+        // logcat when parsing timestamps, regardless of host machine default locale setting.
+        String startTimestamp = String.format(Locale.US, "%.3f", timeSinceEpochMillis / 1000.0);
         String command = "logcat -d -T " + startTimestamp + " -s IsolatedCompilationMetrics"
                 + " | grep ISOLATED_COMPILATION_ENDED | tail -n 1";
         String lastMatchingLine = mDevice.executeShellCommand(command).trim();
