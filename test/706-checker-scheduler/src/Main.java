@@ -638,7 +638,8 @@ public class Main {
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
   /// CHECK:     LessThanOrEqual
-  /// CHECK:     DataProcWithShifterOp kind:Sub+LSL
+  /// CHECK:     Sub
+  /// CHECK:     Shl
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArraySet
   /// CHECK:     Add
@@ -647,8 +648,9 @@ public class Main {
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
   /// CHECK:     LessThanOrEqual
-  /// CHECK:     DataProcWithShifterOp kind:Sub+LSL
+  /// CHECK:     Sub
   /// CHECK:     IntermediateAddress
+  /// CHECK:     Shl
   /// CHECK:     ArraySet
   /// CHECK:     Add
 
@@ -657,7 +659,8 @@ public class Main {
   /// CHECK:     ArrayGet
   /// CHECK:     LessThanOrEqual
   /// CHECK:     IntermediateAddress
-  /// CHECK:     DataProcWithShifterOp kind:Sub+LSL
+  /// CHECK:     Sub
+  /// CHECK:     Shl
   /// CHECK:     ArraySet
   /// CHECK:     Add
   //

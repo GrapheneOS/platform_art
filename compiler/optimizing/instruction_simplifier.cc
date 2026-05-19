@@ -1109,53 +1109,75 @@ static HInstruction* AllowInMinMax(IfCondition cmp,
 // For example:
 //   `cond ? 9 : 5`  -> `(cond << 2) + 5`
 //   `cond ? 2 : 10` -> `10 - (cond << 3)`
-// TODO(solanes): This could be further improved for the case where the values are a multiple
-// of the difference, as we could be able to embed more constants. i.e.
+// In the case where the values are a multiple of the difference, we optimize this differently
+// as smaller constants have higher chance to be embedded in machine instructions:
 //    `cond ? ((a + 1) << n) : (a << n)` -> `(cond + a) << n`
 //    `cond ? ((a - 1) << n) : (a << n)` -> `(a - cond) << n`
+// TODO: Move the `InsertOppositeCondition()` simplification from callers to this function
+// and extend it to all cases with zero `true_value`.
+// TODO: Replace `a - cond` with odd `a` with `HXor` to help codegen avoid materializing
+// the constant `a` (only 32-bit arm has a RSB instruction that can embed non-zero `a`
+// and the arm codegen is not using it anyway).
 template <bool kLong>
 static HInstruction* TrySimplifySelectWithConstants(HSelect* select) {
   HInstruction* condition = select->GetCondition();
   HInstruction* true_value = select->GetTrueValue();
   HInstruction* false_value = select->GetFalseValue();
 
-  // Handle overflows carefully
-  const int64_t sval_true =
+  using signed_type = std::conditional_t<kLong, int64_t, int32_t>;
+  const signed_type sval_true =
       kLong ? true_value->AsLongConstant()->GetValue() : true_value->AsIntConstant()->GetValue();
-  const int64_t sval_false =
+  const signed_type sval_false =
       kLong ? false_value->AsLongConstant()->GetValue() : false_value->AsIntConstant()->GetValue();
-  const bool is_positive_diff = sval_true > sval_false;
-  const uint64_t val_true = static_cast<uint64_t>(sval_true);
-  const uint64_t val_false = static_cast<uint64_t>(sval_false);
-  const uint64_t abs_diff = is_positive_diff ? (val_true - val_false) : (val_false - val_true);
 
-  if (!IsPowerOfTwo(abs_diff)) {
+  // Determine if the difference is a power of two. Overflow is allowed, for example 32-bit
+  // values 0x7fff8000 and (negative) 0x80008000 have difference 0x10000 that we optimize here.
+  using unsigned_type = std::make_unsigned_t<signed_type>;
+  unsigned_type diff =
+      static_cast<unsigned_type>(sval_true) - static_cast<unsigned_type>(sval_false);
+  if (!IsPowerOfTwo(diff) && !IsPowerOfTwo(-diff)) {
     return nullptr;
   }
+  const bool is_positive_diff = IsPowerOfTwo(diff);
+  const unsigned_type abs_diff = is_positive_diff ? diff : -diff;
+  DCHECK(IsPowerOfTwo(abs_diff));
   uint32_t shift = WhichPowerOf2(abs_diff);
-  HInstruction* replace_with = condition;
 
+  constexpr DataType::Type kDataType = kLong ? DataType::Type::kInt64 : DataType::Type::kInt32;
   HBasicBlock* block = select->GetBlock();
   HGraph* graph = block->GetGraph();
+  ArenaAllocator* allocator = graph->GetAllocator();
+
+  bool late_shift =
+      sval_false != 0 && (static_cast<unsigned_type>(sval_false) & (abs_diff - 1u)) == 0u;
+  HInstruction* adjustment =
+      late_shift ? graph->GetConstant(kDataType, sval_false >> shift) : false_value;
+
+  HInstruction* replace_with = condition;
   if (kLong) {
-    replace_with = new (graph->GetAllocator())
-        HTypeConversion(DataType::Type::kInt64, replace_with, select->GetDexPc());
+    replace_with = new (allocator) HTypeConversion(kDataType, replace_with, select->GetDexPc());
     block->InsertInstructionBefore(replace_with, select);
   }
 
-  if (shift != 0) {
-    HIntConstant* shift_const = graph->GetIntConstant(shift);
-    replace_with = new (graph->GetAllocator()) HShl(select->GetType(), replace_with, shift_const);
-    block->InsertInstructionBefore(replace_with, select);
-  }
+  auto maybe_add_shift = [&](bool cond) {
+    if (cond && shift != 0) {
+      HIntConstant* shift_const = graph->GetIntConstant(shift);
+      replace_with = new (allocator) HShl(kDataType, replace_with, shift_const);
+      block->InsertInstructionBefore(replace_with, select);
+    }
+  };
+
+  maybe_add_shift(!late_shift);
 
   if (!is_positive_diff) {
-    replace_with = new (graph->GetAllocator()) HSub(select->GetType(), false_value, replace_with);
+    replace_with = new (allocator) HSub(kDataType, adjustment, replace_with);
     block->InsertInstructionBefore(replace_with, select);
   } else if (sval_false != 0) {
-    replace_with = new (graph->GetAllocator()) HAdd(select->GetType(), replace_with, false_value);
+    replace_with = new (allocator) HAdd(kDataType, replace_with, adjustment);
     block->InsertInstructionBefore(replace_with, select);
   }
+
+  maybe_add_shift(late_shift);
 
   return replace_with;
 }
