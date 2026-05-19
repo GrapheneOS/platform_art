@@ -1060,10 +1060,11 @@ if True:
   print("####################", flush=True)
 
   try:
-    if proc_out.returncode != 0 or proc_err.returncode != 0:
-      kind = ((["stdout"] if proc_out.returncode != 0 else []) +
-              (["stderr"] if proc_err.returncode != 0 else []))
-      fail("{} did not match the expected file".format(" and ".join(kind)))
+    if not update_mode:
+      if proc_out.returncode != 0 or proc_err.returncode != 0:
+        kind = ((["stdout"] if proc_out.returncode != 0 else []) +
+                (["stderr"] if proc_err.returncode != 0 else []))
+        fail("{} did not match the expected file".format(" and ".join(kind)))
 
     if run_checker:
       if target_mode:
