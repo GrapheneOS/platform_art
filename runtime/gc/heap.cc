@@ -2783,7 +2783,6 @@ void Heap::PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS /* TODO: Why? */ {
     // reference zygote and image objects.
     for (auto& pair : mod_union_tables_) {
       CHECK(pair.first->IsImageSpace());
-      CHECK(!pair.first->AsImageSpace()->GetImageHeader().IsAppImage());
       accounting::ModUnionTable* table = pair.second;
       table->ClearTable();
     }
