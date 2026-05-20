@@ -234,6 +234,70 @@ inline std::vector<impl::EventHandlerFunc<kEvent>> EventHandler::CollectEvents(a
   return handlers;
 }
 
+template <>
+inline std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldAccess>>
+EventHandler::CollectEvents<ArtJvmtiEvent::kFieldAccess>(
+    art::Thread* thread,
+    [[maybe_unused]] JNIEnv* jnienv,
+    [[maybe_unused]] jthread jni_thread,
+    [[maybe_unused]] jmethodID method,
+    [[maybe_unused]] jlocation location,
+    jclass field_klass,
+    [[maybe_unused]] jobject object,
+    jfieldID field) const {
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
+  }
+
+  art::ReaderMutexLock mu(thread, envs_lock_);
+  std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldAccess>> handlers;
+  for (ArtJvmTiEnv* env : envs) {
+    if (ShouldDispatchOnThread<ArtJvmtiEvent::kFieldAccess>(env, thread)) {
+      art::ReaderMutexLock lk(self, env->event_info_mutex_);
+      if (env->access_watched_fields.find(art_field) != env->access_watched_fields.end()) {
+        handlers.push_back(impl::EventHandlerFunc<ArtJvmtiEvent::kFieldAccess>(env));
+      }
+    }
+  }
+  return handlers;
+}
+
+template <>
+inline std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldModification>>
+EventHandler::CollectEvents<ArtJvmtiEvent::kFieldModification>(
+    art::Thread* thread,
+    [[maybe_unused]] JNIEnv* jnienv,
+    [[maybe_unused]] jthread jni_thread,
+    [[maybe_unused]] jmethodID method,
+    [[maybe_unused]] jlocation location,
+    jclass field_klass,
+    [[maybe_unused]] jobject object,
+    jfieldID field,
+    [[maybe_unused]] char type_char,
+    [[maybe_unused]] jvalue val) const {
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
+  }
+
+  art::ReaderMutexLock mu(thread, envs_lock_);
+  std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldModification>> handlers;
+  for (ArtJvmTiEnv* env : envs) {
+    if (ShouldDispatchOnThread<ArtJvmtiEvent::kFieldModification>(env, thread)) {
+      art::ReaderMutexLock lk(self, env->event_info_mutex_);
+      if (env->modify_watched_fields.find(art_field) != env->modify_watched_fields.end()) {
+        handlers.push_back(impl::EventHandlerFunc<ArtJvmtiEvent::kFieldModification>(env));
+      }
+    }
+  }
+  return handlers;
+}
+
 // C++ does not allow partial template function specialization. The dispatch for our separated
 // ClassFileLoadHook event types is the same, so use this helper for code deduplication.
 template <ArtJvmtiEvent kEvent>
@@ -419,55 +483,6 @@ inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFramePop>(
       ShouldDispatchOnThread<ArtJvmtiEvent::kFramePop>(env, thread);
 }
 
-// Need to give custom specializations for FieldAccess and FieldModification since they need to
-// filter out which particular fields agents want to get notified on.
-// TODO The spec allows us to do shortcuts like only allow one agent to ever set these watches. This
-// could make the system more performant.
-template <>
-inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldModification>(
-    ArtJvmTiEnv* env,
-    art::Thread* thread,
-    [[maybe_unused]] JNIEnv* jnienv,
-    [[maybe_unused]] jthread jni_thread,
-    [[maybe_unused]] jmethodID method,
-    [[maybe_unused]] jlocation location,
-    jclass field_klass,
-    [[maybe_unused]] jobject object,
-    jfieldID field,
-    [[maybe_unused]] char type_char,
-    [[maybe_unused]] jvalue val) const {
-  art::Thread* self = art::Thread::Current();
-  art::ArtField* art_field = nullptr;
-  {
-    art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
-  }
-  art::ReaderMutexLock lk(self, env->event_info_mutex_);
-  return ShouldDispatchOnThread<ArtJvmtiEvent::kFieldModification>(env, thread) &&
-      env->modify_watched_fields.find(art_field) != env->modify_watched_fields.end();
-}
-
-template <>
-inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldAccess>(
-    ArtJvmTiEnv* env,
-    art::Thread* thread,
-    [[maybe_unused]] JNIEnv* jnienv,
-    [[maybe_unused]] jthread jni_thread,
-    [[maybe_unused]] jmethodID method,
-    [[maybe_unused]] jlocation location,
-    jclass field_klass,
-    [[maybe_unused]] jobject object,
-    jfieldID field) const {
-  art::Thread* self = art::Thread::Current();
-  art::ArtField* art_field = nullptr;
-  {
-    art::ScopedObjectAccess soa(self);
-    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
-  }
-  art::ReaderMutexLock lk(self, env->event_info_mutex_);
-  return ShouldDispatchOnThread<ArtJvmtiEvent::kFieldAccess>(env, thread) &&
-      env->access_watched_fields.find(art_field) != env->access_watched_fields.end();
-}
 
 // Need to give custom specializations for FramePop since it needs to filter out which particular
 // agents get the event. This specialization gets an extra argument so we can determine which (if
@@ -673,6 +688,8 @@ template <ArtJvmtiEvent kEvent, typename... Args>
 inline bool EventHandler::ShouldDispatch(ArtJvmTiEnv* env,
                                          art::Thread* thread,
                                          [[maybe_unused]] Args... args) const {
+  static_assert(kEvent != ArtJvmtiEvent::kFieldAccess, "Use specialized CollectEvents");
+  static_assert(kEvent != ArtJvmtiEvent::kFieldModification, "Use specialized CollectEvents");
   static_assert(std::is_same<typename impl::EventFnType<kEvent>::type,
                              void(*)(jvmtiEnv*, Args...)>::value,
                 "Unexpected different type of shouldDispatch");
