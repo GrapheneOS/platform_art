@@ -1306,6 +1306,7 @@ void FastCompilerARM64::IncrementHotness(Register method) {
   // Note: we don't record the call here (and therefore don't generate a stack
   // map), as the entrypoint should never be suspended.
   __ Blr(lr);
+  __ B(&done);
   __ Bind(&increment);
   __ Add(counter, counter, -1);
   __ Strh(counter, MemOperand(method, ArtMethod::HotnessCountOffset().Int32Value()));
