@@ -1337,6 +1337,7 @@ art_cc_test {
     // These gtests run in debug mode
     static_libs: [
         "libart_fuzzerd-common",
+        "libflagtest",
     ],
 }
 
@@ -1356,6 +1357,7 @@ art_cc_test {
     // Standalone gtests run in release mode
     static_libs: [
         "libart_fuzzer-common",
+        "libflagtest",
     ],
     // Some tests are currently failing (observed on
     // `aosp_cf_x86_64_phone-userdebug`); use a special test configuration for

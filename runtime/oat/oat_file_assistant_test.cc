@@ -17,6 +17,7 @@
 #include "oat_file_assistant.h"
 
 #include <fcntl.h>
+#include <flag_macros.h>
 #include <gtest/gtest.h>
 #include <sys/param.h>
 
@@ -38,8 +39,10 @@
 #include "base/utils.h"
 #include "class_linker.h"
 #include "class_loader_context.h"
+#include "com_android_art_rw_flags.h"
 #include "common_runtime_test.h"
 #include "dexopt_test.h"
+#include "gc/space/space-inl.h"
 #include "oat.h"
 #include "oat_file.h"
 #include "oat_file_assistant_context.h"
@@ -50,7 +53,10 @@
 
 namespace art HIDDEN {
 
-class OatFileAssistantBaseTest : public DexoptTest {};
+class OatFileAssistantBaseTest : public DexoptTest {
+ protected:
+  void SetRuntimeSdkVersion(uint32_t sdk_version) { runtime_->SetSdkVersion(sdk_version); }
+};
 
 class OatFileAssistantTest : public OatFileAssistantBaseTest,
                              public ::testing::WithParamInterface<bool> {
@@ -245,8 +251,6 @@ class OatFileAssistantTest : public OatFileAssistantBaseTest,
     ASSERT_TRUE(has_dex_files.has_value()) << error_msg;
     EXPECT_EQ(*has_dex_files, expected_value);
   }
-
-  void SetRuntimeSdkVersion(uint32_t sdk_version) { runtime_->SetSdkVersion(sdk_version); }
 
   std::unique_ptr<ClassLoaderContext> default_context_ = InitializeDefaultContext();
   bool with_runtime_;
@@ -2986,6 +2990,81 @@ TEST_P(OatFileAssistantTest, ValidateBootClassPathChecksums) {
     ASSERT_TRUE(InsertNewBootClasspathEntry(src, &error_msg)) << error_msg;
     ASSERT_TRUE(create_and_verify()) << error_msg;
   }
+}
+
+class OptionalAppImageTest : public OatFileAssistantBaseTest {
+ protected:
+  void SetRuntimeJankPerceptible(bool jank_perceptible) {
+    SetRuntimeSdkVersion(static_cast<uint32_t>(SdkVersion::kT));
+    runtime_->UpdateProcessState(jank_perceptible ? kProcessStateJankPerceptible
+                                                  : kProcessStateJankImperceptible);
+  }
+
+  bool IsAppImageLoaded(const std::string& oat_location) {
+    ScopedObjectAccess soa(Thread::Current());
+    for (auto* space : runtime_->GetHeap()->GetContinuousSpaces()) {
+      if (space->IsImageSpace()) {
+        gc::space::ImageSpace* image_space = space->AsImageSpace();
+        if (image_space->GetImageHeader().IsAppImage() &&
+            image_space->GetOatFile()->GetLocation() == oat_location) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void VerifyShouldLoadOptionalAppImage(bool expect_loaded) {
+    std::string dex_location = GetScratchDir() + "/TestImage.jar";
+    std::string oat_location = GetOdexDir() + "/TestImage.odex";
+    std::string art_location = GetOdexDir() + "/TestImage.art";
+
+    Copy(GetDexSrc1(), dex_location);
+    GenerateOatForTest(dex_location,
+                       oat_location,
+                       CompilerFilter::kSpeedProfile,
+                       false,
+                       nullptr,
+                       {"--app-image-optional", "--app-image-file=" + art_location});
+    ASSERT_TRUE(OS::FileExists(art_location.c_str()));
+
+    Thread::Current()->TransitionFromSuspendedToRunnable();
+    runtime_->Start();
+
+    std::vector<std::string> error_msgs;
+    const OatFile* oat_file = nullptr;
+    std::vector<std::unique_ptr<const DexFile>> dex_files =
+        runtime_->GetOatFileManager().OpenDexFilesFromOat(
+            dex_location.c_str(),
+            Runtime::Current()->GetSystemClassLoader(),
+            /*dex_elements=*/nullptr,
+            &oat_file,
+            &error_msgs);
+
+    ASSERT_FALSE(dex_files.empty()) << android::base::Join(error_msgs, '\n');
+    EXPECT_EQ(IsAppImageLoaded(oat_location), expect_loaded);
+  }
+};
+
+TEST_F(OptionalAppImageTest, Foreground) {
+  SetRuntimeJankPerceptible(true);
+  VerifyShouldLoadOptionalAppImage(true);
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Background_SkipEnabled,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      skip_background_optional_app_image))) {
+  SetRuntimeJankPerceptible(false);
+  VerifyShouldLoadOptionalAppImage(false);
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Background_SkipDisabled,
+                  REQUIRES_FLAGS_DISABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                       skip_background_optional_app_image))) {
+  SetRuntimeJankPerceptible(false);
+  VerifyShouldLoadOptionalAppImage(true);
 }
 
 // TODO: More Tests:

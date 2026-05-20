@@ -115,7 +115,7 @@ class LinearAlloc;
 class MonitorList;
 class MonitorPool;
 class NullPointerHandler;
-class OatFileAssistantTest;
+class OatFileAssistantBaseTest;
 class OatFileManager;
 class Plugin;
 struct RuntimeArgumentMap;
@@ -1142,6 +1142,7 @@ class Runtime {
   // Whether to madvise runtime artifacts for the given dex location to optimize startup.
   // We try to avoid madvise for 1) background process starts, and 2) secondary dex artifacts.
   bool ShouldMadviseForAppStartup(const char* dex_location);
+  bool MaybeInJankPerceptibleStartup() const;
 
   const std::string& GetApexVersions() const {
     return apex_versions_;
@@ -1655,9 +1656,9 @@ class Runtime {
   // Note: See comments on GetFaultMessage.
   friend std::string GetFaultMessageForAbortLogging();
   friend class Dex2oatImageTest;
-  friend class RuntimeMadviseTest;
+  friend class RuntimeStartupTest;
   friend class ScopedThreadPoolUsage;
-  friend class OatFileAssistantTest;
+  friend class OatFileAssistantBaseTest;
   class SetupLinearAllocForZygoteFork;
 
   DISALLOW_COPY_AND_ASSIGN(Runtime);

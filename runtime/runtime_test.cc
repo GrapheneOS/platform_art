@@ -136,22 +136,23 @@ TEST_F(RuntimeInitMetricsForceEnableTest, MetricsAreInitialized) {
   ASSERT_TRUE(runtime_->AreMetricsInitialized());
 }
 
-struct MadviseTestParam {
+struct StartupTestParam {
   SdkVersion sdk;
   ProcessState state;
   std::optional<int32_t> code_type;
+  bool expect_jank_perceptible;
   bool expect_madvise;
 };
 
-class RuntimeMadviseTest : public CommonRuntimeTestWithParam<MadviseTestParam> {
+class RuntimeStartupTest : public CommonRuntimeTestWithParam<StartupTestParam> {
  protected:
   void SetSdkVersion(SdkVersion sdk_version) {
     runtime_->SetSdkVersion(static_cast<uint32_t>(sdk_version));
   }
 };
 
-TEST_P(RuntimeMadviseTest, ShouldMadviseForAppStartup) {
-  const MadviseTestParam& param = GetParam();
+TEST_P(RuntimeStartupTest, StartupState) {
+  const StartupTestParam& param = GetParam();
 
   SetSdkVersion(param.sdk);
   runtime_->UpdateProcessState(param.state);
@@ -165,58 +166,70 @@ TEST_P(RuntimeMadviseTest, ShouldMadviseForAppStartup) {
                               *param.code_type);
   }
 
+  EXPECT_EQ(runtime_->MaybeInJankPerceptibleStartup(), param.expect_jank_perceptible);
   EXPECT_EQ(runtime_->ShouldMadviseForAppStartup(dex_location.c_str()), param.expect_madvise);
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    RuntimeMadviseConfigurations,
-    RuntimeMadviseTest,
+    RuntimeStartupConfigurations,
+    RuntimeStartupTest,
     ::testing::Values(
         // Pre-T: Madvises unless app info reports secondary dex (ignores unreliable proc state).
-        MadviseTestParam{.sdk = SdkVersion::kS,
+        StartupTestParam{.sdk = SdkVersion::kS,
                          .state = kProcessStateJankImperceptible,
                          .code_type = std::nullopt,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kS,
+        StartupTestParam{.sdk = SdkVersion::kS,
                          .state = kProcessStateJankPerceptible,
                          .code_type = std::nullopt,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kS,
+        StartupTestParam{.sdk = SdkVersion::kS,
                          .state = kProcessStateJankImperceptible,
                          .code_type = kVMRuntimePrimaryApk,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kS,
+        StartupTestParam{.sdk = SdkVersion::kS,
                          .state = kProcessStateJankPerceptible,
                          .code_type = kVMRuntimePrimaryApk,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kS,
+        StartupTestParam{.sdk = SdkVersion::kS,
                          .state = kProcessStateJankImperceptible,
                          .code_type = kVMRuntimeSecondaryDex,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = false},
         // T+: Madvises only in foreground, unless app info reports secondary dex.
-        MadviseTestParam{.sdk = SdkVersion::kT,
+        StartupTestParam{.sdk = SdkVersion::kT,
                          .state = kProcessStateJankImperceptible,
                          .code_type = std::nullopt,
+                         .expect_jank_perceptible = false,
                          .expect_madvise = false},
-        MadviseTestParam{.sdk = SdkVersion::kT,
+        StartupTestParam{.sdk = SdkVersion::kT,
                          .state = kProcessStateJankImperceptible,
                          .code_type = kVMRuntimePrimaryApk,
+                         .expect_jank_perceptible = false,
                          .expect_madvise = false},
-        MadviseTestParam{.sdk = SdkVersion::kT,
+        StartupTestParam{.sdk = SdkVersion::kT,
                          .state = kProcessStateJankPerceptible,
                          .code_type = std::nullopt,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kT,
+        StartupTestParam{.sdk = SdkVersion::kT,
                          .state = kProcessStateJankPerceptible,
                          .code_type = kVMRuntimePrimaryApk,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kT,
+        StartupTestParam{.sdk = SdkVersion::kT,
                          .state = kProcessStateJankPerceptible,
                          .code_type = kVMRuntimeSplitApk,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = true},
-        MadviseTestParam{.sdk = SdkVersion::kT,
+        StartupTestParam{.sdk = SdkVersion::kT,
                          .state = kProcessStateJankPerceptible,
                          .code_type = kVMRuntimeSecondaryDex,
+                         .expect_jank_perceptible = true,
                          .expect_madvise = false}),
     [](const auto& info) {
       std::string name;
