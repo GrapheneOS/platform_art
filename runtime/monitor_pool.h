@@ -17,16 +17,23 @@
 #ifndef ART_RUNTIME_MONITOR_POOL_H_
 #define ART_RUNTIME_MONITOR_POOL_H_
 
-#include "monitor.h"
-
 #include "base/allocator.h"
 #include "base/macros.h"
+#include "base/memory_tool.h"
+#include "monitor.h"
 #ifdef __LP64__
 #include <stdint.h>
+
+#include <set>
+
 #include "base/atomic.h"
 #include "runtime.h"
 #else
 #include "base/stl_util.h"     // STLDeleteElements
+#endif                         // __LP64__
+
+#ifdef ADDRESS_SANITIZER
+#include <sanitizer/lsan_interface.h>  // __lsan_ignore_object
 #endif
 
 namespace art HIDDEN {
@@ -65,10 +72,27 @@ class MonitorPool {
 #endif
   }
 
+  // In the 32 bit case, deallocate all monitors that currently do not have waiters.
+  // In the 64-bit case, Restore all monitors without waiters to the pool, and add the others to
+  // monitors_to_be_leaked_ .
   static void ReleaseMonitors(Thread* self, MonitorList::Monitors* monitors) {
 #ifndef __LP64__
     UNUSED(self);
-    STLDeleteElements(monitors);
+    FakeReaderMutexLock fake_lock(*Locks::mutator_lock_);  // For IsLocked() access.
+    for (Monitor* element : *monitors) {
+      if (!element->HasWaiters() && !element->IsLocked()) {
+        delete element;
+      } else {
+        if (element->IsLocked()) {
+          LOG(WARNING) << "Found locked monitor on shutdown";
+        }
+        // Still has daemon thread waiters or is held. Just leak it.
+#ifdef ADDRESS_SANITIZER
+        __lsan_ignore_object(element);
+#endif
+      }
+    }
+    monitors->clear();
 #else
     GetMonitorPool()->ReleaseMonitorsToPool(self, monitors);
 #endif
@@ -115,15 +139,13 @@ class MonitorPool {
 
  private:
 #ifdef __LP64__
-  // When we create a monitor pool, threads have not been initialized, yet, so ignore thread-safety
-  // analysis.
-  MonitorPool() NO_THREAD_SAFETY_ANALYSIS;
+  MonitorPool();
 
   void AllocateChunk() REQUIRES(Locks::allocated_monitor_ids_lock_);
 
-  // Release all chunks and metadata. This is done on shutdown, where threads have been destroyed,
-  // so ignore thead-safety analysis.
-  void FreeInternal() NO_THREAD_SAFETY_ANALYSIS;
+  // Release all chunks and metadata, retaining `monitors_to_be_leaked_`. Only called on runtime
+  // shutdown.
+  void FreeInternal();
 
   Monitor* CreateMonitorInPool(Thread* self,
                                MonitorOwner owner,
@@ -131,6 +153,8 @@ class MonitorPool {
                                int32_t hash_code) REQUIRES_SHARED(Locks::mutator_lock_);
 
   void ReleaseMonitorToPool(Thread* self, Monitor* monitor);
+
+  // Restore all monitors without waiters to the free list. Add the rest to monitors_to_be_leaked_.
   void ReleaseMonitorsToPool(Thread* self, MonitorList::Monitors* monitors);
 
   // Note: This is safe as we do not ever move chunks.  All needed entries in the monitor_chunks_
@@ -241,6 +265,13 @@ class MonitorPool {
   // Start of free list of monitors.
   // Note: these point to the right memory regions, but do *not* denote initialized objects.
   Monitor* first_free_ GUARDED_BY(Locks::allocated_monitor_ids_lock_);
+
+  // Monitors that may still be referenced past runtime destruction. We leak any
+  // chunks containing these, rather than risking use-after-free. These occur when a daemon
+  // thread is waiting on a monitor when we shut down the runtime. There should be few of them,
+  // and we do not normally shut down and restart runtimes in production scenarios.
+  // This set is expected to be tiny; data structure does not matter,
+  std::set<uintptr_t> monitors_to_be_leaked_;
 #endif
 };
 

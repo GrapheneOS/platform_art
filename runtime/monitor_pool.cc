@@ -16,7 +16,7 @@
 
 #include "monitor_pool.h"
 
-#include "base/logging.h"  // For VLOG.
+#include "base/logging.h"
 #include "base/mutex-inl.h"
 #include "monitor.h"
 #include "thread-current-inl.h"
@@ -27,9 +27,12 @@ namespace mirror {
 class Object;
 }  // namespace mirror
 
-MonitorPool::MonitorPool()
-    : current_chunk_list_index_(0), num_chunks_(0), current_chunk_list_capacity_(0),
-    first_free_(nullptr) {
+MonitorPool::MonitorPool() NO_THREAD_SAFETY_ANALYSIS : current_chunk_list_index_(0),
+                                                       num_chunks_(0),
+                                                       current_chunk_list_capacity_(0),
+                                                       first_free_(nullptr) {
+  // When we create a monitor pool, threads have not been initialized, yet, so ignore thread-safety
+  // analysis.
   for (size_t i = 0; i < kMaxChunkLists; ++i) {
     monitor_chunks_[i] = nullptr;  // Not absolutely required, but ...
   }
@@ -88,21 +91,37 @@ void MonitorPool::AllocateChunk() {
   first_free_ = last;
 }
 
-void MonitorPool::FreeInternal() {
-  // This is on shutdown with NO_THREAD_SAFETY_ANALYSIS, can't/don't need to lock.
+void MonitorPool::FreeInternal() NO_THREAD_SAFETY_ANALYSIS {
+  // This is on shutdown, can't/don't need to lock.
   DCHECK_NE(current_chunk_list_capacity_, 0UL);
   for (size_t i = 0; i <= current_chunk_list_index_; ++i) {
     DCHECK_NE(monitor_chunks_[i], static_cast<uintptr_t*>(nullptr));
     for (size_t j = 0; j < ChunkListCapacity(i); ++j) {
       if (i < current_chunk_list_index_ || j < num_chunks_) {
         DCHECK_NE(monitor_chunks_[i][j], 0U);
-        allocator_.deallocate(reinterpret_cast<uint8_t*>(monitor_chunks_[i][j]), kChunkSize);
+        bool contains_leaked_mon = false;
+        uintptr_t chunk = monitor_chunks_[i][j];  // Really pointer to Monitor array.
+        auto next_leaked_mon = monitors_to_be_leaked_.lower_bound(chunk);
+        while (next_leaked_mon != monitors_to_be_leaked_.end() &&
+               *next_leaked_mon < chunk + kChunkSize) {
+          contains_leaked_mon = true;
+          next_leaked_mon = monitors_to_be_leaked_.erase(next_leaked_mon);
+        }
+        if (!contains_leaked_mon) {
+          allocator_.deallocate(reinterpret_cast<uint8_t*>(monitor_chunks_[i][j]), kChunkSize);
+        } else {
+          // Leak the chunk.
+#ifdef ADDRESS_SANITIZER
+          __lsan_ignore_object(reinterpret_cast<uint8_t*>(monitor_chunks_[i][j]));
+#endif
+        }
       } else {
         DCHECK_EQ(monitor_chunks_[i][j], 0U);
       }
     }
     delete[] monitor_chunks_[i];
   }
+  DCHECK(monitors_to_be_leaked_.empty());
 }
 
 Monitor* MonitorPool::CreateMonitorInPool(Thread* self,
@@ -151,7 +170,21 @@ void MonitorPool::ReleaseMonitorToPool(Thread* self, Monitor* monitor) {
 
 void MonitorPool::ReleaseMonitorsToPool(Thread* self, MonitorList::Monitors* monitors) {
   for (Monitor* mon : *monitors) {
-    ReleaseMonitorToPool(self, mon);
+    DCHECK(Runtime::Current()->IsShuttingDown(self));
+    FakeReaderMutexLock fake_lock(*Locks::mutator_lock_);  // For IsLocked() access.
+    if (mon->HasWaiters()) {
+      monitors_to_be_leaked_.insert(bit_cast<uintptr_t>(mon));
+    } else if (mon->IsLocked()) {
+      // Our somewhat aspirational theory is that when this is called, the only remaining threads
+      // are daemon threads, and we've waited for long enough for them to block someplace. If they
+      // subsequently wake up, they should immediately notice that the runtime is gone, and just
+      // sleep until the process dies. Thus they should no longer access monitors, even if they
+      // locked them. But just in case, we preserve locked monitors as well.
+      LOG(WARNING) << "Found locked monitor on shutdown";
+      monitors_to_be_leaked_.insert(bit_cast<uintptr_t>(mon));
+    } else {
+      ReleaseMonitorToPool(self, mon);
+    }
   }
 }
 
