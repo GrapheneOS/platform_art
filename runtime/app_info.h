@@ -17,11 +17,14 @@
 #ifndef ART_RUNTIME_APP_INFO_H_
 #define ART_RUNTIME_APP_INFO_H_
 
+#include <base/safe_map.h>
+
+#include <functional>
+#include <optional>
 #include <vector>
 
 #include "base/macros.h"
 #include "base/mutex.h"
-#include <base/safe_map.h>
 
 namespace art HIDDEN {
 
@@ -90,16 +93,16 @@ class AppInfo {
   // If there are multiple primary APKs registed via RegisterAppInfo, the method
   // will return the path of the first APK, sorted by the location name.
   //
-  // Returns an empty string if there is no primary APK.
-  std::string GetPrimaryApkPath();
+  // Returns std::nullopt if there is no primary APK.
+  std::optional<std::string> GetPrimaryApkPath();
 
   // Whether we've received a call to RegisterAppInfo.
   bool HasRegisteredAppInfo();
 
   // The registered code type for a given code path. Note that this will
   // be kUnknown until an explicit registration for that path has been made.
-  CodeType GetRegisteredCodeType(const std::string& code_path);
-  std::string GetCompilerFilter(const std::string& code_path);
+  CodeType GetRegisteredCodeType(std::string_view code_path);
+  std::string GetCompilerFilter(std::string_view code_path);
 
  private:
   // Encapsulates optimization information about a particular code location.
@@ -130,7 +133,8 @@ class AppInfo {
   std::optional<std::string> package_name_ GUARDED_BY(update_mutex_);
 
   // The registered code locations.
-  SafeMap<std::string, CodeLocationInfo> registered_code_locations_ GUARDED_BY(update_mutex_);
+  SafeMap<std::string, CodeLocationInfo, std::less<>> registered_code_locations_
+      GUARDED_BY(update_mutex_);
 
   // Lock to touch the state ot the AppInfo object.
   art::Mutex update_mutex_ BOTTOM_MUTEX_ACQUIRED_AFTER;

@@ -44,6 +44,7 @@
 #include "android-base/result.h"
 #include "android-base/strings.h"
 #include "android-base/unique_fd.h"
+#include "base/file_utils.h"
 #include "base/macros.h"
 #include "base/pidfd.h"
 #include "fstab/fstab.h"
@@ -54,7 +55,6 @@ namespace tools {
 namespace {
 
 using ::android::base::AllPids;
-using ::android::base::ConsumeSuffix;
 using ::android::base::function_ref;
 using ::android::base::ReadFileToString;
 using ::android::base::Readlink;
@@ -174,14 +174,6 @@ std::vector<std::string> Glob(const std::vector<std::string>& patterns, std::str
 
 std::string EscapeGlob(const std::string& str) {
   return std::regex_replace(str, std::regex(R"re(\*|\?|\[)re"), "[$&]");
-}
-
-bool PathStartsWith(std::string_view path, std::string_view prefix) {
-  CHECK(!prefix.empty() && !path.empty() && prefix[0] == '/' && path[0] == '/')
-      << ART_FORMAT("path={}, prefix={}", path, prefix);
-  ConsumeSuffix(&prefix, "/");
-  return path.starts_with(prefix) &&
-         (path.length() == prefix.length() || path[prefix.length()] == '/');
 }
 
 static Result<std::vector<FstabEntry>> GetProcMountsMatches(

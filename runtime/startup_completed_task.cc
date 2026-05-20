@@ -16,6 +16,8 @@
 
 #include "startup_completed_task.h"
 
+#include <optional>
+
 #include "base/systrace.h"
 #include "class_linker.h"
 #include "gc/heap.h"
@@ -51,17 +53,20 @@ void StartupCompletedTask::Run(Thread* self) {
     // classpath classes can be dynamically changed, so don't bother generating an
     // image.
     if (!runtime->IsJavaDebuggable()) {
-      std::string compiler_filter;
-      std::string compilation_reason;
-      std::string primary_apk_path = runtime->GetAppInfo()->GetPrimaryApkPath();
-      runtime->GetAppInfo()->GetPrimaryApkOptimizationStatus(&compiler_filter, &compilation_reason);
-      CompilerFilter::Filter filter;
-      if (CompilerFilter::ParseCompilerFilter(compiler_filter.c_str(), &filter) &&
-          !CompilerFilter::IsAotCompilationEnabled(filter) &&
-          !runtime->GetHeap()->HasAppImageSpaceFor(primary_apk_path)) {
-        std::string error_msg;
-        if (!RuntimeImage::WriteImageToDisk(&error_msg)) {
-          LOG(DEBUG) << "Could not write temporary image to disk " << error_msg;
+      std::optional<std::string> primary_apk_path = runtime->GetAppInfo()->GetPrimaryApkPath();
+      if (primary_apk_path.has_value()) {
+        std::string compiler_filter;
+        std::string compilation_reason;
+        runtime->GetAppInfo()->GetPrimaryApkOptimizationStatus(&compiler_filter,
+                                                               &compilation_reason);
+        CompilerFilter::Filter filter;
+        if (CompilerFilter::ParseCompilerFilter(compiler_filter.c_str(), &filter) &&
+            !CompilerFilter::IsAotCompilationEnabled(filter) &&
+            !runtime->GetHeap()->HasAppImageSpaceFor(*primary_apk_path)) {
+          std::string error_msg;
+          if (!RuntimeImage::WriteImageToDisk(&error_msg)) {
+            LOG(DEBUG) << "Could not write temporary image to disk " << error_msg;
+          }
         }
       }
     }

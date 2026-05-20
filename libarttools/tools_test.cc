@@ -149,22 +149,6 @@ TEST_F(ArtToolsTest, EscapeGlob) {
   verify_escape(scratch_path_ + "/[a-z[a-z]][a-z].txt");
 }
 
-TEST_F(ArtToolsTest, PathStartsWith) {
-  EXPECT_TRUE(PathStartsWith("/a/b", "/a"));
-  EXPECT_TRUE(PathStartsWith("/a/b", "/a/"));
-
-  EXPECT_FALSE(PathStartsWith("/a/c", "/a/b"));
-  EXPECT_FALSE(PathStartsWith("/ab", "/a"));
-
-  EXPECT_TRUE(PathStartsWith("/a", "/a"));
-  EXPECT_TRUE(PathStartsWith("/a/", "/a"));
-  EXPECT_TRUE(PathStartsWith("/a", "/a/"));
-
-  EXPECT_TRUE(PathStartsWith("/a", "/"));
-  EXPECT_TRUE(PathStartsWith("/", "/"));
-  EXPECT_FALSE(PathStartsWith("/", "/a"));
-}
-
 class ArtToolsEnsureNoProcessInDirTest : public ArtToolsTest {
  protected:
   void SetUp() override {
