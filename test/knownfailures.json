@@ -1167,6 +1167,7 @@
           "2400-setstaticfield-uninitialized",
           "2404-checker-string-concat",
           "2408-singlearg-invoke-polymorphic-range",
+          "2410-verifier-invoke-super-final",
           "2412-invokeinterface-range",
           "2417-proxy-getclass"
         ],
