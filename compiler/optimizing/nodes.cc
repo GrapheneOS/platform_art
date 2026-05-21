@@ -2092,13 +2092,25 @@ static inline IntrinsicExceptions GetExceptionsIntrinsic(Intrinsics i) {
   return kCanThrow;
 }
 
+namespace {
+// In debuggable runtimes, we don't allow intrinsic optimizations to allow developers to trace them
+// and to be able to set breakpoints. Though some intrinsics are performance sensitive and not
+// really useful for developers. We allow such invokes to be intrinsified.
+bool AlwaysAllowedIntrinsics(Intrinsics intrinsic) {
+  return intrinsic == Intrinsics::kReachabilityFence;
+}
+
+}
+
 void HInvoke::SetResolvedMethod(ArtMethod* method, bool enable_intrinsic_opt) {
-  if (method != nullptr && method->IsIntrinsic() && enable_intrinsic_opt) {
+  if (method != nullptr && method->IsIntrinsic()) {
     Intrinsics intrinsic = method->GetIntrinsic();
-    SetIntrinsic(intrinsic,
-                 NeedsEnvironmentIntrinsic(intrinsic),
-                 GetSideEffectsIntrinsic(intrinsic),
-                 GetExceptionsIntrinsic(intrinsic));
+    if (enable_intrinsic_opt || AlwaysAllowedIntrinsics(intrinsic)) {
+      SetIntrinsic(intrinsic,
+                   NeedsEnvironmentIntrinsic(intrinsic),
+                   GetSideEffectsIntrinsic(intrinsic),
+                   GetExceptionsIntrinsic(intrinsic));
+    }
   }
   resolved_method_ = method;
 }
