@@ -4514,6 +4514,7 @@ void ClassLinker::LoadClassHelper::Load(const ClassAccessor& accessor,
     size_t expected_size = fields[fields.size() - 1].dex_field_index - index_start + 1;
     // If the size doesn't match the range of our dex_field_indices, re-allocate
     // the array.
+    DCHECK_GE(expected_size, fields.size());
     if (expected_size != fields.size()) {
       ArrayRef<ArtFieldData> new_fields(
           allocator_.AllocArray<ArtFieldData>(expected_size), expected_size);
