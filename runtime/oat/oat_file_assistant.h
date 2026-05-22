@@ -129,6 +129,16 @@ class OatFileAssistant {
     //
     // This is a primary comparator.
     kCustomTargetIsWorseThanCurrent = 5,
+    // Compares the optionality of the app image. Prefer an optional app image, and generate one
+    // if recompiling. Only relevant for profile-based compilation.
+    //
+    // This is a secondary comparator.
+    kComparingAppImageOptionality = 6,
+    // Compares the optionality of the app image. Prefer a (default) required app image, and
+    // generate one if recompiling. Only relevant for profile-based compilation.
+    //
+    // This is a secondary comparator.
+    kComparingAppImageOptionalityReversed = 7,
   };
 
   // Represents the conditions where dexopt should be performed.

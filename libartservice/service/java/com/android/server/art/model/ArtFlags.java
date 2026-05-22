@@ -32,6 +32,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.List;
+import java.util.StringJoiner;
 
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public class ArtFlags {
@@ -294,6 +295,67 @@ public class ArtFlags {
     @Hide
     public static final List<Integer> BATCH_DEXOPT_PASSES =
             List.of(PASS_DOWNGRADE, PASS_MAIN, PASS_SUPPLEMENTARY);
+
+    /**
+     * Explicitly forced via command-line flags (`--force-app-image-optional`).
+     *
+     * @hide
+     */
+    public static final int OPTIONAL_IMAGE_REASON_FORCE = 1 << 0;
+
+    /**
+     * Shared package app images are good candidates for allowing optional loads, as the images
+     * aren't necessarily tuned to client-specific usage.
+     *
+     * @hide
+     */
+    public static final int OPTIONAL_IMAGE_REASON_SHARED = 1 << 1;
+
+    /**
+     * Multi-process packages are good candidates for allowing optional loads, as the images
+     * are based on aggregated *package* profiles, with excess costs multiplied in each process.
+     *
+     * @hide
+     */
+    public static final int OPTIONAL_IMAGE_REASON_MULTI_PROCESS = 1 << 2;
+
+    /**
+     * Reasons for allowing optional loads of app images.
+     *
+     * @hide
+     */
+    // clang-format off
+    @IntDef(flag = true, prefix = "OPTIONAL_IMAGE_REASON_", value = {
+        OPTIONAL_IMAGE_REASON_FORCE,
+        OPTIONAL_IMAGE_REASON_SHARED,
+        OPTIONAL_IMAGE_REASON_MULTI_PROCESS,
+    })
+    // clang-format on
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface OptionalImageReason {}
+
+    /**
+     * Helper to stringify {@link OptionalImageReason} flags.
+     *
+     * @hide
+     */
+    public static @NonNull String optionalImageReasonToString(@OptionalImageReason int reason) {
+        if (reason == 0) {
+            return "";
+        }
+
+        StringJoiner sj = new StringJoiner("|");
+        if ((reason & OPTIONAL_IMAGE_REASON_FORCE) != 0) {
+            sj.add("OPTIONAL_IMAGE_REASON_FORCE");
+        }
+        if ((reason & OPTIONAL_IMAGE_REASON_SHARED) != 0) {
+            sj.add("OPTIONAL_IMAGE_REASON_SHARED");
+        }
+        if ((reason & OPTIONAL_IMAGE_REASON_MULTI_PROCESS) != 0) {
+            sj.add("OPTIONAL_IMAGE_REASON_MULTI_PROCESS");
+        }
+        return sj.toString();
+    }
 
     private ArtFlags() {}
 }

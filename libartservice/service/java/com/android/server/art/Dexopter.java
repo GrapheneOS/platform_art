@@ -65,13 +65,11 @@ import dalvik.system.DexFile;
 import com.google.auto.value.AutoValue;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.Executor;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -525,7 +523,10 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
         // Generating a meaningful app image needs a profile to determine what to include in the
         // image. Otherwise, the app image will be nearly empty.
         dexoptOptions.generateAppImage = isProfileGuidedFilter && isAppImageEnabled();
-        dexoptOptions.appImageOptional = isAppImageOptional();
+        // While the optional image check isn't necessarily expensive, it's only useful if we're
+        // generating an app image, so short-circuit otherwise.
+        dexoptOptions.appImageOptional =
+                dexoptOptions.generateAppImage && isAppImageOptional(dexInfo);
         dexoptOptions.hiddenApiPolicyEnabled = isHiddenApiPolicyEnabled();
         // Enable ComPOS if the package is a system app and should verify compilation artifacts.
         dexoptOptions.useCompOS = shouldUseCompOS();
@@ -560,12 +561,54 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
                 != ApplicationInfo.HIDDEN_API_ENFORCEMENT_DISABLED;
     }
 
-    private boolean isAppImageOptional() {
-        // TODO(b/493255920): Implicitly enable optional app image generation based on package
-        // metadata or other meaningful signals, e.g., shared or multi-process packages, behind
-        // the com.android.art.rw.skip_background_optional_app_image flag, or when forced by shell
-        // commands.
-        return (mParams.getFlags() & ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL) != 0;
+    // 5 represents a sensible default that maximizes savings but minimizes the scope of packages
+    // where we might unnecessarily sacrifice the benefits of required image compilation.
+    private static final int MIN_TOTAL_PROCESSES_FOR_OPTIONAL_IMAGE = 5;
+
+    // We require at least one non-UI process as an additional bar for making the image optional.
+    // Packages with only UI processes are generally more sensitive to foreground start latency.
+    private static final int MIN_NON_UI_PROCESSES_FOR_OPTIONAL_IMAGE = 1;
+
+    private boolean isAppImageOptional(@NonNull DexInfoType dexInfo) {
+        @ArtFlags.OptionalImageReason int reason = 0;
+        if ((mParams.getFlags() & ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL) != 0) {
+            reason |= ArtFlags.OPTIONAL_IMAGE_REASON_FORCE;
+        }
+        if (com.android.art.rw.flags.Flags.optionalAppImageSupport()) {
+            // Note: This flag is specific to compilation. Conditionally loading the optional
+            // image is controlled by a separate flag, letting us evaluate any costs from decoupled
+            // compilation side effects independent of the runtime benefit from optional loading.
+            reason |= getDetailedOptionalImageReason(dexInfo);
+        }
+        if (reason != 0) {
+            mLogger.i(String.format("App image for %s (%s) is optional. Reason: %s",
+                    mPkgState.getPackageName(), dexInfo.dexPath(),
+                    ArtFlags.optionalImageReasonToString(reason)));
+            return true;
+        }
+        return false;
+    }
+
+    @ArtFlags.OptionalImageReason
+    private int getDetailedOptionalImageReason(@NonNull DexInfoType dexInfo) {
+        int reason = 0;
+
+        if (needsToBeShared(dexInfo)) {
+            reason |= ArtFlags.OPTIONAL_IMAGE_REASON_SHARED;
+        }
+
+        final Utils.ProcessMetrics processMetrics =
+                mInjector.getProcessMetrics(mPkgState.getPackageName());
+        if (processMetrics.totalProcessCount() >= MIN_TOTAL_PROCESSES_FOR_OPTIONAL_IMAGE
+                && processMetrics.nonUiProcessCount() >= MIN_NON_UI_PROCESSES_FOR_OPTIONAL_IMAGE) {
+            reason |= ArtFlags.OPTIONAL_IMAGE_REASON_MULTI_PROCESS;
+        }
+
+        // TODO(b/493255920): Explore adding the following package types as candidates:
+        //  * Fully Non-UI (pkg.getActivities().isEmpty())
+        //  * Persistent (pkg.isPersistent())
+        //  * Packages primarily started from the background based on `DexUseManagerLocal` signals.
+        return reason;
     }
 
     @NonNull
@@ -630,6 +673,16 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
 
         dexoptComparators.add(DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS);
         dexoptComparators.add(DexoptComparator.COMPARING_EXTRACTION_STATUS);
+
+        boolean isProfileGuided = DexFile.isProfileGuidedCompilerFilter(target.compilerFilter());
+        if (isProfileGuided && isAppImageEnabled()) {
+            if (isAppImageOptional(target.dexInfo())) {
+                dexoptComparators.add(DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY);
+            } else {
+                dexoptComparators.add(DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY_REVERSED);
+            }
+        }
+
         return AidlUtils.buildDexoptTrigger(dexoptComparators);
     }
 
@@ -953,6 +1006,13 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
 
         public boolean isPreReboot() {
             return GlobalInjector.getInstance().isPreReboot();
+        }
+
+        public @NonNull Utils.ProcessMetrics getProcessMetrics(@NonNull String packageName) {
+            // TODO(b/493255920): Consider caching the result to prevent unnecessary and expensive
+            // (locking, allocating) PackageManager calls. Even if the process metrics are exposed
+            // directly from AndroidPackage, we still need the fallback on older releases.
+            return Utils.getProcessMetrics(mContext, packageName);
         }
     }
 }

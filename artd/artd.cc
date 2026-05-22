@@ -235,6 +235,13 @@ Result<OatFileAssistant::DexoptTrigger> DexoptTriggerFromAidl(const DexoptTrigge
       case DexoptComparator::COMPARING_COMPILER_FILTER_REVERSED:
         comparators.push_back(OatFileAssistant::DexoptComparator::kComparingCompilerFilterReversed);
         continue;
+      case DexoptComparator::COMPARING_APP_IMAGE_OPTIONALITY:
+        comparators.push_back(OatFileAssistant::DexoptComparator::kComparingAppImageOptionality);
+        continue;
+      case DexoptComparator::COMPARING_APP_IMAGE_OPTIONALITY_REVERSED:
+        comparators.push_back(
+            OatFileAssistant::DexoptComparator::kComparingAppImageOptionalityReversed);
+        continue;
       case DexoptComparator::COMPARING_PRIMARY_BOOT_IMAGE_STATUS:
         comparators.push_back(OatFileAssistant::DexoptComparator::kComparingPrimaryBootImageStatus);
         continue;

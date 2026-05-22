@@ -1192,6 +1192,28 @@ bool OatFileAssistant::OatFileInfo::ShouldRecompileForComparators(
         }
         continue;
       }
+      case DexoptComparator::kComparingAppImageOptionality: {
+        if (!CompilerFilter::DependsOnProfile(target)) {
+          continue;
+        }
+        if (file->RequiresImage()) {
+          VLOG_TO(logger, oat)
+              << "Should recompile: target app image is optional but current is required";
+          return true;
+        }
+        continue;
+      }
+      case DexoptComparator::kComparingAppImageOptionalityReversed: {
+        if (!CompilerFilter::DependsOnProfile(target)) {
+          continue;
+        }
+        if (!file->RequiresImage()) {
+          VLOG_TO(logger, oat)
+              << "Should recompile: target app image is required but current is optional or none";
+          return true;
+        }
+        continue;
+      }
       case DexoptComparator::kCustomTargetIsBetterThanCurrent: {
         DCHECK(dexopt_trigger.custom_comparator_reason.has_value());
         VLOG_TO(logger, oat) << "Should recompile: " << *dexopt_trigger.custom_comparator_reason;

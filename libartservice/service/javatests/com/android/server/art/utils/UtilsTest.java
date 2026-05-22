@@ -33,8 +33,12 @@ import android.app.role.RoleManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.platform.test.annotations.RequiresFlagsDisabled;
@@ -404,5 +408,57 @@ public class UtilsTest {
         info.uid = uid;
         info.importance = importance;
         return info;
+    }
+
+    @Test
+    public void testGetProcessMetrics() throws Exception {
+        PackageInfo packageInfo = new PackageInfo();
+        packageInfo.applicationInfo = new ApplicationInfo();
+        packageInfo.applicationInfo.processName = "main_proc";
+
+        ActivityInfo activityInfo1 = new ActivityInfo();
+        activityInfo1.processName = "main_proc"; // Duplicate
+
+        ActivityInfo activityInfo2 = new ActivityInfo();
+        activityInfo2.processName = "activity_proc";
+
+        packageInfo.activities = new ActivityInfo[] {activityInfo1, activityInfo2};
+
+        ServiceInfo serviceInfo = new ServiceInfo();
+        serviceInfo.processName = "service_proc";
+
+        ServiceInfo serviceInfoNull = new ServiceInfo();
+        serviceInfoNull.processName = null; // Should be ignored
+
+        packageInfo.services = new ServiceInfo[] {serviceInfo, serviceInfoNull};
+
+        ActivityInfo receiverInfo = new ActivityInfo();
+        receiverInfo.processName = "receiver_proc";
+
+        packageInfo.receivers = new ActivityInfo[] {receiverInfo};
+
+        ProviderInfo providerInfo = new ProviderInfo();
+        providerInfo.processName = "provider_proc";
+
+        packageInfo.providers = new ProviderInfo[] {providerInfo};
+
+        when(mPackageManager.getPackageInfo(
+                     eq(PKG_NAME), any(PackageManager.PackageInfoFlags.class)))
+                .thenReturn(packageInfo);
+
+        Utils.ProcessMetrics metrics = Utils.getProcessMetrics(mContext, PKG_NAME);
+        assertThat(metrics.totalProcessCount()).isEqualTo(5);
+        assertThat(metrics.nonUiProcessCount()).isEqualTo(3);
+    }
+
+    @Test
+    public void testGetProcessMetricsPackageNotFound() throws Exception {
+        when(mPackageManager.getPackageInfo(
+                     eq(PKG_NAME), any(PackageManager.PackageInfoFlags.class)))
+                .thenThrow(new PackageManager.NameNotFoundException());
+
+        Utils.ProcessMetrics metrics = Utils.getProcessMetrics(mContext, PKG_NAME);
+        assertThat(metrics.totalProcessCount()).isEqualTo(0);
+        assertThat(metrics.nonUiProcessCount()).isEqualTo(0);
     }
 }

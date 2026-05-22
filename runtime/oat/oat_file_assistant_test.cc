@@ -3067,6 +3067,98 @@ TEST_F_WITH_FLAGS(OptionalAppImageTest,
   VerifyShouldLoadOptionalAppImage(true);
 }
 
+TEST_P(OatFileAssistantTest, ShouldRecompileRequiredImage) {
+  OatFileAssistant::DexoptTrigger prefers_optional = {
+      .dexopt_comparators = {OatFileAssistant::DexoptComparator::kComparingCompilerFilter,
+                             OatFileAssistant::DexoptComparator::kComparingAppImageOptionality},
+      .custom_comparator_reason = std::nullopt};
+
+  OatFileAssistant::DexoptTrigger prefers_required = {
+      .dexopt_comparators =
+          {OatFileAssistant::DexoptComparator::kComparingCompilerFilter,
+           OatFileAssistant::DexoptComparator::kComparingAppImageOptionalityReversed},
+      .custom_comparator_reason = std::nullopt};
+
+  std::string dex_location = GetScratchDir() + "/AppImageRequired.jar";
+  std::string oat_location = GetOdexDir() + "/AppImageRequired.odex";
+  std::string art_location = GetOdexDir() + "/AppImageRequired.art";
+  Copy(GetDexSrc1(), dex_location);
+  GenerateOatForTest(dex_location,
+                     oat_location,
+                     CompilerFilter::kSpeedProfile,
+                     /*with_alternate_image=*/false,
+                     /*compilation_reason=*/nullptr,
+                     {"--app-image-file=" + art_location});
+  ASSERT_TRUE(OS::FileExists(art_location.c_str()));
+
+  std::unique_ptr<ClassLoaderContext> context = ClassLoaderContext::Create("");
+  ASSERT_TRUE(context->OpenDexFiles());
+  OatFileAssistant oat_file_assistant(
+      dex_location.c_str(), kRuntimeISA, context.get(), /*load_executable=*/false);
+
+  // If we prefer optional, we should recompile (since current is required).
+  VerifyGetDexOptNeeded(&oat_file_assistant,
+                        CompilerFilter::kSpeedProfile,
+                        prefers_optional,
+                        /*expected_dexopt_needed=*/true,
+                        /*expected_is_vdex_usable=*/true,
+                        /*expected_location=*/OatFileAssistant::kLocationOdex);
+
+  // If we prefer required, we should NOT recompile (since current is required).
+  VerifyGetDexOptNeeded(&oat_file_assistant,
+                        CompilerFilter::kSpeedProfile,
+                        prefers_required,
+                        /*expected_dexopt_needed=*/false,
+                        /*expected_is_vdex_usable=*/true,
+                        /*expected_location=*/OatFileAssistant::kLocationOdex);
+}
+
+TEST_P(OatFileAssistantTest, ShouldRecompileOptionalImage) {
+  OatFileAssistant::DexoptTrigger prefers_optional = {
+      .dexopt_comparators = {OatFileAssistant::DexoptComparator::kComparingCompilerFilter,
+                             OatFileAssistant::DexoptComparator::kComparingAppImageOptionality},
+      .custom_comparator_reason = std::nullopt};
+
+  OatFileAssistant::DexoptTrigger prefers_required = {
+      .dexopt_comparators =
+          {OatFileAssistant::DexoptComparator::kComparingCompilerFilter,
+           OatFileAssistant::DexoptComparator::kComparingAppImageOptionalityReversed},
+      .custom_comparator_reason = std::nullopt};
+
+  std::string dex_location = GetScratchDir() + "/AppImageOptional.jar";
+  std::string oat_location = GetOdexDir() + "/AppImageOptional.odex";
+  std::string art_location = GetOdexDir() + "/AppImageOptional.art";
+  Copy(GetDexSrc1(), dex_location);
+  GenerateOatForTest(dex_location,
+                     oat_location,
+                     CompilerFilter::kSpeedProfile,
+                     /*with_alternate_image=*/false,
+                     /*compilation_reason=*/nullptr,
+                     {"--app-image-optional", "--app-image-file=" + art_location});
+  ASSERT_TRUE(OS::FileExists(art_location.c_str()));
+
+  std::unique_ptr<ClassLoaderContext> context = ClassLoaderContext::Create("");
+  ASSERT_TRUE(context->OpenDexFiles());
+  OatFileAssistant oat_file_assistant(
+      dex_location.c_str(), kRuntimeISA, context.get(), /*load_executable=*/false);
+
+  // If we prefer optional, we should NOT recompile (since current is optional).
+  VerifyGetDexOptNeeded(&oat_file_assistant,
+                        CompilerFilter::kSpeedProfile,
+                        prefers_optional,
+                        /*expected_dexopt_needed=*/false,
+                        /*expected_is_vdex_usable=*/true,
+                        /*expected_location=*/OatFileAssistant::kLocationOdex);
+
+  // If we prefer required, we should recompile (since current is optional).
+  VerifyGetDexOptNeeded(&oat_file_assistant,
+                        CompilerFilter::kSpeedProfile,
+                        prefers_required,
+                        /*expected_dexopt_needed=*/true,
+                        /*expected_is_vdex_usable=*/true,
+                        /*expected_location=*/OatFileAssistant::kLocationOdex);
+}
+
 // TODO: More Tests:
 //  * Test class linker falls back to unquickened dex for DexNoOat
 //  * Test class linker falls back to unquickened dex for MultiDexNoOat

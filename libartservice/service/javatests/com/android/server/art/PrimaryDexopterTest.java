@@ -16,6 +16,9 @@
 
 package com.android.server.art;
 
+import static android.platform.test.flag.junit.DeviceFlagsValueProvider.createCheckFlagsRule;
+
+import static com.android.server.art.testing.TestingUtils.FLAGS_PREFIX;
 import static com.android.server.art.testing.TestingUtils.deepEq;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -39,10 +42,14 @@ import static org.mockito.Mockito.when;
 import android.os.Process;
 import android.os.ServiceSpecificException;
 import android.os.UserHandle;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
 
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
+import com.android.art.rw.flags.Flags;
 import com.android.server.art.DexoptTrigger.DexoptComparator;
 import com.android.server.art.OutputArtifacts.PermissionSettings;
 import com.android.server.art.model.ArtFlags;
@@ -54,6 +61,7 @@ import com.android.server.art.testing.TestingUtils;
 import com.android.server.art.utils.AidlUtils;
 
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InOrder;
@@ -72,6 +80,8 @@ import java.util.zip.ZipFile;
 @SmallTest
 @RunWith(AndroidJUnit4.class)
 public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
+    @Rule public final CheckFlagsRule checkFlagsRule = createCheckFlagsRule();
+
     private final String mDexPath = "/somewhere/app/foo/base.apk";
     private final String mDmPath = "/somewhere/app/foo/base.dm";
     private final ProfilePath mRefProfile =
@@ -94,6 +104,11 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
             AidlUtils.buildDexoptTrigger(List.of(DexoptComparator.COMPARING_COMPILER_FILTER,
                     DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS,
                     DexoptComparator.COMPARING_EXTRACTION_STATUS));
+    private final DexoptTrigger mDefaultDexoptTriggerWithAppImage =
+            AidlUtils.buildDexoptTrigger(List.of(DexoptComparator.COMPARING_COMPILER_FILTER,
+                    DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS,
+                    DexoptComparator.COMPARING_EXTRACTION_STATUS,
+                    DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY_REVERSED));
     private final DexoptTrigger mForceDexoptTrigger = AidlUtils.buildDexoptTrigger(
             List.of(DexoptComparator.CUSTOM_TARGET_IS_BETTER_THAN_CURRENT), "force recompilation");
 
@@ -247,7 +262,7 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
         verifyStatusAllOk(results);
 
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm64", mRefProfile, false /* isOdexOtherReadable */);
 
@@ -394,12 +409,12 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
 
         // It should still use "speed-profile", but with the existing reference profile only.
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm64", mRefProfile, true /* isOdexOtherReadable */);
 
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm", mRefProfile, true /* isOdexOtherReadable */);
 
@@ -663,12 +678,12 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
 
         // It should use the ref profile and make the artifacts private.
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm64", mRefProfile, false /* isOdexOtherReadable */);
 
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm", mRefProfile, false /* isOdexOtherReadable */);
     }
@@ -693,9 +708,9 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
 
         // It should use the default dexopt trigger.
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
     }
 
     @Test
@@ -745,12 +760,12 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
         verifyStatusAllOk(results);
 
         verify(mArtd).getDexoptNeeded(eq(mSplit0DexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(verify(mArtd), mSplit0DexPath, "arm64", mSplit0RefProfile,
                 false /* isOdexOtherReadable */);
 
         verify(mArtd).getDexoptNeeded(eq(mSplit0DexPath), eq("arm"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTrigger), any());
+                deepEq(mDefaultDexoptTriggerWithAppImage), any());
         checkDexoptWithProfile(verify(mArtd), mSplit0DexPath, "arm", mSplit0RefProfile,
                 false /* isOdexOtherReadable */);
     }
@@ -1071,6 +1086,36 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
         verify(mArtd, never())
                 .dexopt(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), any(),
                         any(), any());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAGS_PREFIX + Flags.FLAG_OPTIONAL_APP_IMAGE_SUPPORT)
+    public void testOptionalAppImageSupportEnabled() throws Exception {
+        // Note: More exhaustive testing is done in PrimaryDexopterParameterizedTest.
+        when(mDexUseManager.isPrimaryDexUsedByOtherApps(eq(PKG_NAME), any())).thenReturn(true);
+        makeProfileUsable(mRefProfile);
+
+        List<DexContainerFileDexoptResult> results = mPrimaryDexopter.dexopt();
+        verifyStatusAllOk(results);
+
+        verify(mArtd, times(2))
+                .dexopt(any(), eq(mDexPath), any(), any(), any(), any(), any(), any(), anyInt(),
+                        argThat(dexoptOptions -> dexoptOptions.appImageOptional), any(), any());
+    }
+
+    @Test
+    @RequiresFlagsDisabled(FLAGS_PREFIX + Flags.FLAG_OPTIONAL_APP_IMAGE_SUPPORT)
+    public void testOptionalAppImageSupportDisabled() throws Exception {
+        // Note: More exhaustive testing is done in PrimaryDexopterParameterizedTest.
+        when(mDexUseManager.isPrimaryDexUsedByOtherApps(eq(PKG_NAME), any())).thenReturn(true);
+        makeProfileUsable(mRefProfile);
+
+        List<DexContainerFileDexoptResult> results = mPrimaryDexopter.dexopt();
+        verifyStatusAllOk(results);
+
+        verify(mArtd, times(2))
+                .dexopt(any(), eq(mDexPath), any(), any(), any(), any(), any(), any(), anyInt(),
+                        argThat(dexoptOptions -> !dexoptOptions.appImageOptional), any(), any());
     }
 
     private void checkDexoptWithProfile(IArtd artd, String dexPath, String isa, ProfilePath profile,

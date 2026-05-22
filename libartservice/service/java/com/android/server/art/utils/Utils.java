@@ -28,8 +28,12 @@ import android.app.role.RoleManager;
 import android.apphibernation.AppHibernationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.DeadObjectException;
@@ -55,7 +59,6 @@ import com.android.server.art.Constants;
 import com.android.server.art.CopyAndRewriteProfileResult;
 import com.android.server.art.DexUseManagerLocal;
 import com.android.server.art.FileVisibility;
-import com.android.server.art.GlobalInjector;
 import com.android.server.art.IArtd;
 import com.android.server.art.OutputProfile;
 import com.android.server.art.ProfilePath;
@@ -80,6 +83,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -611,6 +615,90 @@ public final class Utils {
                 // processes can be frozen by Cached apps freezer and don't respond to signals.
                 .filter(info -> info.importance <= RunningAppProcessInfo.IMPORTANCE_SERVICE)
                 .toList();
+    }
+
+    /**
+     * Information about declared processes for a package.
+     *
+     * @hide
+     */
+    public record ProcessMetrics(int totalProcessCount, int nonUiProcessCount) {}
+
+    /**
+     * Returns the process metrics for the package.
+     *
+     * <p>This includes the (default) application process, as well as those declared by any
+     * activities, services, receivers, and providers, split by UI (those that export an Activity)
+     * and non-UI (those that do not export on Activity, e.g., only a Service or ContentProvider).
+     *
+     * Note: The current implementation is suboptimal, relying on public PackageManager queries
+     * that may not be trivial cheap. Use sparingly if possible.
+     *
+     * @param context context to use to query the package manager
+     * @param packageName package name to query
+     * @return process metrics for the package (or empty metrics if the package is unavailable)
+     * @hide
+     */
+    // TODO(b/493255920): Switch to using {@code AndroidPackage.getProcesses()} after adding that to
+    // {@code SystemApi}.
+    public static @NonNull ProcessMetrics getProcessMetrics(
+            @NonNull Context context, @NonNull String packageName) {
+        PackageInfo packageInfo;
+        try {
+            packageInfo = context.getPackageManager().getPackageInfo(packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES
+                            | PackageManager.GET_SERVICES | PackageManager.GET_RECEIVERS
+                            | PackageManager.GET_PROVIDERS));
+        } catch (PackageManager.NameNotFoundException e) {
+            return new ProcessMetrics(0, 0);
+        }
+
+        Set<String> allProcesses = new HashSet<>();
+        Set<String> uiProcesses = new HashSet<>();
+
+        String defaultProcess = null;
+        if (packageInfo.applicationInfo != null
+                && packageInfo.applicationInfo.processName != null) {
+            defaultProcess = packageInfo.applicationInfo.processName;
+            allProcesses.add(defaultProcess);
+        }
+
+        if (packageInfo.activities != null) {
+            for (ActivityInfo info : packageInfo.activities) {
+                String proc = info.processName != null ? info.processName : defaultProcess;
+                if (proc != null) {
+                    allProcesses.add(proc);
+                    uiProcesses.add(proc);
+                }
+            }
+        }
+        if (packageInfo.services != null) {
+            for (ServiceInfo info : packageInfo.services) {
+                String proc = info.processName != null ? info.processName : defaultProcess;
+                if (proc != null) {
+                    allProcesses.add(proc);
+                }
+            }
+        }
+        if (packageInfo.receivers != null) {
+            for (ActivityInfo info : packageInfo.receivers) {
+                String proc = info.processName != null ? info.processName : defaultProcess;
+                if (proc != null) {
+                    allProcesses.add(proc);
+                }
+            }
+        }
+        if (packageInfo.providers != null) {
+            for (ProviderInfo info : packageInfo.providers) {
+                String proc = info.processName != null ? info.processName : defaultProcess;
+                if (proc != null) {
+                    allProcesses.add(proc);
+                }
+            }
+        }
+        int totalCount = allProcesses.size();
+        int nonUiCount = totalCount - uiProcesses.size();
+        return new ProcessMetrics(totalCount, nonUiCount);
     }
 
     @AutoValue

@@ -63,6 +63,20 @@ parcelable DexoptTrigger {
          * This is a primary comparator.
          */
         CUSTOM_TARGET_IS_WORSE_THAN_CURRENT = 5,
+        /**
+         * Compares the optionality of the app image. Prefer an optional app image, and generate one
+         * if recompiling. Only relevant for profile-based compilation.
+         *
+         * This is a secondary comparator.
+         */
+        COMPARING_APP_IMAGE_OPTIONALITY = 6,
+        /**
+         * Compares the optionality of the app image. Prefer a (default) required app image, and
+         * generate one if recompiling. Only relevant for profile-based compilation.
+         *
+         * This is a secondary comparator.
+         */
+        COMPARING_APP_IMAGE_OPTIONALITY_REVERSED = 7,
     }
 
     /**
