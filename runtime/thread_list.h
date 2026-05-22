@@ -61,7 +61,7 @@ class ThreadList {
       kIsDebugBuild ? 2'000'000'000ull : 4'000'000'000ull;
   // We fail more aggressively in debug builds to catch potential issues early.
   // The number of times we may retry when we find ourselves in a suspend-unfriendly state.
-  static constexpr int kMaxSuspendRetries = kIsDebugBuild ? 500 : 5000;
+  static constexpr int kMaxSuspendRetries = kIsDebugBuild ? 1000 : 5000;
   static constexpr useconds_t kThreadSuspendSleepUs = 100;
 
   explicit ThreadList(uint64_t thread_suspend_timeout_ns);
