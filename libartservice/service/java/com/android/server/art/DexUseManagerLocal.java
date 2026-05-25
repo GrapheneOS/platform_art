@@ -1562,8 +1562,6 @@ public class DexUseManagerLocal {
             return Process.isIsolatedUid(uid);
         }
 
-        // TODO(b/380891026): Lint bug
-        @SuppressLint("NewApi")
         public boolean isPrivateComputeCoreUid(int uid) {
             return enablePccFrameworkSupport() && Process.isPrivateComputeCoreUid(uid);
         }
