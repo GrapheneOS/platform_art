@@ -1142,7 +1142,13 @@ class Runtime {
   // Whether to madvise runtime artifacts for the given dex location to optimize startup.
   // We try to avoid madvise for 1) background process starts, and 2) secondary dex artifacts.
   bool ShouldMadviseForAppStartup(const char* dex_location);
-  bool MaybeInJankPerceptibleStartup() const;
+
+  // Jank perceptibility signals aren't always reliable at startup (e.g. Android S+ cold starts).
+  // This is a slightly relaxed query to cover such scenarios, useful for operations that are
+  // particularly critical for performance optimizations.
+  // TODO(b/493255920): Either merge this with `InJankPerceptibleProcessState`, or condition
+  // semantics based on startup-specific queries.
+  bool MaybeInJankPerceptibleProcessState() const;
 
   const std::string& GetApexVersions() const {
     return apex_versions_;

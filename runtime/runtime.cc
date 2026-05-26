@@ -3608,22 +3608,22 @@ size_t Runtime::MadviseFileForRange(size_t madvise_size_limit_bytes,
   return madvised_bytes;
 }
 
-bool Runtime::MaybeInJankPerceptibleStartup() const {
-  // Note: We only have reliable jank perceptible signals during startup on
-  // T+, where the framework immediately notifies ART of process states.
+bool Runtime::MaybeInJankPerceptibleProcessState() const {
   const bool accurate_process_state_at_startup =
       IsSdkVersionSetAndAtLeast(sdk_version_, SdkVersion::kT);
-  if (accurate_process_state_at_startup && !InJankPerceptibleProcessState()) {
-    return false;
+  if (!accurate_process_state_at_startup && !GetStartupCompleted()) {
+    // When we don't have a reliable jank-perceptible signal (i.e., pre-T during
+    // app startup), always report jank-perceptible as a performance safeguard.
+    return true;
   }
-  return true;
+  return InJankPerceptibleProcessState();
 }
 
 bool Runtime::ShouldMadviseForAppStartup(const char* dex_location) {
   // Short-circuit the madvise optimization for background processes. This
   // avoids IO and memory contention with foreground processes, particularly
   // those involving app startup.
-  if (!MaybeInJankPerceptibleStartup()) {
+  if (!MaybeInJankPerceptibleProcessState()) {
     return false;
   }
 

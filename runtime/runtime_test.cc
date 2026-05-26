@@ -140,6 +140,7 @@ struct StartupTestParam {
   SdkVersion sdk;
   ProcessState state;
   std::optional<int32_t> code_type;
+  bool startup_completed = false;
   bool expect_jank_perceptible;
   bool expect_madvise;
 };
@@ -156,6 +157,11 @@ TEST_P(RuntimeStartupTest, StartupState) {
 
   SetSdkVersion(param.sdk);
   runtime_->UpdateProcessState(param.state);
+  if (param.startup_completed) {
+    runtime_->NotifyStartupCompleted();
+  } else {
+    runtime_->ResetStartupCompleted();
+  }
   std::string dex_location = "example.dex";
   if (param.code_type.has_value()) {
     std::vector<std::string> code_paths = {dex_location};
@@ -166,7 +172,7 @@ TEST_P(RuntimeStartupTest, StartupState) {
                               *param.code_type);
   }
 
-  EXPECT_EQ(runtime_->MaybeInJankPerceptibleStartup(), param.expect_jank_perceptible);
+  EXPECT_EQ(runtime_->MaybeInJankPerceptibleProcessState(), param.expect_jank_perceptible);
   EXPECT_EQ(runtime_->ShouldMadviseForAppStartup(dex_location.c_str()), param.expect_madvise);
 }
 
@@ -230,11 +236,27 @@ INSTANTIATE_TEST_SUITE_P(
                          .state = kProcessStateJankPerceptible,
                          .code_type = kVMRuntimeSecondaryDex,
                          .expect_jank_perceptible = true,
-                         .expect_madvise = false}),
+                         .expect_madvise = false},
+        // Pre-T, startup completed: process state is reliable.
+        StartupTestParam{.sdk = SdkVersion::kS,
+                         .state = kProcessStateJankImperceptible,
+                         .code_type = std::nullopt,
+                         .startup_completed = true,
+                         .expect_jank_perceptible = false,
+                         .expect_madvise = false},
+        StartupTestParam{.sdk = SdkVersion::kS,
+                         .state = kProcessStateJankPerceptible,
+                         .code_type = std::nullopt,
+                         .startup_completed = true,
+                         .expect_jank_perceptible = true,
+                         .expect_madvise = true}),
     [](const auto& info) {
       std::string name;
       name += (info.param.sdk < SdkVersion::kT) ? "PreT" : "TPlus";
       name += (info.param.state == kProcessStateJankPerceptible) ? "Foreground" : "Background";
+      if (info.param.startup_completed) {
+        name += "StartupCompleted";
+      }
       name += "CodeType";
       name +=
           info.param.code_type.has_value() ? std::to_string(*info.param.code_type) : "Unregistered";

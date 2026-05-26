@@ -207,7 +207,7 @@ bool OatFileManager::ShouldLoadAppImage(const OatFile& oat_file) const {
   }
 
   if (com::android::art::rw::flags::skip_background_optional_app_image() &&
-      !runtime->MaybeInJankPerceptibleStartup()) {
+      !runtime->MaybeInJankPerceptibleProcessState()) {
     VLOG(oat) << "Skipping optional app image load for background process";
     return false;
   }
