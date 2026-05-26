@@ -119,7 +119,6 @@ func (s *artHostTestDataSingleton) GenerateBuildActions(ctx android.SingletonCon
 	}
 
 	rule := android.NewRuleBuilder(pctx, ctx)
-	rule.SandboxDisabled()
 	cmd := rule.Command().
 		BuiltTool("soong_zip").
 		Flag("-j").
@@ -135,6 +134,14 @@ func (s *artHostTestDataSingleton) GenerateBuildActions(ctx android.SingletonCon
 		cmd.FlagWithArg("-e ", info.DestPath)
 		cmd.FlagWithInput("-f ", info.SrcPath)
 	}
+	// Some of the clang prebuilt tools are symlinks to another file in bin/.
+	// Add the entire clang bin/ directory as implicit inputs of the rule.
+	clangPathFiles := android.GlobFilesOutsideModuleDir(
+		ctx,
+		filepath.Join(config.ClangPathString(ctx), "bin", "*"),
+		nil,
+	)
+	cmd.Implicits(clangPathFiles)
 
 	rule.Build(
 		"create_art_host_data_zip",
