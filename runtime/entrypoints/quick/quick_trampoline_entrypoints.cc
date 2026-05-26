@@ -1349,7 +1349,28 @@ extern "C" const void* artQuickResolutionTrampoline(
       // odd situation where the ArtMethod being executed is unrelated to the
       // receiver of the method.
       called = called->GetCanonicalMethod();
-      if (invoke_type == kSuper || invoke_type == kInterface || invoke_type == kVirtual) {
+
+      // Follow the compiler logic of which dex method index was used for the
+      // bss entry.
+      bool lookup_dex_method_index = false;
+      if (invoke_type == kSuper) {
+        lookup_dex_method_index = true;
+      } else if (invoke_type == kInterface) {
+        if (called->GetDeclaringClass()->IsObjectClass() && called->IsFinal()) {
+          DCHECK(called->IsFinalMethodWithoutVTableEntry());
+          // Call got changed into a direct call using the invoke-interface's
+          // dex method index.
+          lookup_dex_method_index = false;
+        } else {
+          lookup_dex_method_index = true;
+        }
+      } else if (invoke_type == kVirtual) {
+        // Call to a final method without vtable entry got changed into a direct call
+        // using the invoke-virtual's dex method index.
+        lookup_dex_method_index = !called->IsFinalMethodWithoutVTableEntry();
+      }
+
+      if (lookup_dex_method_index) {
         if (called->GetDexFile() == called_method.dex_file) {
           called_method.index = called->GetDexMethodIndex();
         } else {
