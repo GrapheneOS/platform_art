@@ -251,6 +251,39 @@ bool IsUnmodifiable(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_) {
   });
 }
 
+// Fast-path helper to read primitive values directly from an object at the
+// specified offset, bypassing the slow DecodeArtField lookup.
+// The template parameter T represents the return JNI type.
+// We handle both volatile and non-volatile reads based on the is_volatile tag.
+template <typename T>
+ALWAYS_INLINE
+static inline T GetPrimitiveFieldValue(
+    ObjPtr<mirror::Object> o, MemberOffset offset, bool is_volatile)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  if constexpr (std::is_same_v<T, jboolean>) {
+    return is_volatile ? o->GetFieldBooleanVolatile(offset) : o->GetFieldBoolean(offset);
+  } else if constexpr (std::is_same_v<T, jbyte>) {
+    return is_volatile ? o->GetFieldByteVolatile(offset) : o->GetFieldByte(offset);
+  } else if constexpr (std::is_same_v<T, jchar>) {
+    return is_volatile ? o->GetFieldCharVolatile(offset) : o->GetFieldChar(offset);
+  } else if constexpr (std::is_same_v<T, jshort>) {
+    return is_volatile ? o->GetFieldShortVolatile(offset) : o->GetFieldShort(offset);
+  } else if constexpr (std::is_same_v<T, jint>) {
+    return is_volatile ? o->GetField32Volatile(offset) : o->GetField32(offset);
+  } else if constexpr (std::is_same_v<T, jlong>) {
+    return is_volatile ? o->GetField64Volatile(offset) : o->GetField64(offset);
+  } else if constexpr (std::is_same_v<T, jfloat>) {
+    int32_t val = is_volatile ? o->GetField32Volatile(offset) : o->GetField32(offset);
+    return bit_cast<jfloat>(val);
+  } else if constexpr (std::is_same_v<T, jdouble>) {
+    int64_t val = is_volatile ? o->GetField64Volatile(offset) : o->GetField64(offset);
+    return bit_cast<jdouble>(val);
+  } else {
+    static_assert(std::is_same_v<T, void>, "Invalid type for GetPrimitiveFieldValue");
+    UNREACHABLE();
+  }
+}
+
 }  // namespace
 
 // Consider turning this on when there is errors which could be related to JNI array copies such as
@@ -610,7 +643,7 @@ jfieldID EncodeArtFieldInternal([[maybe_unused]] ObjPtr<mirror::Class> declaring
     return nullptr;
   }
   if (!field->IsStatic()) {
-    return jni::EncodeOffsetId(field->GetOffset().Uint32Value());
+    return jni::EncodeOffsetId(field->GetOffset().Uint32Value(), field->IsVolatile());
   }
   return reinterpret_cast<jfieldID>(const_cast<dex::FieldId*>(
       &field->GetDexFile()->GetFieldId(field->GetDexFieldIndex())));
@@ -1655,6 +1688,18 @@ class JNI {
     CHECK_NON_NULL_ARGUMENT(fid);
     ScopedObjectAccess soa(env);
     ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(obj);
+    // Fast path: Bypass DecodeArtField (which performs O(N) search) if jfieldID represents
+    // an offset and no instrumentation read listeners are active. We extract the offset and
+    // volatility directly from the jfieldID and read the object reference.
+    if (jni::IsOffsetId(fid) &&
+        !Runtime::Current()->GetInstrumentation()->HasFieldReadListeners()) {
+      uint32_t offset = jni::DecodeOffsetId(fid);
+      bool is_volatile = jni::IsVolatileOffsetId(fid);
+      ObjPtr<mirror::Object> val = is_volatile
+          ? o->GetFieldObjectVolatile<mirror::Object>(MemberOffset(offset))
+          : o->GetFieldObject<mirror::Object>(MemberOffset(offset));
+      return soa.AddLocalReference<jobject>(val);
+    }
     auto [cls, f] = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass());
     NotifyGetField(cls, f, obj);
     return soa.AddLocalReference<jobject>(f->GetObject(soa.Decode<mirror::Object>(obj)));
@@ -1752,6 +1797,16 @@ class JNI {
   CHECK_NON_NULL_ARGUMENT_RETURN_ZERO(fid); \
   ScopedObjectAccess soa(env); \
   ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(instance); \
+  /* Fast path: Bypass DecodeArtField (O(N) search) if jfieldID is an offset and no read */ \
+  /* listeners are active. Read primitive directly using decoded offset and volatility. */ \
+  if (jni::IsOffsetId(fid) && \
+      !Runtime::Current()->GetInstrumentation()->HasFieldReadListeners()) { \
+    uint32_t offset = jni::DecodeOffsetId(fid); \
+    bool is_volatile = jni::IsVolatileOffsetId(fid); \
+    using ReturnType = decltype(std::declval<ArtField*>()->Get ##fn ( \
+        std::declval<ObjPtr<mirror::Object>>())); \
+    return GetPrimitiveFieldValue<ReturnType>(o, MemberOffset(offset), is_volatile); \
+  } \
   auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass()); \
   ObjPtr<mirror::Class> cls = pair.first; \
   ArtField* f = pair.second; \

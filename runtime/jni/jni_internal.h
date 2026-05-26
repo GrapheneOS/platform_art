@@ -92,16 +92,24 @@ EXPORT jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, Ar
 
 namespace jni {
 
-constexpr uintptr_t kOffsetIdTag = 2;
-constexpr uintptr_t kOffsetIdMask = 3;
-constexpr uintptr_t kOffsetShift = 2;
+constexpr uintptr_t kOffsetIdTag = 2;       // binary 010
+constexpr uintptr_t kOffsetIdMask = 3;      // binary 011 (checks lowest 2 bits)
+constexpr uintptr_t kOffsetShift = 3;       // shift by 3 to leave 3 bits
+constexpr uintptr_t kVolatileBitMask = 4;   // binary 100 (Bit 2)
 
 static inline bool IsOffsetId(jfieldID fid) {
   return (reinterpret_cast<uintptr_t>(fid) & kOffsetIdMask) == kOffsetIdTag;
 }
 
-static inline jfieldID EncodeOffsetId(uint32_t offset) {
-  uintptr_t val = (static_cast<uintptr_t>(offset) << kOffsetShift) | kOffsetIdTag;
+static inline bool IsVolatileOffsetId(jfieldID fid) {
+  DCHECK(IsOffsetId(fid));
+  return (reinterpret_cast<uintptr_t>(fid) & kVolatileBitMask) != 0;
+}
+
+static inline jfieldID EncodeOffsetId(uint32_t offset, bool is_volatile) {
+  uintptr_t val = (static_cast<uintptr_t>(offset) << kOffsetShift) |
+                  (is_volatile ? kVolatileBitMask : 0) |
+                  kOffsetIdTag;
   return reinterpret_cast<jfieldID>(val);
 }
 
