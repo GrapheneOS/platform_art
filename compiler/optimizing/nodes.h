@@ -722,8 +722,7 @@ class HBasicBlock final : public ArenaObject<kArenaAllocBasicBlock> {
 #define FOR_EACH_CONCRETE_INSTRUCTION_X86(M)                            \
   M(X86ComputeBaseMethodAddress, Instruction)                           \
   M(X86LoadFromConstantTable, Instruction)                              \
-  M(X86FPNeg, Instruction)                                              \
-  M(X86PackedSwitch, Instruction)
+  M(X86FPNeg, Instruction)
 #endif
 
 #if defined(ART_ENABLE_CODEGEN_x86) || defined(ART_ENABLE_CODEGEN_x86_64)
@@ -1481,9 +1480,6 @@ class HInstruction : public ArenaObject<kArenaAllocInstruction> {
       case kReturnVoid:
       case kThrow:
       case kTryBoundary:
-#if defined(ART_ENABLE_CODEGEN_x86)
-      case kX86PackedSwitch:
-#endif
         return true;
       default:
         return false;
@@ -1636,9 +1632,6 @@ class HInstruction : public ArenaObject<kArenaAllocInstruction> {
       case kReturnVoid:
       case kThrow:
       case kTryBoundary:
-#if defined(ART_ENABLE_CODEGEN_x86)
-      case kX86PackedSwitch:
-#endif
 #if defined(ART_ENABLE_CODEGEN_x86_64)
       case kX86Clear:
 #endif
@@ -2216,8 +2209,6 @@ class HExpression : public Base {
 
  private:
   std::array<HUserRecord<HInstruction*>, N> inputs_;
-
-  friend class SsaBuilder;
 };
 
 // HExpression specialization for N=0.
@@ -2237,9 +2228,43 @@ class HExpression<0, Base> : public Base {
 
  protected:
   DEFAULT_COPY_CONSTRUCTOR(Expression);
+};
+
+template<size_t N, typename Base = HInstruction>
+class HExpressionWithOptionalInput : public Base {
+ public:
+  template <typename... Args>
+  explicit HExpressionWithOptionalInput(Args&&... args)
+      : Base(std::forward<Args>(args)...), inputs_() {}
+
+  virtual ~HExpressionWithOptionalInput() {}
+
+  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
+    return ArrayRef<HUserRecord<HInstruction*>>(inputs_.data(), HasOptionalInput() ? N + 1u : N);
+  }
+  DEFINE_GET_INPUT_RECORDS_HELPERS(HExpressionWithOptionalInput);
+
+  void AddOptionalInput(HInstruction* optional_input) {
+    DCHECK(!HasOptionalInput());
+    SetRawOptionalInput(optional_input);
+    optional_input->AddUseAt(this->GetBlock()->GetGraph()->GetAllocator(), this, N);
+  }
+
+ protected:
+  DEFAULT_COPY_CONSTRUCTOR(ExpressionWithOptionalInput);
+
+  void SetRawOptionalInput(HInstruction* optional_input) {
+    // Store the `input` directly. `SetRawInputAt()` cannot be used here because
+    // `GetInputRecords()` does not include `inputs_[N]` while it contains null.
+    inputs_[N] = HUserRecord<HInstruction*>(optional_input);
+  }
+
+  bool HasOptionalInput() const {
+    return inputs_[N].GetInstruction() != nullptr;
+  }
 
  private:
-  friend class SsaBuilder;
+  std::array<HUserRecord<HInstruction*>, N + 1> inputs_;
 };
 
 class HMethodEntryHook final : public HExpression<0> {
@@ -2985,13 +3010,16 @@ class HClassTableGet final : public HExpression<1> {
 // PackedSwitch (jump table). A block ending with a PackedSwitch instruction will
 // have one successor for each entry in the switch table, and the final successor
 // will be the block containing the next Dex opcode.
-class HPackedSwitch final : public HExpression<1> {
+//
+// Note: The optional input is empty or possibly some architecture-specific instruction
+// for PC-relative loads.
+class HPackedSwitch final : public HExpressionWithOptionalInput<1> {
  public:
   HPackedSwitch(int32_t start_value,
                 uint32_t num_entries,
                 HInstruction* input,
                 uint32_t dex_pc = kNoDexPc)
-    : HExpression(kPackedSwitch, SideEffects::None(), dex_pc),
+    : HExpressionWithOptionalInput(kPackedSwitch, SideEffects::None(), dex_pc),
       start_value_(start_value),
       num_entries_(num_entries) {
     SetRawInputAt(0, input);
@@ -5964,10 +5992,12 @@ class HNop : public HExpression<0> {
   bool needs_environment_;
 };
 
-/**
- * Instruction to load a Class object.
- */
-class HLoadClass final : public HInstruction {
+// Instruction to load a Class object.
+//
+// Note: The optional input is the HCurrentMethod for kRuntimeCall or kReferrersClass.
+// For other load kinds it's empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry* or kBootImageLinkTimePcRelative.
+class HLoadClass final : public HExpressionWithOptionalInput<0> {
  public:
   // Determines how to load the Class.
   enum class LoadKind {
@@ -6029,14 +6059,15 @@ class HLoadClass final : public HInstruction {
              bool is_referrers_class,
              uint32_t dex_pc,
              bool needs_access_check)
-      : HInstruction(kLoadClass,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadClass,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         type_index_(type_index),
         dex_file_(dex_file),
         klass_(klass) {
+    SetRawOptionalInput(current_method);
+
     // Referrers class should not need access check. We never inline unverified
     // methods so we can't possibly end up in this situation.
     DCHECK_IMPLIES(is_referrers_class, !needs_access_check);
@@ -6145,13 +6176,7 @@ class HLoadClass final : public HInstruction {
     SetPackedFlag<kFlagIsInImage>(true);
   }
 
-  void AddSpecialInput(HInstruction* special_input);
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadClass);
+  void AddOptionalInput(HInstruction* optional_input);
 
   Handle<mirror::Class> GetClass() const {
     return klass_;
@@ -6189,11 +6214,6 @@ class HLoadClass final : public HInstruction {
 
   void SetLoadKindInternal(LoadKind load_kind);
 
-  // The special input is the HCurrentMethod for kRuntimeCall or kReferrersClass.
-  // For other load kinds it's empty or possibly some architecture-specific instruction
-  // for PC-relative loads, i.e. kBssEntry* or kBootImageLinkTimePcRelative.
-  HUserRecord<HInstruction*> special_input_;
-
   // A type index and dex file where the class can be accessed. The dex file can be:
   // - The compiling method's dex file if the class is defined there too.
   // - The compiling method's dex file if the class is referenced there.
@@ -6213,7 +6233,7 @@ inline void HLoadClass::SetLoadKind(LoadKind load_kind) {
   DCHECK(GetEnvironment() == nullptr);
   SetPackedField<LoadKindField>(load_kind);
   if (load_kind != LoadKind::kRuntimeCall && load_kind != LoadKind::kReferrersClass) {
-    special_input_ = HUserRecord<HInstruction*>(nullptr);
+    SetRawOptionalInput(nullptr);
   }
   if (!NeedsEnvironment()) {
     SetSideEffects(SideEffects::None());
@@ -6221,8 +6241,8 @@ inline void HLoadClass::SetLoadKind(LoadKind load_kind) {
 }
 
 // Note: defined outside class to see operator<<(., HLoadClass::LoadKind).
-inline void HLoadClass::AddSpecialInput(HInstruction* special_input) {
-  // The special input is used for PC-relative loads on some architectures,
+inline void HLoadClass::AddOptionalInput(HInstruction* optional_input) {
+  // The optional input is used for PC-relative loads on some architectures,
   // including literal pool loads, which are PC-relative too.
   DCHECK(GetLoadKind() == LoadKind::kBootImageLinkTimePcRelative ||
          GetLoadKind() == LoadKind::kBootImageRelRo ||
@@ -6231,12 +6251,15 @@ inline void HLoadClass::AddSpecialInput(HInstruction* special_input) {
          GetLoadKind() == LoadKind::kBssEntryPublic ||
          GetLoadKind() == LoadKind::kBssEntryPackage ||
          GetLoadKind() == LoadKind::kJitBootImageAddress) << GetLoadKind();
-  DCHECK(special_input_.GetInstruction() == nullptr);
-  special_input_ = HUserRecord<HInstruction*>(special_input);
-  special_input->AddUseAt(GetBlock()->GetGraph()->GetAllocator(), this, 0);
+  HExpressionWithOptionalInput::AddOptionalInput(optional_input);
 }
 
-class HLoadString final : public HInstruction {
+// Instruction to load a String object.
+//
+// Note: The optional input is the HCurrentMethod for kRuntimeCall.
+// For other load kinds it's empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
+class HLoadString final : public HExpressionWithOptionalInput<0> {
  public:
   // Determines how to load the String.
   enum class LoadKind {
@@ -6274,13 +6297,13 @@ class HLoadString final : public HInstruction {
               dex::StringIndex string_index,
               const DexFile& dex_file,
               uint32_t dex_pc)
-      : HInstruction(kLoadString,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadString,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         string_index_(string_index),
         dex_file_(dex_file) {
+    SetRawOptionalInput(current_method);
     SetPackedField<LoadKindField>(LoadKind::kRuntimeCall);
   }
 
@@ -6345,13 +6368,7 @@ class HLoadString final : public HInstruction {
     return SideEffects::CanTriggerGC();
   }
 
-  void AddSpecialInput(HInstruction* special_input);
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadString);
+  void AddOptionalInput(HInstruction* optional_input);
 
   DECLARE_INSTRUCTION(LoadString);
 
@@ -6368,11 +6385,6 @@ class HLoadString final : public HInstruction {
 
   void SetLoadKindInternal(LoadKind load_kind);
 
-  // The special input is the HCurrentMethod for kRuntimeCall.
-  // For other load kinds it's empty or possibly some architecture-specific instruction
-  // for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
-  HUserRecord<HInstruction*> special_input_;
-
   dex::StringIndex string_index_;
   const DexFile& dex_file_;
 
@@ -6388,7 +6400,7 @@ inline void HLoadString::SetLoadKind(LoadKind load_kind) {
   DCHECK_EQ(GetLoadKind(), LoadKind::kRuntimeCall);
   SetPackedField<LoadKindField>(load_kind);
   if (load_kind != LoadKind::kRuntimeCall) {
-    special_input_ = HUserRecord<HInstruction*>(nullptr);
+    SetRawOptionalInput(nullptr);
   }
   if (!NeedsEnvironment()) {
     SetSideEffects(SideEffects::None());
@@ -6396,41 +6408,37 @@ inline void HLoadString::SetLoadKind(LoadKind load_kind) {
 }
 
 // Note: defined outside class to see operator<<(., HLoadString::LoadKind).
-inline void HLoadString::AddSpecialInput(HInstruction* special_input) {
-  // The special input is used for PC-relative loads on some architectures,
+inline void HLoadString::AddOptionalInput(HInstruction* optional_input) {
+  // The optional input is used for PC-relative loads on some architectures,
   // including literal pool loads, which are PC-relative too.
   DCHECK(GetLoadKind() == LoadKind::kBootImageLinkTimePcRelative ||
          GetLoadKind() == LoadKind::kBootImageRelRo ||
          GetLoadKind() == LoadKind::kAppImageRelRo ||
          GetLoadKind() == LoadKind::kBssEntry ||
          GetLoadKind() == LoadKind::kJitBootImageAddress) << GetLoadKind();
-  // HLoadString::GetInputRecords() returns an empty array at this point,
-  // so use the GetInputRecords() from the base class to set the input record.
-  DCHECK(special_input_.GetInstruction() == nullptr);
-  special_input_ = HUserRecord<HInstruction*>(special_input);
-  special_input->AddUseAt(GetBlock()->GetGraph()->GetAllocator(), this, 0);
+  HExpressionWithOptionalInput::AddOptionalInput(optional_input);
 }
 
-class HLoadMethodHandle final : public HInstruction {
+// Instruction to load a MethodHandle object.
+//
+// Note: The optional input is the HCurrentMethod for kRuntimeCall which is currently
+// the only load kind supported by this class. If we implement other load kinds,
+// it could be empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
+class HLoadMethodHandle final : public HExpressionWithOptionalInput<0> {
  public:
   HLoadMethodHandle(HCurrentMethod* current_method,
                     uint16_t method_handle_idx,
                     const DexFile& dex_file,
                     uint32_t dex_pc)
-      : HInstruction(kLoadMethodHandle,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadMethodHandle,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         method_handle_idx_(method_handle_idx),
         dex_file_(dex_file) {
+    SetRawOptionalInput(current_method);
   }
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadMethodHandle);
 
   bool IsClonable() const override { return true; }
 
@@ -6452,14 +6460,16 @@ class HLoadMethodHandle final : public HInstruction {
   DEFAULT_COPY_CONSTRUCTOR(LoadMethodHandle);
 
  private:
-  // The special input is the HCurrentMethod for kRuntimeCall.
-  HUserRecord<HInstruction*> special_input_;
-
   const uint16_t method_handle_idx_;
   const DexFile& dex_file_;
 };
 
-class HLoadMethodType final : public HInstruction {
+// Instruction to load a MethodType object.
+//
+// Note: The special input is the HCurrentMethod for kRuntimeCall.
+// For other load kinds it's empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
+class HLoadMethodType final : public HExpressionWithOptionalInput<0> {
  public:
   // Determines how to load the MethodType.
   enum class LoadKind {
@@ -6477,22 +6487,16 @@ class HLoadMethodType final : public HInstruction {
                   dex::ProtoIndex proto_index,
                   const DexFile& dex_file,
                   uint32_t dex_pc)
-      : HInstruction(kLoadMethodType,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadMethodType,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         proto_index_(proto_index),
         dex_file_(dex_file) {
     DCHECK_LT(proto_index_.index_, dex_file_.NumProtoIds());
+    SetRawOptionalInput(current_method);
     SetPackedField<LoadKindField>(LoadKind::kRuntimeCall);
   }
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadMethodType);
 
   bool IsClonable() const override { return true; }
 
@@ -6531,9 +6535,6 @@ class HLoadMethodType final : public HInstruction {
   static_assert(kNumberOfLoadMethodTypePackedBits <= kMaxNumberOfPackedBits,
       "Too many packed fields.");
   using LoadKindField = BitField<LoadKind, kFieldLoadKind, kFieldLoadKindSize>;
-
-  // The special input is the HCurrentMethod for kRuntimeCall.
-  HUserRecord<HInstruction*> special_input_;
 
   const dex::ProtoIndex proto_index_;
   const DexFile& dex_file_;
@@ -7744,14 +7745,14 @@ class HIntermediateAddress final : public HExpression<2> {
 
 // Load a value from a constant table. The value of `index` must be below `num_entries`.
 // Used for optimizing `switch` statements that just feed a Phi with constants.
-class HLoadConstantTableEntry : public HInstruction {
+class HLoadConstantTableEntry : public HExpressionWithOptionalInput<1> {
  public:
   HLoadConstantTableEntry(DataType::Type type,
                           HInstruction* index,
                           ArrayRef<const int64_t> entries,
                           ArenaAllocator* allocator,
                           uint32_t dex_pc = kNoDexPc)
-      : HInstruction(kLoadConstantTableEntry, type, SideEffects::None(), dex_pc),
+      : HExpressionWithOptionalInput(kLoadConstantTableEntry, type, SideEffects::None(), dex_pc),
         entries_(allocator->AllocArray<int64_t>(entries.size(), kArenaAllocInstruction),
                  entries.size()) {
     SetRawInputAt(0, index);
@@ -7778,24 +7779,6 @@ class HLoadConstantTableEntry : public HInstruction {
     return ArrayRef<const int64_t>(entries_);
   }
 
-  bool HasSpecialInput() const {
-    return inputs_[1].GetInstruction() != nullptr;
-  }
-
-  void AddSpecialInput(HInstruction* input) {
-    // We allow only one special input.
-    DCHECK(!HasSpecialInput());
-    // Store the `input` directly. `SetRawInputAt()` cannot be used here because
-    // `GetInputRecords()` does not include `inputs_[1]` while it contains null.
-    inputs_[1] = HUserRecord<HInstruction*>(input);
-    input->AddUseAt(GetBlock()->GetGraph()->GetAllocator(), this, 1u);
-  }
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(inputs_.data(), HasSpecialInput() ? 2u : 1u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadConstantTableEntry);
-
   // Prevent this instruction from being moved. In particular, this instruction must not
   // move before the index range check created from the `HPackedSwitch`.
   bool CanBeMoved() const override { return false; }
@@ -7806,7 +7789,6 @@ class HLoadConstantTableEntry : public HInstruction {
   DEFAULT_COPY_CONSTRUCTOR(LoadConstantTableEntry);
 
  private:
-  std::array<HUserRecord<HInstruction*>, 2> inputs_;
   ArrayRef<int64_t> entries_;
 };
 

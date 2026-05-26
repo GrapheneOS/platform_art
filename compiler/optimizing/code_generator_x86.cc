@@ -9024,6 +9024,15 @@ void InstructionCodeGeneratorX86::VisitBoundType([[maybe_unused]] HBoundType* in
 void LocationsBuilderX86::VisitPackedSwitch(HPackedSwitch* switch_instr) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, switch_instr);
   locations->SetInAt(0, Location::RequiresCoreRegister());
+  bool with_compares =
+      switch_instr->GetNumEntries() <= InstructionCodeGeneratorX86::kPackedSwitchJumpTableThreshold;
+  DCHECK_EQ(switch_instr->InputCount(), with_compares ? 1u : 2u);
+  if (!with_compares) {
+    // Constant area pointer.
+    locations->SetInAt(1, Location::RequiresCoreRegister());
+    // And the temporary we need.
+    locations->AddTemp(Location::RequiresCoreRegister());
+  }
 }
 
 void InstructionCodeGeneratorX86::GenPackedSwitchWithCompares(Register value_reg,
@@ -9079,38 +9088,14 @@ void InstructionCodeGeneratorX86::VisitPackedSwitch(HPackedSwitch* switch_instr)
   uint32_t num_entries = switch_instr->GetNumEntries();
   LocationSummary* locations = switch_instr->GetLocations();
   Register value_reg = locations->InAt(0).AsCoreRegister<Register>();
-
-  GenPackedSwitchWithCompares(value_reg,
-                              lower_bound,
-                              num_entries,
-                              switch_instr->GetBlock(),
-                              switch_instr->GetDefaultBlock());
-}
-
-void LocationsBuilderX86::VisitX86PackedSwitch(HX86PackedSwitch* switch_instr) {
-  LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, switch_instr);
-  locations->SetInAt(0, Location::RequiresCoreRegister());
-
-  // Constant area pointer.
-  locations->SetInAt(1, Location::RequiresCoreRegister());
-
-  // And the temporary we need.
-  locations->AddTemp(Location::RequiresCoreRegister());
-}
-
-void InstructionCodeGeneratorX86::VisitX86PackedSwitch(HX86PackedSwitch* switch_instr) {
-  int32_t lower_bound = switch_instr->GetStartValue();
-  uint32_t num_entries = switch_instr->GetNumEntries();
-  LocationSummary* locations = switch_instr->GetLocations();
-  Register value_reg = locations->InAt(0).AsCoreRegister<Register>();
   HBasicBlock* default_block = switch_instr->GetDefaultBlock();
 
-  if (num_entries <= kPackedSwitchJumpTableThreshold) {
-    GenPackedSwitchWithCompares(value_reg,
-                                lower_bound,
-                                num_entries,
-                                switch_instr->GetBlock(),
-                                default_block);
+  bool with_compares =
+      switch_instr->GetNumEntries() <= InstructionCodeGeneratorX86::kPackedSwitchJumpTableThreshold;
+  DCHECK_EQ(switch_instr->InputCount(), with_compares ? 1u : 2u);
+  if (with_compares) {
+    GenPackedSwitchWithCompares(
+        value_reg, lower_bound, num_entries, switch_instr->GetBlock(), default_block);
     return;
   }
 
@@ -9326,8 +9311,10 @@ class RIPFixup : public AssemblerFixup, public ArenaObject<kArenaAllocCodeGenera
  */
 class JumpTableRIPFixup : public RIPFixup {
  public:
-  JumpTableRIPFixup(CodeGeneratorX86& codegen, HX86PackedSwitch* switch_instr)
-      : RIPFixup(codegen, switch_instr->GetBaseMethodAddress(), static_cast<size_t>(-1)),
+  JumpTableRIPFixup(CodeGeneratorX86& codegen, HPackedSwitch* switch_instr)
+      : RIPFixup(codegen,
+                 switch_instr->InputAt(1)->AsX86ComputeBaseMethodAddress(),
+                 static_cast<size_t>(-1)),
         switch_instr_(switch_instr) {}
 
   void CreateJumpTable() {
@@ -9356,7 +9343,7 @@ class JumpTableRIPFixup : public RIPFixup {
   }
 
  private:
-  const HX86PackedSwitch* switch_instr_;
+  const HPackedSwitch* switch_instr_;
 };
 
 void CodeGeneratorX86::Finalize() {
@@ -9455,7 +9442,7 @@ Address CodeGeneratorX86::ArrayAddress(Register obj,
       : Address(obj, index.AsCoreRegister<Register>(), scale, data_offset);
 }
 
-Address CodeGeneratorX86::LiteralCaseTable(HX86PackedSwitch* switch_instr,
+Address CodeGeneratorX86::LiteralCaseTable(HPackedSwitch* switch_instr,
                                            Register reg,
                                            Register value) {
   // Create a fixup to be used to create and address the jump table.

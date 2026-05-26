@@ -83,20 +83,20 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
   void VisitLoadClass(HLoadClass* load_class) override {
     if (load_class->HasPcRelativeLoadKind()) {
       HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(load_class);
-      load_class->AddSpecialInput(method_address);
+      load_class->AddOptionalInput(method_address);
     }
   }
 
   void VisitLoadString(HLoadString* load_string) override {
     if (load_string->HasPcRelativeLoadKind()) {
       HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(load_string);
-      load_string->AddSpecialInput(method_address);
+      load_string->AddOptionalInput(method_address);
     }
   }
 
   void VisitLoadConstantTableEntry(HLoadConstantTableEntry* load) override {
     HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(load);
-    load->AddSpecialInput(method_address);
+    load->AddOptionalInput(method_address);
   }
 
   void BinaryFP(HBinaryOperation* bin) {
@@ -150,18 +150,8 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
         InstructionCodeGeneratorX86::kPackedSwitchJumpTableThreshold) {
       return;
     }
-    // We need to replace the HPackedSwitch with a HX86PackedSwitch in order to
-    // address the constant area.
     HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(switch_insn);
-    HGraph* graph = GetGraph();
-    HBasicBlock* block = switch_insn->GetBlock();
-    HX86PackedSwitch* x86_switch = new (graph->GetAllocator()) HX86PackedSwitch(
-        switch_insn->GetStartValue(),
-        switch_insn->GetNumEntries(),
-        switch_insn->InputAt(0),
-        method_address,
-        switch_insn->GetDexPc());
-    block->ReplaceAndRemoveInstructionWith(switch_insn, x86_switch);
+    switch_insn->AddOptionalInput(method_address);
   }
 
   HX86ComputeBaseMethodAddress* GetPCRelativeBasePointer(HInstruction* cursor) {

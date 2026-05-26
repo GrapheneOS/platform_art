@@ -90,44 +90,6 @@ class HX86FPNeg final : public HExpression<2> {
   DEFAULT_COPY_CONSTRUCTOR(X86FPNeg);
 };
 
-// X86 version of HPackedSwitch that holds a pointer to the base method address.
-class HX86PackedSwitch final : public HExpression<2> {
- public:
-  HX86PackedSwitch(int32_t start_value,
-                   int32_t num_entries,
-                   HInstruction* input,
-                   HX86ComputeBaseMethodAddress* method_base,
-                   uint32_t dex_pc)
-    : HExpression(kX86PackedSwitch, SideEffects::None(), dex_pc),
-      start_value_(start_value),
-      num_entries_(num_entries) {
-    SetRawInputAt(0, input);
-    SetRawInputAt(1, method_base);
-  }
-
-  int32_t GetStartValue() const { return start_value_; }
-
-  int32_t GetNumEntries() const { return num_entries_; }
-
-  HX86ComputeBaseMethodAddress* GetBaseMethodAddress() const {
-    return InputAt(1)->AsX86ComputeBaseMethodAddress();
-  }
-
-  HBasicBlock* GetDefaultBlock() const {
-    // Last entry is the default block.
-    return GetBlock()->GetSuccessors()[num_entries_];
-  }
-
-  DECLARE_INSTRUCTION(X86PackedSwitch);
-
- protected:
-  DEFAULT_COPY_CONSTRUCTOR(X86PackedSwitch);
-
- private:
-  const int32_t start_value_;
-  const int32_t num_entries_;
-};
-
 class HX86AndNot final : public HBinaryOperation {
  public:
   HX86AndNot(DataType::Type result_type,

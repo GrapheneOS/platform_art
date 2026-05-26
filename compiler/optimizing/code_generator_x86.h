@@ -644,7 +644,7 @@ class CodeGeneratorX86 : public CodeGenerator {
                               ScaleFactor scale,
                               uint32_t data_offset);
 
-  Address LiteralCaseTable(HX86PackedSwitch* switch_instr, Register reg, Register value);
+  Address LiteralCaseTable(HPackedSwitch* switch_instr, Register reg, Register value);
 
   void Finalize() override;
 

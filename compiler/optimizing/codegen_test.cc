@@ -685,6 +685,15 @@ void CodegenTest::TestPackedSwitch(const CodegenTargetConfig target_config) {
 
   HPackedSwitch* hswitch = new (GetAllocator()) HPackedSwitch(0, kNumSwitchEntries, input);
   switch_block->AddInstruction(hswitch);
+#if defined(ART_ENABLE_CODEGEN_x86)
+  if (target_config.GetInstructionSet() == InstructionSet::kX86 &&
+      kNumSwitchEntries > x86::InstructionCodeGeneratorX86::kPackedSwitchJumpTableThreshold) {
+    // Add the method address instruction that's otherwise added by `x86::PcRelativeFixups`.
+    HInstruction* optional_input = new (GetAllocator()) HX86ComputeBaseMethodAddress();
+    AddOrInsertInstruction(switch_block, optional_input);
+    hswitch->AddOptionalInput(optional_input);
+  }
+#endif
 
   std::vector<HInstruction*> phi_inputs {};
 
