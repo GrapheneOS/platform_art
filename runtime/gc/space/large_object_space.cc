@@ -262,27 +262,24 @@ bool LargeObjectMapSpace::Contains(const mirror::Object* obj) const {
   }
 }
 
-// Keeps track of allocation sizes + whether or not the previous allocation is free.
-// Used to coalesce free blocks and find the best fit block for an allocation for best fit object
-// allocation. Each allocation has an AllocationInfo which contains the size of the previous free
-// block preceding it. Implemented in such a way that we can also find the iterator for any
-// allocation info pointer.
+// Allocations consist of allocation units, each of size LargeObjectSpace::ObjectAlignment(),
+// which is typically a page.
+// Each allocated or free block has an associated AllocationInfo that describes both the size of the
+// allocated object and, if applicable, the size of the preceding free block.
+// We store these in an array, with one AllocationInfo per allocation unit in the large object
+// space, allowing us to map back and forth between the actual allocation address and the
+// corresponding AllocationInfo.
 class AllocationInfo {
  public:
-  AllocationInfo() : prev_free_(0), alloc_size_(0) {
-  }
-  // Return the number of blocks, of the large-object alignment in size each, that the allocation
-  // info covers.
-  size_t AlignSize() const {
-    return alloc_size_ & kFlagsMask;
-  }
+  AllocationInfo() : prev_free_(0), alloc_size_(0) {}
+
+  // Return the number of blocks, each of size ObjectAlignment() in the corresponding allocation.
+  size_t SizeInUnits() const { return alloc_size_ & kAllocSizeMask; }
   // Returns the allocation size in bytes.
-  size_t ByteSize() const {
-    return AlignSize() * LargeObjectSpace::ObjectAlignment();
-  }
+  size_t ByteSize() const { return SizeInUnits() * LargeObjectSpace::ObjectAlignment(); }
   // Updates the allocation size and whether or not it is free.
   void SetByteSize(size_t size, bool free) {
-    DCHECK_EQ(size & ~kFlagsMask, 0u);
+    DCHECK_EQ(size & ~kAllocSizeMask, 0u);
     DCHECK_ALIGNED_PARAM(size, LargeObjectSpace::ObjectAlignment());
     alloc_size_ = (size / LargeObjectSpace::ObjectAlignment()) | (free ? kFlagFree : 0u);
   }
@@ -298,31 +295,20 @@ class AllocationInfo {
   void SetZygoteObject() {
     alloc_size_ |= kFlagZygote;
   }
-  // Return true if this is a zygote large object.
-  // Finds and returns the next non free allocation info after ourself.
-  AllocationInfo* GetNextInfo() {
-    return this + AlignSize();
-  }
-  const AllocationInfo* GetNextInfo() const {
-    return this + AlignSize();
-  }
-  // Returns the previous free allocation info by using the prev_free_ member to figure out
-  // where it is. This is only used for coalescing so we only need to be able to do it if the
-  // previous allocation info is free.
+  // Return the allocation info for the next block after this one.
+  AllocationInfo* GetNextInfo() { return this + SizeInUnits(); }
+  const AllocationInfo* GetNextInfo() const { return this + SizeInUnits(); }
+  // Returns the AllocationInfo pointer for the free block preceding the current one.
+  // Meaningless if this block is not preceded by a free one.
   AllocationInfo* GetPrevFreeInfo() {
     DCHECK_NE(prev_free_, 0U);
     return this - prev_free_;
   }
-  // Returns the address of the object associated with this allocation info.
-  mirror::Object* GetObjectAddress() {
-    return reinterpret_cast<mirror::Object*>(reinterpret_cast<uintptr_t>(this) + sizeof(*this));
-  }
-  // Return how many units, the large-object alignment value in size,
-  // there are before the free block.
+  // Return the size of the preceding free object in units.
   size_t GetPrevFree() const {
     return prev_free_;
   }
-  // Returns how many free bytes there are before the block.
+  // Return the size of the preceding free object in bytes.
   size_t GetPrevFreeBytes() const {
     return GetPrevFree() * LargeObjectSpace::ObjectAlignment();
   }
@@ -333,15 +319,18 @@ class AllocationInfo {
   }
 
  private:
-  static constexpr uint32_t kFlagFree = 0x80000000;  // If block is free.
-  static constexpr uint32_t kFlagZygote = 0x40000000;  // If the large object is a zygote object.
-  static constexpr uint32_t kFlagsMask = ~(kFlagFree | kFlagZygote);  // Combined flags for masking.
-  // Contains the size of the previous free block with the large-object alignment value as the
-  // unit. If 0 then the allocation before us is not free.
-  // These variables are undefined in the middle of allocations / free blocks.
+  // If prev_free_ is zero, then the preceding block is not free.
+  // Otherwise it is free and its size in units is prev_free_.
+  // These fields are only used for the first unit in an allocated or free block.
   uint32_t prev_free_;
-  // Allocation size of this object in the large-object alignment value as the unit.
+  // Allocation size of this object in blocks, together with some flags. TODO: Use bitfields.
+  // For free objects, this is used only to traverse the space. We use the prev_free field of the
+  // AllocationInfo for the next block for allocation purposes.
   uint32_t alloc_size_;
+  static constexpr uint32_t kFlagFree = 0x80000000;    // This block is free.
+  static constexpr uint32_t kFlagZygote = 0x40000000;  // This block is a zygote object.
+  static constexpr uint32_t kAllocSizeMask =
+      ~(kFlagFree | kFlagZygote);  // Combined flags for masking.
 };
 
 size_t FreeListSpace::GetSlotIndexForAllocationInfo(const AllocationInfo* info) const {
@@ -360,10 +349,21 @@ const AllocationInfo* FreeListSpace::GetAllocationInfoForAddress(uintptr_t addre
 
 inline bool FreeListSpace::SortByPrevFree::operator()(const AllocationInfo* a,
                                                       const AllocationInfo* b) const {
-  if (a->GetPrevFree() < b->GetPrevFree()) return true;
-  if (a->GetPrevFree() > b->GetPrevFree()) return false;
-  if (a->AlignSize() < b->AlignSize()) return true;
-  if (a->AlignSize() > b->AlignSize()) return false;
+  if (a->GetPrevFree() < b->GetPrevFree()) {
+    return true;
+  }
+  if (a->GetPrevFree() > b->GetPrevFree()) {
+    return false;
+  }
+  // We cannot reconstruct a convincing argument for considering SizeInUnits here, except that,
+  // critically, if we compare to a temporary AllocationInfo, with 0 SizeInUnits, we are
+  // guaranteed that its address will never be examined. TODO: Anything less convoluted.
+  if (a->SizeInUnits() < b->SizeInUnits()) {
+    return true;
+  }
+  if (a->SizeInUnits() > b->SizeInUnits()) {
+    return false;
+  }
   return reinterpret_cast<uintptr_t>(a) < reinterpret_cast<uintptr_t>(b);
 }
 
@@ -476,26 +476,67 @@ void FreeListSpace::RemoveFreePrev(AllocationInfo* info) {
   free_blocks_.erase(it);
 }
 
+size_t FreeListSpace::FreeList(Thread* self, size_t num_ptrs, mirror::Object** ptrs) {
+  // Madvise away all objects, minimzing the number of calls.
+  uintptr_t start_madv = 0, end_madv = 0;
+  Heap* heap = Runtime::Current()->GetHeap();
+  for (size_t idx = 0; idx < num_ptrs; ++idx) {
+    if (kDebugSpaces) {
+      CHECK(Contains(ptrs[idx]));
+    }
+    mirror::Object* obj = ptrs[idx];
+    AllocationInfo* info = GetAllocationInfoForAddress(reinterpret_cast<uintptr_t>(obj));
+    DCHECK(!info->IsFree());
+    size_t allocation_size = info->ByteSize();
+    uintptr_t obj_start = bit_cast<uintptr_t>(obj);
+    heap->RemoveStrayNonMovableObject(obj);
+    if (obj_start == end_madv) {
+      end_madv += allocation_size;
+    } else {
+      if (start_madv != end_madv) {
+        int ret = madvise(bit_cast<void*>(start_madv), end_madv - start_madv, MADV_DONTNEED);
+        DCHECK(ret == 0) << strerror(errno);
+      }
+      start_madv = obj_start;
+      end_madv = obj_start + allocation_size;
+    }
+  }
+  if (start_madv != end_madv) {
+    int ret = madvise(bit_cast<void*>(start_madv), end_madv - start_madv, MADV_DONTNEED);
+    DCHECK(ret == 0) << strerror(errno);
+  }
+
+  // And then just free them individually.
+  MutexLock mu(self, lock_);  // Keep the lock; this should be fairly fast.
+  size_t total = 0;
+  for (size_t idx = 0; idx < num_ptrs; ++idx) {
+    total += FreeLockedNoMadvise(ptrs[idx]);
+  }
+  return total;
+}
+
 size_t FreeListSpace::Free(Thread* self, mirror::Object* obj) {
+  Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(obj);
+  AllocationInfo* info = GetAllocationInfoForAddress(reinterpret_cast<uintptr_t>(obj));
+  const size_t allocation_size = info->ByteSize();
+  int ret = madvise(obj, allocation_size, MADV_DONTNEED);  // Without lock.
+  DCHECK(ret == 0) << strerror(errno);
+  MutexLock mu(self, lock_);
+  return FreeLockedNoMadvise(obj);
+}
+
+size_t FreeListSpace::FreeLockedNoMadvise(mirror::Object* obj) {
   DCHECK(Contains(obj)) << reinterpret_cast<void*>(Begin()) << " " << obj << " "
                         << reinterpret_cast<void*>(End());
   DCHECK_ALIGNED_PARAM(obj, ObjectAlignment());
   AllocationInfo* info = GetAllocationInfoForAddress(reinterpret_cast<uintptr_t>(obj));
-  DCHECK(!info->IsFree());
   const size_t allocation_size = info->ByteSize();
+  DCHECK(!info->IsFree());
   DCHECK_GT(allocation_size, 0U);
   DCHECK_ALIGNED_PARAM(allocation_size, ObjectAlignment());
-
-  Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(obj);
-
-  // madvise the pages without lock
-  madvise(obj, allocation_size, MADV_DONTNEED);
   if (kIsDebugBuild) {
-    // Can't disallow reads since we use them to find next chunks during coalescing.
-    CheckedCall(mprotect, __FUNCTION__, obj, allocation_size, PROT_READ);
+    CheckedCall(mprotect, __FUNCTION__, obj, allocation_size, PROT_NONE);
   }
-
-  MutexLock mu(self, lock_);
   info->SetByteSize(allocation_size, true);  // Mark as free.
   // Look at the next chunk.
   AllocationInfo* next_info = info->GetNextInfo();
@@ -521,22 +562,22 @@ size_t FreeListSpace::Free(Thread* self, mirror::Object* obj) {
     CHECK_EQ(next_addr, free_end_start);
     free_end_ += new_free_size;
   } else {
-    AllocationInfo* new_free_info;
+    AllocationInfo* size_holder_info;
     if (next_info->IsFree()) {
       AllocationInfo* next_next_info = next_info->GetNextInfo();
       // Next next info can't be free since we always coalesce.
       DCHECK(!next_next_info->IsFree());
       DCHECK_ALIGNED_PARAM(next_next_info->ByteSize(), ObjectAlignment());
-      new_free_info = next_next_info;
+      size_holder_info = next_next_info;
       new_free_size += next_next_info->GetPrevFreeBytes();
       RemoveFreePrev(next_next_info);
     } else {
-      new_free_info = next_info;
+      size_holder_info = next_info;
     }
-    new_free_info->SetPrevFreeBytes(new_free_size);
-    free_blocks_.insert(new_free_info);
+    size_holder_info->SetPrevFreeBytes(new_free_size);
+    free_blocks_.insert(size_holder_info);
     info->SetByteSize(new_free_size, true);
-    DCHECK_EQ(info->GetNextInfo(), new_free_info);
+    DCHECK_EQ(info->GetNextInfo(), size_holder_info);
   }
   --num_objects_allocated_;
   DCHECK_LE(allocation_size, num_bytes_allocated_);
@@ -562,13 +603,15 @@ mirror::Object* FreeListSpace::Alloc(Thread* self, size_t num_bytes, size_t* byt
   AllocationInfo temp_info;
   temp_info.SetPrevFreeBytes(allocation_size);
   temp_info.SetByteSize(0, false);
-  AllocationInfo* new_info;
-  // Find the smallest chunk at least num_bytes in size.
+  AllocationInfo* new_info;  // AllocationInfo for newly allocated block.
+  // Find the smallest chunk at least num_bytes in size. Since the byte size of temp_info itself
+  // is less than the size of any real allocation block, we are guaranteed to never resort to the
+  // address comparison in the comparator for the set.
   auto it = free_blocks_.lower_bound(&temp_info);
   if (it != free_blocks_.end()) {
-    AllocationInfo* info = *it;
+    AllocationInfo* info = *it;  // AllocationInfo for the following allocated block.
     free_blocks_.erase(it);
-    // Fit our object in the previous allocation info free space.
+    // Fit our object into the beginning of the preceding free space.
     new_info = info->GetPrevFreeInfo();
     // Remove the newly allocated block from the info and update the prev_free_.
     info->SetPrevFreeBytes(info->GetPrevFreeBytes() - allocation_size);
@@ -607,7 +650,7 @@ mirror::Object* FreeListSpace::Alloc(Thread* self, size_t num_bytes, size_t* byt
   if (kIsDebugBuild) {
     CheckedCall(mprotect, __FUNCTION__, obj, allocation_size, PROT_READ | PROT_WRITE);
   }
-  new_info->SetPrevFreeBytes(0);
+  new_info->SetPrevFreeBytes(0);  // We allocated at the beginning of a free block.
   new_info->SetByteSize(allocation_size, false);
   return obj;
 }
