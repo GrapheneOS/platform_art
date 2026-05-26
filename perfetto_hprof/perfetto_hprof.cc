@@ -34,6 +34,7 @@
 
 #include <limits>
 #include <optional>
+#include <string>
 #include <thread>
 #include <type_traits>
 #include <unordered_set>
@@ -51,6 +52,8 @@
 #include "mirror/object-refvisitor-inl.h"
 #include "nativehelper/scoped_local_ref.h"
 #include "perfetto/config/profiling/java_hprof_config.pbzero.h"
+#include "perfetto/config/profiling/smaps_config.gen.h"
+#include "perfetto/ext/profiling/smaps.h"
 #include "perfetto/profiling/parse_smaps.h"
 #include "perfetto/protozero/packed_repeated_fields.h"
 #include "perfetto/trace/interned_data/interned_data.pbzero.h"
@@ -224,7 +227,11 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
         new perfetto::protos::pbzero::JavaHprofConfig::Decoder(
           args.config->java_hprof_config_raw()));
 
-    dump_smaps_ = cfg->dump_smaps();
+    dump_legacy_smaps_ = cfg->dump_smaps();
+    if (cfg->has_smaps_config()) {
+      smaps_config_pb_ = cfg->smaps_config().ToStdString();
+    }
+
     for (auto it = cfg->ignored_types(); it; ++it) {
       std::string name = (*it).ToStdString();
       ignored_types_.emplace_back(art::InversePrettyDescriptor(name));
@@ -234,7 +241,9 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
     enabled_ = !IsOome() || (IsOomeHeapDumpAllowed(*args.config) && IsOomeDumpEnabled(*cfg.get()));
   }
 
-  bool dump_smaps() { return dump_smaps_; }
+  bool dump_legacy_smaps() { return dump_legacy_smaps_; }
+
+  const std::optional<std::string>& smaps_config_pb() { return smaps_config_pb_; }
 
   // Per-DataSource enable bit. Invoked by the ::Trace method.
   bool enabled() { return enabled_; }
@@ -314,7 +323,8 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
 
   uint32_t oome_sessions_pending_ = 0;
   bool enabled_ = false;
-  bool dump_smaps_ = false;
+  bool dump_legacy_smaps_ = false;
+  std::optional<std::string> smaps_config_pb_;
   std::vector<std::string> ignored_types_;
 
   art::Mutex finish_mutex_{"perfetto_hprof_ds_mutex", art::LockLevel::kGenericBottomLock};
@@ -556,7 +566,7 @@ std::string PrettyType(art::mirror::Class* klass) NO_THREAD_SAFETY_ANALYSIS {
   return result;
 }
 
-void DumpSmaps(JavaHprofDataSource::TraceContext* ctx) {
+void DumpLegacySmaps(JavaHprofDataSource::TraceContext* ctx) {
   FILE* smaps = fopen("/proc/self/smaps", "re");
   if (smaps != nullptr) {
     auto trace_packet = ctx->NewTracePacket();
@@ -576,6 +586,25 @@ void DumpSmaps(JavaHprofDataSource::TraceContext* ctx) {
   } else {
     PLOG(ERROR) << "failed to open smaps";
   }
+}
+
+void DumpSmaps(JavaHprofDataSource::TraceContext* ctx, const std::string& smaps_config_pb) {
+  FILE* smaps = fopen("/proc/self/smaps", "re");
+  if (!smaps) {
+    PLOG(ERROR) << "failed to open smaps";
+    return;
+  }
+
+  auto trace_packet = ctx->NewTracePacket();
+  trace_packet->set_timestamp(GetCurrentBootClockNs());
+  auto* smaps_packet = trace_packet->set_smaps_packet();
+  smaps_packet->set_pid(getpid());
+
+  perfetto::protos::gen::SmapsConfig smaps_config;
+  smaps_config.ParseFromString(smaps_config_pb);
+  perfetto::profiling::ParseAndSerializeSmaps(smaps, smaps_config, smaps_packet);
+
+  fclose(smaps);
 }
 
 uint64_t GetObjectId(const art::mirror::Object* obj) {
@@ -1179,8 +1208,9 @@ void WriteHeapPackets(pid_t parent_pid, uint64_t timestamp) {
   JavaHprofDataSource::Trace(
       [parent_pid, timestamp](JavaHprofDataSource::TraceContext ctx)
           NO_THREAD_SAFETY_ANALYSIS {
-            bool dump_smaps;
             std::vector<std::string> ignored_types;
+            bool dump_legacy_smaps;
+            std::optional<std::string> smaps_config_pb;
             {
               auto ds = ctx.GetDataSourceLocked();
               if (!ds || !ds->enabled()) {
@@ -1188,8 +1218,9 @@ void WriteHeapPackets(pid_t parent_pid, uint64_t timestamp) {
                 LOG(INFO) << "skipping irrelevant data source.";
                 return;
               }
-              dump_smaps = ds->dump_smaps();
               ignored_types = ds->ignored_types();
+              dump_legacy_smaps = ds->dump_legacy_smaps();
+              smaps_config_pb = ds->smaps_config_pb();
             }
             art::ScopedTrace trace("ART heap dump for " + std::to_string(parent_pid));
             if (com::android::art::rw::flags::hprof_process_metadata()) {
@@ -1206,9 +1237,13 @@ void WriteHeapPackets(pid_t parent_pid, uint64_t timestamp) {
               }
             }
 
-            if (dump_smaps) {
-              DumpSmaps(&ctx);
+            if (dump_legacy_smaps) {
+              DumpLegacySmaps(&ctx);
             }
+            if (smaps_config_pb.has_value()) {
+              DumpSmaps(&ctx, smaps_config_pb.value());
+            }
+
             Writer writer(parent_pid, &ctx, timestamp);
             HeapGraphDumper dumper(ignored_types);
 
