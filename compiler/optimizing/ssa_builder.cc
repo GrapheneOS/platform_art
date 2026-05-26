@@ -556,10 +556,6 @@ static void VerifyDuplicatePhis(HGraph* graph) {
   for (HBasicBlock* block : graph->GetReversePostOrderSkipEntryBlock()) {
     for (HInstructionIteratorPrefetchNext it(block->GetPhis()); !it.Done(); it.Advance()) {
       HPhi* phi = it.Current()->AsPhi();
-      if (phi->GetRegNumber() == kNoRegNumber) {
-        continue;
-      }
-
       for (HInstructionIteratorPrefetchNext other_it(block->GetPhis()); !other_it.Done();
            other_it.Advance()) {
         HPhi* other_phi = other_it.Current()->AsPhi();
