@@ -153,7 +153,6 @@ public class Main {
 
         waitNotRunnable(t1);
         waitNotRunnable(t2);
-        Thread.sleep(250);    // Unfortunately this seems necessary. :-(
 
         // Thread 1.
         {
@@ -181,8 +180,17 @@ public class Main {
     }
 
     private static void waitNotRunnable(Thread t) throws InterruptedException {
-        while (t.getState() == State.RUNNABLE) {
-            Thread.sleep(100);
+        // We can enter a temporary non-RUNNABLE state for all kinds of VM-internal reasons;
+        // Make sure the state is stable, and we're likely to stay non-RUNNABLE, by re-checking
+        // nIters times.
+        final int nIters = 5;
+        int i = (t.getState() == State.RUNNABLE) ? 0 : 1;
+        while (i < nIters) {
+            Thread.sleep(50);
+            i++;
+            if (t.getState() == State.RUNNABLE) {
+                i = 0;
+            }
         }
     }
 
