@@ -1891,6 +1891,11 @@
         "env_vars": {"ART_USE_READ_BARRIER": "false", "ART_DEFAULT_GC_TYPE": "MS"},
         "variant": "host",
         "description": ["Fails (due to LowMemoryMode?) with (normally untested) world-stop MS."]
+    },
+    {
+        "tests": ["2410-too-many-methods"],
+        "variant": "trace",
+        "description": ["Can timeout on bots."]
     }
 ]
 
