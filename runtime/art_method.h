@@ -234,8 +234,7 @@ class EXPORT ArtMethod final {
   }
 
   bool IsVirtual() const {
-    uint32_t access_flags = GetAccessFlags();
-    return !IsDirect(access_flags) && !IsStatic(access_flags);
+    return !IsDirect();
   }
 
   // Returns true if the method is declared synchronized.
