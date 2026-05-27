@@ -668,14 +668,12 @@ ALWAYS_INLINE ArtMethod* FindSuperMethodToCall(uint32_t method_idx,
          !resolved_method->GetDeclaringClass()->IsInterface());
 
   if (resolved_method->IsFinalMethodWithoutVTableEntry()) {
-    if (access_check) {
-      if (resolved_method->GetDeclaringClass() == referrer->GetDeclaringClass()) {
-        ThrowNoSuchMethodError(kSuper,
-                               resolved_method->GetDeclaringClass(),
-                               resolved_method->GetName(),
-                               resolved_method->GetSignature());
-        return nullptr;
-      }
+    if (access_check && resolved_method->GetDeclaringClass() == referrer->GetDeclaringClass()) {
+      ThrowNoSuchMethodError(kSuper,
+                             resolved_method->GetDeclaringClass(),
+                             resolved_method->GetName(),
+                             resolved_method->GetSignature());
+      return nullptr;
     }
     return resolved_method;
   }

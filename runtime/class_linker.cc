@@ -7924,10 +7924,6 @@ class ClassLinker::LinkMethodsHelper {
 
   void ReallocMethods(ObjPtr<mirror::Class> klass) REQUIRES_SHARED(Locks::mutator_lock_);
 
-  ArtMethod* FindOverriddenFinalMethod(ObjPtr<mirror::Class> klass,
-                                       ArtMethod& m,
-                                       ObjPtr<mirror::Class> super_class)
-      REQUIRES_SHARED(Locks::mutator_lock_);
 
 
   ArtMethod* FindNonOverridableMethod(ObjPtr<mirror::Class> klass, ArtMethod& interface_method)
@@ -8930,25 +8926,6 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::AllocateIfTableMethodArrays(
   return true;
 }
 
-template <PointerSize kPointerSize>
-ArtMethod* ClassLinker::LinkMethodsHelper<kPointerSize>::FindOverriddenFinalMethod(
-    ObjPtr<mirror::Class> klass,
-    ArtMethod& m,
-    ObjPtr<mirror::Class> super_class) {
-  ArtMethod* real_m = m.GetInterfaceMethodIfProxy(kPointerSize);
-  for (ObjPtr<mirror::Class> current_super = super_class;
-       current_super != nullptr;
-       current_super = current_super->GetSuperClass()) {
-    for (ArtMethod& super_m : current_super->GetMethods(kPointerSize)) {
-      if (super_m.IsFinalMethodWithoutVTableEntry() &&
-          super_m.HasSameNameAndSignature(real_m) &&
-          klass->CanAccessMember(current_super, super_m.GetAccessFlags())) {
-        return &super_m;
-      }
-    }
-  }
-  return nullptr;
-}
 
 template <PointerSize kPointerSize>
 size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
@@ -9098,14 +9075,6 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
     for (ArtMethod& m : klass->GetMethods(kPointerSize)) {
       DCHECK(!m.IsCopied());
       if (m.IsVirtual() && !initialized_methods.IsBitSet(index)) {
-        ArtMethod* overridden_final = FindOverriddenFinalMethod(klass, m, super_class);
-        if (overridden_final != nullptr) {
-          sants.reset();
-          ThrowLinkageError(klass.Ptr(), "Method %s overrides final method in class %s",
-                            m.PrettyMethod().c_str(),
-                            overridden_final->GetDeclaringClass()->PrettyDescriptor().c_str());
-          return 0;
-        }
         if (m.IsFinal()) {
           m.SetMethodIndex(ArtMethod::kVTableIndexNonOverridable);
         } else {
@@ -9114,6 +9083,29 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
         }
       }
       ++index;
+    }
+  }
+
+  // Check if any non-overridden virtual method overrides a final method.
+  if (initialized_methods.NumSetBits() < declared_virtual_signatures.size()) {
+    for (ObjPtr<mirror::Class> current_super = super_class;
+         current_super != nullptr;
+         current_super = current_super->GetSuperClass()) {
+      for (ArtMethod& super_m : current_super->GetDeclaredMethodsSlice(kPointerSize)) {
+        if (super_m.IsFinalMethodWithoutVTableEntry() &&
+            klass->CanAccessMember(current_super, super_m.GetAccessFlags())) {
+          size_t hash = ComputeMethodHash(super_m.GetInterfaceMethodIfProxy(kPointerSize));
+          auto it = declared_virtual_signatures.FindWithHash(&super_m, hash);
+          if (it != declared_virtual_signatures.end()) {
+            sants.reset();
+            ArtMethod& m = klass->GetMethods(kPointerSize)[*it];
+            ThrowLinkageError(klass.Ptr(), "Method %s overrides final method in class %s",
+                              m.PrettyMethod().c_str(),
+                              current_super->PrettyDescriptor().c_str());
+            return 0;
+          }
+        }
+      }
     }
   }
 
