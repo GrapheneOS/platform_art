@@ -1774,7 +1774,8 @@
     },
     {
       "tests": ["2042-reference-processing",
-                "656-checker-simd-opt-no-interp-ac"],
+                "656-checker-simd-opt-no-interp-ac",
+                "2416-proxy-many-methods"],
       "description": ["Timeout on QEMU"],
       "env_vars": {"ART_TEST_ON_VM": "true"}
     },
