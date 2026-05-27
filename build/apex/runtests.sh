@@ -42,6 +42,11 @@ if [[ -z "$ANDROID_BUILD_TOP" ]]; then
   fi
 fi
 
+export art_apex_test_emma_instrument_framework_flag=""
+if [[ "$EMMA_INSTRUMENT_FRAMEWORK" = "true" ]]; then
+  export art_apex_test_emma_instrument_framework_flag="--emma-instrument-framework"
+fi
+
 query_build_vars=(
   HOST_OUT
   PRODUCT_COMPRESSED_APEX
@@ -139,13 +144,13 @@ function maybe_list_apex_contents_apex {
   # List the contents of the apex in list form.
   if $list_image_files_p; then
     say "Listing image files"
-    $SCRIPT_DIR/art_apex_test.py --list ${print_options[@]} $@
+    $SCRIPT_DIR/art_apex_test.py $art_apex_test_emma_instrument_framework_flag --list ${print_options[@]} $@
   fi
 
   # List the contents of the apex in tree form.
   if $print_image_tree_p; then
     say "Printing image tree"
-    $SCRIPT_DIR/art_apex_test.py --tree ${print_options[@]} $@
+    $SCRIPT_DIR/art_apex_test.py $art_apex_test_emma_instrument_framework_flag --tree ${print_options[@]} $@
   fi
 }
 
@@ -210,7 +215,7 @@ for apex_module in ${apex_modules[@]}; do
   maybe_list_apex_contents_apex $art_apex_test_args $apex_path
 
   # Run tests on APEX package.
-  $SCRIPT_DIR/art_apex_test.py $art_apex_test_args $test_only_args $apex_path \
+  $SCRIPT_DIR/art_apex_test.py $art_apex_test_emma_instrument_framework_flag $art_apex_test_args $test_only_args $apex_path \
     || fail_check "Checks failed on $apex_module"
 
   # Clean up.

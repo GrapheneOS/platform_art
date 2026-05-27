@@ -400,8 +400,9 @@ class MultilibChecker(Checker):
 
 
 class ReleaseChecker:
-  def __init__(self, checker):
+  def __init__(self, checker, emma_instrument_framework):
     self._checker = checker
+    self._emma_instrument_framework = emma_instrument_framework
 
   def __str__(self):
     return 'Release Checker'
@@ -485,7 +486,7 @@ class ReleaseChecker:
     self._checker.check_java_library('core-libart')
     self._checker.check_java_library('core-oj')
     self._checker.check_java_library('okhttp')
-    if isEnvTrue('EMMA_INSTRUMENT_FRAMEWORK'):
+    if self._emma_instrument_framework:
       # In coverage builds jacoco is added to the list of ART apex jars.
       self._checker.check_java_library('jacocoagent')
 
@@ -861,7 +862,7 @@ def art_apex_test_main(test_args):
     assert test_args.bitness == BITNESS_MULTILIB
     base_checker = MultilibChecker(apex_provider)
 
-  checkers.append(ReleaseChecker(base_checker))
+  checkers.append(ReleaseChecker(base_checker, test_args.emma_instrument_framework))
   if test_args.flavor == FLAVOR_DEBUG or test_args.flavor == FLAVOR_TESTING:
     checkers.append(DebugChecker(base_checker))
   if test_args.flavor == FLAVOR_TESTING:
@@ -948,6 +949,7 @@ if __name__ == '__main__':
   parser.add_argument('--deapexer', help='Path to deapexer')
   parser.add_argument('--debugfs', help='Path to debugfs')
   parser.add_argument('--fsckerofs', help='Path to fsck.erofs')
+  parser.add_argument('--emma-instrument-framework', help='Value of EMMA_INSTRUMENT_FRAMEWORK in build', action='store_true')
 
   parser.add_argument('--bitness', help='Bitness to check', choices=BITNESS_ALL,
                       default=BITNESS_AUTO)

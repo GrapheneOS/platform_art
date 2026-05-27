@@ -379,7 +379,11 @@ art_check_apex_gen_stem = "$(location art-apex-tester)" +
     " --deapexer $(location deapexer)" +
     " --debugfs $(location debugfs_static)" +
     " --fsckerofs $(location fsck.erofs)" +
-    " --tmpdir $(genDir)"
+    " --tmpdir $(genDir)" +
+    select(soong_config_variable("ANDROID", "EMMA_INSTRUMENT_FRAMEWORK"), {
+        true: " --emma-instrument-framework",
+        default: "",
+    })
 
 // The non-flattened APEXes are always checked, as they are always generated
 // (even when APEX flattening is enabled).
