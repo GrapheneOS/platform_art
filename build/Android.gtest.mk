@@ -194,12 +194,6 @@ ifneq ($(ART_TEST_ANDROID_TZDATA_ROOT),)
   ART_GTEST_TARGET_ANDROID_TZDATA_ROOT := $(ART_TEST_ANDROID_TZDATA_ROOT)
 endif
 
-ifeq ($(SOONG_ONLY),true)
-  gtest_deps_jars := art-host-test-dependencies
-else
-  gtest_deps_jars := $(HOST_BOOT_IMAGE_JARS)
-endif
-
 # Define make rules for a host gtests.
 # $(1): gtest name - the name of the test we're building such as leb128_test.
 # $(2): path relative to $OUT to the test binary
@@ -216,7 +210,7 @@ define define-art-gtest-rule-host
   gtest_deps := $$(ART_HOST_DEX_DEPENDENCIES) \
     $$(ART_TEST_HOST_GTEST_DEPENDENCIES) \
     $$(HOST_OUT)/$$(I18N_APEX)/timestamp \
-    $$(gtest_deps_jars) \
+    $$(HOST_BOOT_IMAGE_JARS) \
     $$($(3)ART_HOST_OUT_SHARED_LIBRARIES)/libicu_jni$$(ART_HOST_SHLIB_EXTENSION) \
     $$($(3)ART_HOST_OUT_SHARED_LIBRARIES)/libjavacore$$(ART_HOST_SHLIB_EXTENSION) \
     $$($(3)ART_HOST_OUT_SHARED_LIBRARIES)/libopenjdkd$$(ART_HOST_SHLIB_EXTENSION) \
