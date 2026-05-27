@@ -216,7 +216,7 @@ class Heap {
        size_t max_free,
        double target_utilization,
        bool enable_time_based_gc_trigger,
-       size_t memory_gc_cost_factor,
+       double memory_gc_cost_factor,
        double foreground_heap_growth_multiplier,
        size_t stop_for_native_allocs,
        size_t capacity,
