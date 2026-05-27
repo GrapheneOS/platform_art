@@ -969,6 +969,7 @@ cc_defaults {
         "2400-setstaticfield-uninitialized/jni.cc",
         "2406-synchronization-value-classes/manual_monitors.cc",
         "2408-public-final-vtable/vtable_test.cc",
+        "2419-jni-unwind-instrumentation/jni.cc",
         "common/runtime_state.cc",
         "common/stack_inspect.cc",
     ],

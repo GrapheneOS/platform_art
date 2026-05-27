@@ -1169,7 +1169,8 @@
           "2408-singlearg-invoke-polymorphic-range",
           "2410-verifier-invoke-super-final",
           "2412-invokeinterface-range",
-          "2417-proxy-getclass"
+          "2417-proxy-getclass",
+          "2419-jni-unwind-instrumentation"
         ],
         "variant": "jvm",
         "bug": "b/73888836"

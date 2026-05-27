@@ -667,6 +667,18 @@ const OatQuickMethodHeader* ArtMethod::GetOatQuickMethodHeader(uintptr_t pc) {
     }
   }
 
+  // Check if the pc is in a shared boot JNI stub.
+  if (IsNative()) {
+    const void* boot_jni_stub = class_linker->FindBootJniStub(this);
+    if (boot_jni_stub != nullptr) {
+      const OatQuickMethodHeader* method_header =
+          OatQuickMethodHeader::FromEntryPoint(boot_jni_stub);
+      if (method_header->Contains(pc)) {
+        return method_header;
+      }
+    }
+  }
+
   // The code has to be in an oat file.
   bool found;
   OatFile::OatMethod oat_method =

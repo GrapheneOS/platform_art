@@ -1,0 +1,2 @@
+Test stack walking and exception delivery through JNI compiled stub frames when
+the JNI method has been deoptimized.
