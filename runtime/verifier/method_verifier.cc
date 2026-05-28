@@ -758,7 +758,7 @@ class MethodVerifierImpl : public ::art::verifier::MethodVerifier {
     Fail(VERIFY_ERROR_BAD_CLASS_HARD)
         << "expected field " << dex_file_->PrettyField(field_idx)
         << " to have type descriptor starting with '" << permitted1
-        << (permitted2 != permitted1 ? std::string("' or '") + permitted1 : "")
+        << (permitted2 != permitted1 ? std::string("' or '") + permitted2 : "")
         << "' but found '" << descriptor << "' in " << opcode;
   }
 
