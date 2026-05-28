@@ -315,9 +315,19 @@ inline bool ArtMethod::IsOverridableByDefaultMethod() {
 }
 
 inline bool ArtMethod::IsFinalMethodWithoutVTableEntry() {
-  bool result = IsVirtual() && GetVtableIndex() == kVTableIndexNonOverridable;
+  if (!IsVirtual() || GetDeclaringClass()->IsInterface()) {
+    return false;
+  }
+  bool result = GetVtableIndex() == kVTableIndexNonOverridable;
   DCHECK_IMPLIES(result, IsFinal());
   return result;
+}
+
+
+inline size_t ArtMethod::GetVtableIndex() {
+  DCHECK(IsVirtual()) << PrettyMethod();
+  DCHECK(!GetDeclaringClass()->IsInterface() || IsCopied()) << PrettyMethod();
+  return GetMethodIndex();
 }
 
 inline bool ArtMethod::CheckIncompatibleClassChange(InvokeType type) {

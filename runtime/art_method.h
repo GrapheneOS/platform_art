@@ -672,9 +672,7 @@ class EXPORT ArtMethod final {
   // Doesn't do erroneous / unresolved class checks.
   uint16_t GetMethodIndexDuringLinking() REQUIRES_SHARED(Locks::mutator_lock_);
 
-  size_t GetVtableIndex() REQUIRES_SHARED(Locks::mutator_lock_) {
-    return GetMethodIndex();
-  }
+  size_t GetVtableIndex() REQUIRES_SHARED(Locks::mutator_lock_);
 
   void SetMethodIndex(uint16_t new_method_index) REQUIRES_SHARED(Locks::mutator_lock_) {
     // Not called within a transaction.
