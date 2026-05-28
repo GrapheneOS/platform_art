@@ -85,8 +85,9 @@ ART gtests are defined in various directories within the ART project (usually in
 the same directory as the code they exercise). Their source files usually end
 with the suffix `_test.cc`. The construction logic of these tests is implemented
 in ART's build system (`Android.bp` and `Android*.mk` files). On host, these
-gtests can be run by executing `m test-art-host-gtest`. On device, the
-recommended approach is to run these tests in a chroot environment (see
+gtests can be executed using `atest <test_module> --host` (in `SOONG_ONLY=true`
+mode) or `m test-art-host-gtest` (in legacy `SOONG_ONLY=false` mode). On device,
+the recommended approach is to run these tests in a chroot environment (see
 `README.chroot.md` in this directory).
 
 
@@ -202,14 +203,25 @@ The `-b` option (re)builds the shard for the given test(s) and pushes it to
 device. However the push may not include all necessary dependencies, e.g. test
 `.so` libraries like `libarttest.so`.
 
-## Running one gtest on the build host
+## Running gtests on the build host
+
+Under `SOONG_ONLY=true` (Trunk Stable / Soong-only builds), host gtests are
+executed using the standard `atest` tool:
+
+```sh
+$ atest art_runtime_tests --host
+```
+
+Alternatively, in legacy `SOONG_ONLY=false` mode, you can build and run them
+using Make phony targets:
 
 ```sh
 $ m test-art-host-gtest-art_runtime_tests
 ```
 
-Note: Although this is a build command, it actually builds the test with
-dependencies and runs the test.
+Note: Sourcing the `m` command in legacy mode builds the test with its
+dependencies and automatically runs it. In Soong-only mode, developers should
+use `atest` instead.
 
 If you want to run the test with more options, use the following commands
 instead. Note that you need to run the test with the command above at least once
