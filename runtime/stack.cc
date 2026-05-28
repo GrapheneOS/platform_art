@@ -772,6 +772,10 @@ QuickMethodFrameInfo StackVisitor::GetCurrentQuickFrameInfo() const {
   //     (resolution, instrumentation) trampoline; or
   //   - fake a Generic JNI frame in art_jni_dlsym_lookup_critical_stub.
   DCHECK(method->IsNative());
+  DCHECK(cur_quick_frame_pc_ == 0 || IsPcInGenericJniStub(cur_quick_frame_pc_))
+      << "PC " << std::hex << cur_quick_frame_pc_
+      << " for native method " << method->PrettyMethod()
+      << " is not in GenericJNI range";
   // Generic JNI frame is just like the SaveRefsAndArgs frame.
   // Note that HandleScope, if any, is below the frame.
   return RuntimeCalleeSaveFrame::GetMethodFrameInfo(CalleeSaveType::kSaveRefsAndArgs);
@@ -861,31 +865,14 @@ void StackVisitor::WalkStack(bool include_transitions) {
             cur_oat_quick_method_header_ =
                 OatQuickMethodHeader::FromEntryPoint(existing_entry_point);
           } else {
-            const void* code = method->GetOatMethodQuickCode(class_linker->GetImagePointerSize());
-            if (code != nullptr) {
-              cur_oat_quick_method_header_ = OatQuickMethodHeader::FromEntryPoint(code);
-            } else {
-              // For non-debuggable runtimes, the JNI stub can be JIT-compiled or AOT-compiled, and
-              // can also reuse the stub in boot images. Since we checked for AOT code earlier, we
-              // must be running JITed code or boot JNI stub.
-              // For debuggable runtimes, we won't be here as we never use AOT code in debuggable.
-              // And the JIT situation is handled earlier as its SP will be tagged. But there is a
-              // special case where we change runtime state from non-debuggable to debuggable in
-              // the JNI implementation and do deopt inside, which could be treated as
-              // a case of non-debuggable as well.
-              if (runtime->GetJit() != nullptr) {
-                code = runtime->GetJit()->GetCodeCache()->GetJniStubCode(method);
-              }
-              if (code == nullptr) {
-                // Check if current method uses the boot JNI stub.
-                const void* boot_jni_stub = class_linker->FindBootJniStub(method);
-                if (boot_jni_stub != nullptr) {
-                  code = EntryPointToCodePointer(boot_jni_stub);
-                }
-              }
-              CHECK(code != nullptr) << method->PrettyMethod();
-              cur_oat_quick_method_header_ = OatQuickMethodHeader::FromCodePointer(code);
+            const void* entry_point =
+                method->GetOatMethodQuickCode(class_linker->GetImagePointerSize());
+            if (entry_point == nullptr) {
+              // We must have a shared JNI Stub from the boot image.
+              entry_point = class_linker->FindBootJniStub(method);
             }
+            CHECK(entry_point != nullptr) << method->PrettyMethod();
+            cur_oat_quick_method_header_ = OatQuickMethodHeader::FromEntryPoint(entry_point);
           }
         }
         header_retrieved = true;

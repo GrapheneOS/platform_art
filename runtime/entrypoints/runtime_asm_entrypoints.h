@@ -60,6 +60,30 @@ extern "C" void art_quick_generic_jni_trampoline(ArtMethod*);
 static inline const void* GetQuickGenericJniStub() {
   return reinterpret_cast<const void*>(art_quick_generic_jni_trampoline);
 }
+extern "C" void art_quick_generic_jni_trampoline_end();
+extern "C" void art_jni_dlsym_lookup_critical_stub_end();
+
+static inline bool IsPcInGenericJniStub(uintptr_t pc) {
+  // 1. Check main Generic JNI stub exact range boundaries.
+  {
+    uintptr_t start = reinterpret_cast<uintptr_t>(art_quick_generic_jni_trampoline);
+    uintptr_t end = reinterpret_cast<uintptr_t>(art_quick_generic_jni_trampoline_end);
+    if (pc >= start && pc <= end) {
+      return true;
+    }
+  }
+  // 2. Check critical JNI dynamic lookup stub exact range boundaries.
+  // This stub fakes a Generic JNI frame (SaveRefsAndArgs) so its return PC can
+  // map here during stack walking.
+  {
+    uintptr_t start = reinterpret_cast<uintptr_t>(art_jni_dlsym_lookup_critical_stub);
+    uintptr_t end = reinterpret_cast<uintptr_t>(art_jni_dlsym_lookup_critical_stub_end);
+    if (pc >= start && pc <= end) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Return the address of quick stub code for handling transitions into the proxy invoke handler.
 extern "C" void art_quick_proxy_invoke_handler();

@@ -1606,6 +1606,9 @@ DEFINE_FUNCTION art_quick_generic_jni_trampoline
     addq LITERAL(-1), (%rsp)  // Remove the GenericJNI tag.
     movq (%rsp), %rsp
     call art_deliver_pending_exception
+.hidden art_quick_generic_jni_trampoline_end
+.global art_quick_generic_jni_trampoline_end
+art_quick_generic_jni_trampoline_end:
 END_FUNCTION art_quick_generic_jni_trampoline
 
 DEFINE_FUNCTION art_deliver_pending_exception

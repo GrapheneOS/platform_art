@@ -1521,6 +1521,10 @@ ENTRY art_quick_generic_jni_trampoline
     add ip, ip, #-1  // Remove the GenericJNI tag. ADD/SUB writing directly to SP is UNPREDICTABLE.
     mov sp, ip
     bl art_deliver_pending_exception
+.hidden art_quick_generic_jni_trampoline_end
+.global art_quick_generic_jni_trampoline_end
+.type art_quick_generic_jni_trampoline_end, #function
+art_quick_generic_jni_trampoline_end:
 END art_quick_generic_jni_trampoline
 
 ENTRY art_deliver_pending_exception

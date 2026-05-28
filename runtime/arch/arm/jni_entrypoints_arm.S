@@ -270,6 +270,10 @@ ENTRY art_jni_dlsym_lookup_critical_stub
     str   r4, [rSELF, #THREAD_TOP_QUICK_FRAME_OFFSET]
 
     DELIVER_PENDING_EXCEPTION_FRAME_READY
+.hidden art_jni_dlsym_lookup_critical_stub_end
+.global art_jni_dlsym_lookup_critical_stub_end
+.type art_jni_dlsym_lookup_critical_stub_end, #function
+art_jni_dlsym_lookup_critical_stub_end:
 END art_jni_dlsym_lookup_critical_stub
 
     /*

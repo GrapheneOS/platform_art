@@ -1758,6 +1758,9 @@ DEFINE_FUNCTION art_quick_generic_jni_trampoline
     addl LITERAL(-1), (%esp)  // Remove the GenericJNI tag.
     movl (%esp), %esp
     call art_deliver_pending_exception
+.hidden art_quick_generic_jni_trampoline_end
+.global art_quick_generic_jni_trampoline_end
+art_quick_generic_jni_trampoline_end:
 END_FUNCTION art_quick_generic_jni_trampoline
 
 DEFINE_FUNCTION art_deliver_pending_exception

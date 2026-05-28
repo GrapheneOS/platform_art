@@ -1328,7 +1328,7 @@ void JitCodeCache::RemoveUnmarkedCode(Thread* self) {
         OatQuickMethodHeader* header = OatQuickMethodHeader::FromCodePointer(data.GetCode());
         method_headers.insert(header);
         CHECK(ContainsPc(header));
-        VLOG(jit) << "JIT removed native code of" << method->PrettyMethod();
+        VLOG(jit) << "JIT removed native code of " << method->PrettyMethod();
         jni_stubs_map_.erase(stub);
       } else {
         stub->first.UpdateShorty(stub->second.GetMethods().front());

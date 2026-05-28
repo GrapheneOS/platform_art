@@ -242,6 +242,9 @@ DEFINE_FUNCTION art_jni_dlsym_lookup_critical_stub
 .Lcritical_deliver_exception:
     CFI_RESTORE_STATE_AND_DEF_CFA %esp, FRAME_SIZE_SAVE_REFS_AND_ARGS
     DELIVER_PENDING_EXCEPTION_FRAME_READY
+.hidden art_jni_dlsym_lookup_critical_stub_end
+.global art_jni_dlsym_lookup_critical_stub_end
+art_jni_dlsym_lookup_critical_stub_end:
 END_FUNCTION art_jni_dlsym_lookup_critical_stub
 
     /*

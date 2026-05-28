@@ -1952,6 +1952,9 @@ ENTRY art_quick_generic_jni_trampoline
     ldr x1, [xSELF, # THREAD_TOP_QUICK_FRAME_OFFSET]
     add sp, x1, #-1  // Remove the GenericJNI tag.
     CALL_SYMBOL art_deliver_pending_exception
+.hidden art_quick_generic_jni_trampoline_end
+.global art_quick_generic_jni_trampoline_end
+art_quick_generic_jni_trampoline_end:
 END art_quick_generic_jni_trampoline
 
 ENTRY art_deliver_pending_exception

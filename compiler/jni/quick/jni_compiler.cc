@@ -101,12 +101,9 @@ static JniCompiledMethod ArtJniCompileMethodInternal(const CompilerOptions& comp
   // decoding in debug build or for debuggable apps (both cases enable CheckJNI by default).
   bool inline_decode_reference = !kIsDebugBuild && !is_debuggable;
 
-  // When  walking the stack the top frame doesn't have a pc associated with it. We then depend on
-  // the invariant that we don't have JITed code when AOT code is available. In debuggable runtimes
-  // this invariant doesn't hold. So we tag the SP for JITed code to indentify if we are executing
-  // JITed code or AOT code. Since tagging involves additional instructions we tag only in
-  // debuggable runtimes.
-  bool should_tag_sp = needs_entry_exit_hooks;
+  // When  walking the stack the top frame doesn't have a pc associated with it.
+  // We tag the SP for JITed code to identify if we are executing JIT or AOT code.
+  bool should_tag_sp = compiler_options.IsJitCompiler();
 
   VLOG(jni) << "JniCompile: shorty=\"" << shorty
             << "\", access_flags=0x" << std::hex << access_flags
