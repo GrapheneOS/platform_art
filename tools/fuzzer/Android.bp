@@ -904,7 +904,6 @@ java_genrule {
         "host_2289-smali-invalid-rti_classes.dex",
         "host_2291-checker-no-inline-always-throwing-method_classes.dex",
         "host_2292-checker-smali-peek-poke-truncation_classes.dex",
-        "host_2293-string-init-unresolved-type_classes.dex",
         "host_2390-virtual-thread-carrier-leak_classes.dex",
         "host_2390-virtual-thread-context-leak_classes.dex",
         "host_2390-virtual-thread-parking-error-leak_classes.dex",
