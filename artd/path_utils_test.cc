@@ -59,7 +59,9 @@ TEST_F(PathUtilsTest, BuildArtifactsPath) {
           .dexPath = "/a/b.apk", .isa = "arm64", .isInDalvikCache = false, .isPreReboot = false}),
       HasValue(AllOf(Field(&RawArtifactsPath::oat_path, "/a/oat/arm64/b.odex"),
                      Field(&RawArtifactsPath::vdex_path, "/a/oat/arm64/b.vdex"),
-                     Field(&RawArtifactsPath::art_path, "/a/oat/arm64/b.art"))));
+                     Field(&RawArtifactsPath::art_path, "/a/oat/arm64/b.art"),
+                     Field(&RawArtifactsPath::compos_manifest_path,
+                           "/a/oat/arm64/b.compos_manifest"))));
 }
 
 TEST_F(PathUtilsTest, BuildArtifactsPathPreReboot) {
@@ -68,7 +70,9 @@ TEST_F(PathUtilsTest, BuildArtifactsPathPreReboot) {
           .dexPath = "/a/b.apk", .isa = "arm64", .isInDalvikCache = false, .isPreReboot = true}),
       HasValue(AllOf(Field(&RawArtifactsPath::oat_path, "/a/oat/arm64/b.odex.staged"),
                      Field(&RawArtifactsPath::vdex_path, "/a/oat/arm64/b.vdex.staged"),
-                     Field(&RawArtifactsPath::art_path, "/a/oat/arm64/b.art.staged"))));
+                     Field(&RawArtifactsPath::art_path, "/a/oat/arm64/b.art.staged"),
+                     Field(&RawArtifactsPath::compos_manifest_path,
+                           "/a/oat/arm64/b.compos_manifest.staged"))));
 }
 
 TEST_F(PathUtilsTest, BuildArtifactsPathDalvikCache) {
@@ -80,7 +84,9 @@ TEST_F(PathUtilsTest, BuildArtifactsPathDalvikCache) {
                      Field(&RawArtifactsPath::vdex_path,
                            android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.vdex"),
                      Field(&RawArtifactsPath::art_path,
-                           android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.art"))));
+                           android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.art"),
+                     Field(&RawArtifactsPath::compos_manifest_path,
+                           android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.compos_manifest"))));
 }
 
 TEST_F(PathUtilsTest, BuildArtifactsPathDalvikCachePreReboot) {
@@ -92,7 +98,10 @@ TEST_F(PathUtilsTest, BuildArtifactsPathDalvikCachePreReboot) {
                      Field(&RawArtifactsPath::vdex_path,
                            android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.vdex.staged"),
                      Field(&RawArtifactsPath::art_path,
-                           android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.art.staged"))));
+                           android_data_ + "/dalvik-cache/arm64/a@b.apk@classes.art.staged"),
+                     Field(&RawArtifactsPath::compos_manifest_path,
+                           android_data_ +
+                               "/dalvik-cache/arm64/a@b.apk@classes.compos_manifest.staged"))));
 }
 
 TEST_F(PathUtilsTest, BuildOatPathInvalidDexPath) {

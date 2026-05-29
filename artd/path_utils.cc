@@ -213,7 +213,7 @@ Result<RawArtifactsPath> BuildArtifactsPath(const ArtifactsPath& artifacts_path)
     path.oat_path += kPreRebootSuffix;
     path.vdex_path += kPreRebootSuffix;
     path.art_path += kPreRebootSuffix;
-    path.compos_manifest_path = kPreRebootSuffix;
+    path.compos_manifest_path += kPreRebootSuffix;
   }
 
   return path;
