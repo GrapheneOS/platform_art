@@ -1592,7 +1592,7 @@ TEST_F(Dex2oatTest, CompactDexInZip) {
   // Create the dex file directly.
   ScratchFile invalid_dex;
   {
-    ASSERT_GE(invalid_dex.GetFile()->WriteFully(&header, sizeof(header)), 0);
+    ASSERT_TRUE(invalid_dex.GetFile()->WriteFully(&header, sizeof(header)));
     ASSERT_EQ(invalid_dex.GetFile()->Flush(), 0);
   }
 
