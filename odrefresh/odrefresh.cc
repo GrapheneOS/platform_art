@@ -706,7 +706,8 @@ Result<std::string> OnDeviceRefresh::CreateStagingDirectory() const {
 
   std::error_code ec;
   if (std::filesystem::exists(staging_dir, ec)) {
-    if (std::filesystem::remove_all(staging_dir, ec) < 0) {
+    std::filesystem::remove_all(staging_dir, ec);
+    if (ec) {
       return Errorf(
           "Could not remove existing staging directory '{}': {}", staging_dir, ec.message());
     }
