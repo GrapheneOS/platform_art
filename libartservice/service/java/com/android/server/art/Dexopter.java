@@ -538,6 +538,9 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
     }
 
     @NonNull
+    // TODO: b/506137532 - Remove lint suppression when the shouldVerifyCompilationArtifacts
+    // API is finalized in an API bump and add a SdkLevel.isAtLeast check.
+    @SuppressLint("NewApi")
     private boolean shouldUseCompOS() {
         return Flags.verifiedDexopt() && mPkgState.shouldVerifyCompilationArtifacts()
                 && isCompOsAllowed();
