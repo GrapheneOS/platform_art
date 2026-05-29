@@ -261,7 +261,7 @@ static void SetCpuAffinity(const std::vector<int32_t>& cpu_list) {
       CPU_SET(cpu, &target_cpu_set);
     } else {
       // Argument error is considered fatal, suggests misconfigured system properties.
-      Usage("Invalid cpu \"d\" specified in --cpu-set argument (nprocessors = %d)",
+      Usage("Invalid cpu \"%d\" specified in --cpu-set argument (nprocessors = %d)",
             cpu, cpu_count);
     }
   }
