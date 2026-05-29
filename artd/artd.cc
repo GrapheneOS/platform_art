@@ -2578,7 +2578,7 @@ Result<BuildSystemProperties> BuildSystemProperties::Create(const std::string& f
       continue;
     }
     size_t pos = line.find('=');
-    if (pos == std::string::npos || pos == 0 || (pos == 1 && line[1] == '?')) {
+    if (pos == std::string::npos || pos == 0 || (pos == 1 && line[0] == '?')) {
       return Errorf("Malformed system property line '{}' in file '{}'", line, filename);
     }
     if (line[pos - 1] == '?') {

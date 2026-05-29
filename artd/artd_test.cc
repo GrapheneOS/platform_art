@@ -112,7 +112,9 @@ using ::android::base::ScopeGuard;
 using ::android::base::Split;
 using ::android::base::WriteStringToFd;
 using ::android::base::WriteStringToFile;
+using ::android::base::testing::HasError;
 using ::android::base::testing::HasValue;
+using ::android::base::testing::WithMessage;
 using ::art::tools::GetBin;
 using ::art::tools::ScopedExec;
 using ::testing::_;
@@ -3275,6 +3277,20 @@ TEST_F(ArtdTest, BuildSystemProperties) {
   EXPECT_EQ(props.GetOrEmpty("property.bar"), "789");
   EXPECT_EQ(props.GetOrEmpty("property.baz"), "111");
   EXPECT_EQ(props.GetOrEmpty("import"), "222");
+}
+
+TEST_F(ArtdTest, BuildSystemPropertiesMalformed) {
+  constexpr std::array<const char*, 3> kMalformedContents = {
+      "abcdefg",
+      "=abcdefg",
+      "?=abcdefg",
+  };
+
+  for (const char* content : kMalformedContents) {
+    CreateFile(scratch_path_ + "/build.prop", content);
+    EXPECT_THAT(BuildSystemProperties::Create(scratch_path_ + "/build.prop"),
+                HasError(WithMessage(HasSubstr("Malformed system property line"))));
+  }
 }
 
 class ArtdPreRebootTest : public ArtdTest {
