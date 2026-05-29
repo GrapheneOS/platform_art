@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef ART_RUNTIME_DEX_REGISTER_LOCATION_H_
-#define ART_RUNTIME_DEX_REGISTER_LOCATION_H_
+#ifndef ART_RUNTIME_OAT_DEX_REGISTER_LOCATION_H_
+#define ART_RUNTIME_OAT_DEX_REGISTER_LOCATION_H_
 
 #include <array>
 #include <cstdint>
@@ -91,4 +91,4 @@ std::ostream& operator<<(std::ostream& stream, const DexRegisterLocation& reg);
 
 }  // namespace art
 
-#endif  // ART_RUNTIME_DEX_REGISTER_LOCATION_H_
+#endif  // ART_RUNTIME_OAT_DEX_REGISTER_LOCATION_H_
