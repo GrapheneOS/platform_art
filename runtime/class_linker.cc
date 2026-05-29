@@ -7929,7 +7929,7 @@ class ClassLinker::LinkMethodsHelper {
   ArtMethod* FindNonOverridableMethod(ObjPtr<mirror::Class> klass, ArtMethod& interface_method)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     ArtMethod* method = klass->FindClassMethod(interface_method.GetNameView(),
-                                               interface_method.GetSignature().ToString(),
+                                               interface_method.GetSignature(),
                                                kPointerSize);
     if (method != nullptr && method->IsVirtual() && method->IsPublic()) {
       DCHECK(method->IsFinal());
