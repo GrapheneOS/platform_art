@@ -37,7 +37,6 @@
 #include "oat/oat_quick_method_header.h"
 #include "sigchain.h"
 #include "thread-current-inl.h"
-#include "verify_object-inl.h"
 
 #ifdef ART_USE_SIMULATOR
 #include "code_simulator.h"

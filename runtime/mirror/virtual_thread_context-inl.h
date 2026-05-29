@@ -21,7 +21,6 @@
 #include "obj_ptr.h"
 #include "object-inl.h"
 #include "object.h"
-#include "verify_object.h"
 #include "virtual_thread_context.h"
 #include "well_known_classes.h"
 

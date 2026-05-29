@@ -22,9 +22,9 @@
 #include "android-base/stringprintf.h"
 
 #include "base/dumpable.h"
+#include "gc/verify_object.h"
 #include "gc_root-inl.h"
 #include "obj_ptr-inl.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 namespace mirror {

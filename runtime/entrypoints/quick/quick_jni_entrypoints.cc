@@ -19,10 +19,10 @@
 #include "art_method-inl.h"
 #include "base/casts.h"
 #include "entrypoints/entrypoint_utils-inl.h"
+#include "gc/verify_object.h"
 #include "mirror/object-inl.h"
 #include "palette/palette.h"
 #include "thread-inl.h"
-#include "verify_object.h"
 #include "runtime_entrypoints_list.h"
 
 // For methods that monitor JNI invocations and report their begin/end to

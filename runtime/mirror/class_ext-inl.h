@@ -24,13 +24,13 @@
 #include "base/pointer_size.h"
 #include "base/globals.h"
 #include "class_linker.h"
+#include "gc/verify_object.h"
 #include "handle_scope.h"
 #include "jni/jni_internal.h"
 #include "jni_id_type.h"
 #include "mirror/array.h"
 #include "mirror/object.h"
 #include "object-inl.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 namespace mirror {

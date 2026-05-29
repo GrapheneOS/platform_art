@@ -23,12 +23,12 @@
 #include "base/offsets.h"
 #include "base/pointer_size.h"
 #include "dex/primitive.h"
+#include "gc/verify_object.h"
 #include "obj_ptr.h"
 #include "object_reference.h"
 #include "read_barrier_config.h"
 #include "read_barrier_option.h"
 #include "runtime_globals.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 

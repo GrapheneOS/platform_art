@@ -50,6 +50,7 @@
 #include "base/fast_exit.h"
 #include "common_throws.h"
 #include "gc/heap.h"
+#include "gc/verify_object.h"
 #include "handle_scope-inl.h"
 #include "jni/java_vm_ext.h"
 #include "jni/jni_internal.h"
@@ -63,7 +64,6 @@
 #include "scoped_thread_state_change-inl.h"
 #include "thread.h"
 #include "thread_list.h"
-#include "verify_object.h"
 
 #undef LOG_TAG
 #define LOG_TAG "artopenjdk"

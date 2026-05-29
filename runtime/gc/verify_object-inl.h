@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef ART_RUNTIME_VERIFY_OBJECT_INL_H_
-#define ART_RUNTIME_VERIFY_OBJECT_INL_H_
+#ifndef ART_RUNTIME_GC_VERIFY_OBJECT_INL_H_
+#define ART_RUNTIME_GC_VERIFY_OBJECT_INL_H_
 
 #include "verify_object.h"
 
@@ -35,4 +35,4 @@ inline bool VerifyClassClass(ObjPtr<mirror::Class> c) {
 
 }  // namespace art
 
-#endif  // ART_RUNTIME_VERIFY_OBJECT_INL_H_
+#endif  // ART_RUNTIME_GC_VERIFY_OBJECT_INL_H_

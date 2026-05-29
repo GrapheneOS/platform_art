@@ -24,12 +24,12 @@
 
 #include "base/casts.h"
 #include "base/mutex.h"
+#include "gc/verify_object.h"
 #include "handle.h"
 #include "handle_wrapper.h"
 #include "mirror/object_reference-inl.h"
 #include "obj_ptr-inl.h"
 #include "thread-current-inl.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 

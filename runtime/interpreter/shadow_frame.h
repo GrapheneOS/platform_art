@@ -24,12 +24,12 @@
 
 #include "base/locks.h"
 #include "base/macros.h"
+#include "gc/verify_object.h"
 #include "handle.h"
 #include "handle_scope.h"
 #include "lock_count_data.h"
 #include "read_barrier.h"
 #include "stack_reference.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 

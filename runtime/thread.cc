@@ -74,6 +74,7 @@
 #include "gc/allocator/rosalloc.h"
 #include "gc/heap.h"
 #include "gc/space/space-inl.h"
+#include "gc/verify_object.h"
 #include "gc_root.h"
 #include "handle.h"
 #include "handle_scope-inl.h"
@@ -125,7 +126,6 @@
 #include "trace_common.h"
 #include "trace_profile.h"
 #include "unwindstack/AndroidUnwinder.h"
-#include "verify_object.h"
 #include "well_known_classes-inl.h"
 
 #ifdef ART_TARGET_ANDROID

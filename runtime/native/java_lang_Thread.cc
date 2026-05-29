@@ -53,7 +53,6 @@
 #include "stack_reference.h"
 #include "thread.h"
 #include "thread_list.h"
-#include "verify_object.h"
 #include "virtual_thread_common.h"
 #include "well_known_classes.h"
 

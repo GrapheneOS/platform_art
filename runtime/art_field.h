@@ -21,10 +21,10 @@
 #include "base/offsets.h"
 #include "dex/modifiers.h"
 #include "dex/primitive.h"
+#include "gc/verify_object.h"
 #include "gc_root.h"
 #include "obj_ptr.h"
 #include "read_barrier_option.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 

@@ -305,6 +305,7 @@ cc_defaults {
         "gc/space/zygote_space.cc",
         "gc/task_processor.cc",
         "gc/verification.cc",
+        "gc/verify_object.cc",
         "handle.cc",
         "hidden_api.cc",
         "hprof/hprof.cc",
@@ -443,7 +444,6 @@ cc_defaults {
         "verifier/reg_type_cache.cc",
         "verifier/register_line.cc",
         "verifier/verifier_deps.cc",
-        "verify_object.cc",
         "well_known_classes.cc",
 
         "arch/context.cc",
