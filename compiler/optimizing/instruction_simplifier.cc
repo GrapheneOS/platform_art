@@ -27,11 +27,11 @@
 #include "intrinsics.h"
 #include "intrinsics_utils.h"
 #include "mirror/class-inl.h"
+#include "oat/string_builder_append.h"
 #include "optimizing/data_type.h"
 #include "optimizing/nodes.h"
 #include "scoped_thread_state_change-inl.h"
 #include "sharpening.h"
-#include "string_builder_append.h"
 #include "well_known_classes.h"
 
 namespace art HIDDEN {

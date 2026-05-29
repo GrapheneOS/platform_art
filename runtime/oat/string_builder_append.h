@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef ART_RUNTIME_STRING_BUILDER_APPEND_H_
-#define ART_RUNTIME_STRING_BUILDER_APPEND_H_
+#ifndef ART_RUNTIME_OAT_STRING_BUILDER_APPEND_H_
+#define ART_RUNTIME_OAT_STRING_BUILDER_APPEND_H_
 
 #include <stddef.h>
 #include <stdint.h>
@@ -65,4 +65,4 @@ class StringBuilderAppend {
 
 }  // namespace art
 
-#endif  // ART_RUNTIME_STRING_BUILDER_APPEND_H_
+#endif  // ART_RUNTIME_OAT_STRING_BUILDER_APPEND_H_

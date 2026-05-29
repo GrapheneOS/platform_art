@@ -63,8 +63,8 @@
 #include "ssa_liveness_analysis.h"
 #include "oat/image.h"
 #include "oat/stack_map.h"
+#include "oat/string_builder_append.h"
 #include "stack_map_stream.h"
-#include "string_builder_append.h"
 #include "thread-current-inl.h"
 #include "utils/assembler.h"
 
