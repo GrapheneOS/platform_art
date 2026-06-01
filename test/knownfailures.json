@@ -1896,6 +1896,11 @@
         "tests": ["2410-too-many-methods"],
         "variant": "trace",
         "description": ["Can timeout on bots."]
+    },
+    {
+      "tests": ["2416-proxy-many-methods"],
+      "variant": "debug",
+      "description": ["Can timeout with libartd"]
     }
 ]
 
