@@ -2608,7 +2608,7 @@ void Heap::PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS /* TODO: Why? */ {
   // Opportunistically log here; empirically logs from the initial PreZygoteFork() are lost.
   // But for the main zygote, this is typically entered at least twice.
   {
-    MutexLock(self, stray_objects_lock_);
+    MutexLock mu(self, stray_objects_lock_);
     LOG(INFO) << "PreZygoteFork(): stray_non_movable_objects_.size() = "
               << stray_non_movable_objects_.size();
   }
@@ -2679,7 +2679,7 @@ void Heap::PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS /* TODO: Why? */ {
     zygote_collector.SetSwapSemiSpaces(false);
     zygote_collector.Run(kGcCauseCollectorTransition, false);
     {
-      MutexLock(self, stray_objects_lock_);
+      MutexLock mu2(self, stray_objects_lock_);
       uint32_t num_nonmovable = stray_non_movable_objects_.size();
       // For an AOSP boot, we saw num_nonmovable around a dozen.
       DCHECK_LT(num_nonmovable, 1000u) << " Too many nonmovable zygote objects?";
