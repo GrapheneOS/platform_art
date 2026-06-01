@@ -312,7 +312,7 @@ void TraceProfiler::Start(LowOverheadTraceType trace_type, uint64_t trace_durati
       } else {
         // TODO(mythria): Use Async trace events here. We don't have hooks for
         // these yet, so just use a ScopedTrace events for now.
-        ScopedTrace("LowOverheadTraceLongRunning::Start");
+        ScopedTrace trace("LowOverheadTraceLongRunning::Start");
         runtime->GetThreadList()->RunCheckpoint(&long_running_methods_checkpoint_);
       }
 

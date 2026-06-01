@@ -360,7 +360,7 @@ class Libraries {
           LOG(WARNING) << "Deferring native library unloading due to contention";
           return;
         }
-        ScopedTrace("sleep 1 msec for jni_libraries_lock_");
+        ScopedTrace trace("sleep 1 msec for jni_libraries_lock_");
         usleep(1000);
       }
       for (auto it = libraries_.begin(); it != libraries_.end(); ) {
