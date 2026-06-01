@@ -1602,7 +1602,7 @@ bool Thread::TrySetMountedVirtualThreadData(MountedVirtualThreadData* e, bool sp
     // thread. However, we may just do a suspend check on the carrier thread for the other purposes,
     // e.g. GC, while spinning.
     {
-      ScopedThreadSuspension(this, ThreadState::kWaitingForLockInflation);  // NOLINT
+      ScopedThreadSuspension sts(this, ThreadState::kWaitingForLockInflation);  // NOLINT
       usleep(kVirtualThreadSuspendSleepUs);
     }
   }
@@ -1636,7 +1636,7 @@ bool Thread::TryClearMountedVirtualThreadData(bool spin) {
     }
 
     {
-      ScopedThreadSuspension(this, ThreadState::kWaitingForLockInflation);  // NOLINT
+      ScopedThreadSuspension sts(this, ThreadState::kWaitingForLockInflation);  // NOLINT
       usleep(kVirtualThreadSuspendSleepUs);
     }
   }
@@ -2208,7 +2208,7 @@ void Thread::FullSuspendCheck(bool implicit) {
   VLOG(threads) << this << " self-suspending";
   // Make thread appear suspended to other threads, release mutator_lock_.
   // Transition to suspended and back to runnable, re-acquire share on mutator_lock_.
-  ScopedThreadSuspension(this, ThreadState::kSuspended);  // NOLINT
+  ScopedThreadSuspension sts(this, ThreadState::kSuspended);  // NOLINT
   if (implicit) {
     // For implicit suspend check we want to `madvise()` away
     // the alternate signal stack to avoid wasting memory.
