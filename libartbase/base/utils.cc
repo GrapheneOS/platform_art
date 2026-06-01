@@ -426,7 +426,7 @@ char GetStateFromStatString(const std::string& stat_output) {
     return '?';
   }
   size_t state_pos = stat_output.find_first_not_of(" ", rparen_pos + 1);
-  if (rparen_pos == std::string::npos) {
+  if (state_pos  == std::string::npos) {
     return '?';
   }
   return stat_output[state_pos];
