@@ -25,6 +25,16 @@ public class AllFields {
     static short sS;
     static Object sObject;
     static Object[] sObjectArray;
+    static volatile boolean sVolatileZ;
+    static volatile byte sVolatileB;
+    static volatile char sVolatileC;
+    static volatile double sVolatileD;
+    static volatile float sVolatileF;
+    static volatile int sVolatileI;
+    static volatile long sVolatileJ;
+    static volatile short sVolatileS;
+    static volatile Object sVolatileObject;
+
 
     boolean iZ;
     byte iB;
