@@ -1376,9 +1376,15 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
 
     @NonNull
     private String dexoptResultStatusToSimpleString(@DexoptResultStatus int status) {
-        return (status == DexoptResult.DEXOPT_SKIPPED || status == DexoptResult.DEXOPT_PERFORMED)
-                ? "Success"
-                : "Failure";
+        if (status == DexoptResult.DEXOPT_FAILED) {
+            return "Failure";
+        } else if (status == DexoptResult.DEXOPT_CANCELLED) {
+            return "Cancelled";
+        } else if (status == DexoptResult.DEXOPT_SKIPPED && pmCompileVerboseLogging()) {
+            return "Skipped";
+        } else {
+            return "Success";
+        }
     }
 
     private void printDexoptResult(@NonNull PrintWriter pw, @NonNull DexoptResult result,

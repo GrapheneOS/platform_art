@@ -1023,8 +1023,6 @@ public class ArtShellCommandTest {
 
     @Test
     public void testCompileForceAppImageOptional() throws Exception {
-        when(mInjector.getCallingUid()).thenReturn(Process.ROOT_UID);
-
         var snapshot = mock(PackageManagerLocal.FilteredSnapshot.class);
         when(mPackageManagerLocal.withFilteredSnapshot()).thenReturn(snapshot);
 
@@ -1047,6 +1045,50 @@ public class ArtShellCommandTest {
 
         assertThat(paramsCaptor.getValue().getFlags() & ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL)
                 .isNotEqualTo(0);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(FLAGS_PREFIX + Flags.FLAG_PM_COMPILE_VERBOSE_LOGGING)
+    public void testCompileSkippedFlagEnabled() throws Exception {
+        var snapshot = mock(PackageManagerLocal.FilteredSnapshot.class);
+        when(mPackageManagerLocal.withFilteredSnapshot()).thenReturn(snapshot);
+
+        // Uses the real factory method, which defaults to SKIPPED status
+        var mockResult = DexoptResult.create();
+        when(mDexoptHelper.dexopt(
+                     eq(snapshot), eq(List.of("com.example.app")), any(), any(), any()))
+                .thenReturn(mockResult);
+
+        try (var execution = new CommandExecution(
+                     createHandler(), "compile", "-m", "speed", "com.example.app")) {
+            int exitCode = execution.waitAndGetExitCode();
+            String outputs = getOutputs(execution);
+
+            assertWithMessage(outputs).that(exitCode).isEqualTo(0);
+            assertThat(outputs).contains("Skipped");
+        }
+    }
+
+    @Test
+    @RequiresFlagsDisabled(FLAGS_PREFIX + Flags.FLAG_PM_COMPILE_VERBOSE_LOGGING)
+    public void testCompileSkippedFlagDisabled() throws Exception {
+        var snapshot = mock(PackageManagerLocal.FilteredSnapshot.class);
+        when(mPackageManagerLocal.withFilteredSnapshot()).thenReturn(snapshot);
+
+        // Uses the real factory method, which defaults to SKIPPED status
+        var mockResult = DexoptResult.create();
+        when(mDexoptHelper.dexopt(
+                     eq(snapshot), eq(List.of("com.example.app")), any(), any(), any()))
+                .thenReturn(mockResult);
+
+        try (var execution = new CommandExecution(
+                     createHandler(), "compile", "-m", "speed", "com.example.app")) {
+            int exitCode = execution.waitAndGetExitCode();
+            String outputs = getOutputs(execution);
+
+            assertWithMessage(outputs).that(exitCode).isEqualTo(0);
+            assertThat(outputs).contains("Success");
+        }
     }
 
     private ArtShellCommand createHandler() {
