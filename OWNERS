@@ -16,7 +16,4 @@ solanes@google.com
 vmarko@google.com
 
 # Core Libraries.
-miguelaranda@google.com
-mingaleev@google.com
-sorinbasca@google.com
-vichang@google.com
+include platform/libcore:/OWNERS_primary
