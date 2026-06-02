@@ -46,7 +46,8 @@ class ScopedPriorityChange {
  public:
   // Constructor by itself does nothing, allowing the actual priority change to be inside a
   // conditional or nested scope.
-  explicit ScopedPriorityChange(Thread* self) : self_(self), priority_changed_(false) {}
+  [[nodiscard]] explicit ScopedPriorityChange(Thread* self)
+      : self_(self), priority_changed_(false) {}
 
   // Effectively calls reset(). We must hold the mutator lock unless this is immediately preceded
   // by a reset().

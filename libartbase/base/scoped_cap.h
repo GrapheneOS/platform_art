@@ -28,7 +28,7 @@ namespace art {
 // A wrapper of `cap_t` that automatically calls `cap_free`.
 class ScopedCap {
  public:
-  explicit ScopedCap(cap_t cap) : cap_(cap) {}
+  [[nodiscard]] explicit ScopedCap(cap_t cap) : cap_(cap) {}
 
   ScopedCap(const ScopedCap&) = delete;
   ScopedCap& operator=(const ScopedCap&) = delete;

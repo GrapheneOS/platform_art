@@ -28,9 +28,8 @@ namespace art HIDDEN {
 // JNI methods.
 class ScopedFastNativeObjectAccess : public ScopedObjectAccessAlreadyRunnable {
  public:
-  ALWAYS_INLINE explicit ScopedFastNativeObjectAccess(JNIEnv* env)
-    REQUIRES(!Locks::thread_suspend_count_lock_)
-    SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedFastNativeObjectAccess(JNIEnv* env)
+      REQUIRES(!Locks::thread_suspend_count_lock_) SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
 
   ALWAYS_INLINE ~ScopedFastNativeObjectAccess() UNLOCK_FUNCTION(Locks::mutator_lock_) {}
 

@@ -551,7 +551,7 @@ class EXPORT ConditionVariable {
 // upon destruction.
 class SCOPED_CAPABILITY MutexLock {
  public:
-  MutexLock(Thread* self, Mutex& mu) ACQUIRE(mu) : self_(self), mu_(mu) {
+  [[nodiscard]] MutexLock(Thread* self, Mutex& mu) ACQUIRE(mu) : self_(self), mu_(mu) {
     mu_.ExclusiveLock(self_);
   }
 
@@ -570,7 +570,7 @@ class SCOPED_CAPABILITY MutexLock {
 template <typename MutexType>
 class SCOPED_CAPABILITY FakeMutexLock {
  public:
-  explicit FakeMutexLock(MutexType& mu) ACQUIRE(mu) NO_THREAD_SAFETY_ANALYSIS {}
+  [[nodiscard]] explicit FakeMutexLock(MutexType& mu) ACQUIRE(mu) NO_THREAD_SAFETY_ANALYSIS {}
 
   ~FakeMutexLock() RELEASE() NO_THREAD_SAFETY_ANALYSIS {}
 
@@ -582,7 +582,7 @@ class SCOPED_CAPABILITY FakeMutexLock {
 // construction and releases it upon destruction.
 class SCOPED_CAPABILITY ReaderMutexLock {
  public:
-  ALWAYS_INLINE ReaderMutexLock(Thread* self, ReaderWriterMutex& mu) ACQUIRE(mu);
+  [[nodiscard]] ALWAYS_INLINE ReaderMutexLock(Thread* self, ReaderWriterMutex& mu) ACQUIRE(mu);
 
   ALWAYS_INLINE ~ReaderMutexLock() RELEASE();
 
@@ -596,7 +596,8 @@ class SCOPED_CAPABILITY ReaderMutexLock {
 // extreme caution when it is known the condition that the mutex would guard against cannot arise.
 class SCOPED_CAPABILITY FakeReaderMutexLock {
  public:
-  ALWAYS_INLINE FakeReaderMutexLock(ReaderWriterMutex& mu) ACQUIRE(mu) NO_THREAD_SAFETY_ANALYSIS {}
+  [[nodiscard]] ALWAYS_INLINE FakeReaderMutexLock(ReaderWriterMutex& mu)
+      ACQUIRE(mu) NO_THREAD_SAFETY_ANALYSIS {}
 
   ALWAYS_INLINE ~FakeReaderMutexLock() RELEASE() NO_THREAD_SAFETY_ANALYSIS {}
 
@@ -608,8 +609,8 @@ class SCOPED_CAPABILITY FakeReaderMutexLock {
 // construction and releases it upon destruction.
 class SCOPED_CAPABILITY WriterMutexLock {
  public:
-  WriterMutexLock(Thread* self, ReaderWriterMutex& mu) EXCLUSIVE_LOCK_FUNCTION(mu) :
-      self_(self), mu_(mu) {
+  [[nodiscard]] WriterMutexLock(Thread* self, ReaderWriterMutex& mu) EXCLUSIVE_LOCK_FUNCTION(mu)
+      : self_(self), mu_(mu) {
     mu_.ExclusiveLock(self_);
   }
 
