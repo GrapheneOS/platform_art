@@ -206,6 +206,8 @@
 
 ## CHECK-START: java.lang.String Test.testCapacity(java.lang.String) instruction_simplifier (after)
 ## CHECK: StringBuilderAppend
+
+## CHECK-START: java.lang.String Test.testCapacity(java.lang.String) instruction_simplifier (after)
 ## CHECK-NOT: NewInstance
 ## CHECK-NOT: InvokeStaticOrDirect
 ## CHECK-NOT: InvokeVirtual intrinsic:StringBuilderAppendString
@@ -214,6 +216,32 @@
 .method public static testCapacity(Ljava/lang/String;)Ljava/lang/String;
     .registers 4
     const/16 v1, 0x2a
+    new-instance v0, Ljava/lang/StringBuilder;
+    invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(I)V
+    invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v0
+    return-object v0
+.end method
+
+## CHECK-START: java.lang.String Test.testNegativeCapacity(java.lang.String) instruction_simplifier (before)
+## CHECK: NewInstance
+## CHECK: InvokeStaticOrDirect
+## CHECK: InvokeVirtual intrinsic:StringBuilderAppendString
+## CHECK: InvokeVirtual intrinsic:StringBuilderToString
+
+## CHECK-START: java.lang.String Test.testNegativeCapacity(java.lang.String) instruction_simplifier (after)
+## CHECK: NewInstance
+## CHECK: InvokeStaticOrDirect
+## CHECK: InvokeVirtual intrinsic:StringBuilderAppendString
+## CHECK: InvokeVirtual intrinsic:StringBuilderToString
+
+## CHECK-START: java.lang.String Test.testNegativeCapacity(java.lang.String) instruction_simplifier (after)
+## CHECK-NOT: StringBuilderAppend
+
+.method public static testNegativeCapacity(Ljava/lang/String;)Ljava/lang/String;
+    .registers 4
+    const/16 v1, -42
     new-instance v0, Ljava/lang/StringBuilder;
     invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(I)V
     invoke-virtual {v0, p0}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;

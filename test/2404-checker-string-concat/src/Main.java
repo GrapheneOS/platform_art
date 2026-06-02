@@ -143,6 +143,20 @@ public class Main {
             throw new Error("testCapacity failed: " + resultCapacity);
         }
 
+        // Case 11: StringBuilder(int) constructor with negative capacity.
+        // Tests that the optimization is rejected when the StringBuilder is created with
+        // a negative capacity specified as an int literal.
+        Method mNegativeCapacity = c.getMethod("testNegativeCapacity", String.class);
+        try {
+            mNegativeCapacity.invoke(null, "World");
+            throw new Error("testNegativeCapacity should have thrown NegativeArraySizeException");
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            if (!(e.getCause() instanceof NegativeArraySizeException)) {
+                throw new Error(
+                        "testNegativeCapacity threw wrong exception: " + e.getCause());
+            }
+        }
+
         System.out.println("passed");
     }
 }

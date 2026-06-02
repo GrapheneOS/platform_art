@@ -3079,7 +3079,9 @@ static bool MatchStringBuilderConstructor(HInvokeStaticOrDirect* invoke,
   } else if (invoke->GetNumberOfArguments() == 2u) {
     HInstruction* arg = invoke->InputAt(1);
     if (arg->GetType() == DataType::Type::kInt32) {
-      return true;
+      // For negative capacity, we should throw `NegativeArraySizeException`.
+      // For now, accept only non-negative constant.
+      return arg->IsIntConstant() && arg->AsIntConstant()->GetValue() >= 0;
     }
     if (arg->GetType() != DataType::Type::kReference ||
         !InstructionSimplifierVisitor::CanEnsureNotNullAt(arg, invoke)) {
