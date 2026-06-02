@@ -1160,6 +1160,12 @@ class Heap {
   void CheckGCForNative(Thread* self)
       REQUIRES(!*pending_task_lock_, !gc_complete_lock_, !process_state_update_lock_);
 
+  // Is the heap so full that we should clear SoftReferences? Returns true only when not doing so
+  // would risk a blocking GC. This optimistically assumes that developers heed our advice and do
+  // not use SoftReferences for caching. But if they don't, clearing SoftReferences before we
+  // actually run out of space also somewhat limits the damage.
+  bool ClearSoftReferencesForHeapOccupancy() const;
+
   accounting::ObjectStack* GetMarkStack() {
     return mark_stack_.get();
   }
@@ -1615,7 +1621,8 @@ class Heap {
   Atomic<size_t> num_bytes_freed_revoke_;
 
   // Records the number of bytes allocated at the time of GC, which is used later to calculate
-  // how many bytes have been allocated since the last GC
+  // how many bytes have been allocated since the last GC. Accessed only by the thread performing a
+  // collection.
   size_t num_bytes_alive_after_gc_;
 
   // Info related to the current or previous GC iteration.
