@@ -2129,13 +2129,13 @@ TEST_F(ProfileCompilationInfoTest, MergeFlattenData) {
   }
 }
 
-// Test addition, saving and loading of no-preload classes in the profile.
+// Test addition, saving, loading and merging of no-preload classes in the profile.
 TEST_F(ProfileCompilationInfoTest, NoPreloadClasses) {
   ScratchFile profile;
 
   // Add a few no-preload classes.
   ProfileCompilationInfo info1;
-  for (uint32_t type_index = 0; type_index < 10; ++type_index) {
+  for (uint32_t type_index = 0; type_index < 5; ++type_index) {
     ASSERT_TRUE(info1.AddClassNoPreload(*dex1, dex::TypeIndex(type_index)));
   }
 
@@ -2146,6 +2146,15 @@ TEST_F(ProfileCompilationInfoTest, NoPreloadClasses) {
   // Load profile and ensure it's identical to the saved one.
   ProfileCompilationInfo info2;
   ASSERT_TRUE(info2.Load(profile.GetFd()));
+  ASSERT_TRUE(info2.Equals(info1));
+
+  // Add no-preload classes to the first profile, make sure it differs from the second one.
+  // Then merge first profile into the second one and ensure they are identical.
+  for (uint32_t type_index = 5; type_index < 10; ++type_index) {
+    ASSERT_TRUE(info1.AddClassNoPreload(*dex1, dex::TypeIndex(type_index)));
+  }
+  ASSERT_FALSE(info2.Equals(info1));
+  ASSERT_TRUE(info2.MergeWith(info1));
   ASSERT_TRUE(info2.Equals(info1));
 }
 

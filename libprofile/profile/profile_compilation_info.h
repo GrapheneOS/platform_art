@@ -871,6 +871,7 @@ class ProfileCompilationInfo {
           num_method_ids == other.num_method_ids &&
           method_map == other.method_map &&
           class_set == other.class_set &&
+          class_set_no_preload == other.class_set_no_preload &&
           BitMemoryRegion::Equals(method_bitmap, other.method_bitmap);
     }
 

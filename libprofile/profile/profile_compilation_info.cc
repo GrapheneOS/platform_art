@@ -2076,22 +2076,35 @@ bool ProfileCompilationInfo::MergeWith(const ProfileCompilationInfo& other,
     DexFileData* dex_data = info_[dex_profile_index_remap[other_dex_data->profile_index]].get();
     DCHECK_EQ(dex_data, FindDexData(other_dex_data->profile_key, other_dex_data->checksum));
 
-    // Merge the classes.
     uint32_t num_type_ids = dex_data->num_type_ids;
     DCHECK_EQ(num_type_ids, other_dex_data->num_type_ids);
     if (merge_classes) {
-      // Classes are ordered by the `TypeIndex`, so we have the classes with a `TypeId`
-      // in the dex file first, followed by classes using extra descriptors.
-      auto it = other_dex_data->class_set.lower_bound(dex::TypeIndex(num_type_ids));
-      dex_data->class_set.insert(other_dex_data->class_set.begin(), it);
-      for (auto end = other_dex_data->class_set.end(); it != end; ++it) {
-        ExtraDescriptorIndex new_extra_descriptor_index =
-            extra_descriptors_remap[it->index_ - num_type_ids];
-        if (new_extra_descriptor_index >= DexFile::kDexNoIndex16 - num_type_ids) {
-          // Cannot represent the type with new extra descriptor index.
-          return false;
+      auto merge = [num_type_ids, &extra_descriptors_remap](
+          ArenaSet<dex::TypeIndex>& classes, const ArenaSet<dex::TypeIndex>& other_classes) {
+        // Classes are ordered by the `TypeIndex`, so we have the classes with a `TypeId`
+        // in the dex file first, followed by classes using extra descriptors.
+        auto it = other_classes.lower_bound(dex::TypeIndex(num_type_ids));
+        classes.insert(other_classes.begin(), it);
+        for (auto end = other_classes.end(); it != end; ++it) {
+          ExtraDescriptorIndex new_extra_descriptor_index =
+              extra_descriptors_remap[it->index_ - num_type_ids];
+          if (new_extra_descriptor_index >= DexFile::kDexNoIndex16 - num_type_ids) {
+            // Cannot represent the type with new extra descriptor index.
+            return false;
+          }
+          classes.insert(dex::TypeIndex(num_type_ids + new_extra_descriptor_index));
         }
-        dex_data->class_set.insert(dex::TypeIndex(num_type_ids + new_extra_descriptor_index));
+        return true;
+      };
+
+
+      // Merge the classes.
+      if (!merge(dex_data->class_set, other_dex_data->class_set)) {
+        return false;
+      }
+      // Merge the no-preload classes.
+      if (!merge(dex_data->class_set_no_preload, other_dex_data->class_set_no_preload)) {
+        return false;
       }
     }
 
