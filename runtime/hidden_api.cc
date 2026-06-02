@@ -587,64 +587,97 @@ enum AccessContextFlags {
   kAccessDenied = 1 << 1,
 };
 
-MemberSignature::MemberSignature(Handle<mirror::Class> declaring_class, ArtField* field) {
+MemberSignature::MemberSignature(Handle<mirror::Class> declaring_class, ArtField* field)
+    : type_signature_sig_(Signature::NoSignature()) {
   // Note: `ArtField::GetDeclaringClassDescriptor()` does not support proxy classes.
   class_name_ = declaring_class->GetDescriptor(&tmp_);
   member_name_ = field->GetNameView();
-  type_signature_ = field->GetTypeDescriptorView();
+  type_signature_str_ = field->GetTypeDescriptorView();
   type_ = kField;
 }
 
 MemberSignature::MemberSignature([[maybe_unused]] Handle<mirror::Class> declaring_class,
-                                 ArtMethod* method) {
+                                 ArtMethod* method)
+    : type_signature_sig_(method->GetSignature()) {
   DCHECK(method == method->GetInterfaceMethodIfProxy(kRuntimePointerSize))
       << "Caller should have replaced proxy method with interface method";
   class_name_ = method->GetDeclaringClassDescriptorView();
   member_name_ = method->GetNameView();
-  type_signature_ = method->GetSignature().ToString();
   type_ = kMethod;
 }
 
-MemberSignature::MemberSignature(const ClassAccessor::Field& field) {
+MemberSignature::MemberSignature(const ClassAccessor::Field& field)
+    : type_signature_sig_(Signature::NoSignature()) {
   const DexFile& dex_file = field.GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field.GetIndex());
-  class_name_ = dex_file.GetFieldDeclaringClassDescriptor(field_id);
-  member_name_ = dex_file.GetFieldName(field_id);
-  type_signature_ = dex_file.GetFieldTypeDescriptor(field_id);
+  class_name_ = dex_file.GetFieldDeclaringClassDescriptorView(field_id);
+  member_name_ = dex_file.GetFieldNameView(field_id);
+  type_signature_str_ = dex_file.GetFieldTypeDescriptorView(field_id);
   type_ = kField;
 }
 
-MemberSignature::MemberSignature(const ClassAccessor::Method& method) {
+MemberSignature::MemberSignature(const ClassAccessor::Method& method)
+    : type_signature_sig_(method.GetDexFile().GetMethodSignature(
+          method.GetDexFile().GetMethodId(method.GetIndex()))) {
   const DexFile& dex_file = method.GetDexFile();
   const dex::MethodId& method_id = dex_file.GetMethodId(method.GetIndex());
-  class_name_ = dex_file.GetMethodDeclaringClassDescriptor(method_id);
-  member_name_ = dex_file.GetMethodName(method_id);
-  type_signature_ = dex_file.GetMethodSignature(method_id).ToString();
+  class_name_ = dex_file.GetMethodDeclaringClassDescriptorView(method_id);
+  member_name_ = dex_file.GetMethodNameView(method_id);
   type_ = kMethod;
 }
 
-inline std::vector<const char*> MemberSignature::GetSignatureParts() const {
-  if (type_ == kField) {
-    return {class_name_.c_str(), "->", member_name_.c_str(), ":", type_signature_.c_str()};
-  } else {
-    DCHECK_EQ(type_, kMethod);
-    return {class_name_.c_str(), "->", member_name_.c_str(), type_signature_.c_str()};
-  }
-}
-
 bool MemberSignature::DoesPrefixMatch(const std::string& prefix) const {
-  size_t pos = 0;
-  for (const char* part : GetSignatureParts()) {
-    size_t count = std::min(prefix.length() - pos, strlen(part));
-    if (prefix.compare(pos, count, part, 0, count) == 0) {
-      pos += count;
-    } else {
+  std::string_view sv(prefix);
+
+  // 1. Match class name.
+  if (sv.length() <= class_name_.length()) {
+    return class_name_.starts_with(sv);
+  }
+  if (!sv.starts_with(class_name_)) {
+    return false;
+  }
+  sv.remove_prefix(class_name_.length());
+
+  // 2. Match the member separator "->".
+  std::string_view separator = "->";
+  if (sv.length() <= separator.length()) {
+    return separator.starts_with(sv);
+  }
+  if (!sv.starts_with(separator)) {
+    return false;
+  }
+  sv.remove_prefix(separator.length());
+
+  // 3. Match member name.
+  if (sv.length() <= member_name_.length()) {
+    return member_name_.starts_with(sv);
+  }
+  if (!sv.starts_with(member_name_)) {
+    return false;
+  }
+  sv.remove_prefix(member_name_.length());
+
+  // If we matched the class name and member name fully, and the prefix ends here,
+  // we have a match.
+  if (sv.empty()) {
+    return true;
+  }
+
+  // 4. Match the type signature part.
+  if (type_ == kField) {
+    // Fields are formatted as "class_name->field_name:field_type".
+    if (sv.length() <= 1) {  // matching ":"
+      return std::string_view(":").starts_with(sv);
+    }
+    if (!sv.starts_with(":")) {
       return false;
     }
+    sv.remove_prefix(1);
+    return type_signature_str_.starts_with(sv);
+  } else {
+    // Methods are formatted as "class_name->method_name(parameter_types)return_type".
+    return type_signature_sig_.StartsWith(sv);
   }
-  // We have a complete match if all parts match (we exit the loop without
-  // returning) AND we've matched the whole prefix.
-  return pos == prefix.length();
 }
 
 bool MemberSignature::DoesPrefixMatchAny(const std::vector<std::string>& exemptions) {
@@ -657,8 +690,11 @@ bool MemberSignature::DoesPrefixMatchAny(const std::vector<std::string>& exempti
 }
 
 void MemberSignature::Dump(std::ostream& os) const {
-  for (const char* part : GetSignatureParts()) {
-    os << part;
+  os << class_name_ << "->" << member_name_;
+  if (type_ == kField) {
+    os << ":" << type_signature_str_;
+  } else {
+    os << type_signature_sig_;
   }
 }
 
@@ -696,12 +732,27 @@ void MemberSignature::LogAccessToLogcat(AccessMethod access_method,
 }
 
 bool MemberSignature::Equals(const MemberSignature& other) {
-  return type_ == other.type_ && class_name_ == other.class_name_ &&
-         member_name_ == other.member_name_ && type_signature_ == other.type_signature_;
+  if (type_ != other.type_ ||
+      class_name_ != other.class_name_ ||
+      member_name_ != other.member_name_) {
+    return false;
+  }
+  if (type_ == kField) {
+    return type_signature_str_ == other.type_signature_str_;
+  } else {
+    return type_signature_sig_ == other.type_signature_sig_;
+  }
 }
 
 bool MemberSignature::MemberNameAndTypeMatch(const MemberSignature& other) {
-  return member_name_ == other.member_name_ && type_signature_ == other.type_signature_;
+  if (type_ != other.type_ || member_name_ != other.member_name_) {
+    return false;
+  }
+  if (type_ == kField) {
+    return type_signature_str_ == other.type_signature_str_;
+  } else {
+    return type_signature_sig_ == other.type_signature_sig_;
+  }
 }
 
 void MemberSignature::LogAccessToEventLog(uint32_t sampled_value,

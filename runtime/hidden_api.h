@@ -26,6 +26,7 @@
 #include "base/locks.h"
 #include "base/macros.h"
 #include "dex/class_accessor.h"
+#include "dex/signature.h"
 #include "intrinsics_enum.h"
 #include "jni/jni_internal.h"
 #include "mirror/class.h"
@@ -244,13 +245,12 @@ class MemberSignature {
     kMethod,
   };
 
-  std::string class_name_;
-  std::string member_name_;
-  std::string type_signature_;
   std::string tmp_;
+  std::string_view class_name_;
+  std::string_view member_name_;
+  std::string_view type_signature_str_;
+  Signature type_signature_sig_;
   MemberType type_;
-
-  inline std::vector<const char*> GetSignatureParts() const;
 
  public:
   MemberSignature(Handle<mirror::Class> declaring_class, ArtField* field)

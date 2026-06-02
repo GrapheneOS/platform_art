@@ -256,8 +256,23 @@ TEST_F(ArtDexFileLoaderTest, GetMethodSignature) {
     const char* name = raw->GetStringData(method_id.name_idx_);
     ASSERT_STREQ(r.name, name);
 
-    std::string signature(raw->GetMethodSignature(method_id).ToString());
-    ASSERT_EQ(r.signature, signature);
+    Signature signature = raw->GetMethodSignature(method_id);
+    std::string signature_str(signature.ToString());
+    ASSERT_EQ(r.signature, signature_str);
+
+    // Test operator== with string_view
+    EXPECT_TRUE(signature == std::string_view(r.signature));
+    EXPECT_FALSE(signature == std::string_view("invalid_sig"));
+
+    // Test StartsWith on all valid prefixes
+    std::string_view sig_view(r.signature);
+    for (size_t len = 0; len <= sig_view.length(); ++len) {
+      std::string_view prefix = sig_view.substr(0, len);
+      EXPECT_TRUE(signature.StartsWith(prefix))
+          << "Failed matching prefix '" << prefix << "' for signature " << r.signature;
+    }
+    // Test that StartsWith returns false for non-matching prefixes.
+    EXPECT_FALSE(signature.StartsWith(std::string_view("(invalid_prefix")));
 
     std::string plain_method = std::string("GetMethodSignature.") + r.name;
     ASSERT_EQ(plain_method,
