@@ -1176,21 +1176,22 @@ class CompileOptimizedSlowPathX86_64 : public SlowPathCodeX86_64 {
 
 class ConstantTableX86_64 : public SlowPathCodeX86_64 {
  public:
-  explicit ConstantTableX86_64(HLoadConstantTableEntry* load)
-      : SlowPathCodeX86_64(load) {}
+  ConstantTableX86_64(HInstruction* instruction,
+                      DataType::Type data_type,
+                      ArrayRef<const uint8_t> data)
+      : SlowPathCodeX86_64(instruction), data_type_(data_type), data_(data) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorX86_64* x86_64_codegen = down_cast<CodeGeneratorX86_64*>(codegen);
-    HLoadConstantTableEntry* load = down_cast<HLoadConstantTableEntry*>(instruction_);
-    size_t entry_size = DataType::Size(load->GetType());
+    size_t entry_size = DataType::Size(data_type_);
     DCHECK(IsPowerOfTwo(entry_size));
     AssemblerBuffer* buffer = x86_64_codegen->GetAssembler()->GetBuffer();
 
     // Align data, bind the data start and emit the data.
     buffer->Resize(RoundUp(buffer->Size(), entry_size));
     __ Bind(GetEntryLabel());
-    buffer->Resize(buffer->Size() + entry_size * load->GetNumEntries());
-    CodeGenerator::CopyConstantTableData(load, buffer->contents() + GetEntryLabel()->Position());
+    buffer->Resize(buffer->Size() + data_.size());
+    memcpy(buffer->contents() + GetEntryLabel()->Position(), data_.data(), data_.size());
 
     // Update LEA offset.
     int32_t lea_offset = GetEntryLabel()->Position() - lea_end_label_.Position();
@@ -1204,6 +1205,8 @@ class ConstantTableX86_64 : public SlowPathCodeX86_64 {
   }
 
  private:
+  const DataType::Type data_type_;
+  const ArrayRef<const uint8_t> data_;
   Label lea_end_label_;
 };
 
@@ -8566,7 +8569,8 @@ void InstructionCodeGeneratorX86_64::VisitLoadConstantTableEntry(HLoadConstantTa
   LocationSummary* locations = load->GetLocations();
   CpuRegister index = locations->InAt(0).AsCoreRegister<CpuRegister>();
 
-  ConstantTableX86_64* data = new (codegen_->GetScopedAllocator()) ConstantTableX86_64(load);
+  ConstantTableX86_64* data = new (codegen_->GetScopedAllocator()) ConstantTableX86_64(
+      load, load->GetType(), load->GetData());
   codegen_->AddSlowPath(data);
 
   __ leaq(CpuRegister(TMP),

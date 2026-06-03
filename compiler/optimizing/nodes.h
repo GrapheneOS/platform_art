@@ -7753,30 +7753,21 @@ class HLoadConstantTableEntry : public HExpressionWithOptionalInput<1> {
                           ArenaAllocator* allocator,
                           uint32_t dex_pc = kNoDexPc)
       : HExpressionWithOptionalInput(kLoadConstantTableEntry, type, SideEffects::None(), dex_pc),
-        entries_(allocator->AllocArray<int64_t>(entries.size(), kArenaAllocInstruction),
-                 entries.size()) {
+        data_(CompressEntries(type, entries, allocator)) {
     SetRawInputAt(0, index);
-    std::copy(entries.begin(), entries.end(), entries_.begin());
   }
 
   HInstruction* GetIndex() const { return InputAt(0); }
 
   size_t GetNumEntries() const {
-    return entries_.size();
+    DCHECK_ALIGNED_PARAM(data_.size(), DataType::Size(GetType()));
+    return data_.size() / DataType::Size(GetType());
   }
 
-  int64_t GetEntry(size_t index) {
-    DCHECK_LT(index, GetNumEntries());
-    return entries_[index];
-  }
+  int64_t GetEntry(size_t index) const;
 
-  void SetEntry(size_t index, int64_t value) {
-    DCHECK_LT(index, GetNumEntries());
-    entries_[index] = value;
-  }
-
-  ArrayRef<const int64_t> GetEntries() const {
-    return ArrayRef<const int64_t>(entries_);
+  ArrayRef<const uint8_t> GetData() const {
+    return data_;
   }
 
   // Prevent this instruction from being moved. In particular, this instruction must not
@@ -7789,7 +7780,11 @@ class HLoadConstantTableEntry : public HExpressionWithOptionalInput<1> {
   DEFAULT_COPY_CONSTRUCTOR(LoadConstantTableEntry);
 
  private:
-  ArrayRef<int64_t> entries_;
+  static ArrayRef<const uint8_t> CompressEntries(DataType::Type type,
+                                                 ArrayRef<const int64_t> entries,
+                                                 ArenaAllocator* allocator);
+
+  ArrayRef<const uint8_t> data_;
 };
 
 }  // namespace art

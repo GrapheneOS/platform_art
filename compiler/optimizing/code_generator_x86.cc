@@ -1061,26 +1061,27 @@ class CompileOptimizedSlowPathX86 : public SlowPathCode {
 
 class ConstantTableX86 : public SlowPathCode {
  public:
-  explicit ConstantTableX86(HLoadConstantTableEntry* load)
-      : SlowPathCode(load) {}
+  ConstantTableX86(HInstruction* instruction,
+                   DataType::Type data_type,
+                   ArrayRef<const uint8_t> data,
+                   HX86ComputeBaseMethodAddress* method_base)
+      : SlowPathCode(instruction), data_type_(data_type), data_(data), method_base_(method_base) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorX86* x86_codegen = down_cast<CodeGeneratorX86*>(codegen);
-    HLoadConstantTableEntry* load = down_cast<HLoadConstantTableEntry*>(instruction_);
-    size_t entry_size = DataType::Size(load->GetType());
+    size_t entry_size = DataType::Size(data_type_);
     DCHECK(IsPowerOfTwo(entry_size));
     AssemblerBuffer* buffer = x86_codegen->GetAssembler()->GetBuffer();
 
     // Align data, bind the data start and emit the data.
     buffer->Resize(RoundUp(buffer->Size(), entry_size));
     __ Bind(GetEntryLabel());
-    buffer->Resize(buffer->Size() + entry_size * load->GetNumEntries());
-    CodeGenerator::CopyConstantTableData(load, buffer->contents() + GetEntryLabel()->Position());
+    buffer->Resize(buffer->Size() + data_.size());
+    memcpy(buffer->contents() + GetEntryLabel()->Position(), data_.data(), data_.size());
 
     // Update Load or LEA offset.
-    HX86ComputeBaseMethodAddress* method_base =
-        load->InputAt(1)->AsX86ComputeBaseMethodAddress();
-    int32_t offset = GetEntryLabel()->Position() - x86_codegen->GetMethodAddressOffset(method_base);
+    int32_t offset =
+        GetEntryLabel()->Position() - x86_codegen->GetMethodAddressOffset(method_base_);
     buffer->Store<int32_t>(load_or_lea_end_label_.Position() - 4u, offset);
   }
 
@@ -1091,6 +1092,9 @@ class ConstantTableX86 : public SlowPathCode {
   }
 
  private:
+  const DataType::Type data_type_;
+  const ArrayRef<const uint8_t> data_;
+  HX86ComputeBaseMethodAddress* const method_base_;
   Label load_or_lea_end_label_;
 };
 
@@ -9143,7 +9147,8 @@ void InstructionCodeGeneratorX86::VisitLoadConstantTableEntry(HLoadConstantTable
   Register index = locations->InAt(0).AsCoreRegister<Register>();
   Register method_base = locations->InAt(1).AsCoreRegister<Register>();
 
-  ConstantTableX86* data = new (codegen_->GetScopedAllocator()) ConstantTableX86(load);
+  ConstantTableX86* data = new (codegen_->GetScopedAllocator()) ConstantTableX86(
+      load, load->GetType(), load->GetData(), load->InputAt(1)->AsX86ComputeBaseMethodAddress());
   codegen_->AddSlowPath(data);
 
   ScaleFactor scale = CodeGenerator::ScaleFactorForType(load->GetType());

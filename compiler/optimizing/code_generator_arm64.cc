@@ -1123,19 +1123,20 @@ class CompileOptimizedSlowPathARM64 : public SlowPathCodeARM64 {
 
 class ConstantTableARM64 : public SlowPathCodeARM64 {
  public:
-  explicit ConstantTableARM64(HLoadConstantTableEntry* load)
-      : SlowPathCodeARM64(load) {}
+  ConstantTableARM64(HInstruction* instruction,
+                     DataType::Type data_type,
+                     ArrayRef<const uint8_t> data)
+      : SlowPathCodeARM64(instruction), data_type_(data_type), data_(data) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorARM64* arm64_codegen = down_cast<CodeGeneratorARM64*>(codegen);
-    HLoadConstantTableEntry* load = down_cast<HLoadConstantTableEntry*>(instruction_);
-    size_t entry_size = DataType::Size(load->GetType());
+    size_t entry_size = DataType::Size(data_type_);
     DCHECK(IsPowerOfTwo(entry_size));
 
     // We may need a 4B padding before the table for 8B entries.
     // The actual size is known only after we construct the `EmissionCheckScope`.
     size_t max_padding = (entry_size & 8u) >> 1;
-    size_t table_size = RoundUp(entry_size * load->GetEntries().size(), /* code alignment */ 4u);
+    size_t table_size = RoundUp(data_.size(), /* code alignment */ 4u);
     EmissionCheckScope guard(arm64_codegen->GetVIXLAssembler(), max_padding + table_size);
 
     // Align data, bind the data start and emit the data.
@@ -1147,8 +1148,8 @@ class ConstantTableARM64 : public SlowPathCodeARM64 {
     DCHECK_LT(static_cast<size_t>(GetEntryLabel()->GetLocation() - GetAdrLabel()->GetLocation()),
               1 * MB);
     buffer->EmitZeroedBytes(table_size);
-    CodeGenerator::CopyConstantTableData(
-        load, buffer->GetOffsetAddress<uint8_t*>(GetEntryLabel()->GetLocation()));
+    uint8_t* dest = buffer->GetOffsetAddress<uint8_t*>(GetEntryLabel()->GetLocation());
+    memcpy(dest, data_.data(), data_.size());
   }
 
   vixl::aarch64::Label* GetAdrLabel() { return &adr_label_; }
@@ -1158,6 +1159,8 @@ class ConstantTableARM64 : public SlowPathCodeARM64 {
   }
 
  private:
+  const DataType::Type data_type_;
+  const ArrayRef<const uint8_t> data_;
   vixl::aarch64::Label adr_label_;
 };
 
@@ -7369,7 +7372,8 @@ void InstructionCodeGeneratorARM64::VisitLoadConstantTableEntry(HLoadConstantTab
   Register index = InputRegisterAt(load, 0);
   CPURegister out = OutputCPURegister(load);
 
-  ConstantTableARM64* data = new (codegen_->GetScopedAllocator()) ConstantTableARM64(load);
+  ConstantTableARM64* data = new (codegen_->GetScopedAllocator()) ConstantTableARM64(
+      load, load->GetType(), load->GetData());
   codegen_->AddSlowPath(data);
 
   UseScratchRegisterScope temps(GetVIXLAssembler());

@@ -867,13 +867,14 @@ class LoadStringSlowPathRISCV64 : public SlowPathCodeRISCV64 {
 
 class ConstantTableRISCV64 : public SlowPathCodeRISCV64 {
  public:
-  explicit ConstantTableRISCV64(HLoadConstantTableEntry* load)
-      : SlowPathCodeRISCV64(load) {}
+  ConstantTableRISCV64(HInstruction* instruction,
+                       DataType::Type data_type,
+                       ArrayRef<const uint8_t> data)
+      : SlowPathCodeRISCV64(instruction), data_type_(data_type), data_(data) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorRISCV64* riscv64_codegen = down_cast<CodeGeneratorRISCV64*>(codegen);
-    HLoadConstantTableEntry* load = down_cast<HLoadConstantTableEntry*>(instruction_);
-    size_t entry_size = DataType::Size(load->GetType());
+    size_t entry_size = DataType::Size(data_type_);
     DCHECK(IsPowerOfTwo(entry_size));
     AssemblerBuffer* buffer = riscv64_codegen->GetAssembler()->GetBuffer();
 
@@ -881,9 +882,9 @@ class ConstantTableRISCV64 : public SlowPathCodeRISCV64 {
     buffer->Resize(RoundUp(buffer->Size(), entry_size));
     __ Bind(GetEntryLabel());
     size_t code_alignment = riscv64_codegen->GetInstructionSetFeatures().HasCompressed() ? 2u : 4u;
-    buffer->Resize(RoundUp(buffer->Size() + entry_size * load->GetNumEntries(), code_alignment));
+    buffer->Resize(RoundUp(buffer->Size() + data_.size(), code_alignment));
     uint32_t table_location = __ GetLabelLocation(GetEntryLabel());
-    CodeGenerator::CopyConstantTableData(load, buffer->contents() + table_location);
+    memcpy(buffer->contents() + table_location, data_.data(), data_.size());
 
     // Update AUIPC and load offset.
     uint32_t auipc_location = __ GetLabelLocation(&auipc_label_);
@@ -911,6 +912,8 @@ class ConstantTableRISCV64 : public SlowPathCodeRISCV64 {
   }
 
  private:
+  const DataType::Type data_type_;
+  const ArrayRef<const uint8_t> data_;
   Riscv64Label auipc_label_;
   Riscv64Label load_label_;
 };
@@ -5092,7 +5095,8 @@ void InstructionCodeGeneratorRISCV64::VisitLoadConstantTableEntry(HLoadConstantT
   LocationSummary* locations = load->GetLocations();
   XRegister index = locations->InAt(0).AsCoreRegister<XRegister>();
 
-  ConstantTableRISCV64* data = new (codegen_->GetScopedAllocator()) ConstantTableRISCV64(load);
+  ConstantTableRISCV64* data = new (codegen_->GetScopedAllocator()) ConstantTableRISCV64(
+      load, load->GetType(), load->GetData());
   codegen_->AddSlowPath(data);
 
   ScratchRegisterScope srs(GetAssembler());

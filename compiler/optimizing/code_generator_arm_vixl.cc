@@ -1077,19 +1077,20 @@ class CompileOptimizedSlowPathARMVIXL : public SlowPathCodeARMVIXL {
 
 class ConstantTableARMVIXL : public SlowPathCodeARMVIXL {
  public:
-  explicit ConstantTableARMVIXL(HLoadConstantTableEntry* load)
-      : SlowPathCodeARMVIXL(load) {}
+  ConstantTableARMVIXL(HInstruction* instruction,
+                       DataType::Type data_type,
+                       ArrayRef<const uint8_t> data)
+      : SlowPathCodeARMVIXL(instruction), data_type_(data_type), data_(data) {}
 
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
-    HLoadConstantTableEntry* load = down_cast<HLoadConstantTableEntry*>(instruction_);
-    size_t entry_size = DataType::Size(load->GetType());
+    size_t entry_size = DataType::Size(data_type_);
     DCHECK(IsPowerOfTwo(entry_size));
 
     // Padding before the table can be up to 2B for 4B entries and up to 6B for 8B entries.
     // The actual size is known only after we construct the `EmissionCheckScope`.
     size_t max_padding = (entry_size >= 4u) ? entry_size - 2u : 0u;
-    size_t table_size = RoundUp(entry_size * load->GetEntries().size(), /* code alignment */ 2u);
+    size_t table_size = RoundUp(data_.size(), /* code alignment */ 2u);
     EmissionCheckScope guard(arm_codegen->GetVIXLAssembler(), max_padding + table_size);
 
     // Align data, bind the data start and emit the data.
@@ -1099,8 +1100,8 @@ class ConstantTableARMVIXL : public SlowPathCodeARMVIXL {
     buffer->EmitZeroedBytes(padding);
     __ Bind(GetEntryLabel());
     buffer->EmitZeroedBytes(table_size);
-    CodeGenerator::CopyConstantTableData(
-        load, buffer->GetOffsetAddress<uint8_t*>(GetEntryLabel()->GetLocation()));
+    uint8_t* dest = buffer->GetOffsetAddress<uint8_t*>(GetEntryLabel()->GetLocation());
+    memcpy(dest, data_.data(), data_.size());
 
     // Update constants in MOVW/MOVT.
     uint32_t* p_movw = buffer->GetOffsetAddress<uint32_t*>(movw_label_.GetLocation());
@@ -1131,6 +1132,8 @@ class ConstantTableARMVIXL : public SlowPathCodeARMVIXL {
   }
 
  private:
+  const DataType::Type data_type_;
+  const ArrayRef<const uint8_t> data_;
   vixl32::Label movw_label_;
   vixl32::Label movt_label_;
   vixl32::Label add_pc_label_;
@@ -10417,7 +10420,8 @@ void InstructionCodeGeneratorARMVIXL::VisitLoadConstantTableEntry(HLoadConstantT
   vixl32::Register index = InputRegisterAt(load, 0);
   Location out_loc = load->GetLocations()->Out();
 
-  ConstantTableARMVIXL* data = new (codegen_->GetScopedAllocator()) ConstantTableARMVIXL(load);
+  ConstantTableARMVIXL* data = new (codegen_->GetScopedAllocator()) ConstantTableARMVIXL(
+      load, load->GetType(), load->GetData());
   codegen_->AddSlowPath(data);
 
   UseScratchRegisterScope temps(GetVIXLAssembler());
