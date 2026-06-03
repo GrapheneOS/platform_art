@@ -598,7 +598,9 @@ void DumpLegacySmaps(JavaHprofDataSource::TraceContext* ctx) {
   }
 }
 
-void DumpSmaps(JavaHprofDataSource::TraceContext* ctx, const std::string& smaps_config_pb) {
+void DumpSmaps(JavaHprofDataSource::TraceContext* ctx,
+               pid_t pid,
+               const std::string& smaps_config_pb) {
   FILE* smaps = fopen("/proc/self/smaps", "re");
   if (!smaps) {
     PLOG(ERROR) << "failed to open smaps";
@@ -608,7 +610,7 @@ void DumpSmaps(JavaHprofDataSource::TraceContext* ctx, const std::string& smaps_
   auto trace_packet = ctx->NewTracePacket();
   trace_packet->set_timestamp(GetCurrentBootClockNs());
   auto* smaps_packet = trace_packet->set_smaps_packet();
-  smaps_packet->set_pid(getpid());
+  smaps_packet->set_pid(pid);
 
   perfetto::protos::gen::SmapsConfig smaps_config;
   smaps_config.ParseFromString(smaps_config_pb);
@@ -1316,7 +1318,7 @@ void WriteHeapPackets(pid_t parent_pid,
               DumpLegacySmaps(&ctx);
             }
             if (smaps_config_pb.has_value()) {
-              DumpSmaps(&ctx, smaps_config_pb.value());
+              DumpSmaps(&ctx, parent_pid, smaps_config_pb.value());
             }
 
             Writer writer(parent_pid, &ctx, timestamp);
