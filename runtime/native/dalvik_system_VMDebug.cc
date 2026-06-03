@@ -429,9 +429,6 @@ static jobject GetAotExecutableMethodFileOffsets(JNIEnv* env,
  * memory and thus incompatible with uprobes.
  */
 static jobject GetJitExecutableMethodFileOffsets(JNIEnv* env, ArtMethod* art_method) {
-  if (!com::android::art::rw::flags::dynamic_instrumentation_method_entry_hook()) {
-    return nullptr;
-  }
   jit::Jit* jit = Runtime::Current()->GetJit();
   if (jit == nullptr) {
     LOG(ERROR) << "JIT compiler is null. JIT compilation may be disabled on device. Thus, cannot "

@@ -111,14 +111,6 @@ flag {
     bug: "408070506"
 }
 
-
-flag {
-  name: "dynamic_instrumentation_method_entry_hook"
-  namespace: "responsible_apis"
-  description: "Flag to inject the method entry hook when dynamic instrumentation is requested"
-  bug: "408255571"
-}
-
 flag {
   name: "packed_switch_simplification"
   namespace: "art_performance"
