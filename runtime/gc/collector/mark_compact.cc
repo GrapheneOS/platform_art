@@ -336,7 +336,6 @@ bool ShouldUseGenerationalGC() {
 // Inter-Processor Interrupts (IPI), which are used for TLB flush, are very slow on
 // virtual devices, like cuttlefish. Therefore, we don't use MOVE ioctl on such devices.
 static const bool gMoveIoctlRequested =
-    com::android::art::rw::flags::use_uffd_move_ioctl_cmc_gc() &&
     android::base::GetProperty("ro.hardware.virtual_device", "") != "1" &&
     GetBoolProperty("persist.device_config.runtime_native_boot.use_uffd_move_ioctl", true);
 
