@@ -76,7 +76,7 @@ void DexCache::VisitReflectiveTargets(ReflectiveValueVisitor* visitor) {
       } else {
         pair.object = new_val;
       }
-      methods->SetNativePair(i, pair);
+      methods->ForceSetNativePair(i, pair);
       wrote = true;
     }
   }

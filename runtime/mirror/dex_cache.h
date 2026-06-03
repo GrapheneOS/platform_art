@@ -129,17 +129,21 @@ template <typename T, size_t size> class NativeDexCachePairArray {
     return pair.GetObjectForIndex(index);
   }
 
-  void Set(uint32_t index, T* value) {
+  bool TrySet(uint32_t index, T* value) {
     NativeDexCachePair<T> pair(value, index);
-    SetNativePair(entries_, SlotIndex(index), pair);
+    return TrySetNativePair(entries_, SlotIndex(index), pair);
   }
 
   NativeDexCachePair<T> GetNativePair(uint32_t index) REQUIRES_SHARED(Locks::mutator_lock_) {
     return GetNativePair(entries_, SlotIndex(index));
   }
 
-  void SetNativePair(uint32_t index, NativeDexCachePair<T> value) {
-    SetNativePair(entries_, SlotIndex(index), value);
+  bool TrySetNativePair(uint32_t index, NativeDexCachePair<T> value) {
+    return TrySetNativePair(entries_, SlotIndex(index), value);
+  }
+
+  void ForceSetNativePair(uint32_t index, NativeDexCachePair<T> value) {
+    ForceSetNativePair(entries_, SlotIndex(index), value);
   }
 
  private:
@@ -149,12 +153,20 @@ template <typename T, size_t size> class NativeDexCachePairArray {
     return NativeDexCachePair<T>(reinterpret_cast<T*>(value.val), value.key);
   }
 
-  void SetNativePair(std::atomic<NativeDexCachePair<T>>* pair_array,
-                     size_t idx,
-                     NativeDexCachePair<T> pair) {
+  bool TrySetNativePair(std::atomic<NativeDexCachePair<T>>* pair_array,
+                        size_t idx,
+                        NativeDexCachePair<T> pair) {
     auto* array = reinterpret_cast<AtomicPair<uintptr_t>*>(pair_array);
     AtomicPair<uintptr_t> v(pair.index, reinterpret_cast<size_t>(pair.object));
-    AtomicPairStoreRelease(&array[idx], v);
+    return AtomicPairTryStoreRelease(&array[idx], v);
+  }
+
+  void ForceSetNativePair(std::atomic<NativeDexCachePair<T>>* pair_array,
+                          size_t idx,
+                          NativeDexCachePair<T> pair) {
+    auto* array = reinterpret_cast<AtomicPair<uintptr_t>*>(pair_array);
+    AtomicPair<uintptr_t> v(pair.index, reinterpret_cast<size_t>(pair.object));
+    AtomicPairForceStoreRelease(&array[idx], v);
   }
 
   uint32_t SlotIndex(uint32_t index) {
@@ -177,6 +189,11 @@ template <typename T, size_t size> class DexCachePairArray {
 
   void Set(uint32_t index, T* value) REQUIRES_SHARED(Locks::mutator_lock_) {
     SetPair(index, DexCachePair<T>(value, index));
+  }
+
+  bool TrySet(uint32_t index, T* value) REQUIRES_SHARED(Locks::mutator_lock_) {
+    Set(index, value);
+    return true;
   }
 
   DexCachePair<T> GetPair(uint32_t index) {
@@ -485,10 +502,10 @@ class MANAGED DexCache final : public Object {
           array->Set(index, resolved); \
         } else { \
           pairs = Allocate ##getter_setter(); \
-          pairs->Set(index, resolved); \
+          pairs->TrySet(index, resolved); \
         } \
       } else { \
-        pairs->Set(index, resolved); \
+        pairs->TrySet(index, resolved); \
       } \
     } \
   } \

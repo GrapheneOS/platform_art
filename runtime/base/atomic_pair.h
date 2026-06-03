@@ -40,7 +40,7 @@ namespace art HIDDEN {
 static constexpr uint64_t kSeqMask = (0xFFFFFFFFull << 32);
 static constexpr uint64_t kSeqLock = (0x80000000ull << 32);
 static constexpr uint64_t kSeqIncr = (0x00000001ull << 32);
-static constexpr uint kAtomicPairMaxSpins = 10'000u;
+static constexpr uint kAtomicPairMaxSpins = 50u;
 static constexpr uint kAtomicPairSleepNanos = 100'000u;
 
 // std::pair<> is not trivially copyable and as such it is unsuitable for atomic operations.
@@ -62,11 +62,18 @@ ALWAYS_INLINE static inline AtomicPair<IntType> AtomicPairLoadAcquire(AtomicPair
 }
 
 template <typename IntType>
-ALWAYS_INLINE static inline void AtomicPairStoreRelease(AtomicPair<IntType>* pair,
-                                                        AtomicPair<IntType> value) {
+ALWAYS_INLINE static inline void AtomicPairForceStoreRelease(AtomicPair<IntType>* pair,
+                                                             AtomicPair<IntType> value) {
   static_assert(std::is_trivially_copyable<AtomicPair<IntType>>::value);
   auto* target = reinterpret_cast<std::atomic<AtomicPair<IntType>>*>(pair);
   target->store(value, std::memory_order_release);
+}
+
+template <typename IntType>
+ALWAYS_INLINE static inline bool AtomicPairTryStoreRelease(AtomicPair<IntType>* pair,
+                                                           AtomicPair<IntType> value) {
+  AtomicPairForceStoreRelease(pair, value);
+  return true;
 }
 
 ALWAYS_INLINE static inline AtomicPair<uint64_t> AtomicPairLoadAcquire(AtomicPair<uint64_t>* pair) {
@@ -86,24 +93,29 @@ ALWAYS_INLINE static inline AtomicPair<uint64_t> AtomicPairLoadAcquire(AtomicPai
   }
 }
 
-ALWAYS_INLINE static inline void AtomicPairStoreRelease(AtomicPair<uint64_t>* pair,
-                                                        AtomicPair<uint64_t> value) {
+ALWAYS_INLINE static inline bool AtomicPairTryStoreRelease(AtomicPair<uint64_t>* pair,
+                                                           AtomicPair<uint64_t> value) {
   DCHECK((value.key & kSeqMask) == 0) << "Key=0x" << std::hex << value.key;
   auto* key_ptr = reinterpret_cast<std::atomic_uint64_t*>(&pair->key);
   auto* val_ptr = reinterpret_cast<std::atomic_uint64_t*>(&pair->val);
   uint64_t key = key_ptr->load(std::memory_order_relaxed);
-  for (uint i = 0;; ++i) {
+  for (uint i = 0; i < kAtomicPairMaxSpins; ++i) {
     key &= ~kSeqLock;  // Ensure that the CAS below fails if the lock bit is already set.
     if (LIKELY(key_ptr->compare_exchange_weak(key, key | kSeqLock))) {
-      break;
-    }
-    if (UNLIKELY(i > kAtomicPairMaxSpins)) {
-      NanoSleep(kAtomicPairSleepNanos);
+      key = (((key & kSeqMask) + kSeqIncr) & ~kSeqLock) | (value.key & ~kSeqMask);
+      val_ptr->store(value.val, std::memory_order_release);
+      key_ptr->store(key, std::memory_order_release);
+      return true;
     }
   }
-  key = (((key & kSeqMask) + kSeqIncr) & ~kSeqLock) | (value.key & ~kSeqMask);
-  val_ptr->store(value.val, std::memory_order_release);
-  key_ptr->store(key, std::memory_order_release);
+  return false;
+}
+
+ALWAYS_INLINE static inline void AtomicPairForceStoreRelease(AtomicPair<uint64_t>* pair,
+                                                             AtomicPair<uint64_t> value) {
+  while (UNLIKELY(!AtomicPairTryStoreRelease(pair, value))) {
+    NanoSleep(kAtomicPairSleepNanos);
+  }
 }
 
 }  // namespace art
