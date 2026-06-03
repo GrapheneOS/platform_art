@@ -1715,7 +1715,7 @@ void ThreadList::Unregister(Thread* self, bool should_run_callbacks) {
     }
     // In the case where we are not suspended yet, sleep to leave other threads time to execute.
     // This is important if there are realtime threads. b/111277984
-    usleep(1);
+    usleep(100);
     // We failed to remove the thread due to a suspend request or the like, loop and try again.
   }
 
