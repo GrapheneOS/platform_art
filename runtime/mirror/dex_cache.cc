@@ -207,7 +207,6 @@ void DexCache::SetResolvedType(dex::TypeIndex type_idx, ObjPtr<Class> resolved) 
         }
       }
     }
-
   }
 }
 
