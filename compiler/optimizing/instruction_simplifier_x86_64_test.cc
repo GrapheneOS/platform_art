@@ -33,9 +33,6 @@ class InstructionSimplifierX86_64Test : public InstructionSimplifierX86SharedTes
 };
 
 TEST_F(InstructionSimplifierX86_64Test, AddToLea32WithDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea32TestShifts) {
     bool expect_lea = (0u < shift && shift < 4u);
     LeaExpect expect = expect_lea ? LeaExpect::kLeaWithDisp : LeaExpect::kNoLea;
@@ -49,9 +46,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddToLea32WithDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddToLea64WithDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea64TestShifts) {
     bool expect_lea = (0u < shift && shift < 4u);
     for (bool lhs_shift : {false, true}) {
@@ -68,9 +62,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddToLea64WithDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddToLea32WithBase) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea32TestShifts) {
     bool expect_lea = (0u < shift && shift < 4u);
     LeaExpect expect = expect_lea ? LeaExpect::kLeaWithBase : LeaExpect::kNoLea;
@@ -82,9 +73,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddToLea32WithBase) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddToLea64WithBase) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea64TestShifts) {
     bool expect_lea = (0u < shift && shift < 4u);
     for (bool lhs_shift : {false, true}) {
@@ -96,9 +84,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddToLea64WithBase) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddToLea32WithBaseAndDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea32TestShifts) {
     for (LeaBaseOption base_opt : kLeaBaseOptionsWithBaseAndDisp) {
       // Except for `kDispMinusBase`, all expressions can be simplified with a split base and
@@ -118,9 +103,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddToLea32WithBaseAndDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddToLea64WithBaseAndDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea64TestShifts) {
     for (LeaBaseOption base_opt : kLeaBaseOptionsWithBaseAndDisp) {
       for (bool lhs_shift : {false, true}) {
@@ -143,9 +125,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddToLea64WithBaseAndDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, SubToLea32WithDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea32TestShifts) {
     for (bool lhs_shift : {false, true}) {
       bool expect_lea = lhs_shift && (0u < shift && shift < 4u);
@@ -159,9 +138,6 @@ TEST_F(InstructionSimplifierX86_64Test, SubToLea32WithDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, SubToLea64WithDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea64TestShifts) {
     for (bool lhs_shift : {false, true}) {
       bool expect_lea = lhs_shift && (0u < shift && shift < 4u);
@@ -178,9 +154,6 @@ TEST_F(InstructionSimplifierX86_64Test, SubToLea64WithDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, SubToLea32WithBase) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea32TestShifts) {
     for (bool lhs_shift : {false, true}) {
       LeaExpect expect = LeaExpect::kNoLea;  // No simplification for `(a << s) - b`.
@@ -191,9 +164,6 @@ TEST_F(InstructionSimplifierX86_64Test, SubToLea32WithBase) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, SubToLea64WithBase) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea64TestShifts) {
     for (bool lhs_shift : {false, true}) {
       LeaExpect expect = LeaExpect::kNoLea;  // No simplification for `(a << s) - b`.
@@ -204,9 +174,6 @@ TEST_F(InstructionSimplifierX86_64Test, SubToLea64WithBase) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, SubToLea32WithBaseAndDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea32TestShifts) {
     for (LeaBaseOption base_opt : kLeaBaseOptionsWithBaseAndDisp) {
       for (bool lhs_shift : {false, true}) {
@@ -220,9 +187,6 @@ TEST_F(InstructionSimplifierX86_64Test, SubToLea32WithBaseAndDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, SubToLea64WithBaseAndDisp) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (uint32_t shift : kLea64TestShifts) {
     for (LeaBaseOption base_opt : kLeaBaseOptionsWithBaseAndDisp) {
       for (bool lhs_shift : {false, true}) {
@@ -236,9 +200,6 @@ TEST_F(InstructionSimplifierX86_64Test, SubToLea64WithBaseAndDisp) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddAdd_AddSub_SubAdd_ToLea32) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (int32_t disp : kLea32TestDisplacements) {
     for (LeaSubPosition sub_pos : kLeaSubPositions) {
       for (bool inbinop_is_left : {false, true}) {
@@ -255,9 +216,6 @@ TEST_F(InstructionSimplifierX86_64Test, AddAdd_AddSub_SubAdd_ToLea32) {
 }
 
 TEST_F(InstructionSimplifierX86_64Test, AddAdd_AddSub_SubAdd_ToLea64) {
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    GTEST_SKIP() << "x86 LEA optimizations disabled.";
-  }
   for (int64_t disp : kLea64TestDisplacements) {
     for (LeaSubPosition sub_pos : kLeaSubPositions) {
       bool disp_ok = IsInt<32>(sub_pos == LeaSubPosition::kNone ? disp : -disp);

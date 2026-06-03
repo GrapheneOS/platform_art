@@ -235,9 +235,6 @@ bool IsSubForZeroShiftLea(
 bool TryLoadEffectiveAddressSimplification(HBinaryOperation* instruction) {
   DCHECK(instruction->IsAdd() || instruction->IsSub());
   DCHECK(DataType::IsIntOrLongType(instruction->GetType()));
-  if (!com::android::art::flags::x86_lea_optimizations()) {
-    return false;
-  }
   HInstruction* left = instruction->GetLeft();
   HInstruction* right = instruction->GetRight();
   HInstruction* index = nullptr;
