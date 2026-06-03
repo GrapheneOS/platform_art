@@ -2708,6 +2708,7 @@ const uint8_t* ProfileCompilationInfo::GetVersion() const {
 }
 
 bool ProfileCompilationInfo::DexFileData::ContainsClass(dex::TypeIndex type_index) const {
+  // Do not search in `class_set_no_preload`, as it's a subset of `class_set`.
   return class_set.find(type_index) != class_set.end();
 }
 
@@ -2765,7 +2766,8 @@ ProfileCompilationInfo::ProfileLoadStatus ProfileCompilationInfo::DexFileData::R
     if (no_preload_section && classes_size == 1 &&
         dex::TypeIndex(type_index_diff) == kNoPreloadMarker) {  // first diff is the index itself
       // It's the no-preload marker: a phony type ID to make dex2oat rely on "classes-no-preload"
-      // section instead of the preloaded-classes file. Just skip it.
+      // section instead of the preloaded-classes file. Skip it, as the section presence has
+      // already been recorded via `has_no_preload_section`.
     } else {
       if (type_index_diff >= num_valid_type_indexes - type_index) {
         *error = "Invalid type index.";

@@ -868,11 +868,13 @@ class ProfileCompilationInfo {
 
     bool operator==(const DexFileData& other) const {
       return checksum == other.checksum &&
+          num_type_ids == other.num_type_ids &&
           num_method_ids == other.num_method_ids &&
           method_map == other.method_map &&
           class_set == other.class_set &&
           class_set_no_preload == other.class_set_no_preload &&
-          BitMemoryRegion::Equals(method_bitmap, other.method_bitmap);
+          BitMemoryRegion::Equals(method_bitmap, other.method_bitmap) &&
+          is_for_boot_image == other.is_for_boot_image;
     }
 
     // Mark a method as executed at least once.
