@@ -610,7 +610,8 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
       "#!/bin/sh",
       "set -e",
       f"mount --bind {DEVICE_DIR}/apex/com.android.art /apex/com.android.art",
-      "sh $@",
+      # Drop root privileges (use the limited 'shell' user account) while running the test.
+      "su shell sh $@",
     ]))
     wrap = ["sh", f"{DEVICE_DIR}/{wrapper1.name}"]
   else:
