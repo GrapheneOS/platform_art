@@ -382,7 +382,7 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat(
           std::string art_file = RuntimeImage::GetRuntimeImagePath(dex_location);
           std::string error_msg;
           image_space = gc::space::ImageSpace::CreateFromAppImage(
-              art_file.c_str(), oat_file.get(), &error_msg);
+              art_file.c_str(), oat_file.get(), &error_msg, /*require_readonly=*/true);
           if (image_space == nullptr) {
             (OS::FileExists(art_file.c_str()) ? LOG_STREAM(INFO) : VLOG_STREAM(image))
                 << "Could not load runtime generated app image: " << error_msg;

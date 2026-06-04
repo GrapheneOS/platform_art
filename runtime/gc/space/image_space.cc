@@ -16,6 +16,7 @@
 
 #include "image_space.h"
 
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -929,15 +930,17 @@ class ImageSpace::Loader {
                                                   const char* image_location,
                                                   const OatFile* oat_file,
                                                   ArrayRef<ImageSpace* const> boot_image_spaces,
-                                                  /*out*/std::string* error_msg)
-        REQUIRES(!Locks::mutator_lock_) {
+                                                  /*out*/ std::string* error_msg,
+                                                  bool require_readonly = false)
+      REQUIRES(!Locks::mutator_lock_) {
     TimingLogger logger(__PRETTY_FUNCTION__, /*precise=*/ true, VLOG_IS_ON(image));
 
     std::unique_ptr<ImageSpace> space = Init(image_filename,
                                              image_location,
                                              &logger,
-                                             /*image_reservation=*/ nullptr,
-                                             error_msg);
+                                             /*image_reservation=*/nullptr,
+                                             error_msg,
+                                             require_readonly);
     if (space != nullptr) {
       space->oat_file_non_owned_ = oat_file;
       const ImageHeader& image_header = space->GetImageHeader();
@@ -1048,8 +1051,9 @@ class ImageSpace::Loader {
   static std::unique_ptr<ImageSpace> Init(const char* image_filename,
                                           const char* image_location,
                                           TimingLogger* logger,
-                                          /*inout*/MemMap* image_reservation,
-                                          /*out*/std::string* error_msg) {
+                                          /*inout*/ MemMap* image_reservation,
+                                          /*out*/ std::string* error_msg,
+                                          bool require_readonly = false) {
     CHECK(image_filename != nullptr);
     CHECK(image_location != nullptr);
 
@@ -1061,6 +1065,19 @@ class ImageSpace::Loader {
       file_with_range = OS::OpenFileDirectlyOrFromZip(
           image_filename, OatFile::kZipSeparator, /*alignment=*/MemMap::GetPageSize(), error_msg);
       if (file_with_range.file == nullptr) {
+        return nullptr;
+      }
+    }
+    if (require_readonly) {
+      struct stat st;
+      if (fstat(file_with_range.file->Fd(), &st) != 0) {
+        *error_msg =
+            StringPrintf("Failed to fstat image '%s': %s", image_filename, strerror(errno));
+        return nullptr;
+      }
+      if ((st.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) != 0) {
+        *error_msg =
+            StringPrintf("Failed to load image '%s' because it is writable", image_filename);
         return nullptr;
       }
     }
@@ -3118,26 +3135,23 @@ ImageSpace::~ImageSpace() {
 
 std::unique_ptr<ImageSpace> ImageSpace::CreateFromAppImage(const char* image,
                                                            const OatFile* oat_file,
-                                                           std::string* error_msg) {
+                                                           std::string* error_msg,
+                                                           bool require_readonly) {
   // Note: The oat file has already been validated.
   const std::vector<ImageSpace*>& boot_image_spaces =
       Runtime::Current()->GetHeap()->GetBootImageSpaces();
-  return CreateFromAppImage(image,
-                            oat_file,
-                            ArrayRef<ImageSpace* const>(boot_image_spaces),
-                            error_msg);
+  return CreateFromAppImage(
+      image, oat_file, ArrayRef<ImageSpace* const>(boot_image_spaces), error_msg, require_readonly);
 }
 
 std::unique_ptr<ImageSpace> ImageSpace::CreateFromAppImage(
     const char* image,
     const OatFile* oat_file,
     ArrayRef<ImageSpace* const> boot_image_spaces,
-    std::string* error_msg) {
-  return Loader::InitAppImage(image,
-                              image,
-                              oat_file,
-                              boot_image_spaces,
-                              error_msg);
+    std::string* error_msg,
+    bool require_readonly) {
+  return Loader::InitAppImage(
+      image, image, oat_file, boot_image_spaces, error_msg, require_readonly);
 }
 
 bool ImageSpace::OpenAndSetDexFiles(std::vector<std::unique_ptr<const DexFile>>* out_dex_files,
