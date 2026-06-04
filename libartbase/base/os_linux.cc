@@ -41,8 +41,10 @@ File* OS::OpenFileReadWrite(const char* name) {
 
 static File* CreateEmptyFile(const char* name, int extra_flags) {
   // In case the file exists, unlink it so we get a new file. This is necessary as the previous
-  // file may be in use and must not be changed.
-  unlink(name);
+  // file may be in use and must not be changed. We mustn't unlink special files like /dev/null.
+  if (!std::string_view(name).starts_with("/dev/")) {
+    unlink(name);
+  }
 
   return OS::OpenFileWithFlags(name, O_CREAT | extra_flags);
 }
