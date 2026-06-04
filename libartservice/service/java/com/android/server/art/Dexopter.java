@@ -545,7 +545,7 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
     @SuppressLint("NewApi")
     private boolean shouldUseCompOS() {
         return Flags.verifiedDexopt() && mPkgState.shouldVerifyCompilationArtifacts()
-                && isCompOsAllowed();
+                && isCompOsAllowed() && !ReasonMapping.BOOT_REASONS.contains(mParams.getReason());
     }
 
     private boolean isAlwaysDebuggable() {
