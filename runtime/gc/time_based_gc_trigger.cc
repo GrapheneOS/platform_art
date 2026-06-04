@@ -1,0 +1,375 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "time_based_gc_trigger.h"
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <limits>
+
+#include "android-base/logging.h"
+#include "base/globals.h"
+#include "base/time_utils.h"
+#include "base/utils.h"
+#include "com_android_art_rw_flags.h"
+
+namespace art HIDDEN {
+namespace gc {
+
+namespace {
+
+// Computes the time_based_gc_threshold_factor used internally for time
+// based GC triggering based on the user provided memory_gc_cost_factor
+// tuning knob setting.
+size_t ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor) {
+  // memory_gc_cost_factor = (C/T) / (G/M), by definition
+  //  where C is the cost of a single GC.
+  //        T is the time between GCs.
+  //        C / T is fraction of a CPU spent doing GC.
+  //        G is memory saved by doing the GC.
+  //        M is total memory on device
+  //        G / M is fraction of device memory saved doing GC.
+  // time_based_gc_threshold = G * T, by definition.
+  // time_based_gc_threshold_factor = G * T / C, by definition.
+  //
+  // Solving for time_based_gc_threshold_factor in terms of
+  // memory_gc_cost_factor gives:
+  //   G * T / C = M / memory_gc_cost_factor
+  double num_pages = static_cast<double>(sysconf(_SC_PHYS_PAGES));
+  double page_size = static_cast<double>(sysconf(_SC_PAGESIZE));
+  double total_memory_kb = num_pages * page_size / KB;
+
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    // The time weighted average of Java heap is half the max value for apps
+    // that allocate at a constant rate. Adjust the memory_gc_cost_factor
+    // accordingly to allow for fair comparison between the two approaches.
+    memory_gc_cost_factor *= 2.0;
+  }
+
+  return static_cast<size_t>(total_memory_kb / memory_gc_cost_factor);
+}
+
+}  // namespace
+
+TimeBasedGcTrigger::TimeBasedGcTrigger(bool enable_time_based_gc_trigger,
+                                       double memory_gc_cost_factor)
+    : enable_time_based_gc_trigger_(enable_time_based_gc_trigger),
+      time_based_gc_threshold_factor_(ComputeTimeBasedGcThresholdFactor(memory_gc_cost_factor)),
+      min_native_bytes_since_last_full_gc_(0) {}
+
+void TimeBasedGcTrigger::Reset() {
+  time_based_gc_threshold_ = 0;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    time_based_gc_threshold_progress_.Reset();
+    time_based_gc_threshold_native_progress_.Reset();
+  }
+}
+
+void TimeBasedGcTrigger::GcCompleted(bool full,
+                                     uint64_t last_gc_start_time,
+                                     size_t num_bytes_alive_after_gc,
+                                     size_t native_bytes,
+                                     uint64_t expected_gc_cost_ms,
+                                     double collector_ran_cpu_time,
+                                     double full_cpu_time) {
+  last_gc_start_time_ = last_gc_start_time;
+  num_bytes_alive_after_gc_ = num_bytes_alive_after_gc;
+  if (full || num_bytes_alive_after_gc < num_bytes_alive_after_full_gc_) {
+    num_bytes_alive_after_full_gc_ = num_bytes_alive_after_gc;
+  }
+
+  if (full) {
+    min_native_bytes_since_last_full_gc_.store(native_bytes);
+  }
+
+  time_based_gc_threshold_ = time_based_gc_threshold_factor_ * expected_gc_cost_ms;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    time_based_gc_threshold_progress_.Reset();
+    time_based_gc_threshold_native_progress_.Reset();
+  }
+
+  if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+    // Compute the threshold of bytes allocated needed at time of
+    // triggering GC for expected collection throughput of a young GC to
+    // exceed the expected throughput of a full GC.
+    gc_type_bytes_allocated_threshold_ = 0;
+
+    // Right after a full GC we want to do a young GC. Keep the
+    // threshold at 0 in that case. We only need to update the threshold
+    // if we just did a young GC.
+    gc_type_native_bytes_allocated_scale_factor_ = 0.0;
+    if (!full) {
+      // Expected collection throughputs for young and full GCs are:
+      //   young: bytes_allocated_since_last_gc / young_cpu_time
+      //   full:  bytes_allocated_since_last_full_gc / full_cpu_time
+      double young_cpu_time = collector_ran_cpu_time;
+      gc_type_native_bytes_allocated_scale_factor_ = young_cpu_time / full_cpu_time;
+
+      // X: bytes allocated
+      // Ny: num bytes alive after last gc
+      // Nf: num bytes alive after last full gc
+      // Ey: expected young cpu time
+      // Ef: expected full cpu time
+      //
+      // Expected collection throughputs:
+      //  young: (X - Ny) / Ey
+      //  full:  (X - Nf) / Ef
+      //
+      // Prefer young GC when young throughput exceeds full throughput:
+      //  (X - Ny) / Ey > (X - Nf) / Ef
+      //
+      // Solving for X beyond which we should prefer young GC:
+      //  (X - Ny) / Ey > (X - Nf) / Ef
+      //  X * Ef - Ny * Ef > X * Ey - Nf * Ey
+      //  X * (Ef - Ey) > Ny * Ef - Nf * Ey
+      //  X > (Ny * Ef - Nf * Ey) / (Ef - Ey)
+      double threshold = (num_bytes_alive_after_gc_ * full_cpu_time -
+                          num_bytes_alive_after_full_gc_ * young_cpu_time) /
+                         (full_cpu_time - young_cpu_time);
+
+      if (young_cpu_time < full_cpu_time && !std::isnan(threshold) && threshold > 0.0 &&
+          threshold < std::numeric_limits<size_t>::max()) {
+        gc_type_bytes_allocated_threshold_ = static_cast<size_t>(threshold);
+      } else {
+        // If full GC is faster than young, we'll just use full.
+        gc_type_bytes_allocated_threshold_ = std::numeric_limits<size_t>::max();
+      }
+    }
+  }
+}
+
+TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ShouldConcurrentGCForJava(
+    size_t new_num_bytes_allocated, size_t concurrent_start_bytes) {
+  if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
+    if (IsActive()) {
+      NeedGc need_gc = kNeedGc;
+      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+        need_gc = kNeedFullGc;
+      }
+
+      if (new_num_bytes_allocated >= concurrent_start_bytes) {
+        // Time based gc triggering sets concurrent_start_bytes_ for use as a
+        // last resort to ensure we start GC before running out of heap
+        // entirely.
+        return need_gc;
+      }
+
+      uint64_t now = NanoTime();
+      uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
+
+      size_t bytes_allocated_since_last_gc_kb =
+          (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
+      uint64_t threshold_progress;
+      if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+        threshold_progress =
+            time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
+      } else {
+        threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+      }
+
+      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+        threshold_progress += time_since_last_gc_ms *
+                              ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+      }
+
+      if (threshold_progress >= time_based_gc_threshold_) {
+        return need_gc;
+      }
+
+      if (bytes_allocated_since_last_gc_kb > 0) {
+        // If the app stops allocating, GC will need to be triggered by the
+        // passage of time. Compute the time at which GC should be triggered
+        // in that case. We need to explicitly request a time-based GC
+        // threshold check if there isn't already one scheduled to run before
+        // then.
+        uint64_t gc_trigger_time;
+        if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+          uint64_t time_delta_ms =
+              (time_based_gc_threshold_ - threshold_progress) / bytes_allocated_since_last_gc_kb;
+          gc_trigger_time = now + MsToNs(time_delta_ms);
+        } else {
+          uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
+          gc_trigger_time = last_gc_start_time_ + MsToNs(time_delta_ms);
+        }
+        if (gc_trigger_time < next_time_based_gc_threshold_check_) {
+          return kNeedGcThresholdCheck;
+        }
+      }
+      return kNoNeedGc;
+    }
+  }
+
+  // For a Java allocation, we only check whether the number of Java allocated bytes excceeds a
+  // threshold. By not considering native allocation here, we (a) ensure that Java heap bounds are
+  // maintained, and (b) reduce the cost of the check here.
+  return new_num_bytes_allocated >= concurrent_start_bytes ? kNeedGc : kNoNeedGc;
+}
+
+TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ThresholdCheck(
+    size_t bytes_allocated, /*out*/ uint64_t* next_check_target_time) {
+  if (!IsActive()) {
+    // Time based GC triggering isn't currently active. Nothing to do here.
+    return kNoNeedGc;
+  }
+
+  size_t bytes_allocated_since_last_gc_kb = (bytes_allocated - num_bytes_alive_after_gc_) / KB;
+  uint64_t now = NanoTime();
+  uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
+
+  uint64_t threshold_progress;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    threshold_progress =
+        time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
+  } else {
+    threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+  }
+
+  NeedGc need_gc = kNeedGc;
+  if (bytes_allocated < gc_type_bytes_allocated_threshold_) {
+    need_gc = kNeedFullGc;
+    threshold_progress +=
+        time_since_last_gc_ms * ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+  }
+
+  if (threshold_progress >= time_based_gc_threshold_) {
+    return need_gc;
+  }
+
+  if (bytes_allocated_since_last_gc_kb == 0) {
+    // The timeout threshold will not be reached until another allocation
+    // takes place.
+    return kNoNeedGc;
+  }
+
+  uint64_t time_delta_ms;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    time_delta_ms = time_since_last_gc_ms + (time_based_gc_threshold_ - threshold_progress) /
+                                                bytes_allocated_since_last_gc_kb;
+  } else {
+    time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
+  }
+
+  if (bytes_allocated > bytes_allocated_at_last_gc_threshold_check_) {
+    // There have been allocations since the last check, which suggests the
+    // application is actively allocating objects. Schedule the next check
+    // earlier than we would otherwise to avoid having to reschedule the task
+    // on every allocation.
+    //
+    // Say T time has passed and B bytes have been allocated since the last
+    // GC and our threshold is M. If we keep allocating at the same rate,
+    // we'll reach the threshold when K*T time has passed and K*B bytes have
+    // been allocated for some value K. Schedule the next check for time K*T.
+    //
+    //   (K*T) * (K*B) = M
+    //   K = sqrt(M/(T*B))
+    //   K*T = sqrt(T*M/B)
+    //
+    // Where T is time_since_last_gc_ms and M/B is what we calculated for the
+    // original time_delta_ms value.
+    time_delta_ms = static_cast<uint64_t>(std::sqrt(time_since_last_gc_ms * time_delta_ms));
+  }
+  uint64_t target_time = last_gc_start_time_ + MsToNs(time_delta_ms);
+
+  // Throttle threshold checks to avoid spamming them. Being within 10ms of
+  // the pure time trigger is plenty good.
+  *next_check_target_time = std::max(target_time, now + MsToNs(10));
+  return kNeedGcThresholdCheck;
+}
+
+float TimeBasedGcTrigger::NativeMemoryOverTarget(size_t java_bytes_allocated,
+                                                 size_t current_native_bytes,
+                                                 size_t min_native_bytes_since_last_gc,
+                                                 size_t weighted_num_bytes_allocated,
+                                                 size_t java_gc_start_bytes,
+                                                 /*out*/ bool* prefer_full) {
+  CHECK(min_native_bytes_since_last_gc <= current_native_bytes);
+
+  size_t min_native_bytes_since_last_full_gc =
+      min_native_bytes_since_last_full_gc_.load(std::memory_order_relaxed);
+  if (min_native_bytes_since_last_full_gc > min_native_bytes_since_last_gc) {
+    min_native_bytes_since_last_full_gc_.store(min_native_bytes_since_last_gc,
+                                               std::memory_order_relaxed);
+  }
+
+  size_t new_native_bytes =
+      UnsignedDifference(current_native_bytes, min_native_bytes_since_last_gc);
+
+  if (weighted_num_bytes_allocated >= java_gc_start_bytes) {
+    // Time based gc triggering sets java_gc_start_bytes for use as a
+    // last resort to ensure we start GC before running out of heap
+    // entirely.
+    return static_cast<float>(weighted_num_bytes_allocated) /
+           static_cast<float>(java_gc_start_bytes);
+  }
+
+  uint64_t time_since_last_gc_ms = NsToMs(NanoTime() - last_gc_start_time_);
+  uint64_t threshold_progress;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    size_t bytes_allocated_since_last_gc_kb =
+        (java_bytes_allocated - num_bytes_alive_after_gc_) / KB;
+    threshold_progress =
+        time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
+    threshold_progress += time_based_gc_threshold_native_progress_.AddSample(new_native_bytes / KB);
+  } else {
+    size_t new_num_bytes_allocated = java_bytes_allocated + new_native_bytes;
+    size_t bytes_allocated_since_last_gc_kb =
+        (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
+    threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+  }
+
+  if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+    size_t growth_since_last_gc =
+        UnsignedDifference(java_bytes_allocated + current_native_bytes,
+                           num_bytes_alive_after_gc_ + min_native_bytes_since_last_gc);
+    size_t growth_since_last_full_gc =
+        UnsignedDifference(java_bytes_allocated + current_native_bytes,
+                           num_bytes_alive_after_full_gc_ + min_native_bytes_since_last_full_gc);
+
+    if (growth_since_last_gc >=
+        growth_since_last_full_gc * gc_type_native_bytes_allocated_scale_factor_) {
+      *prefer_full = false;
+    } else {
+      *prefer_full = true;
+      threshold_progress +=
+          time_since_last_gc_ms *
+          (UnsignedDifference(growth_since_last_full_gc, growth_since_last_gc) / KB);
+    }
+  }
+
+  return static_cast<float>(threshold_progress) / static_cast<float>(time_based_gc_threshold_);
+}
+
+void TimeBasedGcTrigger::TimeIntegral::Reset() {
+  integral_.store(0);
+  time_.store(NanoTime());
+}
+
+uint64_t TimeBasedGcTrigger::TimeIntegral::AddSample(uint64_t value) {
+  uint64_t before = time_.load(std::memory_order_relaxed);
+  uint64_t now = NanoTime();
+  uint64_t time_delta_ms = NsToMs(now - before);
+  if (time_delta_ms > 0 && time_.compare_exchange_weak(before, now, std::memory_order_relaxed)) {
+    uint64_t integral_delta = time_delta_ms * value;
+    return integral_.fetch_add(integral_delta, std::memory_order_relaxed) + integral_delta;
+  }
+  return integral_.load(std::memory_order_relaxed);
+}
+
+}  // namespace gc
+}  // namespace art
