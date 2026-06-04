@@ -119,6 +119,23 @@ public class PrimaryDexUtilsTest {
                         Pair.create("split_4", "PCL[];PCL[split_3.apk]"));
     }
 
+    @Test
+    public void testGetDetailedDexInfoStrictlyNative() {
+        SharedLibrary libraryNative =
+                newLibrary().addCodePaths("library_native.so").setNative(true).build();
+        var baseSplit = newSplit()
+                                .setPath("/somewhere/app/foo/base.apk")
+                                .setClassLoaderName(PathClassLoader.class.getName());
+        PackageState pkgState = newPackageState("com.example.foo")
+                                        .addSharedLibraryDeps(libraryNative)
+                                        .addSplit(baseSplit.build())
+                                        .build();
+        List<DetailedPrimaryDexInfo> infos =
+                PrimaryDexUtils.getDetailedDexInfo(pkgState, pkgState.getAndroidPackage());
+        assertThat(infos).hasSize(1);
+        assertThat(infos.get(0).classLoaderContext()).isEqualTo("PCL[]");
+    }
+
     private <T extends PrimaryDexInfo> void checkBasicInfo(List<T> infos) {
         assertThat(infos.get(0).dexPath()).isEqualTo("/somewhere/app/foo/base.apk");
         assertThat(infos.get(0).hasCode()).isTrue();

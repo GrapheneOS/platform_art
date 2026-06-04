@@ -301,13 +301,14 @@ public class PrimaryDexUtils {
         if (Utils.isEmpty(sharedLibraries)) {
             return null;
         }
-        return sharedLibraries.stream()
-                .filter(library -> !library.isNative())
-                .map(library
-                        -> encodeClassLoader(SHARED_LIBRARY_LOADER_TYPE, library.getAllCodePaths(),
-                                null /* parentContext */,
-                                encodeSharedLibraries(library.getDependencies())))
-                .collect(Collectors.joining("#", "{", "}"));
+        String result = sharedLibraries.stream()
+                                .filter(library -> !library.isNative())
+                                .map(library
+                                        -> encodeClassLoader(SHARED_LIBRARY_LOADER_TYPE,
+                                                library.getAllCodePaths(), null /* parentContext */,
+                                                encodeSharedLibraries(library.getDependencies())))
+                                .collect(Collectors.joining("#"));
+        return result.isEmpty() ? null : "{" + result + "}";
     }
 
     public static boolean isIsolatedSplitLoading(@NonNull AndroidPackage pkg) {
