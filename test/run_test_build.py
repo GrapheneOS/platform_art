@@ -575,6 +575,8 @@ def create_setup_script(bitness, isa):
     f"--oat-file={out}/{isa}/boot.oat",
   ]
   return [
+    "#!/bin/sh",
+    "set -e",
     f"rm -rf {out}/{isa}",
     f"mkdir -p {out}/{isa}",
     " ".join(cmd),
@@ -623,12 +625,7 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
     wrap = ["sh", f"{DEVICE_DIR}/{wrapper.name}"]
 
   setup = out / f"setup.{isa}.sh"
-  setup_script = [
-    "#!/bin/sh",
-    "set -e",
-    "su root setenforce 0" if root else "",
-  ] + create_setup_script(bitness, isa)
-  setup.write_text("\n".join(setup_script))
+  setup.write_text("\n".join(create_setup_script(bitness, isa)))
 
   skip = knownfailures.TRADEFED
   if not root:
