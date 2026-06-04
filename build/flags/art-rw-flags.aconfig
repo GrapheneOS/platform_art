@@ -145,13 +145,6 @@ flag {
 }
 
 flag {
-  name: "hybrid_pre_reboot_dexopt"
-  namespace: "art_cloud"
-  description: "Flag to enable hybrid pre-reboot dexopt for OTA"
-  bug: "477979368"
-}
-
-flag {
     name: "secure_compilation"
     namespace: "hardware_backed_security"
     description: "Flag for API to enable secure compilation"

@@ -35,7 +35,6 @@ import android.system.StructStat;
 
 import androidx.annotation.RequiresApi;
 
-import com.android.art.rw.flags.Flags;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.BasicShellCommandHandler;
@@ -933,7 +932,7 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
         pw.flush();
 
         Thread progressThread = null;
-        if (progressCallback != null && Flags.hybridPreRebootDexopt()) {
+        if (progressCallback != null) {
             progressThread = new Thread(() -> {
                 while (true) {
                     Float progress = job.getProgress();

@@ -33,7 +33,6 @@ import android.os.SystemProperties;
 import androidx.test.filters.SmallTest;
 import androidx.test.runner.AndroidJUnit4;
 
-import com.android.art.rw.flags.Flags;
 import com.android.server.art.DexUseManagerLocal.CheckedSecondaryDexInfo;
 import com.android.server.art.DexUseManagerLocal.DexLoader;
 import com.android.server.art.DexUseManagerLocal.SecondaryDexInfo;
@@ -164,16 +163,14 @@ public class DumpHelperTest {
                       [location is /somewhere/app/sdk/oat/arm64/base.odex]
                 """;
 
-        if (Flags.hybridPreRebootDexopt()) {
-            expected += """
+        expected += """
 
-                    Package Usage Scores:
-                      Current Time (ms): 123456789
-                      com.example1.foo - 1.0000
-                      com.example3.sdk - 0.5000
-                      com.example2.bar - 0.0000
-                    """;
-        }
+                Package Usage Scores:
+                  Current Time (ms): 123456789
+                  com.example1.foo - 1.0000
+                  com.example3.sdk - 0.5000
+                  com.example2.bar - 0.0000
+                """;
 
         expected += """
 

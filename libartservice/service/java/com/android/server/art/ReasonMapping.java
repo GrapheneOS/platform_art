@@ -30,7 +30,6 @@ import android.text.TextUtils;
 
 import androidx.annotation.RequiresApi;
 
-import com.android.art.rw.flags.Flags;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.art.model.ArtFlags;
 import com.android.server.art.model.ArtFlags.PriorityClassApi;
@@ -265,11 +264,8 @@ public class ReasonMapping {
                                         Utils.getPackageLastActiveTime(pkgState,
                                                 mInjector.getDexUseManager(),
                                                 mInjector.getUserManager()),
-                                        Flags.hybridPreRebootDexopt()
-                                                ? mInjector.getDexUseManager()
-                                                          .calculateDecayedPackageScore(
-                                                                  pkgState.getPackageName(), now)
-                                                : 0D));
+                                        mInjector.getDexUseManager().calculateDecayedPackageScore(
+                                                pkgState.getPackageName(), now)));
 
         // "pm.dexopt.downgrade_after_inactive_days" is repurposed to also determine whether to
         // dexopt a package.

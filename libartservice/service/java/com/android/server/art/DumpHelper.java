@@ -25,7 +25,6 @@ import android.util.Pair;
 
 import androidx.annotation.RequiresApi;
 
-import com.android.art.rw.flags.Flags;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalManagerRegistry;
 import com.android.server.art.DexUseManagerLocal.CheckedSecondaryDexInfo;
@@ -77,12 +76,10 @@ public class DumpHelper {
                 .sorted(Comparator.comparing(PackageState::getPackageName))
                 .forEach(pkgState -> dumpPackage(pw, snapshot, pkgState));
         var ipw = new IndentingPrintWriter(pw);
-        if (Flags.hybridPreRebootDexopt()) {
-            ipw.printf("\nPackage Usage Scores:\n");
-            ipw.increaseIndent();
-            dumpPackageScores(ipw, snapshot);
-            ipw.decreaseIndent();
-        }
+        ipw.printf("\nPackage Usage Scores:\n");
+        ipw.increaseIndent();
+        dumpPackageScores(ipw, snapshot);
+        ipw.decreaseIndent();
         ipw.printf("\nCurrent GC: %s\n", ArtJni.getGarbageCollector());
     }
 

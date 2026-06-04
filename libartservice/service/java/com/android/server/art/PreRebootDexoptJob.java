@@ -40,7 +40,6 @@ import android.provider.DeviceConfig;
 import androidx.annotation.ChecksSdkIntAtLeast;
 import androidx.annotation.RequiresApi;
 
-import com.android.art.rw.flags.Flags;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.build.SdkLevel;
@@ -240,10 +239,8 @@ public class PreRebootDexoptJob implements ArtServiceJobInterface {
         if (synchronicity == JobSynchronicity.AUTO) {
             if (isOtaUpdate()) {
                 if (isAsyncForOta()) {
-                    synchronicity =
-                            Flags.hybridPreRebootDexopt() && hybridModeSyncTimeLimitMillis > 0
-                            ? JobSynchronicity.HYBRID
-                            : JobSynchronicity.ASYNC;
+                    synchronicity = hybridModeSyncTimeLimitMillis > 0 ? JobSynchronicity.HYBRID
+                                                                      : JobSynchronicity.ASYNC;
                 } else {
                     synchronicity = JobSynchronicity.SYNC;
                 }

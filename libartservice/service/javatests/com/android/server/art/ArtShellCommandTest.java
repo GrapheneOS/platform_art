@@ -281,7 +281,6 @@ public class ArtShellCommandTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAGS_PREFIX + Flags.FLAG_HYBRID_PRE_REBOOT_DEXOPT)
     public void testOnOtaStagedHybrid() throws Exception {
         when(mPreRebootDexoptJobInjector.isAtLeastB()).thenReturn(true);
         when(mInjector.getCallingUid()).thenReturn(Process.ROOT_UID);
@@ -393,7 +392,6 @@ public class ArtShellCommandTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAGS_PREFIX + Flags.FLAG_HYBRID_PRE_REBOOT_DEXOPT)
     public void testOnOtaStagedHybridSyncCompletesBeforeTimeout() throws Exception {
         when(mPreRebootDexoptJobInjector.isAtLeastB()).thenReturn(true);
         when(mInjector.getCallingUid()).thenReturn(Process.ROOT_UID);
@@ -432,8 +430,11 @@ public class ArtShellCommandTest {
     }
 
     @Test
-    @RequiresFlagsDisabled(FLAGS_PREFIX + Flags.FLAG_HYBRID_PRE_REBOOT_DEXOPT)
     public void testOnOtaStagedAsync() throws Exception {
+        // Set the synchronous time limit to 0 to force the job to be asynchronous.
+        when(SystemProperties.getInt(eq("dalvik.vm.pr_dexopt_sync_time_limit_millis"), anyInt()))
+                .thenReturn(0);
+
         when(mPreRebootDexoptJobInjector.isAtLeastB()).thenReturn(true);
         when(mInjector.getCallingUid()).thenReturn(Process.ROOT_UID);
 
@@ -833,7 +834,6 @@ public class ArtShellCommandTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(FLAGS_PREFIX + Flags.FLAG_HYBRID_PRE_REBOOT_DEXOPT)
     public void testPrDexoptJobHybridOta() throws Exception {
         when(mPreRebootDexoptJobInjector.isAtLeastB()).thenReturn(true);
         when(mInjector.getCallingUid()).thenReturn(Process.ROOT_UID);
