@@ -131,13 +131,6 @@ flag {
 }
 
 flag {
-  name: "lower_young_gc_throughput_expectation"
-  namespace: "art_performance"
-  description: "Lower the expectation of 2x throughput from young GCs to reduce zram reads"
-  bug: "469158682"
-}
-
-flag {
   name: "packed_switch_simplification"
   namespace: "art_performance"
   description: "Simplify packed-switch to a load from constant table"
