@@ -20,7 +20,6 @@
 #include "arch/arm64/asm_support_arm64.h"
 #include "arch/arm64/instruction_set_features_arm64.h"
 #include "base/bit_utils.h"
-#include "com_android_art_rw_flags.h"
 #include "entrypoints/entrypoint_utils.h"
 #include "entrypoints/jni/jni_entrypoints.h"
 #include "entrypoints/quick/quick_alloc_entrypoints.h"
@@ -105,10 +104,6 @@ extern "C" void art_quick_nop_uprobe_method_entry_hook() {
 namespace {
 
 bool ShouldUseLSEQuickLock() {
-  if (!com::android::art::rw::flags::lse_quick_lock()) {
-    return false;
-  }
-
   const Runtime* runtime = Runtime::Current();
   if (runtime == nullptr) {
     return false;

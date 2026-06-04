@@ -145,13 +145,6 @@ flag {
 }
 
 flag {
-  name: "lse_quick_lock"
-  namespace: "system_performance"
-  description: "Use runtime LSE instructions when available to optimize quick lock entry points"
-  bug: "474165956"
-}
-
-flag {
   name: "hybrid_pre_reboot_dexopt"
   namespace: "art_cloud"
   description: "Flag to enable hybrid pre-reboot dexopt for OTA"
