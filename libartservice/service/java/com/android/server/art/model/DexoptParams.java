@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -115,14 +116,14 @@ public class DexoptParams {
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setLoggingFd(@Nullable ParcelFileDescriptor value) {
             mParams.mLoggingFd = value;
             return this;
         }
 
-        /** @hide */
+        @Hide
         @NonNull
         public Builder setVerboseLogTags(@Nullable String value) {
             mParams.mVerboseLogTags = value;
@@ -236,17 +237,17 @@ public class DexoptParams {
         return mSplitName;
     }
 
-    /** @hide */
+    @Hide
     public @Nullable ParcelFileDescriptor getLoggingFd() {
         return mLoggingFd;
     }
 
-    /** @hide */
+    @Hide
     public @Nullable String getVerboseLogTags() {
         return mVerboseLogTags;
     }
 
-    /** @hide */
+    @Hide
     public @NonNull Builder toBuilder() {
         return new Builder(mReason, mFlags)
                 .setCompilerFilter(mCompilerFilter)
@@ -256,7 +257,7 @@ public class DexoptParams {
                 .setVerboseLogTags(mVerboseLogTags);
     }
 
-    /** @hide */
+    @Hide
     public static @NonNull DexoptParams fromProto(@NonNull DexoptParamsProto proto) {
         return new DexoptParams.Builder(proto.getReason(), proto.getFlags())
                 .setCompilerFilter(proto.getCompilerFilter())
@@ -264,7 +265,7 @@ public class DexoptParams {
                 .build();
     }
 
-    /** @hide */
+    @Hide
     public @NonNull DexoptParamsProto toProto() {
         // The split name is intentionally omitted from the proto because it's for batch dexopt
         // only. Extend the proto when it's used for other purposes.

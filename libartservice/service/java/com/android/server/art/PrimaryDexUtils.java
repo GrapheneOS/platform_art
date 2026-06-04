@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -46,7 +47,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-/** @hide */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class PrimaryDexUtils {
     public static final String PROFILE_PRIMARY = "primary";

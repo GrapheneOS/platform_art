@@ -17,6 +17,7 @@
 package com.android.server.art;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.StringDef;
 import android.annotation.SystemApi;
@@ -58,12 +59,12 @@ import java.util.stream.Stream;
 public class ReasonMapping {
     private final Injector mInjector;
 
-    /** @hide */
+    @Hide
     public ReasonMapping(Context context) {
         mInjector = new Injector(context);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public ReasonMapping(Injector injector) {
         mInjector = injector;
@@ -96,12 +97,12 @@ public class ReasonMapping {
      */
     @FlaggedApi(com.android.libcore.Flags.FLAG_OPENJDK_25_V1_APIS)
     public static final String REASON_PRE_REBOOT_DEXOPT_SYNC = "ab-ota-sync";
+
     /**
      * Dexopting apps after the reboot for an OTA or a mainline update, if the reboot is
      * unattended, known as Post-UR Dexopt.
-     *
-     * @hide
      */
+    @Hide
     public static final String REASON_POST_UNATTENDED_REBOOT = "post-ur";
 
     // Reasons for Play Install Hints (go/install-hints).
@@ -112,26 +113,26 @@ public class ReasonMapping {
     public static final String REASON_INSTALL_BULK_SECONDARY_DOWNGRADED =
             "install-bulk-secondary-downgraded";
 
-    /** @hide */
+    @Hide
     public static final Set<String> REASONS_FOR_INSTALL = Set.of(REASON_INSTALL,
             REASON_INSTALL_FAST, REASON_INSTALL_BULK, REASON_INSTALL_BULK_SECONDARY,
             REASON_INSTALL_BULK_DOWNGRADED, REASON_INSTALL_BULK_SECONDARY_DOWNGRADED);
 
     // Keep this in sync with `ArtShellCommand.printHelp`.
-    /** @hide */
+
+    @Hide
     public static final Set<String> BATCH_DEXOPT_REASONS =
             Set.of(REASON_FIRST_BOOT, REASON_BOOT_AFTER_OTA, REASON_BOOT_AFTER_MAINLINE_UPDATE,
                     REASON_BG_DEXOPT, REASON_PRE_REBOOT_DEXOPT, REASON_POST_UNATTENDED_REBOOT);
 
-    /** @hide */
+    @Hide
     public static final Set<String> BOOT_REASONS =
             Set.of(REASON_FIRST_BOOT, REASON_BOOT_AFTER_OTA, REASON_BOOT_AFTER_MAINLINE_UPDATE);
 
     /**
      * Reasons for {@link ArtManagerLocal#dexoptPackages}.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @StringDef(prefix = "REASON_", value = {
         REASON_FIRST_BOOT,
@@ -147,9 +148,8 @@ public class ReasonMapping {
 
     /**
      * Reasons for {@link ArtManagerLocal#onBoot(String, Executor, Consumer<OperationProgress>)}.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @StringDef(prefix = "REASON_", value = {
         REASON_FIRST_BOOT,
@@ -166,9 +166,8 @@ public class ReasonMapping {
      *
      * @throws IllegalArgumentException if the reason is invalid
      * @throws IllegalStateException if the system property value is invalid
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public static String getCompilerFilterForReason(@NonNull String reason) {
         String value = SystemProperties.get("pm.dexopt." + reason);
@@ -195,9 +194,8 @@ public class ReasonMapping {
      *
      * @throws IllegalArgumentException if the reason is invalid
      * @see PriorityClassApi
-     *
-     * @hide
      */
+    @Hide
     public static @PriorityClassApi byte getPriorityClassForReason(@NonNull String reason) {
         switch (reason) {
             case REASON_FIRST_BOOT:
@@ -228,9 +226,8 @@ public class ReasonMapping {
      * Loads the concurrency from the system property, for batch dexopt ({@link
      * ArtManagerLocal#dexoptPackages}). The default is tuned to strike a good balance between
      * device load and dexopt coverage, depending on the situation.
-     *
-     * @hide
      */
+    @Hide
     public static int getConcurrencyForReason(@NonNull @BatchDexoptReason String reason) {
         // TODO(jiakaiz): Revisit the concurrency for non-boot reasons.
         int defaultValue = 1;
@@ -249,9 +246,8 @@ public class ReasonMapping {
 
     /**
      * Returns the list of packages to process for the given reason.
-     *
-     * @hide
      */
+    @Hide
     public List<String> getDefaultPackagesForReason(PackageManagerLocal.FilteredSnapshot snapshot,
             /* @BatchDexoptReason|REASON_INACTIVE */ String reason) {
         var appHibernationManager = mInjector.getAppHibernationManager();
@@ -406,9 +402,8 @@ public class ReasonMapping {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         private final Context mContext;

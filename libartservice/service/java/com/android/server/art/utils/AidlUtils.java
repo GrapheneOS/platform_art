@@ -16,6 +16,7 @@
 
 package com.android.server.art.utils;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
@@ -43,7 +44,7 @@ import com.android.server.art.SecureDexMetadataWithCompanionPaths;
 import java.util.Arrays;
 import java.util.List;
 
-/** @hide */
+@Hide
 public final class AidlUtils {
     private AidlUtils() {}
 

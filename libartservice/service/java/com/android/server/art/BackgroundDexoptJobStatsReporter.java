@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.job.JobParameters;
 import android.os.Build;
@@ -33,9 +34,8 @@ import java.util.Optional;
 
 /**
  * This is a helper class to report the background DexOpt job metrics to StatsD.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class BackgroundDexoptJobStatsReporter {
     public static void reportFailure(boolean isFirstRun, long jobLatencyMillis) {

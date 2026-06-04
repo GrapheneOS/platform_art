@@ -16,6 +16,7 @@
 
 package com.android.server.art.utils;
 
+import android.annotation.Hide;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -31,14 +32,13 @@ import java.util.concurrent.Executors;
 
 /**
  * A background thread that executes tasks asynchronously.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class AsyncExecutor {
     private final AsyncExecutorImpl mImpl;
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public AsyncExecutor(AsyncExecutorImpl impl) {
         mImpl = impl;

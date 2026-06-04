@@ -16,6 +16,7 @@
 
 package com.android.server.art.utils;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -28,9 +29,8 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * A class that executes commands with a minimum interval.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class Debouncer {
     @NonNull private final AsyncExecutor mAsyncExecutor;

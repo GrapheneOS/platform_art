@@ -17,6 +17,7 @@
 package com.android.server.art.model;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Build;
@@ -37,7 +38,7 @@ import com.android.internal.annotations.Immutable;
 public final class VerifyDexoptArtifactsResult {
     private final boolean mIsVerified;
 
-    /** @hide */
+    @Hide
     public VerifyDexoptArtifactsResult(boolean isVerified) {
         mIsVerified = isVerified;
     }

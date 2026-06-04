@@ -16,6 +16,7 @@
 
 package com.android.server.art.utils;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 import java.io.PrintWriter;
@@ -25,9 +26,8 @@ import java.io.Writer;
  * A minimal copy of the hidden {@link android.util.IndentingPrintWriter}.
  *
  * TODO(b/264968147): Avoid the duplication.
- *
- * @hide
  */
+@Hide
 public class IndentingPrintWriter extends PrintWriter {
     private final String mSingleIndent;
 

@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.job.JobInfo;
@@ -63,7 +64,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-/** @hide */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class BackgroundDexoptJob implements ArtServiceJobInterface {
     /**
@@ -403,9 +404,8 @@ public class BackgroundDexoptJob implements ArtServiceJobInterface {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull private final Context mContext;

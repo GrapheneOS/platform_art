@@ -17,6 +17,7 @@
 package com.android.server.art.model;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -60,7 +61,7 @@ public class ValidationResult {
     @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public static final int RESULT_SHOULD_FAIL = 3;
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(prefix = "RESULT_", value = {
         RESULT_ACCEPTED,
@@ -72,25 +73,25 @@ public class ValidationResult {
     @Retention(RetentionPolicy.SOURCE)
     public @interface ValidationResultCode {}
 
-    /** @hide */
+    @Hide
     @VisibleForTesting public static final String UNRECOGNIZED_PATH = "UNRECOGNIZED_PATH";
 
-    /** @hide */
+    @Hide
     @VisibleForTesting public static final String FILENAME_MISMATCH = "FILENAME_MISMATCH";
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final String INVALID_SDM_INVALID_ISA = "INVALID_SDM_INVALID_ISA";
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final String INVALID_SDM_BAD_APK_SIGNATURE = "INVALID_SDM_BAD_APK_SIGNATURE";
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final String INVALID_SDM_BAD_SDM_SIGNATURE = "INVALID_SDM_BAD_SDM_SIGNATURE";
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static final String INVALID_SDM_SIGNATURE_MISMATCH = "INVALID_SDM_SIGNATURE_MISMATCH";
 
@@ -98,13 +99,13 @@ public class ValidationResult {
     private final @ValidationResultCode int mCode;
     private final @Nullable String mMessage;
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public ValidationResult(@NonNull String path, @ValidationResultCode int code) {
         this(path, code, null /* errorCode */, null /* message */);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public ValidationResult(@NonNull String path, @ValidationResultCode int code,
             @Nullable String errorCode, @Nullable String message) {

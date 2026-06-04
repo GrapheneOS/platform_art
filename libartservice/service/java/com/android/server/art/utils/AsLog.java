@@ -16,6 +16,7 @@
 
 package com.android.server.art.utils;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -35,9 +36,8 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * A log wrapper that logs messages with the appropriate tag.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class AsLog {
     private static final String TAG = "ArtService";

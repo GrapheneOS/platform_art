@@ -18,6 +18,7 @@ package com.android.server.art;
 
 import static com.android.art.rw.flags.Flags.pmCompileVerboseLogging;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Binder;
@@ -97,9 +98,8 @@ import java.util.function.Function;
 
 /**
  * This class handles ART shell commands.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public final class ArtShellCommand extends BasicShellCommandHandler {
     /** The default location for profile dumps. */

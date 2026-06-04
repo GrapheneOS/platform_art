@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.content.Context;
 import android.os.Binder;
@@ -54,9 +55,8 @@ import java.util.Objects;
 
 /**
  * A helper class to list files that ART Service consumes or produces.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class ArtFileManager {
     @NonNull private final Injector mInjector;

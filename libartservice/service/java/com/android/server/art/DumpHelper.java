@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Build;
 import android.os.RemoteException;
@@ -52,9 +53,8 @@ import java.util.stream.Collectors;
 
 /**
  * A helper class to handle dump.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class DumpHelper {
     @NonNull private final Injector mInjector;

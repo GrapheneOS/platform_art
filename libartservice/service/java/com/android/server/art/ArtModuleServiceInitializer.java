@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -58,7 +59,7 @@ public class ArtModuleServiceInitializer {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static ArtModuleServiceManager getArtModuleServiceManager() {
         synchronized (sLock) {

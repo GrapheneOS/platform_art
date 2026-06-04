@@ -29,6 +29,7 @@ import static com.android.server.art.model.ValidationResult.UNRECOGNIZED_PATH;
 
 import android.annotation.CheckResult;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.content.pm.PackageManager;
@@ -72,7 +73,7 @@ public final class ArtManagedInstallFileHelper {
                     .toList();
     private static final String APK_FILE_EXT = ".apk";
 
-    /** @hide */
+    @Hide
     @VisibleForTesting public static Injector sInjector = new Injector();
 
     private ArtManagedInstallFileHelper() {}
@@ -283,9 +284,8 @@ public final class ArtManagedInstallFileHelper {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @RequiresApi(Build.VERSION_CODES.BAKLAVA)

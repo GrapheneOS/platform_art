@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.ArtModuleServiceManager;
@@ -33,9 +34,8 @@ import java.util.Objects;
 /**
  * An interface for getting different behaviors depending on whether the code is running for
  * Pre-reboot Dexopt or not.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public abstract class GlobalInjector {
     // The static field is associated with the class and the class loader that loads it. In the

@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
@@ -36,9 +37,8 @@ import java.util.concurrent.Executor;
 /**
  * A class that stores the configurations set by the consumer of ART Service at runtime. This class
  * is thread-safe.
- *
- * @hide
  */
+@Hide
 public class Config {
     /** @see ArtManagerLocal#setBatchDexoptStartCallback(Executor, BatchDexoptStartCallback) */
     @GuardedBy("this")

@@ -18,6 +18,7 @@ package com.android.server.art.prereboot;
 
 import static com.android.server.art.IDexoptChrootSetup.CHROOT_DIR;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -70,9 +71,8 @@ import java.util.Objects;
  * DO NOT use this class directly. Use {@link PreRebootDexoptJob}.
  *
  * During Pre-reboot Dexopt, the old version of this code is run.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
 public class PreRebootDriver {
     @NonNull private final Injector mInjector;
@@ -273,9 +273,8 @@ public class PreRebootDriver {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull private final Context mContext;

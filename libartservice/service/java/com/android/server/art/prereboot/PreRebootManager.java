@@ -16,6 +16,7 @@
 
 package com.android.server.art.prereboot;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -59,9 +60,8 @@ import java.util.function.Consumer;
  * they can't be checked against the interface.
  *
  * During Pre-reboot Dexopt, the new version of this code is run.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
 public class PreRebootManager implements PreRebootManagerInterface {
     public void run(@NonNull ArtModuleServiceManager artModuleServiceManager,

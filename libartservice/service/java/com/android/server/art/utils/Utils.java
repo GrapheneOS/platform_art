@@ -19,6 +19,7 @@ package com.android.server.art.utils;
 import static java.util.stream.Collectors.toSet;
 
 import android.R;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
@@ -89,7 +90,7 @@ import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
-/** @hide */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public final class Utils {
     public static final String PLATFORM_PACKAGE_NAME = "android";

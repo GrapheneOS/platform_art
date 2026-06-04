@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
@@ -23,9 +24,8 @@ import com.android.internal.annotations.Immutable;
 
 /**
  * Detailed information about a dex file.
- *
- * @hide
  */
+@Hide
 @Immutable
 public interface DetailedDexInfo {
     /** The path to the dex file. */

@@ -20,6 +20,7 @@ import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 
 import android.annotation.CurrentTimeMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -116,25 +117,26 @@ public class DexUseManagerLocal {
      * write to the end of a series of changes. Note that in theory we could postpone the disk write
      * indefinitely, and therefore we could lose data if the device isn't shut down in the normal
      * way, but that's fine because the data isn't crucial and is recoverable.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting public static final long INTERVAL_MS = 15_000;
 
     /**
      * The decay rate constant for the package score.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static final long PACKAGE_SCORE_HALF_LIFE_MS = Duration.ofDays(7).toMillis();
 
     // Impose a limit on the input accepted by notifyDexContainersLoaded per owning package.
-    /** @hide */
+
+    @Hide
     @VisibleForTesting public static final int MAX_PATH_LENGTH = 4096;
-    /** @hide */
+
+    @Hide
     @VisibleForTesting public static final int MAX_CLASS_LOADER_CONTEXT_LENGTH = 10000;
-    /** @hide */
+
+    @Hide
     private static final int MAX_SECONDARY_DEX_FILES_PER_OWNER = 500;
 
     private static final Object sLock = new Object();
@@ -193,7 +195,7 @@ public class DexUseManagerLocal {
         this(new Injector(context));
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public DexUseManagerLocal(@NonNull Injector injector) {
         mInjector = injector;
@@ -236,9 +238,8 @@ public class DexUseManagerLocal {
 
     /**
      * Returns all entities that load the given primary dex file owned by the given package.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public Set<DexLoader> getPrimaryDexLoaders(
             @NonNull String packageName, @NonNull String dexPath) {
@@ -258,9 +259,8 @@ public class DexUseManagerLocal {
 
     /**
      * Returns whether a primary dex file owned by the given package is used by other apps.
-     *
-     * @hide
      */
+    @Hide
     public boolean isPrimaryDexUsedByOtherApps(
             @NonNull String packageName, @NonNull String dexPath) {
         return isUsedByOtherApps(getPrimaryDexLoaders(packageName, dexPath), packageName);
@@ -272,9 +272,8 @@ public class DexUseManagerLocal {
      * purpose, such as dumpsys.
      *
      * @see #getCheckedSecondaryDexInfo(String)
-     *
-     * @hide
      */
+    @Hide
     public @NonNull List<? extends SecondaryDexInfo> getSecondaryDexInfo(
             @NonNull String packageName) {
         return getSecondaryDexInfoImpl(packageName, false /* checkDexFile */,
@@ -291,9 +290,8 @@ public class DexUseManagerLocal {
      *         that are not found or only have obsolete loaders
      * @param excludeObsoleteClcs If true, excludes CLCs of the secondary dex files that contain
      *         non-existing dex files
-     *
-     * @hide
      */
+    @Hide
     public @NonNull List<CheckedSecondaryDexInfo> getCheckedSecondaryDexInfo(
             @NonNull String packageName, boolean excludeObsoleteDexesAndLoaders,
             boolean excludeObsoleteClcs) {
@@ -335,9 +333,8 @@ public class DexUseManagerLocal {
 
     /**
      * Calculates the time-decayed usage score for a package based on a reference timestamp.
-     *
-     * @hide
      */
+    @Hide
     public double calculateDecayedPackageScore(@NonNull String packageName, long refTimeMs) {
         synchronized (mLock) {
             return Optional.ofNullable(mDexUse.mPackageDexUseByOwningPackageName.get(packageName))
@@ -764,7 +761,7 @@ public class DexUseManagerLocal {
         maybeSaveAsync();
     }
 
-    /** @hide */
+    @Hide
     public @NonNull String dump() {
         var builder = DexUseProto.newBuilder();
         synchronized (mLock) {
@@ -841,9 +838,8 @@ public class DexUseManagerLocal {
     /**
      * Returns true if {@code loader} is considered as "other app" (i.e., its process UID is
      * different from the UID of the package represented by {@code owningPackageName}).
-     *
-     * @hide
      */
+    @Hide
     public static boolean isLoaderOtherApp(
             @NonNull DexLoader loader, @NonNull String owningPackageName) {
         // If the dex file is loaded by an isolated process of the same app, it can also be
@@ -906,7 +902,7 @@ public class DexUseManagerLocal {
         }
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     public String getSecondaryClassLoaderContext(
             @NonNull String owningPackageName, @NonNull String dexFile, @NonNull DexLoader loader) {
@@ -922,9 +918,8 @@ public class DexUseManagerLocal {
 
     /**
      * Cleans up obsolete information about dex files and packages that no longer exist.
-     *
-     * @hide
      */
+    @Hide
     public void cleanup() {
         Set<String> packageNames = mInjector.getAllPackageNames();
         Map<String, Integer> dexFileVisibilityByName = new HashMap<>();
@@ -1083,9 +1078,8 @@ public class DexUseManagerLocal {
     /**
      * Basic information about a secondary dex file (an APK or JAR file that an app adds to its
      * own data directory and loads dynamically).
-     *
-     * @hide
      */
+    @Hide
     @Immutable
     public abstract static class SecondaryDexInfo implements DetailedDexInfo {
         // Special encoding used to denote a foreign ClassLoader was found when trying to encode
@@ -1141,9 +1135,8 @@ public class DexUseManagerLocal {
      * Detailed information about a secondary dex file (an APK or JAR file that an app adds to its
      * own data directory and loads dynamically). It contains the visibility of the dex file in
      * addition to what is in {@link SecondaryDexInfo}, but producing it requires disk IO.
-     *
-     * @hide
      */
+    @Hide
     @Immutable
     @AutoValue
     public abstract static class CheckedSecondaryDexInfo
@@ -1335,9 +1328,8 @@ public class DexUseManagerLocal {
 
     /**
      * Represents an entity that loads a dex file.
-     *
-     * @hide
      */
+    @Hide
     @Immutable
     @AutoValue
     public abstract static class DexLoader implements Comparable<DexLoader> {
@@ -1460,7 +1452,7 @@ public class DexUseManagerLocal {
     /** A non-base APK split. Only applies to {@link #TYPE_PRIMARY}. */
     private static final int SUBTYPE_SPLIT = 2;
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(prefix = "TYPE_", value = {
         TYPE_DONT_RECORD,
@@ -1471,7 +1463,7 @@ public class DexUseManagerLocal {
     @Retention(RetentionPolicy.SOURCE)
     private @interface DexType {}
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(prefix = "SUBTYPE_", value = {
         SUBTYPE_UNSPECIFIED,
@@ -1487,9 +1479,8 @@ public class DexUseManagerLocal {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull private final Context mContext;

@@ -16,6 +16,7 @@
 
 package com.android.server.art.utils;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -38,9 +39,8 @@ import java.lang.ref.Reference;
 /**
  * A helper class that caches a reference to artd, to avoid repetitive calls to `waitForService`,
  * as the latter is considered expensive.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class ArtdRefCache {
     // The 15s timeout is arbitrarily picked.

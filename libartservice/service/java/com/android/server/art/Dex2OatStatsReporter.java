@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.os.Build;
 
 import androidx.annotation.NonNull;
@@ -33,9 +34,8 @@ import java.util.Map;
 
 /**
  * A class to report dex2oat metrics to StatsD.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class Dex2OatStatsReporter {
     private static int translateCompilerFilter(String compilerFilter) {

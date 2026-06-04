@@ -16,6 +16,7 @@
 
 package com.android.server.art.prereboot;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Build;
 
@@ -68,9 +69,8 @@ import java.util.function.Function;
  * During Pre-reboot Dexopt, both the old version and the new version of this code is run. The old
  * version writes to disk first, and the new version writes to disk later. After reboot, the new
  * version loads from disk.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
 public class PreRebootStatsReporter {
     // Shorthands for those ultra long names in the stats proto generated code.
@@ -97,7 +97,7 @@ public class PreRebootStatsReporter {
         this(new Injector());
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public PreRebootStatsReporter(@NonNull Injector injector) {
         mInjector = injector;
@@ -449,9 +449,8 @@ public class PreRebootStatsReporter {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull

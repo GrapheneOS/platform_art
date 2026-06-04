@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Build;
@@ -42,7 +43,7 @@ public abstract class BatchDexoptParams {
         private @NonNull List<String> mPackageNames; // This is assumed immutable.
         private @NonNull DexoptParams mDexoptParams;
 
-        /** @hide */
+        @Hide
         public Builder(
                 @NonNull List<String> defaultPackages, @NonNull DexoptParams defaultDexoptParams) {
             mPackageNames = defaultPackages; // The argument is assumed immutable.
@@ -80,7 +81,7 @@ public abstract class BatchDexoptParams {
         }
     }
 
-    /** @hide */
+    @Hide
     protected BatchDexoptParams() {}
 
     /** The ordered list of packages to dexopt. */
@@ -89,14 +90,14 @@ public abstract class BatchDexoptParams {
     /** The params for dexopting each package. */
     public abstract @NonNull DexoptParams getDexoptParams();
 
-    /** @hide */
+    @Hide
     public static @NonNull BatchDexoptParams fromProto(@NonNull BatchDexoptParamsProto proto) {
         return new BatchDexoptParams
                 .Builder(proto.getPackageList(), DexoptParams.fromProto(proto.getDexoptParams()))
                 .build();
     }
 
-    /** @hide */
+    @Hide
     public @NonNull BatchDexoptParamsProto toProto() {
         return BatchDexoptParamsProto.newBuilder()
                 .addAllPackage(getPackages())

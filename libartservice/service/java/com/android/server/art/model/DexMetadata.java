@@ -16,12 +16,13 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
-/** @hide */
+@Hide
 public class DexMetadata {
     /** An explicit private class to avoid exposing constructor.*/
     private DexMetadata() {}
@@ -33,7 +34,7 @@ public class DexMetadata {
     public static final int TYPE_NONE = 4;
     public static final int TYPE_ERROR = 5;
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(prefix = "TYPE_", value = {
         TYPE_UNKNOWN,

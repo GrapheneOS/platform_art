@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 
@@ -32,10 +33,11 @@ import java.util.List;
 @Immutable
 @AutoValue
 public abstract class DexoptStatus {
-    /** @hide */
+
+    @Hide
     protected DexoptStatus() {}
 
-    /** @hide */
+    @Hide
     public static @NonNull DexoptStatus create(
             @NonNull List<DexContainerFileDexoptStatus> dexContainerFileDexoptStatuses) {
         return new AutoValue_DexoptStatus(dexContainerFileDexoptStatuses);
@@ -54,10 +56,11 @@ public abstract class DexoptStatus {
     @Immutable
     @AutoValue
     public abstract static class DexContainerFileDexoptStatus {
-        /** @hide */
+
+        @Hide
         protected DexContainerFileDexoptStatus() {}
 
-        /** @hide */
+        @Hide
         public static @NonNull DexContainerFileDexoptStatus create(@NonNull String dexContainerFile,
                 boolean isPrimaryDex, boolean isPrimaryAbi, @NonNull String abi,
                 @NonNull String compilerFilter, @NonNull String compilationReason,

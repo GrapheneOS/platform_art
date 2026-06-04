@@ -17,6 +17,7 @@
 package com.android.server.art;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.apphibernation.AppHibernationManager;
@@ -66,9 +67,8 @@ import java.util.function.Function;
  * A helper class to handle dexopt.
  *
  * It talks to other components (e.g., PowerManager) and dispatches tasks to dexopters.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class DexoptHelper {
     @NonNull private final Injector mInjector;
@@ -348,9 +348,8 @@ public class DexoptHelper {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull private final Context mContext;

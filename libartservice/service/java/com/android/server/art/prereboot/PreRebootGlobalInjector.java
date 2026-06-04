@@ -16,6 +16,7 @@
 
 package com.android.server.art.prereboot;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -42,9 +43,8 @@ import java.util.Objects;
  * Dexopt.
  *
  * During Pre-reboot Dexopt, the new version of this code is run.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
 public class PreRebootGlobalInjector extends GlobalInjector {
     @NonNull private ArtModuleServiceManager mArtModuleServiceManager;

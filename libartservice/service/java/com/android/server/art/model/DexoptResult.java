@@ -17,6 +17,7 @@
 package com.android.server.art.model;
 
 import android.annotation.DurationMillisLong;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -49,7 +50,7 @@ public abstract class DexoptResult {
     /** Dexopt is cancelled. */
     public static final int DEXOPT_CANCELLED = 40;
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(prefix = {"DEXOPT_"}, value = {
         DEXOPT_SKIPPED,
@@ -73,12 +74,12 @@ public abstract class DexoptResult {
      * PackageDexoptResult#getDexContainerFileDexoptResults} in the first place.
      */
     public static final int EXTENDED_SKIPPED_NO_DEX_CODE = 1 << 1;
+
     /**
      * Dexopt is skipped because this operation is for Pre-reboot and the Pre-reboot artifacts
      * already exist.
-     *
-     * @hide
      */
+    @Hide
     public static final int EXTENDED_SKIPPED_PRE_REBOOT_ALREADY_EXIST = 1 << 3;
     /**
      * Dexopt encountered errors when processing the profiles that are external to the device,
@@ -91,7 +92,7 @@ public abstract class DexoptResult {
      */
     public static final int EXTENDED_BAD_EXTERNAL_PROFILE = 1 << 2;
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(flag = true, prefix = {"EXTENDED_"}, value = {
         EXTENDED_SKIPPED_STORAGE_LOW,
@@ -103,10 +104,10 @@ public abstract class DexoptResult {
     @Retention(RetentionPolicy.SOURCE)
     public @interface DexoptResultExtendedStatusFlags {}
 
-    /** @hide */
+    @Hide
     protected DexoptResult() {}
 
-    /** @hide */
+    @Hide
     public static @NonNull DexoptResult create(@NonNull String requestedCompilerFilter,
             @NonNull String reason, @NonNull List<PackageDexoptResult> packageDexoptResult,
             @Nullable @DexoptResultStatus Integer overallStatus) {
@@ -114,7 +115,7 @@ public abstract class DexoptResult {
                 requestedCompilerFilter, reason, packageDexoptResult, overallStatus);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static @NonNull DexoptResult create() {
         return new AutoValue_DexoptResult("compiler-filter", "reason",
@@ -153,7 +154,7 @@ public abstract class DexoptResult {
      */
     public abstract @NonNull List<PackageDexoptResult> getPackageDexoptResults();
 
-    /** @hide */
+    @Hide
     @Nullable @DexoptResultStatus public abstract Integer getOverallStatus();
 
     /** The final status. */
@@ -166,7 +167,7 @@ public abstract class DexoptResult {
                                                     .orElse(DEXOPT_SKIPPED);
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String dexoptResultStatusToString(@DexoptResultStatus int status) {
         switch (status) {
@@ -182,7 +183,7 @@ public abstract class DexoptResult {
         throw new IllegalArgumentException("Unknown dexopt status " + status);
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static String dexoptResultExtendedStatusFlagsToString(
             @DexoptResultExtendedStatusFlags int flags) {
@@ -209,10 +210,11 @@ public abstract class DexoptResult {
     @Immutable
     @AutoValue
     public static abstract class PackageDexoptResult {
-        /** @hide */
+
+        @Hide
         protected PackageDexoptResult() {}
 
-        /** @hide */
+        @Hide
         public static @NonNull PackageDexoptResult create(@NonNull String packageName,
                 @NonNull List<DexContainerFileDexoptResult> dexContainerFileDexoptResults,
                 @Nullable @DexoptResultStatus Integer packageLevelStatus) {
@@ -230,7 +232,7 @@ public abstract class DexoptResult {
         public abstract @NonNull List<DexContainerFileDexoptResult>
         getDexContainerFileDexoptResults();
 
-        /** @hide */
+        @Hide
         @Nullable @DexoptResultStatus public abstract Integer getPackageLevelStatus();
 
         /** The overall status of the package. */
@@ -258,10 +260,11 @@ public abstract class DexoptResult {
     @AutoValue
     @SuppressWarnings("AutoValueImmutableFields") // Can't use ImmutableList because it's in Guava.
     public static abstract class DexContainerFileDexoptResult {
-        /** @hide */
+
+        @Hide
         protected DexContainerFileDexoptResult() {}
 
-        /** @hide */
+        @Hide
         public static @NonNull DexContainerFileDexoptResult create(@NonNull String dexContainerFile,
                 boolean isPrimaryAbi, @NonNull String abi, @NonNull String compilerFilter,
                 @DexoptResultStatus int status, long dex2oatWallTimeMillis,
@@ -274,7 +277,7 @@ public abstract class DexoptResult {
                     Collections.unmodifiableList(externalProfileErrors));
         }
 
-        /** @hide */
+        @Hide
         @VisibleForTesting
         public static @NonNull DexContainerFileDexoptResult create(@NonNull String dexContainerFile,
                 boolean isPrimaryAbi, @NonNull String abi, @NonNull String compilerFilter,

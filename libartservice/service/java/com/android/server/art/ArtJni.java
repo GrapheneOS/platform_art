@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -39,9 +40,8 @@ import java.io.IOException;
  * - They make the methods mockable, since Mockito cannot mock JNI methods.
  * - They delegate calls to artd if the code is running for Pre-reboot Dexopt,
  *  to avoid loading libartservice.so.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class ArtJni {
     private static volatile boolean sLoaded = false;

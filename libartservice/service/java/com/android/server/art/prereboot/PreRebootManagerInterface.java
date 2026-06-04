@@ -16,6 +16,7 @@
 
 package com.android.server.art.prereboot;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -43,9 +44,8 @@ import com.android.server.pm.PackageManagerLocal;
  *
  * Methods in this interface must not take an instance of a class defined in `service-art.jar`. See
  * comments in {@link PreRebootDriver#runFromChroot} for the reason.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
 public interface PreRebootManagerInterface {
     /** Since Android V. For backward compatibility only. */
