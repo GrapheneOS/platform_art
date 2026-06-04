@@ -195,7 +195,7 @@ ifneq ($(ART_TEST_ANDROID_TZDATA_ROOT),)
 endif
 
 ifeq ($(SOONG_ONLY),true)
-  gtest_deps_jars := art-host-test-dependencies
+  gtest_deps_jars := test-art-host-boot-image-jars
 else
   gtest_deps_jars := $(HOST_BOOT_IMAGE_JARS)
 endif
