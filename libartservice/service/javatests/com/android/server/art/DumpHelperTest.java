@@ -127,8 +127,10 @@ public class DumpHelperTest {
                   path: /somewhere/app/foo/base.apk
                     arm64: [status=speed-profile] [reason=bg-dexopt] [primary-abi]
                       [location is /somewhere/app/foo/oat/arm64/base.odex]
+                      [image location is /somewhere/app/foo/oat/arm64/base.art (required)]
                     arm: [status=verify] [reason=install]
                       [location is /somewhere/app/foo/oat/arm/base.odex]
+                      [image location is missing]
                   path: /somewhere/app/foo/split_0.apk
                     arm64: [status=verify] [reason=vdex] [primary-abi]
                       [location is primary.vdex in /somewhere/app/foo/split_0.dm]
@@ -146,6 +148,7 @@ public class DumpHelperTest {
                     /data/user_de/0/foo/2.apk (public)
                       arm64: [status=speed-profile] [reason=bg-dexopt] [primary-abi]
                         [location is /data/user_de/0/foo/oat/arm64/2.odex]
+                        [image location is /data/user_de/0/foo/oat/arm64/2.art (optional)]
                       arm: [status=verify] [reason=vdex]
                         [location is /data/user_de/0/foo/oat/arm/2.vdex]
                       class loader context: PCL[]
@@ -222,25 +225,29 @@ public class DumpHelperTest {
         var status = DexoptStatus.create(List.of(
                 DexContainerFileDexoptStatus.create("/somewhere/app/foo/base.apk",
                         true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                        "speed-profile", "bg-dexopt", "/somewhere/app/foo/oat/arm64/base.odex"),
+                        "speed-profile", "bg-dexopt", "/somewhere/app/foo/oat/arm64/base.odex",
+                        "/somewhere/app/foo/oat/arm64/base.art (required)" /* imageLocationDebugString */),
                 DexContainerFileDexoptStatus.create("/somewhere/app/foo/base.apk",
                         true /* isPrimaryDex */, false /* isPrimaryAbi */, "armeabi-v7a", "verify",
-                        "install", "/somewhere/app/foo/oat/arm/base.odex"),
+                        "install", "/somewhere/app/foo/oat/arm/base.odex", "missing" /* imageLocationDebugString */),
                 DexContainerFileDexoptStatus.create("/somewhere/app/foo/split_0.apk",
                         true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a", "verify",
-                        "vdex", "primary.vdex in /somewhere/app/foo/split_0.dm"),
+                        "vdex", "primary.vdex in /somewhere/app/foo/split_0.dm",
+                        "none" /* imageLocationDebugString */),
                 DexContainerFileDexoptStatus.create("/somewhere/app/foo/split_0.apk",
                         true /* isPrimaryDex */, false /* isPrimaryAbi */, "armeabi-v7a", "verify",
-                        "vdex", "primary.vdex in /somewhere/app/foo/split_0.dm"),
+                        "vdex", "primary.vdex in /somewhere/app/foo/split_0.dm",
+                        "none" /* imageLocationDebugString */),
                 DexContainerFileDexoptStatus.create("/data/user_de/0/foo/2.apk",
                         false /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                        "speed-profile", "bg-dexopt", "/data/user_de/0/foo/oat/arm64/2.odex"),
+                        "speed-profile", "bg-dexopt", "/data/user_de/0/foo/oat/arm64/2.odex",
+                        "/data/user_de/0/foo/oat/arm64/2.art (optional)" /* imageLocationDebugString */),
                 DexContainerFileDexoptStatus.create("/data/user_de/0/foo/2.apk",
                         false /* isPrimaryDex */, false /* isPrimaryAbi */, "armeabi-v7a", "verify",
-                        "vdex", "/data/user_de/0/foo/oat/arm/2.vdex"),
+                        "vdex", "/data/user_de/0/foo/oat/arm/2.vdex", "none" /* imageLocationDebugString */),
                 DexContainerFileDexoptStatus.create("/data/user_de/0/foo/1.apk",
                         false /* isPrimaryDex */, false /* isPrimaryAbi */, "armeabi-v7a",
-                        "run-from-apk", "unknown", "unknown")));
+                        "run-from-apk", "unknown", "unknown", "none" /* imageLocationDebugString */)));
 
         lenient()
                 .when(mArtManagerLocal.getDexoptStatus(any(), eq(PKG_NAME_FOO)))
@@ -314,10 +321,12 @@ public class DumpHelperTest {
         var status = DexoptStatus.create(
                 List.of(DexContainerFileDexoptStatus.create("/somewhere/app/bar/base.apk",
                                 true /* isPrimaryDex */, true /* isPrimaryAbi */, "armeabi-v7a",
-                                "verify", "install", "/somewhere/app/bar/oat/arm/base.odex"),
+                                "verify", "install", "/somewhere/app/bar/oat/arm/base.odex",
+                                "none" /* imageLocationDebugString */),
                         DexContainerFileDexoptStatus.create("/somewhere/app/bar/base.apk",
                                 true /* isPrimaryDex */, false /* isPrimaryAbi */, "arm64-v8a",
-                                "verify", "install", "/somewhere/app/bar/oat/arm64/base.odex")));
+                                "verify", "install", "/somewhere/app/bar/oat/arm64/base.odex",
+                                "none" /* imageLocationDebugString */)));
 
         lenient()
                 .when(mArtManagerLocal.getDexoptStatus(any(), eq(PKG_NAME_BAR)))
@@ -333,10 +342,12 @@ public class DumpHelperTest {
         var status = DexoptStatus.create(
                 List.of(DexContainerFileDexoptStatus.create("/somewhere/app/sdk/base.apk",
                                 true /* isPrimaryDex */, true /* isPrimaryAbi */, "armeabi-v7a",
-                                "verify", "install", "/somewhere/app/sdk/oat/arm/base.odex"),
+                                "verify", "install", "/somewhere/app/sdk/oat/arm/base.odex",
+                                "none" /* imageLocationDebugString */),
                         DexContainerFileDexoptStatus.create("/somewhere/app/sdk/base.apk",
                                 true /* isPrimaryDex */, false /* isPrimaryAbi */, "arm64-v8a",
-                                "verify", "install", "/somewhere/app/sdk/oat/arm64/base.odex")));
+                                "verify", "install", "/somewhere/app/sdk/oat/arm64/base.odex",
+                                "none" /* imageLocationDebugString */)));
 
         lenient()
                 .when(mArtManagerLocal.getDexoptStatus(any(), eq(PKG_NAME_SDK)))

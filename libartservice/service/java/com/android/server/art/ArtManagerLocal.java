@@ -302,11 +302,11 @@ public final class ArtManagerLocal {
                     statuses.add(DexContainerFileDexoptStatus.create(dexInfo.dexPath(),
                             dexInfo instanceof DetailedPrimaryDexInfo, abi.isPrimaryAbi(),
                             abi.name(), result.compilerFilter, result.compilationReason,
-                            result.locationDebugString));
+                            result.locationDebugString, result.imageLocationDebugString));
                 } catch (ServiceSpecificException e) {
                     statuses.add(DexContainerFileDexoptStatus.create(dexInfo.dexPath(),
                             dexInfo instanceof DetailedPrimaryDexInfo, abi.isPrimaryAbi(),
-                            abi.name(), "error", "error", e.getMessage()));
+                            abi.name(), "error", "error", e.getMessage(), "none" /* imageLocationDebugString */));
                 }
             }
 
@@ -319,7 +319,7 @@ public final class ArtManagerLocal {
                 Abi abi = pair.second;
                 statuses.add(DexContainerFileDexoptStatus.create(dexInfo.dexPath(),
                         dexInfo instanceof DetailedPrimaryDexInfo, abi.isPrimaryAbi(), abi.name(),
-                        "error", "error", e.getMessage()));
+                        "error", "error", e.getMessage(), "none" /* imageLocationDebugString */));
             }
             return DexoptStatus.create(statuses);
         }
