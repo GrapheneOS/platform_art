@@ -25,7 +25,8 @@ import (
 
 func init() {
 	android.RegisterModuleType("art_host_test_data", artHostTestDataFactory)
-	android.RegisterParallelSingletonType("art_host_test_data_singleton", artHostTestDataSingletonFactory)
+	android.RegisterParallelSingletonType("art_host_test_data_singleton", artHostTestDataSingletonFactory).
+		AddToolDeps("soong_zip")
 	android.RegisterModuleType("art_host_install_file", artHostInstallFileFactory)
 	android.RegisterModuleType("art_host_unzip_file", artHostUnzipFileFactory)
 }
