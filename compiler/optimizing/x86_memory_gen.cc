@@ -24,15 +24,40 @@ namespace x86 {
 /**
  * Replace instructions with memory operand forms.
  */
-class MemoryOperandVisitor final : public HGraphVisitor {
+class MemoryOperandVisitor final : public CRTPGraphVisitor<MemoryOperandVisitor> {
  public:
   MemoryOperandVisitor(HGraph* graph, CodeGenerator* codegen)
-      : HGraphVisitor(graph),
+      : CRTPGraphVisitor(graph),
         codegen_(codegen),
         do_implicit_null_checks_(codegen->GetCompilerOptions().GetImplicitNullChecks()) {}
 
  private:
-  void VisitBoundsCheck(HBoundsCheck* check) override {
+  // Keep `ForwardVisit()` functions from base class visible except for those we replace below.
+  using CRTPGraphVisitor::ForwardVisit;
+
+  // Forward covered binary operations to `HandleBinaryOperation()`.
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAdd*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitAdd);
+    return &MemoryOperandVisitor::HandleBinaryOperation;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSub*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitSub);
+    return &MemoryOperandVisitor::HandleBinaryOperation;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAnd*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitAnd);
+    return &MemoryOperandVisitor::HandleBinaryOperation;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitOr);
+    return &MemoryOperandVisitor::HandleBinaryOperation;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitXor);
+    return &MemoryOperandVisitor::HandleBinaryOperation;
+  }
+
+  void VisitBoundsCheck(HBoundsCheck* check) {
     // Replace the length by the array itself, so that we can do compares to memory.
     HArrayLength* array_len = check->InputAt(1)->AsArrayLengthOrNull();
 
@@ -67,16 +92,6 @@ class MemoryOperandVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitAdd(HAdd* add) override { HandleBinaryOperation(add); }
-
-  void VisitSub(HSub* sub) override { HandleBinaryOperation(sub); }
-
-  void VisitAnd(HAnd* instruction) override { HandleBinaryOperation(instruction); }
-
-  void VisitOr(HOr* instruction) override { HandleBinaryOperation(instruction); }
-
-  void VisitXor(HXor* instruction) override { HandleBinaryOperation(instruction); }
-
   void HandleBinaryOperation(HBinaryOperation* binop) {
     InstructionSet isa = codegen_->GetInstructionSet();
     if (isa != InstructionSet::kX86_64) {
@@ -104,6 +119,8 @@ class MemoryOperandVisitor final : public HGraphVisitor {
 
   CodeGenerator* codegen_;
   bool do_implicit_null_checks_;
+
+  template <typename T> friend class ::art::CRTPGraphVisitor;
 };
 
 X86MemoryOperandGeneration::X86MemoryOperandGeneration(HGraph* graph,
