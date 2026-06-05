@@ -142,11 +142,11 @@ inline ArtField* FindFieldFromCode(uint32_t field_idx,
     REQUIRES_SHARED(Locks::mutator_lock_)
     REQUIRES(!Roles::uninterruptible_);
 
-template<InvokeType type>
 inline ArtMethod* FindMethodToCall(Thread* self,
                                    ArtMethod* referrer,
                                    ObjPtr<mirror::Object>* this_object,
                                    const Instruction& inst,
+                                   InvokeType type,
                                    bool only_lookup_tls_cache,
                                    /*out*/ bool* string_init)
     REQUIRES_SHARED(Locks::mutator_lock_)

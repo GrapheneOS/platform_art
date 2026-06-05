@@ -2279,11 +2279,32 @@ extern "C" const void* GetQuickThrowStackOverflow() {
 // It is valid to use this, as at the usage points here (returns from C functions) we are assuming
 // to hold the mutator lock (see REQUIRES_SHARED(Locks::mutator_lock_) annotations).
 
-template <InvokeType type>
-static TwoWordReturn artInvokeCommon(uint32_t method_idx,
-                                     ObjPtr<mirror::Object> this_object,
-                                     Thread* self,
-                                     ArtMethod** sp) {
+static inline InvokeType GetInvokeTypeFromOpcode(Instruction::Code opcode) {
+  switch (opcode) {
+    case Instruction::INVOKE_VIRTUAL:
+    case Instruction::INVOKE_VIRTUAL_RANGE:
+      return kVirtual;
+    case Instruction::INVOKE_SUPER:
+    case Instruction::INVOKE_SUPER_RANGE:
+      return kSuper;
+    case Instruction::INVOKE_DIRECT:
+    case Instruction::INVOKE_DIRECT_RANGE:
+      return kDirect;
+    case Instruction::INVOKE_STATIC:
+    case Instruction::INVOKE_STATIC_RANGE:
+      return kStatic;
+    case Instruction::INVOKE_INTERFACE:
+    case Instruction::INVOKE_INTERFACE_RANGE:
+      return kInterface;
+    default:
+      LOG(FATAL) << "Unexpected invoke opcode " << opcode;
+      UNREACHABLE();
+  }
+}
+
+extern "C" TwoWordReturn artInvokeWithAccessCheck(
+    uint32_t method_idx, mirror::Object* raw_this_object, Thread* self, ArtMethod** sp)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedQuickEntrypointChecks sqec(self);
   DCHECK_EQ(*sp, Runtime::Current()->GetCalleeSaveMethod(CalleeSaveType::kSaveRefsAndArgs));
   uint32_t dex_pc;
@@ -2291,9 +2312,20 @@ static TwoWordReturn artInvokeCommon(uint32_t method_idx,
   CodeItemInstructionAccessor accessor(caller_method->DexInstructions());
   DCHECK_LT(dex_pc, accessor.InsnsSizeInCodeUnits());
   const Instruction& instr = accessor.InstructionAt(dex_pc);
+  InvokeType type = GetInvokeTypeFromOpcode(instr.Opcode());
+
+  // For static, raw_this_object is not required and may be random garbage.
+  // Don't pass it down so that it doesn't cause ObjPtr alignment failure check.
+  ObjPtr<mirror::Object> this_object = (type == kStatic) ? nullptr : raw_this_object;
+
   bool string_init = false;
-  ArtMethod* method = FindMethodToCall<type>(
-      self, caller_method, &this_object, instr, /* only_lookup_tls_cache= */ true, &string_init);
+  ArtMethod* method = FindMethodToCall(self,
+                                       caller_method,
+                                       &this_object,
+                                       instr,
+                                       type,
+                                       /* only_lookup_tls_cache= */ true,
+                                       &string_init);
 
   if (UNLIKELY(method == nullptr)) {
     if (self->IsExceptionPending()) {
@@ -2309,12 +2341,13 @@ static TwoWordReturn artInvokeCommon(uint32_t method_idx,
       RememberForGcArgumentVisitor visitor(sp, type == kStatic, shorty, &soa);
       visitor.VisitArguments();
 
-      method = FindMethodToCall<type>(self,
-                                      caller_method,
-                                      &this_object,
-                                      instr,
-                                      /* only_lookup_tls_cache= */ false,
-                                      &string_init);
+      method = FindMethodToCall(self,
+                                caller_method,
+                                &this_object,
+                                instr,
+                                type,
+                                /* only_lookup_tls_cache= */ false,
+                                &string_init);
 
       visitor.FixupReferences();
     }
@@ -2334,52 +2367,6 @@ static TwoWordReturn artInvokeCommon(uint32_t method_idx,
 
   return GetTwoWordSuccessValue(reinterpret_cast<uintptr_t>(code),
                                 reinterpret_cast<uintptr_t>(method));
-}
-
-// Explicit artInvokeCommon template function declarations to please analysis tool.
-#define EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL(type)                                            \
-  template REQUIRES_SHARED(Locks::mutator_lock_)                                              \
-  TwoWordReturn artInvokeCommon<type>(                                                        \
-      uint32_t method_idx, ObjPtr<mirror::Object> his_object, Thread* self, ArtMethod** sp)
-
-EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL(kVirtual);
-EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL(kInterface);
-EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL(kDirect);
-EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL(kStatic);
-EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL(kSuper);
-#undef EXPLICIT_INVOKE_COMMON_TEMPLATE_DECL
-
-// See comments in runtime_support_asm.S
-extern "C" TwoWordReturn artInvokeInterfaceTrampolineWithAccessCheck(
-    uint32_t method_idx, mirror::Object* this_object, Thread* self, ArtMethod** sp)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  return artInvokeCommon<kInterface>(method_idx, this_object, self, sp);
-}
-
-extern "C" TwoWordReturn artInvokeDirectTrampolineWithAccessCheck(
-    uint32_t method_idx, mirror::Object* this_object, Thread* self, ArtMethod** sp)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  return artInvokeCommon<kDirect>(method_idx, this_object, self, sp);
-}
-
-extern "C" TwoWordReturn artInvokeStaticTrampolineWithAccessCheck(
-    uint32_t method_idx, [[maybe_unused]] mirror::Object* this_object, Thread* self, ArtMethod** sp)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  // For static, this_object is not required and may be random garbage. Don't pass it down so that
-  // it doesn't cause ObjPtr alignment failure check.
-  return artInvokeCommon<kStatic>(method_idx, nullptr, self, sp);
-}
-
-extern "C" TwoWordReturn artInvokeSuperTrampolineWithAccessCheck(
-    uint32_t method_idx, mirror::Object* this_object, Thread* self, ArtMethod** sp)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  return artInvokeCommon<kSuper>(method_idx, this_object, self, sp);
-}
-
-extern "C" TwoWordReturn artInvokeVirtualTrampolineWithAccessCheck(
-    uint32_t method_idx, mirror::Object* this_object, Thread* self, ArtMethod** sp)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  return artInvokeCommon<kVirtual>(method_idx, this_object, self, sp);
 }
 
 // Determine target of interface dispatch. The interface method and this object are known non-null.

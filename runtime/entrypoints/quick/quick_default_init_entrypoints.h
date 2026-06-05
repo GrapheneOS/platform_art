@@ -106,16 +106,7 @@ static void DefaultInitEntryPoints(JniEntryPoints* jpoints,
   qpoints->SetQuickImtConflictTrampoline(art_quick_imt_conflict_trampoline);
   qpoints->SetQuickResolutionTrampoline(art_quick_resolution_trampoline);
   qpoints->SetQuickToInterpreterBridge(art_quick_to_interpreter_bridge);
-  qpoints->SetInvokeDirectTrampolineWithAccessCheck(
-      art_quick_invoke_direct_trampoline_with_access_check);
-  qpoints->SetInvokeInterfaceTrampolineWithAccessCheck(
-      art_quick_invoke_interface_trampoline_with_access_check);
-  qpoints->SetInvokeStaticTrampolineWithAccessCheck(
-      art_quick_invoke_static_trampoline_with_access_check);
-  qpoints->SetInvokeSuperTrampolineWithAccessCheck(
-      art_quick_invoke_super_trampoline_with_access_check);
-  qpoints->SetInvokeVirtualTrampolineWithAccessCheck(
-      art_quick_invoke_virtual_trampoline_with_access_check);
+  qpoints->SetInvokeWithAccessCheck(art_quick_invoke_trampoline_with_access_check);
   qpoints->SetInvokePolymorphic(art_quick_invoke_polymorphic);
   // Adding support for x86_64 first.
   qpoints->SetInvokePolymorphicWithHiddenReceiver(nullptr);

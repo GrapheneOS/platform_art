@@ -218,12 +218,8 @@ class ARTSimulator final : public Simulator {
     RegisterBranchInterception<double, double>(tan);
     RegisterBranchInterception<double, double>(tanh);
 
-    RegisterTwoWordReturnInterception(artInvokeSuperTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeStaticTrampolineWithAccessCheck);
+    RegisterTwoWordReturnInterception(artInvokeWithAccessCheck);
     RegisterTwoWordReturnInterception(artInvokeInterfaceTrampoline);
-    RegisterTwoWordReturnInterception(artInvokeVirtualTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeDirectTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeInterfaceTrampolineWithAccessCheck);
 
     RegisterBranchInterception(
         artArm64SimulatorGenericJNIPlaceholder,

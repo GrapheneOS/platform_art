@@ -154,7 +154,7 @@ const char* const VixlJniHelpersResults = {
   "     210: f8d9 8024     ldr.w r8, [r9, #36]\n"
   "     214: 4770          bx lr\n"
   "     216: f8d9 009c     ldr.w r0, [r9, #156]\n"
-  "     21a: f8d9 e2c8     ldr.w lr, [r9, #712]\n"
+  "     21a: f8d9 e2b8     ldr.w lr, [r9, #696]\n"
   "     21e: 47f0          blx lr\n"
 };
 

@@ -518,14 +518,13 @@ LIBART_PROTECTED
 extern "C" size_t NterpGetMethod(
     Thread* self, ArtMethod* caller, const uint16_t* dex_pc_ptr, uint32_t* registers);
 
-template <InvokeType type>
-ArtMethod* FindMethodToCall(Thread* self,
-                            ArtMethod* caller,
-                            ObjPtr<mirror::Object>* this_object,
-                            const Instruction& inst,
-                            bool only_lookup_tls_cache,
-                            /*out*/ bool* string_init)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
+inline ArtMethod* FindMethodToCall(Thread* self,
+                                   ArtMethod* caller,
+                                   ObjPtr<mirror::Object>* this_object,
+                                   const Instruction& inst,
+                                   InvokeType type,
+                                   bool only_lookup_tls_cache,
+                                   /*out*/ bool* string_init) {
   PointerSize pointer_size = Runtime::Current()->GetClassLinker()->GetImagePointerSize();
 
   // Try to find the method in thread-local cache.
@@ -611,6 +610,9 @@ ArtMethod* FindMethodToCall(Thread* self,
         called_method = (*this_object)->GetClass()->GetVTableEntry(tls_value, pointer_size);
       }
       break;
+    default:
+      LOG(FATAL) << "Unexpected invoke type: " << type;
+      UNREACHABLE();
   }
 
   if (UNLIKELY(!called_method->IsInvokable())) {
