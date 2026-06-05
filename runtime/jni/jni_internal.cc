@@ -658,8 +658,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(
   if (jni::IsOffsetId(fid)) {
     CHECK_NE(klass, nullptr) << "DecodeArtFieldInternal should have a class";
     uint32_t offset = jni::DecodeOffsetId(fid);
-    ArtField* f = ArtField::FindInstanceFieldWithOffset(klass, offset);
-    return std::make_pair(klass, f);
+    return ArtField::FindInstanceFieldWithOffset(klass, offset);
   }
   ScopedAssertNoThreadSuspension sants("DecodeArtField");
   dex::FieldId* field_id = reinterpret_cast<dex::FieldId*>(fid);
@@ -671,9 +670,8 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(
   const DexFile& dex_file = *dex_cache->GetDexFile();
   ObjPtr<mirror::Class> resolved_klass = class_linker->LookupResolvedType(
       field_id->class_idx_, dex_cache, dex_cache->GetClassLoader());
-  std::string_view name = dex_file.GetFieldNameView(*field_id);
-  std::string_view type = dex_file.GetFieldTypeDescriptorView(*field_id);
-  return std::make_pair(resolved_klass, resolved_klass->FindDeclaredField(name, type));
+  uint32_t field_idx = dex_file.GetIndexForFieldId(*field_id);
+  return resolved_klass->FindField(dex_cache, field_idx);
 }
 
 int ThrowNewException(JNIEnv* env, jclass exception_class, const char* msg, jobject cause)

@@ -451,27 +451,31 @@ static inline ArtField* FindFieldWithOffset(
 }
 
 template <bool kExactOffset, VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
-inline ArtField* ArtField::FindInstanceFieldWithOffset(ObjPtr<mirror::Class> klass,
-                                                       uint32_t field_offset) {
+inline std::pair<ObjPtr<mirror::Class>, ArtField*> ArtField::FindInstanceFieldWithOffset(
+    ObjPtr<mirror::Class> klass,
+    uint32_t field_offset) {
   DCHECK(klass != nullptr);
   ArtField* field = FindFieldWithOffset<kExactOffset>(
       klass->GetFields(), field_offset, /* is_static= */ false);
   if (field != nullptr) {
-    return field;
+    return std::make_pair(klass, field);
   }
   // We did not find field in the class: look into superclass.
   ObjPtr<mirror::Class> super_class = klass->GetSuperClass<kVerifyFlags, kReadBarrierOption>();
   return (super_class != nullptr)
       ? FindInstanceFieldWithOffset<kExactOffset, kVerifyFlags, kReadBarrierOption>(
           super_class, field_offset) :
-      nullptr;
+      std::make_pair(nullptr, nullptr);
 }
 
 template <bool kExactOffset>
-inline ArtField* ArtField::FindStaticFieldWithOffset(ObjPtr<mirror::Class> klass,
-                                                     uint32_t field_offset) {
+inline std::pair<ObjPtr<mirror::Class>, ArtField*> ArtField::FindStaticFieldWithOffset(
+    ObjPtr<mirror::Class> klass,
+    uint32_t field_offset) {
   DCHECK(klass != nullptr);
-  return FindFieldWithOffset<kExactOffset>(klass->GetFields(), field_offset, /* is_static= */ true);
+  ArtField* f = FindFieldWithOffset<kExactOffset>(
+      klass->GetFields(), field_offset, /* is_static= */ true);
+  return std::make_pair(f != nullptr ? klass : nullptr, f);
 }
 
 inline ObjPtr<mirror::ClassLoader> ArtField::GetClassLoader() {
