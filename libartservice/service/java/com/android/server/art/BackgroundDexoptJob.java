@@ -111,7 +111,7 @@ public class BackgroundDexoptJob implements ArtServiceJobInterface {
             @NonNull Config config) {
         this(new Injector(context, artManagerLocal, config));
         // Recycle the thread if it's not used for `keepAliveTime`.
-        mExecutor.allowsCoreThreadTimeOut();
+        mExecutor.allowCoreThreadTimeOut(true);
     }
 
     @VisibleForTesting

@@ -146,8 +146,8 @@ public class PreRebootDexoptJob implements ArtServiceJobInterface {
     public PreRebootDexoptJob(@NonNull Injector injector) {
         mInjector = injector;
         // Recycle the thread if it's not used for `keepAliveTime`.
-        mSerializedExecutor.allowsCoreThreadTimeOut();
-        mExecutor.allowsCoreThreadTimeOut();
+        mSerializedExecutor.allowCoreThreadTimeOut(true);
+        mExecutor.allowCoreThreadTimeOut(true);
         maybeCleanUpChrootAsyncForStartup();
     }
 
