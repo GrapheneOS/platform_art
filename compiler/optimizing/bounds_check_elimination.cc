@@ -492,7 +492,7 @@ class MonotonicValueRange : public ValueRange {
   DISALLOW_COPY_AND_ASSIGN(MonotonicValueRange);
 };
 
-class BCEVisitor final : public HGraphVisitor {
+class BCEVisitor final : public CRTPGraphVisitor<BCEVisitor> {
  public:
   // The least number of bounds checks that should be eliminated by triggering
   // the deoptimization technique.
@@ -512,7 +512,7 @@ class BCEVisitor final : public HGraphVisitor {
   BCEVisitor(HGraph* graph,
              const SideEffectsAnalysis& side_effects,
              HInductionVarAnalysis* induction_analysis)
-      : HGraphVisitor(graph),
+      : CRTPGraphVisitor(graph),
         allocator_(graph->GetArenaStack()),
         maps_(graph->GetBlocks().size(),
               ScopedArenaSafeMap<int, ValueRange*>(
@@ -532,7 +532,8 @@ class BCEVisitor final : public HGraphVisitor {
         induction_range_(induction_analysis),
         next_(nullptr) {}
 
-  void VisitBasicBlock(HBasicBlock* block) override {
+  // Replace the `CRTPGraphVisitor::VisitBasicBlock()` with custom implementation.
+  void VisitBasicBlock(HBasicBlock* block) {
     DCHECK(!IsAddedBlock(block));
     first_index_bounds_check_map_.clear();
     // Visit phis and instructions using a safe iterator. The iteration protects
@@ -583,6 +584,23 @@ class BCEVisitor final : public HGraphVisitor {
   }
 
  private:
+  // Keep `ForwardVisit()` functions from base class visible except for those we replace below.
+  using CRTPGraphVisitor::ForwardVisit;
+
+  // Forward `Div`, `Shr` and `UShr` to `FindAndHandlePartialArrayLength()`.
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDiv*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitDiv);
+    return &BCEVisitor::FindAndHandlePartialArrayLength;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitShr);
+    return &BCEVisitor::FindAndHandlePartialArrayLength;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitUShr);
+    return &BCEVisitor::FindAndHandlePartialArrayLength;
+  }
+
   // Return the map of proven value ranges at the beginning of a basic block.
   ScopedArenaSafeMap<int, ValueRange*>* GetValueRangeMap(HBasicBlock* basic_block) {
     if (IsAddedBlock(basic_block)) {
@@ -836,7 +854,7 @@ class BCEVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitBoundsCheck(HBoundsCheck* bounds_check) override {
+  void VisitBoundsCheck(HBoundsCheck* bounds_check) {
     HBasicBlock* block = bounds_check->GetBlock();
     HInstruction* index = bounds_check->InputAt(0);
     HInstruction* array_length = bounds_check->InputAt(1);
@@ -963,7 +981,7 @@ class BCEVisitor final : public HGraphVisitor {
     return true;
   }
 
-  void VisitPhi(HPhi* phi) override {
+  void VisitPhi(HPhi* phi) {
     if (phi->IsLoopHeaderPhi()
         && (phi->GetType() == DataType::Type::kInt32)
         && HasSameInputAtBackEdges(phi)) {
@@ -1010,7 +1028,7 @@ class BCEVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitIf(HIf* instruction) override {
+  void VisitIf(HIf* instruction) {
     if (instruction->InputAt(0)->IsCondition()) {
       HCondition* cond = instruction->InputAt(0)->AsCondition();
       HandleIf(instruction, cond->GetLeft(), cond->GetRight(), cond->GetCondition());
@@ -1114,7 +1132,7 @@ class BCEVisitor final : public HGraphVisitor {
     return true;
   }
 
-  void VisitAdd(HAdd* add) override {
+  void VisitAdd(HAdd* add) {
     HInstruction* right = add->GetRight();
     if (right->IsIntConstant()) {
       ValueRange* left_range = LookupValueRange(add->GetLeft(), add->GetBlock());
@@ -1128,7 +1146,7 @@ class BCEVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitSub(HSub* sub) override {
+  void VisitSub(HSub* sub) {
     if (TryToAssignRangeIfOptimizedRemWithConstantDivisor(sub)) {
       return;
     }
@@ -1234,19 +1252,7 @@ class BCEVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitDiv(HDiv* div) override {
-    FindAndHandlePartialArrayLength(div);
-  }
-
-  void VisitShr(HShr* shr) override {
-    FindAndHandlePartialArrayLength(shr);
-  }
-
-  void VisitUShr(HUShr* ushr) override {
-    FindAndHandlePartialArrayLength(ushr);
-  }
-
-  void VisitAnd(HAnd* instruction) override {
+  void VisitAnd(HAnd* instruction) {
     if (instruction->GetRight()->IsIntConstant()) {
       int32_t constant = instruction->GetRight()->AsIntConstant()->GetValue();
       if (constant > 0) {
@@ -1261,7 +1267,7 @@ class BCEVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitRem(HRem* instruction) override {
+  void VisitRem(HRem* instruction) {
     HInstruction* left = instruction->GetLeft();
     HInstruction* right = instruction->GetRight();
 
@@ -1321,7 +1327,7 @@ class BCEVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitNewArray(HNewArray* new_array) override {
+  void VisitNewArray(HNewArray* new_array) {
     HInstruction* len = new_array->GetLength();
     if (!len->IsIntConstant()) {
       HInstruction *left;
@@ -1359,7 +1365,7 @@ class BCEVisitor final : public HGraphVisitor {
     * has occurred (see AddCompareWithDeoptimization()), since in those cases it would be
     * unsafe to hoist array references across their deoptimization instruction inside a loop.
     */
-  void VisitArrayGet(HArrayGet* array_get) override {
+  void VisitArrayGet(HArrayGet* array_get) {
     if (!has_dom_based_dynamic_bce_ && array_get->IsInLoop()) {
       HLoopInformation* loop = array_get->GetBlock()->GetLoopInformation();
       if (loop->IsDefinedOutOfTheLoop(array_get->InputAt(0)) &&
@@ -2064,6 +2070,8 @@ class BCEVisitor final : public HGraphVisitor {
 
   // Safe iteration.
   HInstruction* next_;
+
+  template <typename T> friend class CRTPGraphVisitor;
 
   DISALLOW_COPY_AND_ASSIGN(BCEVisitor);
 };
