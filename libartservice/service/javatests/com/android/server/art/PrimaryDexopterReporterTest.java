@@ -16,28 +16,42 @@
 
 package com.android.server.art;
 
+import static android.platform.test.flag.junit.DeviceFlagsValueProvider.createCheckFlagsRule;
+
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
 import static com.android.server.art.testing.TestingUtils.SYNC_EXECUTOR;
 
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 
+import android.content.pm.Flags;
 import android.os.RemoteException;
 import android.os.ServiceSpecificException;
+import android.os.SystemProperties;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
+import android.platform.test.flag.junit.CheckFlagsRule;
 
+import com.android.dx.mockito.inline.extended.ExtendedMockito;
+import com.android.dx.mockito.inline.extended.StaticMockitoSession;
+import com.android.modules.utils.pm.PackageStateModulesUtils;
 import com.android.server.art.model.ArtFlags;
 import com.android.server.art.model.DexMetadata;
 import com.android.server.art.model.DexoptParams;
 import com.android.server.art.testing.TestingUtils;
+import com.android.server.art.utils.Utils;
 
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.ArgumentMatchers;
+import org.mockito.quality.Strictness;
 
 import java.nio.file.NoSuchFileException;
 import java.util.concurrent.CompletableFuture;
@@ -77,6 +91,7 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                     .build();
     public static final Supplier<String> ARM_ISA_MATCHER = () -> eq("arm");
     public static final Supplier<String> ARM64_ISA_MATCHER = () -> eq("arm64");
+    @Rule public final CheckFlagsRule mCheckFlagsRule = createCheckFlagsRule();
 
     private PrimaryDexopter mPrimaryDexopter;
 
@@ -112,6 +127,8 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
 
     @Test
     public void testDex2OatResult_Success() throws Exception {
+        lenient().when(mPkgState.isSystem()).thenReturn(true);
+
         mockArtDexoptReturns(ARM64_ISA_MATCHER,
                 createArtdDexoptResult(false /* cancelled */, DEX2OAT_WALL_TIME_MS_1,
                         DEX2OAT_WALL_TIME_MS_1 + 10, DEX2OAT_SIZE_BYTES_1,
@@ -127,13 +144,42 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                 Dex2OatStatsReporter.Dex2OatResult.exited(0);
         verifyNumReports(4);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, expectedResult, DEX2OAT_SIZE_BYTES_1,
-                DEX2OAT_WALL_TIME_MS_1, 2 /* numReports */);
+                DEX2OAT_WALL_TIME_MS_1, 2 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, expectedResult, DEX2OAT_SIZE_BYTES_2,
-                DEX2OAT_WALL_TIME_MS_2, 2 /* numReports */);
+                DEX2OAT_WALL_TIME_MS_2, 2 /* numReports */, false /* expectedUseCompOS */);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_VERIFIED_DEXOPT)
+    public void testDex2OatResult_UseCompOS_Success() throws Exception {
+        lenient().when(mPkgState.isSystem()).thenReturn(true);
+        lenient().when(mPkgState.shouldVerifyCompilationArtifacts()).thenReturn(true);
+        lenient().when(Constants.isVmSupported()).thenReturn(true);
+
+        mockArtDexoptReturns(ARM64_ISA_MATCHER,
+                createArtdDexoptResult(false /* cancelled */, DEX2OAT_WALL_TIME_MS_1,
+                        DEX2OAT_WALL_TIME_MS_1 + 10, DEX2OAT_SIZE_BYTES_1,
+                        DEX2OAT_SIZE_BYTES_1 - 10));
+        mockArtDexoptReturns(ARM_ISA_MATCHER,
+                createArtdDexoptResult(false /* cancelled */, DEX2OAT_WALL_TIME_MS_2,
+                        DEX2OAT_WALL_TIME_MS_2 + 20, DEX2OAT_SIZE_BYTES_2,
+                        DEX2OAT_SIZE_BYTES_2 - 20));
+
+        mPrimaryDexopter.dexopt();
+
+        Dex2OatStatsReporter.Dex2OatResult expectedResult =
+                Dex2OatStatsReporter.Dex2OatResult.exited(0);
+        verifyNumReports(4);
+        verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, expectedResult, DEX2OAT_SIZE_BYTES_1,
+                DEX2OAT_WALL_TIME_MS_1, 2 /* numReports */, true /* expectedUseCompOS */);
+        verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, expectedResult, DEX2OAT_SIZE_BYTES_2,
+                DEX2OAT_WALL_TIME_MS_2, 2 /* numReports */, true /* expectedUseCompOS */);
     }
 
     @Test
     public void testDex2OatResult_ExitedWithNonZeroCode() throws Exception {
+        lenient().when(mPkgState.isSystem()).thenReturn(true);
+
         int status = 1, exitCode = 2, signal = 0;
         mockArtdDexoptResultFailure("dex2oat exited with non-zero code", status, exitCode, signal);
 
@@ -143,9 +189,9 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                 new Dex2OatStatsReporter.Dex2OatResult(status, exitCode, signal);
         verifyNumReports(4);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, expectedResult, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, expectedResult, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
@@ -159,9 +205,9 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                 new Dex2OatStatsReporter.Dex2OatResult(status, exitCode, signal);
         verifyNumReports(4);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, expectedResult, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, expectedResult, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
@@ -175,9 +221,9 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                 Dex2OatStatsReporter.Dex2OatResult.failedToStart();
         verifyNumReports(4);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, failedToStart, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, failedToStart, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
@@ -191,9 +237,9 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                 Dex2OatStatsReporter.Dex2OatResult.failedToStart();
         verifyNumReports(2);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, failedToStart, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 1 /* numReports */);
+                0L /* wallTimeMs */, 1 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, failedToStart, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 1 /* numReports */);
+                0L /* wallTimeMs */, 1 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
@@ -211,10 +257,10 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
         verifyNumReports(2);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64,
                 Dex2OatStatsReporter.Dex2OatResult.exited(0), DEX2OAT_SIZE_BYTES_1,
-                DEX2OAT_WALL_TIME_MS_1, 1 /* numReports */);
+                DEX2OAT_WALL_TIME_MS_1, 1 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM,
                 Dex2OatStatsReporter.Dex2OatResult.failedToStart(), 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 1 /* numReports */);
+                0L /* wallTimeMs */, 1 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
@@ -226,13 +272,15 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
         Dex2OatStatsReporter.Dex2OatResult notRun = Dex2OatStatsReporter.Dex2OatResult.notRun();
         verifyNumReports(4);
         verifyReport(COMPILER_FILTER_NOOP_VALUE, ISA_ARM64, notRun, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_NOOP_VALUE, ISA_ARM, notRun, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 2 /* numReports */);
+                0L /* wallTimeMs */, 2 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
     public void testDex2OatResult_Cancelled() throws Exception {
+        lenient().when(mPkgState.isUpdatedSystemApp()).thenReturn(true);
+
         mockArtDexoptReturns(
                 ArgumentMatchers::anyString, createArtdDexoptResult(true /* cancelled */));
 
@@ -242,13 +290,15 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
                 Dex2OatStatsReporter.Dex2OatResult.cancelled();
         verifyNumReports(2);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64, cancelled, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 1 /* numReports */);
+                0L /* wallTimeMs */, 1 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM, cancelled, 0L /* sizeBytes */,
-                0L /* wallTimeMs */, 1 /* numReports */);
+                0L /* wallTimeMs */, 1 /* numReports */, false /* expectedUseCompOS */);
     }
 
     @Test
     public void testDex2OatResult_OnlyBaseSplit() throws Exception {
+        lenient().when(mPkgState.isUpdatedSystemApp()).thenReturn(true);
+
         mockArtDexoptReturns(ArgumentMatchers::anyString,
                 createArtdDexoptResult(false /* cancelled */, DEX2OAT_WALL_TIME_MS_1,
                         DEX2OAT_WALL_TIME_MS_1 + 10, DEX2OAT_SIZE_BYTES_1,
@@ -262,10 +312,10 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
         verifyNumReports(2);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM64,
                 Dex2OatStatsReporter.Dex2OatResult.exited(0), DEX2OAT_SIZE_BYTES_1,
-                DEX2OAT_WALL_TIME_MS_1, 1 /* numReports */);
+                DEX2OAT_WALL_TIME_MS_1, 1 /* numReports */, false /* expectedUseCompOS */);
         verifyReport(COMPILER_FILTER_VERIFY_VALUE, ISA_ARM,
                 Dex2OatStatsReporter.Dex2OatResult.exited(0), DEX2OAT_SIZE_BYTES_1,
-                DEX2OAT_WALL_TIME_MS_1, 1 /* numReports */);
+                DEX2OAT_WALL_TIME_MS_1, 1 /* numReports */, false /* expectedUseCompOS */);
     }
 
     private void mockPrimaryDexopter(DexoptParams params) {
@@ -300,19 +350,21 @@ public final class PrimaryDexopterReporterTest extends PrimaryDexopterTestBase {
 
     private void verifyReport(int compilerFilter, int isa,
             Dex2OatStatsReporter.Dex2OatResult expectedResult, long sizeBytes, long wallTimeMs,
-            int numReports) {
+            int numReports, boolean expectedUseCompOS) {
         verify(() -> {
             ArtStatsLog.write(eq(ArtStatsLog.ART_DEX2OAT_REPORTED), eq(UID), eq(compilerFilter),
                     eq(COMPILER_REASON_INSTALL_VALUE), eq(DexMetadata.TYPE_NONE), anyInt(), eq(isa),
                     eq(expectedResult.status()), eq(expectedResult.exitCode()),
-                    eq(expectedResult.signal()), eq((int) sizeBytes / 1024), eq((int) wallTimeMs));
+                    eq(expectedResult.signal()), eq((int) sizeBytes / 1024), eq((int) wallTimeMs),
+                    eq(expectedUseCompOS));
         }, times(numReports));
     }
 
     private void verifyNumReports(int numReports) {
         verify(() -> {
             ArtStatsLog.write(eq(ArtStatsLog.ART_DEX2OAT_REPORTED), anyInt(), anyInt(), anyInt(),
-                    anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+                    anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                    anyBoolean());
         }, times(numReports));
     }
 }

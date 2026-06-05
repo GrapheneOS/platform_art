@@ -214,6 +214,7 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
 
                 DexoptOptions dexoptOptions =
                         getDexoptOptions(dexInfo, isProfileGuidedCompilerFilter);
+                session.setUseCompOS(dexoptOptions.useCompOS);
 
                 for (Abi abi : allAbis) {
                     @DexoptResult.DexoptResultStatus int status = DexoptResult.DEXOPT_SKIPPED;
@@ -546,7 +547,7 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
     private boolean shouldUseCompOS() {
         return Flags.verifiedDexopt() && mPkgState.shouldVerifyCompilationArtifacts()
                 && isCompOsAllowed() && !ReasonMapping.BOOT_REASONS.contains(mParams.getReason())
-                && Utils.isVmSupported();
+                && Constants.isVmSupported();
     }
 
     private boolean isAlwaysDebuggable() {

@@ -700,23 +700,6 @@ public final class Utils {
         return new ProcessMetrics(totalCount, nonUiCount);
     }
 
-    public static boolean isVmSupported() {
-        String primaryAbi = Constants.getPreferredAbi();
-        if (!primaryAbi.startsWith("arm64") && !primaryAbi.startsWith("x86_64")) {
-            return false;
-        }
-
-        if (!SystemProperties.getBoolean("ro.boot.hypervisor.protected_vm.supported", false)) {
-            return false;
-        }
-
-        if (!new File("/apex/com.android.virt").exists()) {
-            return false;
-        }
-
-        return true;
-    }
-
     @AutoValue
     public abstract static class Abi {
         public static @NonNull Abi create(
