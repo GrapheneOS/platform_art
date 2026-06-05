@@ -79,7 +79,7 @@ ALWAYS_INLINE static inline bool AtomicPairTryStoreRelease(AtomicPair<IntType>* 
 ALWAYS_INLINE static inline AtomicPair<uint64_t> AtomicPairLoadAcquire(AtomicPair<uint64_t>* pair) {
   auto* key_ptr = reinterpret_cast<std::atomic_uint64_t*>(&pair->key);
   auto* val_ptr = reinterpret_cast<std::atomic_uint64_t*>(&pair->val);
-  for (uint i = 0;; ++i) {
+  for (uint i = 1;; ++i) {
     uint64_t key0 = key_ptr->load(std::memory_order_acquire);
     uint64_t val = val_ptr->load(std::memory_order_acquire);
     uint64_t key1 = key_ptr->load(std::memory_order_relaxed);
@@ -87,7 +87,7 @@ ALWAYS_INLINE static inline AtomicPair<uint64_t> AtomicPairLoadAcquire(AtomicPai
     if (LIKELY((key0 & kSeqLock) == 0 && key0 == key1)) {
       return {key, val};
     }
-    if (UNLIKELY(i > kAtomicPairMaxSpins)) {
+    if (UNLIKELY(i % kAtomicPairMaxSpins == 0)) {
       NanoSleep(kAtomicPairSleepNanos);
     }
   }
