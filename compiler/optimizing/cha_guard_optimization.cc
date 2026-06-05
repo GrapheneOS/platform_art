@@ -32,25 +32,23 @@ namespace art HIDDEN {
 // As a consequence, we decided not to rely on other passes to remove them
 // (such as GVN or instruction simplifier).
 
-class CHAGuardVisitor final : public CRTPGraphVisitor<CHAGuardVisitor> {
+class CHAGuardVisitor final : public HGraphVisitor {
  public:
   explicit CHAGuardVisitor(HGraph* graph)
-      : CRTPGraphVisitor(graph),
+      : HGraphVisitor(graph),
         block_has_cha_guard_(GetGraph()->GetBlocks().size(),
                              0,
-                             graph->GetAllocator()->Adapter(kArenaAllocCHA)) {
+                             graph->GetAllocator()->Adapter(kArenaAllocCHA)),
+        instruction_iterator_(nullptr) {
     number_of_guards_to_visit_ = GetGraph()->GetNumberOfCHAGuards();
     DCHECK_NE(number_of_guards_to_visit_, 0u);
     // Will recount number of guards during guard optimization.
     GetGraph()->SetNumberOfCHAGuards(0);
   }
 
-  bool Done() const { return number_of_guards_to_visit_ == 0u; }
+  void VisitShouldDeoptimizeFlag(HShouldDeoptimizeFlag* flag) override;
 
-  void VisitShouldDeoptimizeFlag(HShouldDeoptimizeFlag* flag);
-
-  // Replace the `CRTPGraphVisitor::VisitBasicBlock()` with custom implementation.
-  void VisitBasicBlock(HBasicBlock* block);
+  void VisitBasicBlock(HBasicBlock* block) override;
 
  private:
   void RemoveGuard(HShouldDeoptimizeFlag* flag);
@@ -61,9 +59,14 @@ class CHAGuardVisitor final : public CRTPGraphVisitor<CHAGuardVisitor> {
   // Return true if `flag` is hoisted.
   bool HoistGuard(HShouldDeoptimizeFlag* flag, HInstruction* receiver);
 
-  // Record if each block has any CHA guard. It's updated during the reverse post order
-  // visit. Use `int8_t` instead of bool since ArenaVector does not support bool.
-  ArenaVector<int8_t> block_has_cha_guard_;
+  // Record if each block has any CHA guard. It's updated during the
+  // reverse post order visit. Use int instead of bool since ArenaVector
+  // does not support bool.
+  ArenaVector<int> block_has_cha_guard_;
+
+  // The iterator that's being used for this visitor. Need it to manually
+  // advance the iterator due to removing/moving more than one instruction.
+  HInstructionIteratorPrefetchNext* instruction_iterator_;
 
   // Used to short-circuit the pass when there is no more guards left to visit.
   uint32_t number_of_guards_to_visit_;
@@ -72,21 +75,15 @@ class CHAGuardVisitor final : public CRTPGraphVisitor<CHAGuardVisitor> {
 };
 
 void CHAGuardVisitor::VisitBasicBlock(HBasicBlock* block) {
-  DCHECK(!Done());
+  if (number_of_guards_to_visit_ == 0) {
+    return;
+  }
   // Skip phis, just iterate through instructions.
-  for (HInstructionIteratorPrefetchNext it(block->GetInstructions()); !it.Done(); it.Advance()) {
-    HInstruction* current = it.Current();
-    DCHECK(current->IsInBlock());
-    // Since we visit only `HShouldDeoptimizeFlag` instructions, make the dispatch explicit
-    // and skip the associated `HNotEqual` and `HDeoptimize`, letting the `it` prefetch the
-    // next instruction after these as they can be removed together with the flag.
-    if (current->IsShouldDeoptimizeFlag()) {
-      it.Advance();
-      DCHECK(it.Current()->IsNotEqual());
-      it.Advance();
-      DCHECK(it.Current()->IsDeoptimize());
-      VisitShouldDeoptimizeFlag(current->AsShouldDeoptimizeFlag());
-    }
+  HInstructionIteratorPrefetchNext it(block->GetInstructions());
+  instruction_iterator_ = &it;
+  for (; !it.Done(); it.Advance()) {
+    DCHECK(it.Current()->IsInBlock());
+    Dispatch(it.Current());
   }
 }
 
@@ -97,6 +94,11 @@ void CHAGuardVisitor::RemoveGuard(HShouldDeoptimizeFlag* flag) {
   HInstruction* deopt = compare->GetNext();
   DCHECK(deopt->IsDeoptimize());
 
+  // Advance instruction iterator first before we remove the guard.
+  // We need to do it twice since we remove three instructions and the
+  // visitor is responsible for advancing it once.
+  instruction_iterator_->Advance();
+  instruction_iterator_->Advance();
   block->RemoveInstruction(deopt);
   block->RemoveInstruction(compare);
   block->RemoveInstruction(flag);
@@ -188,6 +190,12 @@ bool CHAGuardVisitor::HoistGuard(HShouldDeoptimizeFlag* flag,
     HInstruction* deopt = compare->GetNext();
     DCHECK(deopt->IsDeoptimize());
 
+    // Advance instruction iterator first before we move the guard.
+    // We need to do it twice since we move three instructions and the
+    // visitor is responsible for advancing it once.
+    instruction_iterator_->Advance();
+    instruction_iterator_->Advance();
+
     HBasicBlock* pre_header = loop_info->GetPreHeader();
     flag->MoveBefore(pre_header->GetLastInstruction());
     compare->MoveBefore(pre_header->GetLastInstruction());
@@ -243,11 +251,7 @@ bool CHAGuardOptimization::Run() {
   CHAGuardVisitor visitor(graph_);
   for (HBasicBlock* block : graph_->GetReversePostOrder()) {
     visitor.VisitBasicBlock(block);
-    if (visitor.Done()) {
-      break;  // No more guards to visit.
-    }
   }
-  DCHECK(visitor.Done());
   return true;
 }
 
