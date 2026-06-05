@@ -35,40 +35,6 @@ class SsaTest : public CommonCompilerTest, public OptimizingUnitTestHelper {
   void TestCode(const std::vector<uint16_t>& data, const char* expected);
 };
 
-class SsaPrettyPrinter : public HPrettyPrinter {
- public:
-  explicit SsaPrettyPrinter(HGraph* graph) : HPrettyPrinter(graph), str_("") {}
-
-  void PrintInt(int value) override {
-    str_ += android::base::StringPrintf("%d", value);
-  }
-
-  void PrintString(const char* value) override {
-    str_ += value;
-  }
-
-  void PrintNewLine() override {
-    str_ += '\n';
-  }
-
-  void Clear() { str_.clear(); }
-
-  std::string str() const { return str_; }
-
-  void VisitIntConstant(HIntConstant* constant) override {
-    PrintPreInstruction(constant);
-    str_ += constant->DebugName();
-    str_ += " ";
-    PrintInt(constant->GetValue());
-    PrintPostInstruction(constant);
-  }
-
- private:
-  std::string str_;
-
-  DISALLOW_COPY_AND_ASSIGN(SsaPrettyPrinter);
-};
-
 static void ReNumberInstructions(HGraph* graph) {
   int id = 0;
   for (HBasicBlock* block : graph->GetBlocks()) {
@@ -95,7 +61,7 @@ void SsaTest::TestCode(const std::vector<uint16_t>& data, const char* expected) 
     }
   }
 
-  SsaPrettyPrinter printer(graph);
+  HPrettyPrinter printer(graph);
   printer.VisitInsertionOrder();
 
   ASSERT_STREQ(expected, printer.str().c_str());

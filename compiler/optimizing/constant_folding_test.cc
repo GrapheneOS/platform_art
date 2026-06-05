@@ -61,7 +61,7 @@ class ConstantFoldingTest : public CommonCompilerTest, public OptimizingUnitTest
                             const std::function<void(HGraph*)>& check_after_cf) {
     ASSERT_NE(graph_, nullptr);
 
-    StringPrettyPrinter printer_before(graph_);
+    HPrettyPrinter printer_before(graph_);
     printer_before.VisitInsertionOrder();
     std::string actual_before = printer_before.str();
     EXPECT_EQ(expected_before, actual_before);
@@ -71,7 +71,7 @@ class ConstantFoldingTest : public CommonCompilerTest, public OptimizingUnitTest
     graph_checker_cf.Run();
     ASSERT_TRUE(graph_checker_cf.IsValid());
 
-    StringPrettyPrinter printer_after_cf(graph_);
+    HPrettyPrinter printer_after_cf(graph_);
     printer_after_cf.VisitInsertionOrder();
     std::string actual_after_cf = printer_after_cf.str();
     EXPECT_EQ(expected_after_cf, actual_after_cf);
@@ -83,7 +83,7 @@ class ConstantFoldingTest : public CommonCompilerTest, public OptimizingUnitTest
     graph_checker_dce.Run();
     ASSERT_TRUE(graph_checker_dce.IsValid());
 
-    StringPrettyPrinter printer_after_dce(graph_);
+    HPrettyPrinter printer_after_dce(graph_);
     printer_after_dce.VisitInsertionOrder();
     std::string actual_after_dce = printer_after_dce.str();
     EXPECT_EQ(expected_after_dce, actual_after_dce);
@@ -110,9 +110,9 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingNegation) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  2: IntConstant [3]\n"
+      "  2: IntConstant 1 [3]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  3: Neg(2) [4]\n"
       "  4: Return(3)\n"
@@ -121,10 +121,10 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingNegation) {
 
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
-    { "  2: IntConstant [3]\n", "  2: IntConstant\n"
-                                "  6: IntConstant [4]\n" },
-    { "  3: Neg(2) [4]\n",      removed },
-    { "  4: Return(3)\n",       "  4: Return(6)\n" }
+    { "  2: IntConstant 1 [3]\n", "  2: IntConstant 1\n"
+                                  "  6: IntConstant -1 [4]\n" },
+    { "  3: Neg(2) [4]\n",        removed },
+    { "  4: Return(3)\n",         "  4: Return(6)\n" }
   };
   std::string expected_after_cf = Patch(expected_before, expected_cf_diff);
 
@@ -137,7 +137,7 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingNegation) {
 
   // Expected difference after dead code elimination.
   diff_t expected_dce_diff = {
-    { "  2: IntConstant\n", removed },
+    { "  2: IntConstant 1\n", removed },
   };
   std::string expected_after_dce = Patch(expected_after_cf, expected_dce_diff);
 
@@ -173,7 +173,7 @@ TEST_F(ConstantFoldingTest, LongConstantFoldingNegation) {
       "BasicBlock 0, succ: 1\n"
       "  2: LongConstant [3]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  3: Neg(2) [4]\n"
       "  4: Return(3)\n"
@@ -230,10 +230,10 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnAddition1) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  2: IntConstant [4]\n"
-      "  3: IntConstant [4]\n"
+      "  2: IntConstant 1 [4]\n"
+      "  3: IntConstant 2 [4]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  4: Add(2, 3) [5]\n"
       "  5: Return(4)\n"
@@ -242,11 +242,11 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnAddition1) {
 
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
-    { "  2: IntConstant [4]\n", "  2: IntConstant\n" },
-    { "  3: IntConstant [4]\n", "  3: IntConstant\n"
-                                "  7: IntConstant [5]\n" },
-    { "  4: Add(2, 3) [5]\n",   removed },
-    { "  5: Return(4)\n",       "  5: Return(7)\n" }
+    { "  2: IntConstant 1 [4]\n", "  2: IntConstant 1\n" },
+    { "  3: IntConstant 2 [4]\n", "  3: IntConstant 2\n"
+                                  "  7: IntConstant 3 [5]\n" },
+    { "  4: Add(2, 3) [5]\n",     removed },
+    { "  5: Return(4)\n",         "  5: Return(7)\n" }
   };
   std::string expected_after_cf = Patch(expected_before, expected_cf_diff);
 
@@ -259,8 +259,8 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnAddition1) {
 
   // Expected difference after dead code elimination.
   diff_t expected_dce_diff = {
-    { "  2: IntConstant\n", removed },
-    { "  3: IntConstant\n", removed }
+    { "  2: IntConstant 1\n", removed },
+    { "  3: IntConstant 2\n", removed }
   };
   std::string expected_after_dce = Patch(expected_after_cf, expected_dce_diff);
 
@@ -299,12 +299,12 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnAddition2) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  2: IntConstant [4]\n"
-      "  3: IntConstant [4]\n"
-      "  5: IntConstant [7]\n"
-      "  6: IntConstant [7]\n"
+      "  2: IntConstant 1 [4]\n"
+      "  3: IntConstant 2 [4]\n"
+      "  5: IntConstant 4 [7]\n"
+      "  6: IntConstant 5 [7]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  4: Add(2, 3) [8]\n"
       "  7: Add(5, 6) [8]\n"
@@ -315,16 +315,16 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnAddition2) {
 
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
-    { "  2: IntConstant [4]\n",  "  2: IntConstant\n" },
-    { "  3: IntConstant [4]\n",  "  3: IntConstant\n" },
-    { "  5: IntConstant [7]\n",  "  5: IntConstant\n" },
-    { "  6: IntConstant [7]\n",  "  6: IntConstant\n"
-                                 "  11: IntConstant\n"
-                                 "  12: IntConstant\n"
-                                 "  13: IntConstant [9]\n" },
-    { "  4: Add(2, 3) [8]\n",    removed },
-    { "  7: Add(5, 6) [8]\n",    removed },
-    { "  8: Add(4, 7) [9]\n",    removed  },
+    { "  2: IntConstant 1 [4]\n",  "  2: IntConstant 1\n" },
+    { "  3: IntConstant 2 [4]\n",  "  3: IntConstant 2\n" },
+    { "  5: IntConstant 4 [7]\n",  "  5: IntConstant 4\n" },
+    { "  6: IntConstant 5 [7]\n",  "  6: IntConstant 5\n"
+                                   "  11: IntConstant 3\n"
+                                   "  12: IntConstant 9\n"
+                                   "  13: IntConstant 12 [9]\n" },
+    { "  4: Add(2, 3) [8]\n",      removed },
+    { "  7: Add(5, 6) [8]\n",      removed },
+    { "  8: Add(4, 7) [9]\n",      removed  },
     { "  9: Return(8)\n",        "  9: Return(13)\n" }
   };
   std::string expected_after_cf = Patch(expected_before, expected_cf_diff);
@@ -344,12 +344,12 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnAddition2) {
 
   // Expected difference after dead code elimination.
   diff_t expected_dce_diff = {
-    { "  2: IntConstant\n",  removed },
-    { "  3: IntConstant\n",  removed },
-    { "  5: IntConstant\n",  removed },
-    { "  6: IntConstant\n",  removed },
-    { "  11: IntConstant\n", removed },
-    { "  12: IntConstant\n", removed }
+    { "  2: IntConstant 1\n",  removed },
+    { "  3: IntConstant 2\n",  removed },
+    { "  5: IntConstant 4\n",  removed },
+    { "  6: IntConstant 5\n",  removed },
+    { "  11: IntConstant 3\n", removed },
+    { "  12: IntConstant 9\n", removed }
   };
   std::string expected_after_dce = Patch(expected_after_cf, expected_dce_diff);
 
@@ -380,10 +380,10 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnSubtraction) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  2: IntConstant [4]\n"
-      "  3: IntConstant [4]\n"
+      "  2: IntConstant 3 [4]\n"
+      "  3: IntConstant 2 [4]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  4: Sub(2, 3) [5]\n"
       "  5: Return(4)\n"
@@ -392,11 +392,11 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnSubtraction) {
 
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
-    { "  2: IntConstant [4]\n",  "  2: IntConstant\n" },
-    { "  3: IntConstant [4]\n",  "  3: IntConstant\n"
-                                 "  7: IntConstant [5]\n" },
-    { "  4: Sub(2, 3) [5]\n",    removed },
-    { "  5: Return(4)\n",        "  5: Return(7)\n" }
+    { "  2: IntConstant 3 [4]\n",  "  2: IntConstant 3\n" },
+    { "  3: IntConstant 2 [4]\n",  "  3: IntConstant 2\n"
+                                   "  7: IntConstant 1 [5]\n" },
+    { "  4: Sub(2, 3) [5]\n",      removed },
+    { "  5: Return(4)\n",          "  5: Return(7)\n" }
   };
   std::string expected_after_cf = Patch(expected_before, expected_cf_diff);
 
@@ -409,8 +409,8 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingOnSubtraction) {
 
   // Expected difference after dead code elimination.
   diff_t expected_dce_diff = {
-    { "  2: IntConstant\n", removed },
-    { "  3: IntConstant\n", removed }
+    { "  2: IntConstant 3\n", removed },
+    { "  3: IntConstant 2\n", removed }
   };
   std::string expected_after_dce = Patch(expected_after_cf, expected_dce_diff);
 
@@ -446,7 +446,7 @@ TEST_F(ConstantFoldingTest, LongConstantFoldingOnAddition) {
       "  2: LongConstant [4]\n"
       "  3: LongConstant [4]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  4: Add(2, 3) [5]\n"
       "  5: Return(4)\n"
@@ -510,7 +510,7 @@ TEST_F(ConstantFoldingTest, LongConstantFoldingOnSubtraction) {
       "  2: LongConstant [4]\n"
       "  3: LongConstant [4]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  4: Sub(2, 3) [5]\n"
       "  5: Return(4)\n"
@@ -586,22 +586,22 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingAndJumps) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  2: IntConstant [4]\n"             // v0 <- 1
-      "  3: IntConstant [4]\n"             // v1 <- 2
-      "  6: IntConstant [7]\n"             // const 5
-      "  9: IntConstant [10]\n"            // const 4
-      "  12: IntConstant [13]\n"           // const 8
+      "  2: IntConstant 1 [4]\n"           // v0 <- 1
+      "  3: IntConstant 2 [4]\n"           // v1 <- 2
+      "  6: IntConstant 4 [7]\n"           // const 5
+      "  9: IntConstant 5 [10]\n"          // const 4
+      "  12: IntConstant 8 [13]\n"         // const 8
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 3\n"
       "  4: Add(2, 3) [7]\n"               // v2 <- v0 + v1 = 1 + 2 = 3
-      "  5: Goto 3\n"                      // goto L2
+      "  5: Goto\n"                        // goto L2
       "BasicBlock 2, pred: 3, succ: 4\n"   // L1:
       "  10: Add(7, 9) [13]\n"             // v1 <- v0 + 3 = 7 + 5 = 12
-      "  11: Goto 4\n"                     // goto L3
+      "  11: Goto\n"                       // goto L3
       "BasicBlock 3, pred: 1, succ: 2\n"   // L2:
       "  7: Add(4, 6) [10]\n"              // v0 <- v2 + 2 = 3 + 4 = 7
-      "  8: Goto 2\n"                      // goto L1
+      "  8: Goto\n"                        // goto L1
       "BasicBlock 4, pred: 2, succ: 5\n"   // L3:
       "  13: Add(10, 12) [14]\n"           // v2 <- v1 + 4 = 12 + 8 = 20
       "  14: Return(13)\n"                 // return v2
@@ -610,20 +610,20 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingAndJumps) {
 
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
-    { "  2: IntConstant [4]\n",   "  2: IntConstant\n" },
-    { "  3: IntConstant [4]\n",   "  3: IntConstant\n" },
-    { "  6: IntConstant [7]\n",   "  6: IntConstant\n" },
-    { "  9: IntConstant [10]\n",  "  9: IntConstant\n" },
-    { "  12: IntConstant [13]\n", "  12: IntConstant\n"
-                                  "  16: IntConstant\n"
-                                  "  17: IntConstant\n"
-                                  "  18: IntConstant\n"
-                                  "  19: IntConstant [14]\n" },
-    { "  4: Add(2, 3) [7]\n",     removed },
-    { "  10: Add(7, 9) [13]\n",   removed },
-    { "  7: Add(4, 6) [10]\n",    removed },
-    { "  13: Add(10, 12) [14]\n", removed },
-    { "  14: Return(13)\n",       "  14: Return(19)\n"}
+    { "  2: IntConstant 1 [4]\n",   "  2: IntConstant 1\n" },
+    { "  3: IntConstant 2 [4]\n",   "  3: IntConstant 2\n" },
+    { "  6: IntConstant 4 [7]\n",   "  6: IntConstant 4\n" },
+    { "  9: IntConstant 5 [10]\n",  "  9: IntConstant 5\n" },
+    { "  12: IntConstant 8 [13]\n", "  12: IntConstant 8\n"
+                                    "  16: IntConstant 3\n"
+                                    "  17: IntConstant 7\n"
+                                    "  18: IntConstant 12\n"
+                                    "  19: IntConstant 20 [14]\n" },
+    { "  4: Add(2, 3) [7]\n",       removed },
+    { "  10: Add(7, 9) [13]\n",     removed },
+    { "  7: Add(4, 6) [10]\n",      removed },
+    { "  13: Add(10, 12) [14]\n",   removed },
+    { "  14: Return(13)\n",         "  14: Return(19)\n"}
   };
   std::string expected_after_cf = Patch(expected_before, expected_cf_diff);
 
@@ -646,9 +646,9 @@ TEST_F(ConstantFoldingTest, IntConstantFoldingAndJumps) {
   // Expected difference after dead code elimination.
   std::string expected_after_dce =
       "BasicBlock 0, succ: 1\n"
-      "  19: IntConstant [14]\n"
+      "  19: IntConstant 20 [14]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 5\n"
       "  14: Return(19)\n"
       "BasicBlock 5, pred: 1\n"
@@ -685,15 +685,15 @@ TEST_F(ConstantFoldingTest, ConstantCondition) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  3: IntConstant [9, 8, 5]\n"
-      "  4: IntConstant [8, 5]\n"
+      "  3: IntConstant 1 [9, 8, 5]\n"
+      "  4: IntConstant 0 [8, 5]\n"
       "  1: SuspendCheck\n"
-      "  2: Goto 1\n"
+      "  2: Goto\n"
       "BasicBlock 1, pred: 0, succ: 5, 2\n"
       "  5: GreaterThanOrEqual(3, 4) [6]\n"
       "  6: If(5)\n"
       "BasicBlock 2, pred: 1, succ: 3\n"
-      "  7: Goto 3\n"
+      "  7: Goto\n"
       "BasicBlock 3, pred: 5, 2, succ: 4\n"
       "  8: Phi(4, 3) [9]\n"
       "  9: Add(8, 3)\n"
@@ -701,12 +701,12 @@ TEST_F(ConstantFoldingTest, ConstantCondition) {
       "BasicBlock 4, pred: 3\n"
       "  11: Exit\n"
       "BasicBlock 5, pred: 1, succ: 3\n"
-      "  0: Goto 3\n";
+      "  0: Goto\n";
 
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
-    { "  3: IntConstant [9, 8, 5]\n",        "  3: IntConstant [6, 9, 8]\n" },
-    { "  4: IntConstant [8, 5]\n",           "  4: IntConstant [8]\n" },
+    { "  3: IntConstant 1 [9, 8, 5]\n",      "  3: IntConstant 1 [6, 9, 8]\n" },
+    { "  4: IntConstant 0 [8, 5]\n",         "  4: IntConstant 0 [8]\n" },
     { "  5: GreaterThanOrEqual(3, 4) [6]\n", removed },
     { "  6: If(5)\n",                        "  6: If(3)\n" }
   };
@@ -723,7 +723,7 @@ TEST_F(ConstantFoldingTest, ConstantCondition) {
   std::string expected_after_dce =
       "BasicBlock 0, succ: 1\n"
       "  1: SuspendCheck\n"
-      "  2: Goto 1\n"
+      "  2: Goto\n"
       "BasicBlock 1, pred: 0, succ: 4\n"
       "  10: ReturnVoid\n"
       "BasicBlock 4, pred: 1\n"
@@ -771,8 +771,8 @@ TEST_F(ConstantFoldingTest, UnsignedComparisonsWithZero) {
       "BasicBlock 0, succ: 1\n"
       "  2: ParameterValue [19, 19, 18, 17, 17, 16, 15, 15, 14, 13, 13, 12, 11, 11, 10, "
                             "9, 9, 8, 7, 7, 6, 5, 5, 4]\n"
-      "  3: IntConstant [20, 18, 16, 14, 12, 10, 8, 6, 4]\n"
-      "  0: Goto 1\n"
+      "  3: IntConstant 0 [20, 18, 16, 14, 12, 10, 8, 6, 4]\n"
+      "  0: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  4: Above(3, 2) [5]\n"
       "  5: Select(2, 2, 4)\n"
@@ -798,9 +798,9 @@ TEST_F(ConstantFoldingTest, UnsignedComparisonsWithZero) {
       "BasicBlock 0, succ: 1\n"
       "  2: ParameterValue [19, 19, 18, 17, 17, 15, 15, 13, 13, 12, 11, 11, "
                             "9, 9, 8, 7, 7, 6, 5, 5]\n"
-      "  3: IntConstant [15, 5, 20, 18, 12, 8, 6]\n"
-      "  21: IntConstant [17, 11]\n"
-      "  0: Goto 1\n"
+      "  3: IntConstant 0 [15, 5, 20, 18, 12, 8, 6]\n"
+      "  21: IntConstant 1 [17, 11]\n"
+      "  0: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  5: Select(2, 2, 3)\n"
       "  6: Above(2, 3) [7]\n"
@@ -821,8 +821,8 @@ TEST_F(ConstantFoldingTest, UnsignedComparisonsWithZero) {
   const std::string expected_after_dce =
       "BasicBlock 0, succ: 1\n"
       "  2: ParameterValue\n"
-      "  3: IntConstant [20]\n"
-      "  0: Goto 1\n"
+      "  3: IntConstant 0 [20]\n"
+      "  0: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  20: Return(3)\n"
       "BasicBlock 2, pred: 1\n"
@@ -871,7 +871,7 @@ TEST_F(ConstantFoldingTest, AssumeValueStaticFieldGetKnownValue) {
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
       "  2: CurrentMethod [3]\n"
-      "  0: Goto 1\n"
+      "  0: Goto\n"
       "BasicBlock 1, pred: 0, succ: 2\n"
       "  3: LoadClass(2) [4]\n"
       "  4: StaticFieldGet(3) [5]\n"
@@ -882,7 +882,7 @@ TEST_F(ConstantFoldingTest, AssumeValueStaticFieldGetKnownValue) {
   // Expected difference after constant folding.
   diff_t expected_cf_diff = {
       {"  2: CurrentMethod [3]\n",     "  2: CurrentMethod [3]\n"
-                                       "  6: IntConstant [5]\n"},
+                                       "  6: IntConstant 12345 [5]\n"},
       {"  3: LoadClass(2) [4]\n",      "  3: LoadClass(2)\n"},
       {"  4: StaticFieldGet(3) [5]\n", removed },
       {"  5: Return(4)\n",             "  5: Return(6)\n"},
