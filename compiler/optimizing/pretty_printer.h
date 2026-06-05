@@ -24,9 +24,9 @@
 
 namespace art HIDDEN {
 
-class HPrettyPrinter : public HGraphVisitor {
+class HPrettyPrinter : public CRTPGraphVisitor<HPrettyPrinter> {
  public:
-  explicit HPrettyPrinter(HGraph* graph) : HGraphVisitor(graph) { }
+  explicit HPrettyPrinter(HGraph* graph) : CRTPGraphVisitor(graph) { }
 
   void PrintPreInstruction(HInstruction* instruction) {
     PrintString("  ");
@@ -34,7 +34,7 @@ class HPrettyPrinter : public HGraphVisitor {
     PrintString(": ");
   }
 
-  void VisitInstruction(HInstruction* instruction) override {
+  void VisitInstruction(HInstruction* instruction) {
     PrintPreInstruction(instruction);
     PrintString(instruction->DebugName());
     PrintPostInstruction(instruction);
@@ -71,7 +71,7 @@ class HPrettyPrinter : public HGraphVisitor {
     PrintNewLine();
   }
 
-  void VisitBasicBlock(HBasicBlock* block) override {
+  void VisitBasicBlock(HBasicBlock* block) {
     PrintString("BasicBlock ");
     PrintInt(block->GetBlockId());
     const ArenaVector<HBasicBlock*>& predecessors = block->GetPredecessors();
@@ -93,10 +93,10 @@ class HPrettyPrinter : public HGraphVisitor {
       PrintInt(successors.back()->GetBlockId());
     }
     PrintNewLine();
-    HGraphVisitor::VisitBasicBlock(block);
+    CRTPGraphVisitor::VisitBasicBlock(block);
   }
 
-  void VisitIntConstant(HIntConstant* constant) override {
+  void VisitIntConstant(HIntConstant* constant) {
     PrintPreInstruction(constant);
     PrintString(constant->DebugName());
     PrintString(" ");
