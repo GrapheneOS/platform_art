@@ -152,14 +152,14 @@ public class Main {
   }
 
   /// CHECK-START-{ARM,ARM64,X86,X86_64,RISCV64}: java.lang.String Main.$noinline$getNonBootImageString() builder (after)
-  /// CHECK:                LoadString load_kind:BssEntry
+  /// CHECK:                LoadString load_kind:{{BssEntry|AppImageRelRo}}
 
   /// CHECK-START-X86: java.lang.String Main.$noinline$getNonBootImageString() pc_relative_fixups_x86 (before)
   /// CHECK-NOT:            X86ComputeBaseMethodAddress
 
   /// CHECK-START-X86: java.lang.String Main.$noinline$getNonBootImageString() pc_relative_fixups_x86 (after)
   /// CHECK-DAG:            X86ComputeBaseMethodAddress
-  /// CHECK-DAG:            LoadString load_kind:BssEntry
+  /// CHECK-DAG:            LoadString load_kind:{{BssEntry|AppImageRelRo}}
 
   public static String $noinline$getNonBootImageString() {
     // This string is not in the boot image.

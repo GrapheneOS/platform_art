@@ -136,6 +136,7 @@ verbose = False
 dry_run = False
 ignore_skips = False
 build = False
+host_gtest = False
 dist = False
 gdb = False
 gdb_arg = ''
@@ -231,11 +232,11 @@ def gather_test_info():
   global TOTAL_VARIANTS_SET
   # TODO: Avoid duplication of the variant names in different lists.
   VARIANT_TYPE_DICT['run'] = {'ndebug', 'debug'}
-  VARIANT_TYPE_DICT['target'] = {'target', 'host', 'jvm'}
+  VARIANT_TYPE_DICT['target'] = {'target', 'host', 'jvm', 'simulator'}
   VARIANT_TYPE_DICT['trace'] = {'trace', 'ntrace', 'stream'}
   VARIANT_TYPE_DICT['image'] = {'picimage', 'no-image'}
   VARIANT_TYPE_DICT['debuggable'] = {'ndebuggable', 'debuggable'}
-  VARIANT_TYPE_DICT['gc'] = {'gcstress', 'gcverify', 'cms'}
+  VARIANT_TYPE_DICT['gc'] = {'gcstress', 'gcverify', 'cms', 'continuous-gc'}
   VARIANT_TYPE_DICT['prebuild'] = {'no-prebuild', 'prebuild'}
   VARIANT_TYPE_DICT['relocate'] = {'relocate', 'no-relocate'}
   VARIANT_TYPE_DICT['jni'] = {'jni', 'forcecopy', 'checkjni'}
@@ -297,6 +298,8 @@ def setup_test_env():
 
   _user_input_variants['address_sizes_target'] = collections.defaultdict(set)
   if not _user_input_variants['address_sizes']:
+    # TODO(Simulator): remove the suffix hard-coding.
+    _user_input_variants['address_sizes_target']['simulator'].add('64')
     _user_input_variants['address_sizes_target']['target'].add(
         env.ART_PHONY_TEST_TARGET_SUFFIX)
     _user_input_variants['address_sizes_target']['host'].add(
@@ -488,6 +491,8 @@ def run_tests(tests):
 
       if target == 'host':
         args_test += ['--host']
+      elif target == 'simulator':
+        args_test += ['--host', '--simulator']
       elif target == 'jvm':
         args_test += ['--jvm']
 
@@ -543,6 +548,8 @@ def run_tests(tests):
         args_test += ['--gcverify']
       elif gc == 'gcstress':
         args_test += ['--gcstress']
+      elif gc == 'continuous-gc':
+        args_test += ['--continuous-gc']
 
       if jni == 'forcecopy':
         args_test += ['--runtime-option', '-Xjniopts:forcecopy']
@@ -1064,6 +1071,7 @@ def parse_option():
   global ignore_skips
   global n_thread
   global build
+  global host_gtest
   global dist
   global gdb
   global gdb_arg
@@ -1102,6 +1110,12 @@ def parse_option():
                             action='store_true', dest='build',
                             help="""Build dependencies under all circumstances. By default we will
                             not build dependencies unless ART_TEST_RUN_TEST_BUILD=true.""")
+  global_group.add_argument('--host-gtest',
+                            action='store_true', dest='host_gtest',
+                            help="""Run host gtests as part of building dependencies. Requires
+                            '-b'/'--build-dependencies'. Note that if no gtests run because they
+                            passed before and none of their dependencies were touched, building
+                            dependencies shall fail and run-tests shall not run.""")
   global_group.add_argument('--dist',
                             action='store_true', dest='dist',
                             help="""If dependencies are to be built, pass `dist` to the build
@@ -1176,6 +1190,8 @@ def parse_option():
     dry_run = True
     verbose = True
   build = options['build']
+  if options['host_gtest']:
+    host_gtest = options['host_gtest']
   dist = options['dist']
   if options['gdb']:
     n_thread = 1
@@ -1208,6 +1224,9 @@ def main():
   gather_disabled_test_info()
   if build:
     build_targets = []
+    # Run host gtests if requested.
+    if host_gtest:
+      build_targets += ['test-art-host-gtest']
     # Build only the needed shards (depending on the selected tests).
     shards = set(re.search(r"(\d\d)-", t).group(1) for t in tests)
     if any("hiddenapi" in t for t in tests):
@@ -1226,9 +1245,6 @@ def main():
     build_command += ' ' + ' '.join(build_targets)
     print_text('Build command: %s\n' % build_command)
     if subprocess.call(build_command.split()):
-      # Debugging for b/62653020
-      if env.DIST_DIR:
-        shutil.copyfile(env.SOONG_OUT_DIR + '/build.ninja', env.DIST_DIR + '/soong.ninja')
       sys.exit(1)
 
   run_tests(tests)

@@ -16,12 +16,10 @@
 
 package com.android.server.art;
 
-import static com.android.server.art.AidlUtils.buildFsPermission;
-import static com.android.server.art.AidlUtils.buildOutputArtifacts;
-import static com.android.server.art.AidlUtils.buildPermissionSettings;
-import static com.android.server.art.OutputArtifacts.PermissionSettings;
-import static com.android.server.art.model.DexoptResult.DexContainerFileDexoptResult;
 import static com.android.server.art.testing.TestingUtils.deepEq;
+import static com.android.server.art.utils.AidlUtils.buildFsPermission;
+import static com.android.server.art.utils.AidlUtils.buildOutputArtifacts;
+import static com.android.server.art.utils.AidlUtils.buildPermissionSettings;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -46,10 +44,16 @@ import android.os.SystemProperties;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.art.rw.flags.Flags;
+import com.android.server.art.DexoptTrigger.DexoptComparator;
+import com.android.server.art.OutputArtifacts.PermissionSettings;
 import com.android.server.art.model.ArtFlags;
 import com.android.server.art.model.DexoptParams;
 import com.android.server.art.model.DexoptResult;
+import com.android.server.art.model.DexoptResult.DexContainerFileDexoptResult;
 import com.android.server.art.testing.TestingUtils;
+import com.android.server.art.utils.AidlUtils;
+import com.android.server.art.utils.Utils;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -132,27 +136,29 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         params = new Params();
         params.mIsLauncher = true;
         params.mExpectedCompilerFilter = "speed-profile";
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
         list.add(params);
 
         params = new Params();
         params.mForce = true;
         params.mShouldDowngrade = false;
-        params.mExpectedDexoptTrigger = DexoptTrigger.COMPILER_FILTER_IS_BETTER
-                | DexoptTrigger.COMPILER_FILTER_IS_SAME | DexoptTrigger.COMPILER_FILTER_IS_WORSE
-                | DexoptTrigger.PRIMARY_BOOT_IMAGE_BECOMES_USABLE | DexoptTrigger.NEED_EXTRACTION;
+        params.mExpectedDexoptTrigger = AidlUtils.buildDexoptTrigger(
+                List.of(DexoptComparator.CUSTOM_TARGET_IS_BETTER_THAN_CURRENT),
+                "force recompilation");
         list.add(params);
 
         params = new Params();
         params.mForce = true;
         params.mShouldDowngrade = true;
-        params.mExpectedDexoptTrigger = DexoptTrigger.COMPILER_FILTER_IS_BETTER
-                | DexoptTrigger.COMPILER_FILTER_IS_SAME | DexoptTrigger.COMPILER_FILTER_IS_WORSE
-                | DexoptTrigger.PRIMARY_BOOT_IMAGE_BECOMES_USABLE | DexoptTrigger.NEED_EXTRACTION;
+        params.mExpectedDexoptTrigger = AidlUtils.buildDexoptTrigger(
+                List.of(DexoptComparator.CUSTOM_TARGET_IS_BETTER_THAN_CURRENT),
+                "force recompilation");
         list.add(params);
 
         params = new Params();
         params.mShouldDowngrade = true;
-        params.mExpectedDexoptTrigger = DexoptTrigger.COMPILER_FILTER_IS_WORSE;
+        params.mExpectedDexoptTrigger = AidlUtils.buildDexoptTrigger(
+                List.of(DexoptComparator.COMPARING_COMPILER_FILTER_REVERSED));
         list.add(params);
 
         params = new Params();
@@ -220,6 +226,68 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         params.mExpectedCompilerFilter = "verify";
         list.add(params);
 
+        // Optional Image: true when forced
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mForceAppImageOptional = true;
+        params.mExpectedAppImageOptional = true;
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
+        list.add(params);
+
+        // Optional Image: false by default
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mExpectedAppImageOptional = false;
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
+        list.add(params);
+
+        // Optional Image: true when package is shared (if flagged on)
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mPackageIsShared = true;
+        params.mExpectedAppImageOptional = Flags.optionalAppImageSupport();
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
+        list.add(params);
+
+        // Optional Image: true when process count threshold satisfied (if flagged on)
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mProcessCount = 5;
+        params.mExpectedAppImageOptional = Flags.optionalAppImageSupport();
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
+        list.add(params);
+
+        // Optional Image: false when process count threshold satisfied but no non-UI process
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mProcessCount = 5;
+        params.mHasNonUiProcess = false;
+        params.mExpectedAppImageOptional = false;
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
+        list.add(params);
+
+        // Optional Image: false when process count threshold not satisfied
+        params = new Params();
+        params.mRequestedCompilerFilter = "speed-profile";
+        params.mExpectedCompilerFilter = "speed-profile";
+        params.mProcessCount = 4;
+        params.mExpectedAppImageOptional = false;
+        params.mExpectedDexoptTrigger = buildOptionalityTrigger(params.mExpectedAppImageOptional);
+        list.add(params);
+
+        // Optional Image: false when app image isn't requested/generated (e.g. verify compilation)
+        params = new Params();
+        params.mRequestedCompilerFilter = "verify";
+        params.mExpectedCompilerFilter = "verify";
+        params.mPackageIsShared = true;
+        params.mExpectedAppImageOptional = false;
+        list.add(params);
+
         return list;
     }
 
@@ -252,7 +320,8 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         lenient().when(mArtd.isInDalvikCache(any())).thenReturn(mParams.mIsInDalvikCache);
 
         // By default, no artifacts exist.
-        lenient().when(mArtd.getArtifactsVisibility(any())).thenReturn(FileVisibility.NOT_FOUND);
+        lenient().when(mArtd.getOdexVisibility(any())).thenReturn(FileVisibility.NOT_FOUND);
+        lenient().when(mArtd.getVdexVisibility(any())).thenReturn(FileVisibility.NOT_FOUND);
 
         if (mParams.mCallbackReturnedCompilerFilter != null) {
             mConfig.setAdjustCompilerFilterCallback(
@@ -269,6 +338,15 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
             lenient().when(mPkgState.getAppId()).thenReturn(-1);
         }
 
+        int total = mParams.mProcessCount;
+        int nonUi = (mParams.mHasNonUiProcess && total > 0) ? 1 : 0;
+        lenient()
+                .when(mInjector.getProcessMetrics(any()))
+                .thenReturn(new Utils.ProcessMetrics(total, nonUi));
+        lenient()
+                .when(mDexUseManager.isPrimaryDexUsedByOtherApps(any(), any()))
+                .thenReturn(mParams.mPackageIsShared);
+
         mDexoptParams =
                 new DexoptParams.Builder("install")
                         .setCompilerFilter(mParams.mRequestedCompilerFilter)
@@ -283,6 +361,10 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                         .setFlags(mParams.mForceCompilerFilter ? ArtFlags.FLAG_FORCE_COMPILER_FILTER
                                                                : 0,
                                 ArtFlags.FLAG_FORCE_COMPILER_FILTER)
+                        .setFlags(mParams.mForceAppImageOptional
+                                        ? ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL
+                                        : 0,
+                                ArtFlags.FLAG_FORCE_APP_IMAGE_OPTIONAL)
                         .build();
 
         mPrimaryDexopter = new PrimaryDexopter(
@@ -297,6 +379,8 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                         false /* isOtherReadable */, true /* isOtherExecutable */),
                 buildFsPermission(Process.SYSTEM_UID /* uid */, sharedGid /* gid */,
                         true /* isOtherReadable */),
+                buildFsPermission(Process.SYSTEM_UID /* uid */, sharedGid /* gid */,
+                        true /* isOtherReadable */),
                 null /* seContext */);
 
         // No need to check `generateAppImage`. It is checked in `PrimaryDexopterTest`.
@@ -304,6 +388,7 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                 -> options.compilationReason.equals("install") && options.targetSdkVersion == 123
                 && options.debuggable == mParams.mExpectedIsDebuggable
                 && options.hiddenApiPolicyEnabled == mParams.mExpectedIsHiddenApiPolicyEnabled
+                && options.appImageOptional == mParams.mExpectedAppImageOptional
                 && options.comments.equals(String.format(
                         "app-name:%s,app-version-name:%s,app-version-code:%d,art-version:%d",
                         PKG_NAME, APP_VERSION_NAME, APP_VERSION_CODE, ART_VERSION));
@@ -325,8 +410,9 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         // The first one is normal.
         doReturn(dexoptIsNeeded())
                 .when(mArtd)
-                .getDexoptNeeded("/somewhere/app/foo/base.apk", "arm64", "PCL[]",
-                        mParams.mExpectedCompilerFilter, mParams.mExpectedDexoptTrigger);
+                .getDexoptNeeded(eq("/somewhere/app/foo/base.apk"), eq("arm64"), eq("PCL[]"),
+                        eq(mParams.mExpectedCompilerFilter), deepEq(mParams.mExpectedDexoptTrigger),
+                        any());
         doReturn(createArtdDexoptResult(false /* cancelled */, 100 /* wallTimeMs */,
                          400 /* cpuTimeMs */, 30000 /* sizeBytes */, 32000 /* sizeBeforeBytes */))
                 .when(mArtd)
@@ -336,13 +422,14 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                         eq("/somewhere/app/foo/base.apk"), eq("arm64"), eq("PCL[]"),
                         eq(mParams.mExpectedCompilerFilter), any() /* profile */,
                         isNull() /* inputVdex */, isNull() /* dmFile */,
-                        eq(PriorityClass.INTERACTIVE), argThat(dexoptOptionsMatcher), any());
+                        eq(PriorityClass.INTERACTIVE), argThat(dexoptOptionsMatcher), any(), any());
 
         // The second one fails on `dexopt`.
         doReturn(dexoptIsNeeded())
                 .when(mArtd)
-                .getDexoptNeeded("/somewhere/app/foo/base.apk", "arm", "PCL[]",
-                        mParams.mExpectedCompilerFilter, mParams.mExpectedDexoptTrigger);
+                .getDexoptNeeded(eq("/somewhere/app/foo/base.apk"), eq("arm"), eq("PCL[]"),
+                        eq(mParams.mExpectedCompilerFilter), deepEq(mParams.mExpectedDexoptTrigger),
+                        any());
         doThrow(new ServiceSpecificException(31, "This is an error message."))
                 .when(mArtd)
                 .dexopt(deepEq(buildOutputArtifacts("/somewhere/app/foo/base.apk", "arm",
@@ -351,19 +438,21 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                         eq("/somewhere/app/foo/base.apk"), eq("arm"), eq("PCL[]"),
                         eq(mParams.mExpectedCompilerFilter), any() /* profile */,
                         isNull() /* inputVdex */, isNull() /* dmFile */,
-                        eq(PriorityClass.INTERACTIVE), argThat(dexoptOptionsMatcher), any());
+                        eq(PriorityClass.INTERACTIVE), argThat(dexoptOptionsMatcher), any(), any());
 
         // The third one doesn't need dexopt.
         doReturn(dexoptIsNotNeeded())
                 .when(mArtd)
-                .getDexoptNeeded("/somewhere/app/foo/split_0.apk", "arm64", "PCL[base.apk]",
-                        mParams.mExpectedCompilerFilter, mParams.mExpectedDexoptTrigger);
+                .getDexoptNeeded(eq("/somewhere/app/foo/split_0.apk"), eq("arm64"),
+                        eq("PCL[base.apk]"), eq(mParams.mExpectedCompilerFilter),
+                        deepEq(mParams.mExpectedDexoptTrigger), any());
 
         // The fourth one is normal.
         doReturn(dexoptIsNeeded())
                 .when(mArtd)
-                .getDexoptNeeded("/somewhere/app/foo/split_0.apk", "arm", "PCL[base.apk]",
-                        mParams.mExpectedCompilerFilter, mParams.mExpectedDexoptTrigger);
+                .getDexoptNeeded(eq("/somewhere/app/foo/split_0.apk"), eq("arm"),
+                        eq("PCL[base.apk]"), eq(mParams.mExpectedCompilerFilter),
+                        deepEq(mParams.mExpectedDexoptTrigger), any());
         doReturn(createArtdDexoptResult(false /* cancelled */, 200 /* wallTimeMs */,
                          200 /* cpuTimeMs */, 10000 /* sizeBytes */, 0 /* sizeBeforeBytes */))
                 .when(mArtd)
@@ -373,7 +462,7 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                         eq("/somewhere/app/foo/split_0.apk"), eq("arm"), eq("PCL[base.apk]"),
                         eq(mParams.mExpectedCompilerFilter), any() /* profile */,
                         isNull() /* inputVdex */, isNull() /* dmFile */,
-                        eq(PriorityClass.INTERACTIVE), argThat(dexoptOptionsMatcher), any());
+                        eq(PriorityClass.INTERACTIVE), argThat(dexoptOptionsMatcher), any(), any());
 
         if (mParams.mExpectedDeletesRuntimeArtifacts) {
             // Only delete runtime artifacts for successful dexopt operations, namely the first one
@@ -423,7 +512,7 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         // Verify that there are no more calls than the ones above.
         verify(mArtd, times(3))
                 .dexopt(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), any(),
-                        any());
+                        any(), any());
 
         if (!mParams.mExpectedDeletesRuntimeArtifacts) {
             verify(mArtd, times(0)).deleteRuntimeArtifacts(any());
@@ -432,6 +521,14 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         if (!mParams.mExpectedDeletesSdmSdcFiles) {
             verify(mArtd, times(0)).deleteSdmSdcFiles(any());
         }
+    }
+
+    private static DexoptTrigger buildOptionalityTrigger(boolean appImageOptional) {
+        return AidlUtils.buildDexoptTrigger(List.of(DexoptComparator.COMPARING_COMPILER_FILTER,
+                DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS,
+                DexoptComparator.COMPARING_EXTRACTION_STATUS,
+                appImageOptional ? DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY
+                                 : DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY_REVERSED));
     }
 
     private static class Params {
@@ -454,6 +551,10 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         public boolean mIgnoreProfile = false;
         public boolean mIsPreReboot = false;
         public boolean mForceCompilerFilter = false;
+        public boolean mForceAppImageOptional = false;
+        public boolean mPackageIsShared = false;
+        public int mProcessCount = 1;
+        public boolean mHasNonUiProcess = true;
 
         // System properties.
         public boolean mAlwaysDebuggable = false;
@@ -461,13 +562,16 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
         // Expectations.
         public String mExpectedCallbackInputCompilerFilter = "verify";
         public String mExpectedCompilerFilter = "verify";
-        public int mExpectedDexoptTrigger = DexoptTrigger.COMPILER_FILTER_IS_BETTER
-                | DexoptTrigger.PRIMARY_BOOT_IMAGE_BECOMES_USABLE | DexoptTrigger.NEED_EXTRACTION;
+        public DexoptTrigger mExpectedDexoptTrigger =
+                AidlUtils.buildDexoptTrigger(List.of(DexoptComparator.COMPARING_COMPILER_FILTER,
+                        DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS,
+                        DexoptComparator.COMPARING_EXTRACTION_STATUS));
         public boolean mExpectedIsDebuggable = false;
         public boolean mExpectedIsHiddenApiPolicyEnabled = true;
         public boolean mExpectedOutputIsPreReboot = false;
         public boolean mExpectedDeletesRuntimeArtifacts = true;
         public boolean mExpectedDeletesSdmSdcFiles = true;
+        public boolean mExpectedAppImageOptional = false;
 
         public String toString() {
             return String.format("isInDalvikCache=%b,"
@@ -486,24 +590,32 @@ public class PrimaryDexopterParameterizedTest extends PrimaryDexopterTestBase {
                             + "ignoreProfile=%b,"
                             + "isPreReboot=%b,"
                             + "forceCompilerFilter=%b,"
-                            + "alwaysDebuggable=%b"
+                            + "alwaysDebuggable=%b,"
+                            + "forceAppImageOptional=%b,"
+                            + "packageIsShared=%b,"
+                            + "processCount=%d,"
+                            + "hasNonUiProcess=%b"
                             + " => "
                             + "expectedCallbackInputCompilerFilter=%s,"
                             + "expectedCompilerFilter=%s,"
-                            + "expectedDexoptTrigger=%d,"
+                            + "expectedDexoptTrigger=%s,"
                             + "expectedIsDebuggable=%b,"
                             + "expectedIsHiddenApiPolicyEnabled=%b,"
                             + "expectedOutputIsPreReboot=%b,"
                             + "expectedDeletesRuntimeArtifacts=%b,"
-                            + "expectedDeletesSdmSdcFiles=%b",
+                            + "expectedDeletesSdmSdcFiles=%b,"
+                            + "expectedAppImageOptional=%b",
                     mIsInDalvikCache, mHiddenApiEnforcementPolicy, mIsVmSafeMode, mIsDebuggable,
                     mIsSystemUi, mIsLauncher, mIsUseEmbeddedDex, mIsSanboxSdkLib,
                     mRequestedCompilerFilter, mCallbackReturnedCompilerFilter, mForce,
                     mShouldDowngrade, mSkipIfStorageLow, mIgnoreProfile, mIsPreReboot,
-                    mForceCompilerFilter, mAlwaysDebuggable, mExpectedCallbackInputCompilerFilter,
-                    mExpectedCompilerFilter, mExpectedDexoptTrigger, mExpectedIsDebuggable,
+                    mForceCompilerFilter, mAlwaysDebuggable, mForceAppImageOptional,
+                    mPackageIsShared, mProcessCount, mHasNonUiProcess,
+                    mExpectedCallbackInputCompilerFilter, mExpectedCompilerFilter,
+                    AidlUtils.toString(mExpectedDexoptTrigger), mExpectedIsDebuggable,
                     mExpectedIsHiddenApiPolicyEnabled, mExpectedOutputIsPreReboot,
-                    mExpectedDeletesRuntimeArtifacts, mExpectedDeletesSdmSdcFiles);
+                    mExpectedDeletesRuntimeArtifacts, mExpectedDeletesSdmSdcFiles,
+                    mExpectedAppImageOptional);
         }
     }
 }

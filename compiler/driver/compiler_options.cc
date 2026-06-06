@@ -20,7 +20,6 @@
 #include <string_view>
 
 #include "android-base/stringprintf.h"
-
 #include "arch/instruction_set.h"
 #include "arch/instruction_set_features.h"
 #include "art_method-inl.h"
@@ -30,6 +29,8 @@
 #include "cmdline_parser.h"
 #include "compiler_options_map-inl.h"
 #include "dex/dex_file-inl.h"
+#include "image_class_map-inl.h"
+#include "profile/profile_compilation_info.h"
 #include "runtime.h"
 #include "scoped_thread_state_change-inl.h"
 #include "simple_compiler_options_map.h"
@@ -40,6 +41,10 @@ CompilerOptions::CompilerOptions()
     : compiler_filter_(CompilerFilter::kDefaultCompilerFilter),
       huge_method_threshold_(kDefaultHugeMethodThreshold),
       inline_max_code_units_(kUnsetInlineMaxCodeUnits),
+      inline_max_total_instructions_(kInlineMaximumNumberOfTotalInstructions),
+      inline_max_instructions_for_small_method_(kInlineMaximumNumberOfInstructionsForSmallMethod),
+      inline_max_cumulated_dex_registers_(kInlineMaximumNumberOfCumulatedDexRegisters),
+      inline_max_recursive_calls_(kInlineMaximumNumberOfRecursiveCalls),
       instruction_set_(kRuntimeISA == InstructionSet::kArm ? InstructionSet::kThumb2 : kRuntimeISA),
       instruction_set_features_(nullptr),
       no_inline_from_(),
@@ -51,6 +56,7 @@ CompilerOptions::CompilerOptions()
       compile_art_test_(false),
       emit_read_barrier_(false),
       baseline_(false),
+      fast_(false),
       debuggable_(false),
       generate_debug_info_(kDefaultGenerateDebugInfo),
       generate_mini_debug_info_(kDefaultGenerateMiniDebugInfo),
@@ -58,6 +64,7 @@ CompilerOptions::CompilerOptions()
       implicit_null_checks_(false),
       implicit_so_checks_(true),
       implicit_suspend_checks_(false),
+      faulting_slow_paths_(false),
       compile_pic_(false),
       dump_timings_(false),
       dump_pass_timings_(false),
@@ -127,15 +134,39 @@ bool CompilerOptions::ParseCompilerOptions(const std::vector<std::string>& optio
   return ReadCompilerOptions(args, this, error_msg);
 }
 
-bool CompilerOptions::IsImageClass(const char* descriptor) const {
-  // Historical note: We used to hold the set indirectly and there was a distinction between an
-  // empty set and a null, null meaning to include all classes. However, the distinction has been
-  // removed; if we don't have a profile, we treat it as an empty set of classes. b/77340429
-  return image_classes_.find(std::string_view(descriptor)) != image_classes_.end();
+bool CompilerOptions::IsImageClass(TypeReference type_ref, size_t array_dim) const {
+  DCHECK(type_ref.dex_file != nullptr);
+  DCHECK_LT(type_ref.index, type_ref.dex_file->NumTypeIds());
+  if (array_dim == kInferArrayDim) {
+    std::string_view descriptor = type_ref.dex_file->GetTypeDescriptorView(type_ref.TypeIndex());
+    array_dim = descriptor.find_first_not_of('[');
+    DCHECK_NE(array_dim, std::string_view::npos);
+    if (array_dim != 0u) {
+      descriptor.remove_prefix(array_dim);
+      // Use descriptor-based lookup without searching for the `TypeId` in the dex file.
+      return image_classes_.Contains(type_ref.dex_file, descriptor, array_dim);
+    }
+  } else {
+    DCHECK(!type_ref.dex_file->GetTypeDescriptorView(type_ref.TypeIndex()).starts_with('['));
+  }
+  return image_classes_.Contains(type_ref, array_dim);
 }
 
-bool CompilerOptions::IsPreloadedClass(std::string_view pretty_descriptor) const {
-  return preloaded_classes_.find(pretty_descriptor) != preloaded_classes_.end();
+bool CompilerOptions::IsNoPreloadClass(Handle<mirror::Class> klass) const
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  if (ignore_preloaded_classes_) {
+    // Search for the class in the "classes-no-preload" profile section.
+    CHECK(profile_compilation_info_ != nullptr);
+    const ArenaSet<dex::TypeIndex>* classes_no_preload =
+        profile_compilation_info_->GetClassesNoPreload(klass->GetDexFile());
+    return (classes_no_preload == nullptr)
+        ? false
+        : classes_no_preload->find(klass->GetDexTypeIndex()) != classes_no_preload->end();
+  } else {
+    // Search for the class in the preloaded-classes file.
+    // TODO(b/383506474): deprecate this and rely only on the profile.
+    return preloaded_classes_.find(klass->PrettyDescriptor()) == preloaded_classes_.end();
+  }
 }
 
 bool CompilerOptions::ShouldCompileWithClinitCheck(ArtMethod* method) const {

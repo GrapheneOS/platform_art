@@ -66,8 +66,8 @@ std::unique_ptr<const DexFile> ArtDexFileLoader::Open(const std::string& locatio
                                                       bool verify,
                                                       bool verify_checksum,
                                                       std::string* error_msg) const {
-  ArtDexFileLoader loader(std::move(mem_map), location);
-  return loader.Open(location_checksum, verify, verify_checksum, error_msg);
+  ArtDexFileLoader loader(std::move(mem_map));
+  return loader.Open(location, location_checksum, verify, verify_checksum, error_msg);
 }
 
 bool ArtDexFileLoader::Open(const char* filename,
@@ -76,8 +76,8 @@ bool ArtDexFileLoader::Open(const char* filename,
                             bool verify_checksum,
                             std::string* error_msg,
                             std::vector<std::unique_ptr<const DexFile>>* dex_files) const {
-  ArtDexFileLoader loader(filename, location);
-  return loader.Open(verify, verify_checksum, error_msg, dex_files);
+  ArtDexFileLoader loader(filename);
+  return loader.Open(location, verify, verify_checksum, error_msg, dex_files);
 }
 
 }  // namespace art

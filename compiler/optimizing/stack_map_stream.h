@@ -25,8 +25,8 @@
 #include "base/memory_region.h"
 #include "base/scoped_arena_containers.h"
 #include "base/value_object.h"
-#include "dex_register_location.h"
 #include "nodes.h"
+#include "oat/dex_register_location.h"
 #include "oat/stack_map.h"
 
 namespace art HIDDEN {

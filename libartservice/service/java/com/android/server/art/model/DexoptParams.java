@@ -16,28 +16,28 @@
 
 package com.android.server.art.model;
 
-import static com.android.server.art.model.ArtFlags.DexoptFlags;
-import static com.android.server.art.model.ArtFlags.PriorityClassApi;
-
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 
 import androidx.annotation.RequiresApi;
 
 import com.android.internal.annotations.Immutable;
 import com.android.server.art.ArtConstants;
 import com.android.server.art.ReasonMapping;
-import com.android.server.art.Utils;
+import com.android.server.art.model.ArtFlags.DexoptFlags;
+import com.android.server.art.model.ArtFlags.PriorityClassApi;
 import com.android.server.art.proto.DexoptParamsProto;
+import com.android.server.art.utils.Utils;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @Immutable
 public class DexoptParams {
-    /** @hide */
+
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     public static final class Builder {
         private DexoptParams mParams = new DexoptParams();
@@ -116,6 +116,20 @@ public class DexoptParams {
             return this;
         }
 
+        @Hide
+        @NonNull
+        public Builder setLoggingFd(@Nullable ParcelFileDescriptor value) {
+            mParams.mLoggingFd = value;
+            return this;
+        }
+
+        @Hide
+        @NonNull
+        public Builder setVerboseLogTags(@Nullable String value) {
+            mParams.mVerboseLogTags = value;
+            return this;
+        }
+
         /**
          * Returns the built object.
          *
@@ -188,6 +202,8 @@ public class DexoptParams {
     private @PriorityClassApi int mPriorityClass = ArtFlags.PRIORITY_NONE;
     private @NonNull String mReason = "";
     private @Nullable String mSplitName = null;
+    private @Nullable ParcelFileDescriptor mLoggingFd = null;
+    private @Nullable String mVerboseLogTags = null;
 
     private DexoptParams() {}
 
@@ -221,15 +237,27 @@ public class DexoptParams {
         return mSplitName;
     }
 
-    /** @hide */
+    @Hide
+    public @Nullable ParcelFileDescriptor getLoggingFd() {
+        return mLoggingFd;
+    }
+
+    @Hide
+    public @Nullable String getVerboseLogTags() {
+        return mVerboseLogTags;
+    }
+
+    @Hide
     public @NonNull Builder toBuilder() {
         return new Builder(mReason, mFlags)
                 .setCompilerFilter(mCompilerFilter)
                 .setPriorityClass(mPriorityClass)
-                .setSplitName(mSplitName);
+                .setSplitName(mSplitName)
+                .setLoggingFd(mLoggingFd)
+                .setVerboseLogTags(mVerboseLogTags);
     }
 
-    /** @hide */
+    @Hide
     public static @NonNull DexoptParams fromProto(@NonNull DexoptParamsProto proto) {
         return new DexoptParams.Builder(proto.getReason(), proto.getFlags())
                 .setCompilerFilter(proto.getCompilerFilter())
@@ -237,7 +265,7 @@ public class DexoptParams {
                 .build();
     }
 
-    /** @hide */
+    @Hide
     public @NonNull DexoptParamsProto toProto() {
         // The split name is intentionally omitted from the proto because it's for batch dexopt
         // only. Extend the proto when it's used for other purposes.

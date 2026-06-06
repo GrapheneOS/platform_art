@@ -15,6 +15,7 @@
  */
 
 #include "code_generator.h"
+
 #include "base/globals.h"
 #include "mirror/method_type.h"
 
@@ -62,8 +63,8 @@
 #include "ssa_liveness_analysis.h"
 #include "oat/image.h"
 #include "oat/stack_map.h"
+#include "oat/string_builder_append.h"
 #include "stack_map_stream.h"
-#include "string_builder_append.h"
 #include "thread-current-inl.h"
 #include "utils/assembler.h"
 
@@ -71,13 +72,11 @@ namespace art HIDDEN {
 
 // Return whether a location is consistent with a type.
 static bool CheckType(DataType::Type type, Location location) {
-  if (location.IsFpuRegister()
-      || (location.IsUnallocated() && (location.GetPolicy() == Location::kRequiresFpuRegister))) {
+  if (location.IsFpuRegister() || (location.Equals(Location::RequiresFpuRegister()))) {
     return (type == DataType::Type::kFloat32) || (type == DataType::Type::kFloat64);
-  } else if (location.IsRegister() ||
-             (location.IsUnallocated() && (location.GetPolicy() == Location::kRequiresRegister))) {
+  } else if (location.IsCoreRegister() || (location.Equals(Location::RequiresCoreRegister()))) {
     return DataType::IsIntegralType(type) || (type == DataType::Type::kReference);
-  } else if (location.IsRegisterPair()) {
+  } else if (location.IsCoreRegisterPair()) {
     return type == DataType::Type::kInt64;
   } else if (location.IsFpuRegisterPair()) {
     return type == DataType::Type::kFloat64;
@@ -321,6 +320,12 @@ void CodeGenerator::InitializeCodeGenerationData() {
   code_generation_data_ = CodeGenerationData::Create(graph_->GetArenaStack(), GetInstructionSet());
 }
 
+void CodeGenerator::DumpVectorRegister([[maybe_unused]] std::ostream& stream,
+                                       [[maybe_unused]] int reg) const {
+  LOG(FATAL) << "No vector registers on " << GetInstructionSet();
+  UNREACHABLE();
+}
+
 void CodeGenerator::Compile() {
   InitializeCodeGenerationData();
 
@@ -333,8 +338,8 @@ void CodeGenerator::Compile() {
   DCHECK_EQ(current_block_index_, 0u);
 
   GetStackMapStream()->BeginMethod(HasEmptyFrame() ? 0 : frame_size_,
-                                   core_spill_mask_,
-                                   fpu_spill_mask_,
+                                   GetCoreSpillMask(),
+                                   GetFpuSpillMask(),
                                    GetGraph()->GetNumberOfVRegs(),
                                    GetGraph()->IsCompilingBaseline(),
                                    GetGraph()->IsDebuggable(),
@@ -467,7 +472,7 @@ void CodeGenerator::CreateCommonInvokeLocationSummary(
     } else {
       locations->AddTemp(visitor->GetMethodLocation());
       if (method_load_kind == MethodLoadKind::kRuntimeCall) {
-        locations->SetInAt(call->GetCurrentMethodIndex(), Location::RequiresRegister());
+        locations->SetInAt(call->GetCurrentMethodIndex(), Location::RequiresCoreRegister());
       }
     }
   } else if (!invoke->IsInvokePolymorphic()) {
@@ -777,15 +782,16 @@ void CodeGenerator::CreateLoadClassRuntimeCallLocationSummary(HLoadClass* cls,
   LocationSummary* locations =
       LocationSummary::Create(allocator, cls, LocationSummary::kCallOnMainOnly);
   locations->SetInAt(0, Location::NoLocation());
-  locations->AddTemp(runtime_type_index_location);
+  if (runtime_type_index_location.IsValid()) {
+    locations->AddTemp(runtime_type_index_location);
+  }
   locations->SetOut(runtime_return_location);
 }
 
-void CodeGenerator::GenerateLoadClassRuntimeCall(HLoadClass* cls) {
+void CodeGenerator::GenerateLoadClassRuntimeCall(HLoadClass* cls, Location temp) {
   DCHECK_EQ(cls->GetLoadKind(), HLoadClass::LoadKind::kRuntimeCall);
   DCHECK(!cls->MustGenerateClinitCheck());
-  LocationSummary* locations = cls->GetLocations();
-  MoveConstant(locations->GetTemp(0), cls->GetTypeIndex().index_);
+  MoveConstant(temp, cls->GetTypeIndex().index_);
   if (cls->NeedsAccessCheck()) {
     CheckEntrypointTypes<kQuickResolveTypeAndVerifyAccess, void*, uint32_t>();
     InvokeRuntime(kQuickResolveTypeAndVerifyAccess, cls);
@@ -804,13 +810,15 @@ void CodeGenerator::CreateLoadMethodHandleRuntimeCallLocationSummary(
   LocationSummary* locations =
       LocationSummary::Create(allocator, method_handle, LocationSummary::kCallOnMainOnly);
   locations->SetInAt(0, Location::NoLocation());
-  locations->AddTemp(runtime_proto_index_location);
+  if (runtime_proto_index_location.IsValid()) {
+    locations->AddTemp(runtime_proto_index_location);
+  }
   locations->SetOut(runtime_return_location);
 }
 
-void CodeGenerator::GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle) {
-  LocationSummary* locations = method_handle->GetLocations();
-  MoveConstant(locations->GetTemp(0), method_handle->GetMethodHandleIndex());
+void CodeGenerator::GenerateLoadMethodHandleRuntimeCall(HLoadMethodHandle* method_handle,
+                                                        Location temp) {
+  MoveConstant(temp, method_handle->GetMethodHandleIndex());
   CheckEntrypointTypes<kQuickResolveMethodHandle, void*, uint32_t>();
   InvokeRuntime(kQuickResolveMethodHandle, method_handle);
 }
@@ -824,13 +832,14 @@ void CodeGenerator::CreateLoadMethodTypeRuntimeCallLocationSummary(
   LocationSummary* locations =
       LocationSummary::Create(allocator, method_type, LocationSummary::kCallOnMainOnly);
   locations->SetInAt(0, Location::NoLocation());
-  locations->AddTemp(runtime_proto_index_location);
+  if (runtime_proto_index_location.IsValid()) {
+    locations->AddTemp(runtime_proto_index_location);
+  }
   locations->SetOut(runtime_return_location);
 }
 
-void CodeGenerator::GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type) {
-  LocationSummary* locations = method_type->GetLocations();
-  MoveConstant(locations->GetTemp(0), method_type->GetProtoIndex().index_);
+void CodeGenerator::GenerateLoadMethodTypeRuntimeCall(HLoadMethodType* method_type, Location temp) {
+  MoveConstant(temp, method_type->GetProtoIndex().index_);
   CheckEntrypointTypes<kQuickResolveMethodType, void*, uint32_t>();
   InvokeRuntime(kQuickResolveMethodType, method_type);
 }
@@ -941,26 +950,25 @@ std::unique_ptr<CodeGenerator> CodeGenerator::Create(HGraph* graph,
 CodeGenerator::CodeGenerator(HGraph* graph,
                              size_t number_of_core_registers,
                              size_t number_of_fpu_registers,
-                             size_t number_of_register_pairs,
-                             uint32_t core_callee_save_mask,
-                             uint32_t fpu_callee_save_mask,
+                             size_t number_of_vector_registers,
+                             RegisterSet callee_saves,
                              const CompilerOptions& compiler_options,
                              OptimizingCompilerStats* stats,
-                             const art::ArrayRef<const bool>& unimplemented_intrinsics)
+                             ArrayRef<const bool> unimplemented_intrinsics)
     : frame_size_(0),
-      core_spill_mask_(0),
-      fpu_spill_mask_(0),
       first_register_slot_in_slow_path_(0),
+      callee_saves_(callee_saves),
+      blocked_registers_(RegisterSet::Empty()),
       allocated_registers_(RegisterSet::Empty()),
-      blocked_core_registers_(0u),
-      blocked_fpu_registers_(0u),
+      spilled_registers_(RegisterSet::Empty()),
+      data_types_requiring_register_pair_(0u),
       number_of_core_registers_(number_of_core_registers),
       number_of_fpu_registers_(number_of_fpu_registers),
-      number_of_register_pairs_(number_of_register_pairs),
-      core_callee_save_mask_(core_callee_save_mask),
-      fpu_callee_save_mask_(fpu_callee_save_mask),
+      number_of_vector_registers_(number_of_vector_registers),
       block_order_(nullptr),
       disasm_info_(nullptr),
+      invoke_interface_slow_paths_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
+      invoke_static_or_direct_slow_paths_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       stats_(stats),
       graph_(graph),
       compiler_options_(compiler_options),
@@ -974,20 +982,12 @@ CodeGenerator::CodeGenerator(HGraph* graph,
       unimplemented_intrinsics_(unimplemented_intrinsics) {
   DCHECK_LE(number_of_core_registers_, BitSizeOf<uint32_t>());
   DCHECK_LE(number_of_fpu_registers_, BitSizeOf<uint32_t>());
+  DCHECK_LE(number_of_vector_registers, BitSizeOf<uint32_t>());
 
   if (GetGraph()->IsCompilingOsr()) {
     // Make OSR methods have all registers spilled, this simplifies the logic of
     // jumping to the compiled code directly.
-    for (size_t i = 0; i < number_of_core_registers_; ++i) {
-      if (IsCoreCalleeSaveRegister(i)) {
-        AddAllocatedRegister(Location::RegisterLocation(i));
-      }
-    }
-    for (size_t i = 0; i < number_of_fpu_registers_; ++i) {
-      if (IsFloatingPointCalleeSaveRegister(i)) {
-        AddAllocatedRegister(Location::FpuRegisterLocation(i));
-      }
-    }
+    allocated_registers_ = allocated_registers_.Union(callee_saves_);
   }
 }
 
@@ -1068,27 +1068,10 @@ ScopedArenaVector<uint8_t> CodeGenerator::BuildStackMaps(const dex::CodeItem* co
 }
 
 // Returns whether stackmap dex register info is needed for the instruction.
-//
-// The following cases mandate having a dex register map:
-//  * Deoptimization
-//    when we need to obtain the values to restore actual vregisters for interpreter.
-//  * Debuggability
-//    when we want to observe the values / asynchronously deoptimize.
-//  * Monitor operations
-//    to allow dumping in a stack trace locked dex registers for non-debuggable code.
-//  * On-stack-replacement (OSR)
-//    when entering compiled for OSR code from the interpreter we need to initialize the compiled
-//    code values with the values from the vregisters.
-//  * Method local catch blocks
-//    a catch block must see the environment of the instruction from the same method that can
-//    throw to this block.
 static bool NeedsVregInfo(HInstruction* instruction, bool osr) {
   HGraph* graph = instruction->GetBlock()->GetGraph();
-  return instruction->IsDeoptimize() ||
-         graph->IsDebuggable() ||
-         graph->HasMonitorOperations() ||
-         osr ||
-         instruction->CanThrowIntoCatchBlock();
+  return GraphNeedsPreciseEnvironment(graph) ||
+         InstructionNeedsPreciseEnvironment(instruction, osr);
 }
 
 void CodeGenerator::RecordPcInfoForFrameOrBlockEntry(uint32_t dex_pc) {
@@ -1128,18 +1111,18 @@ void CodeGenerator::RecordPcInfo(HInstruction* instruction,
   if (locations->CanCall()) {
     stack_mask = locations->GetStackMask();
     register_mask = locations->GetRegisterMask();
-    DCHECK_EQ(register_mask & ~locations->GetLiveRegisters()->GetCoreRegisters(), 0u);
+    DCHECK_EQ(register_mask & ~locations->GetLiveRegisters()->GetCoreRegisterSet(), 0u);
     if (locations->OnlyCallsOnSlowPath()) {
       // In case of slow path, we currently set the location of caller-save registers
       // to register (instead of their stack location when pushed before the slow-path
       // call). Therefore register_mask contains both callee-save and caller-save
       // registers that hold objects. We must remove the spilled caller-save from the
       // mask, since they will be overwritten by the callee.
-      uint32_t spills = GetSlowPathSpills(locations, /* core_registers= */ true);
+      uint32_t spills = GetSlowPathSpills(locations).GetCoreRegisterSet();
       register_mask &= ~spills;
     } else {
       // The register mask must be a subset of callee-save registers.
-      DCHECK_EQ(register_mask & core_callee_save_mask_, register_mask);
+      DCHECK_EQ(register_mask & GetCalleeSaveRegisters().GetCoreRegisterSet(), register_mask);
     }
   }
 
@@ -1338,7 +1321,7 @@ void CodeGenerator::EmitVRegInfo(HEnvironment* environment,
         break;
       }
 
-      case Location::kRegister : {
+      case Location::kCoreRegister : {
         DCHECK(!is_for_catch_handler);
         int id = location.reg();
         if (slow_path != nullptr && slow_path->IsCoreRegisterSaved(id)) {
@@ -1404,7 +1387,7 @@ void CodeGenerator::EmitVRegInfo(HEnvironment* environment,
         break;
       }
 
-      case Location::kRegisterPair : {
+      case Location::kCoreRegisterPair : {
         DCHECK(!is_for_catch_handler);
         int low = location.low();
         int high = location.high();
@@ -1688,8 +1671,8 @@ void CodeGenerator::ValidateInvokeRuntimeWithoutRecordingPcInfo(HInstruction* in
 void SlowPathCode::SaveLiveRegisters(CodeGenerator* codegen, LocationSummary* locations) {
   size_t stack_offset = codegen->GetFirstRegisterSlotInSlowPath();
 
-  const uint32_t core_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ true);
-  for (uint32_t i : LowToHighBits(core_spills)) {
+  const RegisterSet spills = codegen->GetSlowPathSpills(locations);
+  for (uint32_t i : LowToHighBits(spills.GetCoreRegisterSet())) {
     // If the register holds an object, update the stack mask.
     if (locations->RegisterContainsObject(i)) {
       locations->SetStackBit(stack_offset / kVRegSize);
@@ -1700,8 +1683,7 @@ void SlowPathCode::SaveLiveRegisters(CodeGenerator* codegen, LocationSummary* lo
     stack_offset += codegen->SaveCoreRegister(stack_offset, i);
   }
 
-  const uint32_t fp_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ false);
-  for (uint32_t i : LowToHighBits(fp_spills)) {
+  for (uint32_t i : LowToHighBits(spills.GetFpuRegisterSet())) {
     DCHECK_LT(stack_offset, codegen->GetFrameSize() - codegen->FrameEntrySpillSize());
     DCHECK_LT(i, kMaximumNumberOfExpectedRegisters);
     saved_fpu_stack_offsets_[i] = stack_offset;
@@ -1712,15 +1694,14 @@ void SlowPathCode::SaveLiveRegisters(CodeGenerator* codegen, LocationSummary* lo
 void SlowPathCode::RestoreLiveRegisters(CodeGenerator* codegen, LocationSummary* locations) {
   size_t stack_offset = codegen->GetFirstRegisterSlotInSlowPath();
 
-  const uint32_t core_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ true);
-  for (uint32_t i : LowToHighBits(core_spills)) {
+  const RegisterSet spills = codegen->GetSlowPathSpills(locations);
+  for (uint32_t i : LowToHighBits(spills.GetCoreRegisterSet())) {
     DCHECK_LT(stack_offset, codegen->GetFrameSize() - codegen->FrameEntrySpillSize());
     DCHECK_LT(i, kMaximumNumberOfExpectedRegisters);
     stack_offset += codegen->RestoreCoreRegister(stack_offset, i);
   }
 
-  const uint32_t fp_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ false);
-  for (uint32_t i : LowToHighBits(fp_spills)) {
+  for (uint32_t i : LowToHighBits(spills.GetFpuRegisterSet())) {
     DCHECK_LT(stack_offset, codegen->GetFrameSize() - codegen->FrameEntrySpillSize());
     DCHECK_LT(i, kMaximumNumberOfExpectedRegisters);
     stack_offset += codegen->RestoreFloatingPointRegister(stack_offset, i);
@@ -1761,8 +1742,10 @@ LocationSummary* CodeGenerator::CreateSystemArrayCopyLocationSummary(
     }
   }
 
-  if (optimizations.GetDestinationIsPrimitiveArray() || optimizations.GetSourceIsPrimitiveArray()) {
-    // We currently don't intrinsify primitive copying.
+  if (invoke->GetIntrinsic() == Intrinsics::kSystemArrayCopy &&
+      (optimizations.GetDestinationIsPrimitiveArray() ||
+          optimizations.GetSourceIsPrimitiveArray())) {
+    // The generic version: we currently don't intrinsify primitive copying.
     return nullptr;
   }
 
@@ -1770,14 +1753,14 @@ LocationSummary* CodeGenerator::CreateSystemArrayCopyLocationSummary(
   LocationSummary* locations =
       LocationSummary::Create(allocator, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
   // arraycopy(Object src, int src_pos, Object dest, int dest_pos, int length).
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RegisterOrConstant(invoke->InputAt(1)));
-  locations->SetInAt(2, Location::RequiresRegister());
+  locations->SetInAt(2, Location::RequiresCoreRegister());
   locations->SetInAt(3, Location::RegisterOrConstant(invoke->InputAt(3)));
   locations->SetInAt(4, Location::RegisterOrConstant(invoke->InputAt(4)));
 
   if (num_temps != 0u) {
-    locations->AddRegisterTemps(num_temps);
+    locations->AddCoreRegisterTemps(num_temps);
   }
   return locations;
 }

@@ -31,6 +31,7 @@ constexpr const char* kNativeBridgeLibrary3 = "libnativebridge3-test-case.so";
 constexpr const char* kNativeBridgeLibrary6 = "libnativebridge6-test-case.so";
 constexpr const char* kNativeBridgeLibrary7 = "libnativebridge7-test-case.so";
 constexpr const char* kNativeBridgeLibrary8 = "libnativebridge8-test-case.so";
+constexpr const char* kNativeBridgeLibrary9 = "libnativebridge9-test-case.so";
 
 namespace android {
 

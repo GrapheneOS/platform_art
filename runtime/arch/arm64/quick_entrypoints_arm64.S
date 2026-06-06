@@ -108,7 +108,8 @@
     SAVE_TWO_REGS x10, x11, 352
     SAVE_TWO_REGS x12, x13, 368
     SAVE_TWO_REGS x14, x15, 384
-    SAVE_TWO_REGS x16, x17, 400 // Do not save the platform register.
+    SAVE_TWO_REGS x16, x17, 400
+    // Do not save the platform register x18.
     SAVE_TWO_REGS x19, x20, 416
     SAVE_TWO_REGS x21, x22, 432
     SAVE_TWO_REGS x23, x24, 448
@@ -138,7 +139,7 @@
     SETUP_SAVE_EVERYTHING_FRAME_DECREMENTED_SP_SKIP_X29_LR \runtime_method_offset
 .endm
 
-.macro RESTORE_SAVE_EVERYTHING_FRAME_KEEP_X0
+.macro RESTORE_SAVE_EVERYTHING_FRAME keep_ip1 = 0
     // Restore FP registers.
     ldp d0, d1,   [sp, #16]
     ldp d2, d3,   [sp, #32]
@@ -157,8 +158,8 @@
     ldp d28, d29, [sp, #240]
     ldp d30, d31, [sp, #256]
 
-    // Restore core registers, except x0.
-    RESTORE_REG            x1, 280
+    // Restore core registers, except ip1 if requested to keep.
+    RESTORE_TWO_REGS  x0,  x1, 272
     RESTORE_TWO_REGS  x2,  x3, 288
     RESTORE_TWO_REGS  x4,  x5, 304
     RESTORE_TWO_REGS  x6,  x7, 320
@@ -166,7 +167,12 @@
     RESTORE_TWO_REGS x10, x11, 352
     RESTORE_TWO_REGS x12, x13, 368
     RESTORE_TWO_REGS x14, x15, 384
-    RESTORE_TWO_REGS x16, x17, 400 // Do not restore the platform register.
+    .if \keep_ip1
+    RESTORE_REG      x16,      400
+    .else
+    RESTORE_TWO_REGS x16, x17, 400
+    .endif
+    // Do not restore the platform register x18.
     RESTORE_TWO_REGS x19, x20, 416
     RESTORE_TWO_REGS x21, x22, 432
     RESTORE_TWO_REGS x23, x24, 448
@@ -177,16 +183,15 @@
     DECREASE_FRAME 512
 .endm
 
-.macro RESTORE_SAVE_EVERYTHING_FRAME
-    RESTORE_REG  x0, 272
-    RESTORE_SAVE_EVERYTHING_FRAME_KEEP_X0
+.macro RESTORE_SAVE_EVERYTHING_FRAME_KEEP_IP1
+    RESTORE_SAVE_EVERYTHING_FRAME keep_ip1 = 1
 .endm
 
 .macro RETURN_OR_DEOPT_OR_DELIVER_PENDING_EXCEPTION is_ref = 0
     ldr x1, [xSELF, # THREAD_EXCEPTION_OFFSET]  // Get exception field.
     CFI_REMEMBER_STATE
     cbnz x1, 1f
-    DEOPT_OR_RETURN x1, \is_ref                // Check if deopt is required
+    DEOPT_OR_RETURN w1, \is_ref                // Check if deopt is required
 1:                                             // deliver exception on current thread
     CFI_RESTORE_STATE_AND_DEF_CFA sp, 0
     DELIVER_PENDING_EXCEPTION
@@ -221,19 +226,19 @@
   brk 0  // Unreached
 .endm
 
-.macro DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_X0 temp, is_ref
+.macro DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_IP1 temp, is_ref
   ldr \temp, [xSELF, #THREAD_DEOPT_CHECK_REQUIRED_OFFSET]
   CFI_REMEMBER_STATE
   cbnz \temp, 2f
-  RESTORE_SAVE_EVERYTHING_FRAME_KEEP_X0
+  RESTORE_SAVE_EVERYTHING_FRAME_KEEP_IP1
   REFRESH_MARKING_REGISTER
   ret
 2:
   CFI_RESTORE_STATE_AND_DEF_CFA sp, FRAME_SIZE_SAVE_EVERYTHING
-  str x0, [sp, #SAVE_EVERYTHING_FRAME_X0_OFFSET] // update result in the frame
-  mov x2, \is_ref                                // pass if result is a reference
-  mov x1, x0                                     // pass the result
-  mov x0, xSELF                                  // Thread::Current
+  str xIP1, [sp, #SAVE_EVERYTHING_FRAME_IP1_OFFSET] // update result in the frame
+  mov x2, \is_ref                                   // pass if result is a reference
+  mov x1, xIP1                                      // pass the result
+  mov x0, xSELF                                     // Thread::Current
   CALL_SYMBOL artDeoptimizeIfNeeded
 
   CFI_REMEMBER_STATE
@@ -250,11 +255,10 @@
   brk 0  // Unreached
 .endm
 
-
 .macro RETURN_OR_DEOPT_IF_INT_RESULT_IS_ZERO_OR_DELIVER
     CFI_REMEMBER_STATE
     cbnz w0, 1f                // result non-zero branch over
-    DEOPT_OR_RETURN x1
+    DEOPT_OR_RETURN w1
 1:
     CFI_RESTORE_STATE_AND_DEF_CFA sp, 0
     DELIVER_PENDING_EXCEPTION
@@ -304,6 +308,45 @@ ENTRY \c_name
 END \c_name
 .endm
 
+.macro TWO_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING c_name, cxx_name
+    .extern \cxx_name
+ENTRY \c_name
+    // The fault handler pushes FP (x29) and LR to stack and use them to pass arguments
+    // for the runtime entrypoint. So we need to set up the CFI info accordingly.
+    .cfi_def_cfa_offset 2 * __SIZEOF_POINTER__
+    .cfi_rel_offset fp, 0
+    .cfi_rel_offset lr, __SIZEOF_POINTER__
+    // Save all registers as basis for long jump context.
+    INCREASE_FRAME (FRAME_SIZE_SAVE_EVERYTHING - 2 * __SIZEOF_POINTER__)
+    SETUP_SAVE_EVERYTHING_FRAME_DECREMENTED_SP_SKIP_X29_LR
+    mov x0, x29
+    mov x1, lr
+    mov x2, xSELF
+    CALL_SYMBOL \cxx_name                               // \cxx_name(arg1, arg2, Thread*)
+    CALL_SYMBOL art_quick_do_long_jump                  // (Context*)
+    brk 0  // Unreached
+END \c_name
+.endm
+
+.macro ONE_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING c_name, cxx_name
+    .extern \cxx_name
+ENTRY \c_name
+    // The fault handler pushes the gc map address, i.e. "return address", to stack
+    // and passes the fault address in LR. So we need to set up the CFI info accordingly.
+    .cfi_def_cfa_offset __SIZEOF_POINTER__
+    .cfi_rel_offset lr, 0
+    // Save all registers as basis for long jump context.
+    INCREASE_FRAME (FRAME_SIZE_SAVE_EVERYTHING - __SIZEOF_POINTER__)
+    SAVE_REG x29, (FRAME_SIZE_SAVE_EVERYTHING - 2 * __SIZEOF_POINTER__)  // LR already saved.
+    SETUP_SAVE_EVERYTHING_FRAME_DECREMENTED_SP_SKIP_X29_LR
+    mov x0, lr
+    mov x1, xSELF
+    CALL_SYMBOL \cxx_name                               // \cxx_name(arg, Thread*).
+    CALL_SYMBOL art_quick_do_long_jump                  // (Context*)
+    brk 0  // Unreached
+END \c_name
+.endm
+
     /*
      * Called by managed code, saves callee saves and then calls artThrowException
      * that will place a mock Method* at the bottom of the stack. Arg1 holds the exception.
@@ -319,22 +362,8 @@ NO_ARG_RUNTIME_EXCEPTION_SAVE_EVERYTHING \
     /*
      * Call installed by a signal handler to create and deliver a NullPointerException.
      */
-    .extern art_quick_throw_null_pointer_exception_from_signal
-ENTRY art_quick_throw_null_pointer_exception_from_signal
-    // The fault handler pushes the gc map address, i.e. "return address", to stack
-    // and passes the fault address in LR. So we need to set up the CFI info accordingly.
-    .cfi_def_cfa_offset __SIZEOF_POINTER__
-    .cfi_rel_offset lr, 0
-    // Save all registers as basis for long jump context.
-    INCREASE_FRAME (FRAME_SIZE_SAVE_EVERYTHING - __SIZEOF_POINTER__)
-    SAVE_REG x29, (FRAME_SIZE_SAVE_EVERYTHING - 2 * __SIZEOF_POINTER__)  // LR already saved.
-    SETUP_SAVE_EVERYTHING_FRAME_DECREMENTED_SP_SKIP_X29_LR
-    mov x0, lr                        // pass the fault address stored in LR by the fault handler.
-    mov x1, xSELF                     // pass Thread::Current.
-    CALL_SYMBOL artThrowNullPointerExceptionFromSignal  // (arg, Thread*).
-    CALL_SYMBOL art_quick_do_long_jump                  // (Context*)
-    brk 0  // Unreached
-END art_quick_throw_null_pointer_exception_from_signal
+ONE_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING \
+        art_quick_throw_null_pointer_exception_from_signal, artThrowNullPointerExceptionFromSignal
 
     /*
      * Called by managed code to create and deliver an ArithmeticException.
@@ -348,11 +377,23 @@ NO_ARG_RUNTIME_EXCEPTION_SAVE_EVERYTHING art_quick_throw_div_zero, artThrowDivZe
 TWO_ARG_RUNTIME_EXCEPTION_SAVE_EVERYTHING art_quick_throw_array_bounds, artThrowArrayBoundsFromCode
 
     /*
+     * Call installed by a signal handler to create and deliver a ArrayIndexOutOfBoundsException.
+     */
+TWO_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING \
+        art_quick_throw_array_bounds_from_signal, artThrowArrayBoundsFromCode
+
+    /*
      * Called by managed code to create and deliver a StringIndexOutOfBoundsException
      * as if thrown from a call to String.charAt(). Arg1 holds index, arg2 holds limit.
      */
 TWO_ARG_RUNTIME_EXCEPTION_SAVE_EVERYTHING \
         art_quick_throw_string_bounds, artThrowStringBoundsFromCode
+
+    /*
+     * Call installed by a signal handler to create and deliver a StringIndexOutOfBoundsException.
+     */
+TWO_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING \
+        art_quick_throw_string_bounds_from_signal, artThrowStringBoundsFromCode
 
     /*
      * Called by managed code to create and deliver a StackOverflowError.
@@ -864,8 +905,18 @@ END art_quick_do_long_jump
      * x0 holds the possibly null object to lock.
      */
 ENTRY art_quick_lock_object
-    LOCK_OBJECT_FAST_PATH x0, art_quick_lock_object_no_inline, /*can_be_null*/ 1
+    LOCK_OBJECT_FAST_PATH x0, art_quick_lock_object_no_inline, /*can_be_null*/ 1, /*use_lse*/ 0
 END art_quick_lock_object
+
+    /*
+     * Entry from managed code that tries to lock the object in a fast path and
+     * calls `artLockObjectFromCode()` for the difficult cases, may block for GC.
+     * x0 holds the possibly null object to lock.
+     * Used only if runtime LSE support is detected.
+     */
+ENTRY art_quick_lock_object_lse
+    LOCK_OBJECT_FAST_PATH x0, art_quick_lock_object_no_inline, /*can_be_null*/ 1, /*use_lse*/ 1
+END art_quick_lock_object_lse
 
     /*
      * Entry from managed code that calls `artLockObjectFromCode()`, may block for GC.
@@ -888,8 +939,18 @@ END art_quick_lock_object_no_inline
      * x0 holds the possibly null object to unlock.
      */
 ENTRY art_quick_unlock_object
-    UNLOCK_OBJECT_FAST_PATH x0, art_quick_unlock_object_no_inline, /*can_be_null*/ 1
+    UNLOCK_OBJECT_FAST_PATH x0, art_quick_unlock_object_no_inline, /*can_be_null*/ 1, /*use_lse*/ 0
 END art_quick_unlock_object
+
+    /*
+     * Entry from managed code that tries to unlock the object in a fast path and calls
+     * `artUnlockObjectFromCode()` for the difficult cases and delivers exception on failure.
+     * x0 holds the possibly null object to unlock.
+     * Used only if runtime LSE support is detected.
+     */
+ENTRY art_quick_unlock_object_lse
+    UNLOCK_OBJECT_FAST_PATH x0, art_quick_unlock_object_no_inline, /*can_be_null*/ 1, /*use_lse*/ 1
+END art_quick_unlock_object_lse
 
     /*
      * Entry from managed code that calls `artUnlockObjectFromCode()`
@@ -911,46 +972,46 @@ END art_quick_unlock_object_no_inline
     /*
      * Entry from managed code that calls artInstanceOfFromCode and on failure calls
      * artThrowClassCastExceptionForObject.
+     * Custom calling convention: all registers saved.
      */
     .extern artInstanceOfFromCode
     .extern artThrowClassCastExceptionForObject
 ENTRY art_quick_check_instance_of
+    // Spill eagerly, do not optimize for the non-throwing case. This entrypoint is reached
+    // when checks cannot determine assignability, as well as for false positives due to
+    // deliberately omitted read barriers in compiled code.
+    SETUP_SAVE_EVERYTHING_FRAME          // Save all registers for stack walk.
+
     // Type check using the bit string passes null as the target class. In that case just throw.
     cbz x1, .Lthrow_class_cast_exception_for_bitstring_check
-
-    // Store arguments and link register
-    // Stack needs to be 16B aligned on calls.
-    SAVE_TWO_REGS_INCREASE_FRAME x0, x1, 32
-    SAVE_REG xLR, 24
 
     // Call runtime code
     CALL_SYMBOL artInstanceOfFromCode
 
-    // Restore LR.
-    RESTORE_REG xLR, 24
-
     // Check for exception
-    CFI_REMEMBER_STATE
     cbz x0, .Lthrow_class_cast_exception
 
-    // Restore and return
-    // TODO: We do not need to restore X0 and X1 on success. We also do not need
-    // to record CFI for them as the information is not very useful.
-    RESTORE_TWO_REGS_DECREASE_FRAME x0, x1, 32
+    // Restore and return, no need to `REFRESH_MARKING_REGISTER` after `artInstanceOfFromCode()`.
+    CFI_REMEMBER_STATE
+    RESTORE_SAVE_EVERYTHING_FRAME
     ret
+    CFI_RESTORE_STATE_AND_DEF_CFA sp, FRAME_SIZE_SAVE_EVERYTHING
 
 .Lthrow_class_cast_exception:
-    CFI_RESTORE_STATE_AND_DEF_CFA sp, 32
-    // Restore
-    RESTORE_TWO_REGS_DECREASE_FRAME x0, x1, 32
+    ldp x0, x1, [sp, #272]               // Reload arguments x0, x1.
 
 .Lthrow_class_cast_exception_for_bitstring_check:
-    SETUP_SAVE_ALL_CALLEE_SAVES_FRAME // save all registers as basis for long jump context
     mov x2, xSELF                     // pass Thread::Current
     CALL_SYMBOL artThrowClassCastExceptionForObject  // (Object*, Class*, Thread*)
     CALL_SYMBOL art_quick_do_long_jump               // (Context*)
     brk 0  // Unreached
 END art_quick_check_instance_of
+
+    /*
+     * Call installed by a signal handler to create and deliver a ClassCastException.
+     */
+TWO_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING \
+        art_quick_throw_class_cast_from_signal, artThrowClassCastExceptionForObject
 
 // Restore xReg's value from [sp, #offset] if xReg is not the same as xExclude.
 .macro POP_REG_NE xReg, offset, xExclude
@@ -1188,16 +1249,19 @@ END \name
     /*
      * Macro for resolution and initialization of indexed DEX file
      * constants such as classes and strings.
+     * Custom calling convention: ip1 is the argument and return register, all registers saved.
      */
 .macro ONE_ARG_SAVE_EVERYTHING_DOWNCALL \
         name, entrypoint, runtime_method_offset = RUNTIME_SAVE_EVERYTHING_METHOD_OFFSET
     .extern \entrypoint
 ENTRY \name
-    SETUP_SAVE_EVERYTHING_FRAME \runtime_method_offset       // save everything for stack crawl
-    mov   x1, xSELF                   // pass Thread::Current
+    SETUP_SAVE_EVERYTHING_FRAME \runtime_method_offset  // Save all registers for stack walk.
+    mov   x0, xIP1                    // Pass the one argument from IP1.
+    mov   x1, xSELF                   // Pass thread.
     CALL_SYMBOL \entrypoint           // (int32_t index, Thread* self)
     cbz   w0, 1f                      // If result is null, deliver the OOME.
-    DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_X0 x1, /* is_ref= */ 1
+    mov   wIP1, w0                    // Move the result to IP1.
+    DEOPT_OR_RESTORE_SAVE_EVERYTHING_FRAME_AND_RETURN_IP1 temp = wIP0, is_ref = 1
 1:
     DELIVER_PENDING_EXCEPTION_FRAME_READY
 END \name
@@ -1211,7 +1275,7 @@ END \name
 .macro RETURN_OR_DEOPT_IF_RESULT_IS_NON_NULL_OR_DELIVER
     CFI_REMEMBER_STATE
     cbz w0, 1f                       // result zero branch over
-    DEOPT_OR_RETURN x1, /*is_ref=*/1 // check for deopt or return
+    DEOPT_OR_RETURN w1, /*is_ref=*/1 // check for deopt or return
 1:
     CFI_RESTORE_STATE_AND_DEF_CFA sp, 0
     DELIVER_PENDING_EXCEPTION
@@ -1664,15 +1728,15 @@ END art_quick_proxy_invoke_handler
     /*
      * Called to resolve an imt conflict.
      * x0 is the conflict ArtMethod.
-     * xIP1 is a hidden argument that holds the target interface method.
+     * x15 is a hidden argument that holds the target interface method.
      *
-     * Note that this stub writes to xIP0, xIP1, and x0.
+     * Note that this stub writes to xIP0, and x0.
      */
 ENTRY art_quick_imt_conflict_trampoline
     ldr xIP0, [x0, #ART_METHOD_JNI_OFFSET_64]  // Load ImtConflictTable
     ldr x0, [xIP0]  // Load first entry in ImtConflictTable.
 .Limt_table_iterate:
-    cmp x0, xIP1
+    cmp x0, x15
     // Branch if found. Benchmarks have shown doing a branch here is better.
     beq .Limt_table_found
     // If the entry is null, the interface method is not in the ImtConflictTable.
@@ -1689,7 +1753,7 @@ ENTRY art_quick_imt_conflict_trampoline
 .Lconflict_trampoline:
     // Call the runtime stub to populate the ImtConflictTable and jump to the
     // resolved method.
-    mov x0, xIP1  // Load interface method
+    mov x0, x15  // Load interface method
     INVOKE_TRAMPOLINE_BODY artInvokeInterfaceTrampoline
 END art_quick_imt_conflict_trampoline
 
@@ -1796,6 +1860,14 @@ ENTRY art_quick_generic_jni_trampoline
     // Check for error (class init check or locking for synchronized native method can throw).
     cbz x0, .Lexception_in_native
 
+#ifdef ART_USE_SIMULATOR
+    // x0 as first argument - code pointer.
+    mov x1, sp
+    mov x2, xSELF
+    // Call to a placeholder function, simulator will intercept it and process both the native
+    // call and a call to artQuickGenericJniEndTrampoline.
+    CALL_SYMBOL artArm64SimulatorGenericJNIPlaceholder
+#else   // ART_USE_SIMULATOR
     // Save the code pointer
     mov xIP0, x0
 
@@ -1827,6 +1899,7 @@ ENTRY art_quick_generic_jni_trampoline
     fmov x2, d0     // d0 will contain floating point result, but needs to go into x2
 
     CALL_SYMBOL artQuickGenericJniEndTrampoline
+#endif  // ART_USE_SIMULATOR
 
     // Pending exceptions possible.
     ldr x2, [xSELF, THREAD_EXCEPTION_OFFSET]
@@ -1879,6 +1952,9 @@ ENTRY art_quick_generic_jni_trampoline
     ldr x1, [xSELF, # THREAD_TOP_QUICK_FRAME_OFFSET]
     add sp, x1, #-1  // Remove the GenericJNI tag.
     CALL_SYMBOL art_deliver_pending_exception
+.hidden art_quick_generic_jni_trampoline_end
+.global art_quick_generic_jni_trampoline_end
+art_quick_generic_jni_trampoline_end:
 END art_quick_generic_jni_trampoline
 
 ENTRY art_deliver_pending_exception
@@ -1922,13 +1998,20 @@ ONE_ARG_RUNTIME_EXCEPTION art_invoke_obsolete_method_stub, artInvokeObsoleteMeth
      */
     .extern artDeoptimizeFromCompiledCode
 ENTRY art_quick_deoptimize_from_compiled_code
-    SETUP_SAVE_EVERYTHING_FRAME
+    SETUP_SAVE_EVERYTHING_FRAME                // Save all registers for stack walk.
+    mov    x0, xIP1                            // Pass the deoptimization kind.
     mov    x1, xSELF                           // Pass thread.
     CALL_SYMBOL artDeoptimizeFromCompiledCode  // (DeoptimizationKind, Thread*)
     CALL_SYMBOL art_quick_do_long_jump         // (Context*)
     brk 0  // Unreached
 END art_quick_deoptimize_from_compiled_code
 
+    /*
+     * Call installed by a signal handler to deoptimize into the interpreter. The deoptimization
+     * will long jump to the upcall with a special exception of -1.
+     */
+ONE_ARG_RUNTIME_EXCEPTION_FROM_SIGNAL_SAVE_EVERYTHING \
+        art_quick_deoptimize_from_signal, artDeoptimizeFromCompiledCode
 
     /*
      * String's indexOf.
@@ -1940,16 +2023,10 @@ END art_quick_deoptimize_from_compiled_code
      *    w2:   Starting offset in string data
      */
 ENTRY art_quick_indexof
-#if (STRING_COMPRESSION_FEATURE)
     ldr   w4, [x0, #MIRROR_STRING_COUNT_OFFSET]
-#else
-    ldr   w3, [x0, #MIRROR_STRING_COUNT_OFFSET]
-#endif
     add   x0, x0, #MIRROR_STRING_VALUE_OFFSET
-#if (STRING_COMPRESSION_FEATURE)
-    /* w4 holds count (with flag) and w3 holds actual length */
+    /* w4 holds `count` with the compression flag, extract the actual length to w3 */
     lsr   w3, w4, #1
-#endif
     /* Clamp start to [0..count] */
     cmp   w2, #0
     csel  w2, wzr, w2, lt
@@ -1959,9 +2036,9 @@ ENTRY art_quick_indexof
     /* Save a copy to compute result */
     mov   x5, x0
 
-#if (STRING_COMPRESSION_FEATURE)
+    /* Check for compressed string */
     tbz   w4, #0, .Lstring_indexof_compressed
-#endif
+
     /* Build pointer to start of data to compare and pre-bias */
     add   x0, x0, x2, lsl #1
     sub   x0, x0, #2
@@ -2029,7 +2106,7 @@ ENTRY art_quick_indexof
     sub   x0, x0, x5
     asr   x0, x0, #1
     ret
-#if (STRING_COMPRESSION_FEATURE)
+
    /*
     * Comparing compressed string character-per-character with
     * input character
@@ -2048,7 +2125,6 @@ ENTRY art_quick_indexof
 .Lstring_indexof_compressed_matched:
     sub   x0, x0, x5
     ret
-#endif
 END art_quick_indexof
 
     .extern artStringBuilderAppend
@@ -2594,6 +2670,54 @@ ENTRY art_quick_record_exit_trace_event
     ret
 END art_quick_record_exit_trace_event
 
+ENTRY art_quick_record_entry_trace_event_with_flush
+    ldr xIP1, [xSELF, #TRACE_BUFFER_CURRENT_OFFSET]
+    // xIP0 has the trace buffer pointer. This is loaded on the fast path before
+    // checking if we need to call this method. This will be still valid here.
+    sub xIP1, xIP1, 16
+    cmp xIP1, xIP0
+    b.lt .Lhandle_record_entry_overflow
+    mrs xIP0, cntvct_el0
+    str x0, [xIP1]
+    lsl xIP0, xIP0, 2
+    str xIP0, [xIP1, 8]
+    str xIP1, [xSELF, #TRACE_BUFFER_CURRENT_OFFSET]
+    ret
+.Lhandle_record_entry_overflow:
+    SETUP_SAVE_EVERYTHING_FRAME
+    // x0 already has method*
+    mov x1, xSELF                             // pass Thread::Current
+    mov x2, 1                                 // set to true for entry events
+    CALL_SYMBOL artRecordMethodTraceEvent     // (ArtMethod*, Thread*, is_entry)
+    RESTORE_SAVE_EVERYTHING_FRAME             // Note: will restore xSELF
+    REFRESH_MARKING_REGISTER
+    ret
+END art_quick_record_entry_trace_event_with_flush
+
+ENTRY art_quick_record_exit_trace_event_with_flush
+    ldr xIP1, [xSELF, #TRACE_BUFFER_CURRENT_OFFSET]
+    // xIP0 has the trace buffer pointer. This is loaded on the fast path before
+    // checking if we need to call this method. This will be still valid here.
+    sub xIP1, xIP1, 8
+    cmp xIP1, xIP0
+    b.lt .Lhandle_record_exit_overflow
+    mrs xIP0, cntvct_el0
+    lsl xIP0, xIP0, 2
+    orr xIP0, xIP0, #1
+    str xIP0, [xIP1]
+    str xIP1, [xSELF, #TRACE_BUFFER_CURRENT_OFFSET]
+    ret
+.Lhandle_record_exit_overflow:
+    SETUP_SAVE_EVERYTHING_FRAME
+    ldr x0, [sp, #FRAME_SIZE_SAVE_EVERYTHING] // pass ArtMethod*
+    mov x1, xSELF                             // pass Thread::Current
+    mov x2, 0                                 // set to true for exit events
+    CALL_SYMBOL artRecordMethodTraceEvent     // (ArtMethod*, Thread*, is_entry)
+    RESTORE_SAVE_EVERYTHING_FRAME             // Note: will restore xSELF
+    REFRESH_MARKING_REGISTER
+    ret
+END art_quick_record_exit_trace_event_with_flush
+
 ENTRY art_quick_record_long_running_entry_trace_event
     ldr xIP1, [xSELF, #TRACE_BUFFER_CURRENT_OFFSET]
     sub xIP1, xIP1, 16
@@ -2613,11 +2737,11 @@ ENTRY art_quick_record_long_running_entry_trace_event
     // Call runtime to flush buffer. We expect the frequency of this case to be low. For ANR it
     // might be interesting to record the past data instead of overwriting with new entries.
     SETUP_SAVE_EVERYTHING_FRAME
-    ldr x0, [sp, #FRAME_SIZE_SAVE_EVERYTHING] // pass ArtMethod*
-    mov x1, xSELF                             // pass Thread::Current
-    mov x2, 1                                 // set to true for entry events
-    bl  artRecordLongRunningMethodTraceEvent // (ArtMethod*, Thread*, is_entry)
-    RESTORE_SAVE_EVERYTHING_FRAME             // Note: will restore xSELF
+    ldr x0, [sp, #FRAME_SIZE_SAVE_EVERYTHING]         // pass ArtMethod*
+    mov x1, xSELF                                     // pass Thread::Current
+    mov x2, 1                                         // set to true for entry events
+    CALL_SYMBOL  artRecordLongRunningMethodTraceEvent // (ArtMethod*, Thread*, is_entry)
+    RESTORE_SAVE_EVERYTHING_FRAME                     // Note: will restore xSELF
     REFRESH_MARKING_REGISTER
     ret
 END art_quick_record_long_running_entry_trace_event
@@ -2640,9 +2764,8 @@ ENTRY art_quick_record_long_running_exit_trace_event
     tst xIP1, 1
     bne .Lrecord_exit_event
     // The previous event was an entry event. This exit corresponds to the previous method entry.
-    // Check if the method is long running by getting the current timestamp and comparing with the
-    // previous event's timestamp.
-    mrs xIP0, cntvct_el0
+    // Check if the method is long running by comparing the current timestamp with the previous
+    // event's timestamp.
     sub xIP1, xIP0, xIP1
     cmp xIP1, #LONG_RUNNING_METHOD_THRESHOLD
     bhs .Lrecord_exit_event
@@ -2669,7 +2792,7 @@ ENTRY art_quick_record_long_running_exit_trace_event
     ldr xzr, [sp, #FRAME_SIZE_SAVE_EVERYTHING] // pass nullptr. ArtMethod* isn't required for exits
     mov x1, xSELF                              // pass Thread::Current
     mov x2, 0                                  // set to false for exit events
-    bl  artRecordLongRunningMethodTraceEvent   // (ArtMethod*, Thread*, is_entry)
+    CALL_SYMBOL artRecordLongRunningMethodTraceEvent // (ArtMethod*, Thread*, is_entry)
     RESTORE_SAVE_EVERYTHING_FRAME              // Note: will restore xSELF
     REFRESH_MARKING_REGISTER
     ret

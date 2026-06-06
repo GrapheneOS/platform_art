@@ -1,5 +1,11 @@
 [
     {
+        "tests": "071-dexfile-map-clean",
+        "description": ["Fails on host because the temporary directory is typically a tmpfs, ",
+                        "which always reports file-backed memory as dirty."],
+        "variant": "host"
+    },
+    {
         "tests": "626-checker-arm64-scratch-register",
         "description": ["Disable 626-checker until we assses whether to keep it"]
     },
@@ -131,9 +137,8 @@
     },
     {
         "tests": "154-gc-loop",
-        "variant": "gcstress | jit & debug",
-        "description": ["154-gc-loop depends GC not happening too often"],
-        "bug": "http://b/35917229"
+        "variant": "continuous-gc | gcstress | jit & debug",
+        "description": ["154-gc-loop depends GC not happening too often"]
     },
     {
         "tests": "115-native-bridge",
@@ -219,7 +224,10 @@
         "variant": "trace | stream"
     },
     {
-        "tests": ["570-checker-osr", "570-checker-osr-locals"],
+        "tests": ["570-checker-osr",
+                  "570-checker-osr-locals",
+                  "2398-checkexacttype-methodhandles"
+        ],
         "description": ["These tests wait for OSR, which never happens when tracing."],
         "variant": "trace | stream"
     },
@@ -281,22 +289,39 @@
         "variant": "optimizing & ndebuggable | speed-profile & ndebuggable | jit & ndebuggable | jit-on-first-use & ndebuggable"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2410-app-images-optional"
+        ],
         "description": "no image generated in configuration",
         "variant": "no-image | no-prebuild"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2410-app-images-optional"
+        ],
         "description": "not generated when using the access check configuration",
         "variant": "interp-ac"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2410-app-images-optional"
+        ],
         "description": "jvmti does not interact well with images",
         "variant": "field-stress | jvmti-stress | redefine-stress | step-stress | trace-stress"
     },
     {
-        "tests": ["596-app-images", "597-app-images-same-classloader", "661-oat-writer-layout"],
+        "tests": [
+            "596-app-images",
+            "597-app-images-same-classloader",
+            "2410-app-images-optional",
+            "661-oat-writer-layout"
+        ],
         "description": "app images are not loaded when debuggable",
         "variant": "debuggable"
     },
@@ -693,8 +718,65 @@
         "variant": "gcstress & target & debug"
     },
     {
+        "tests": ["004-NativeAllocations"],
+        "variant": "continuous-gc",
+        "description": [ "The test expects native-allocation GCs to finish within certain time-limit." ]
+    },
+    {
+        "tests": ["2271-profile-inline-cache"],
+        "variant": "continuous-gc",
+        "description": [ "The test expects background GCs not to be repeatedly happening." ]
+    },
+    {
+        "tests": ["638-checker-inline-cache-intrinsic",
+                  "566-polymorphic-inlining"
+        ],
+        "variant": "continuous-gc",
+        "env_vars": {"ART_USE_READ_BARRIER": "true"},
+        "bug": "b/462460429",
+        "description": [ "We do not update inline caches while marking. Under continuous-gc, ",
+                         "we may never update inline caches as needed by this test to pass." ]
+    },
+    {
+        "tests": ["961-default-iface-resolution-gen"],
+        "variant": "continuous-gc",
+        "bug": "b/463783831",
+        "env_vars": {"ART_USE_READ_BARRIER": "true"},
+        "description": [ "Lock-order violation only in case of CC." ]
+    },
+    {
+        "tests": ["099-vmdebug"],
+        "variant": "continuous-gc",
+        "bug": "b/462513344",
+        "env_vars": {"ART_USE_READ_BARRIER": "false"},
+        "description": [ "Objects-freed calculation for young CMC GCs needs to be fixed." ]
+    },
+    {
+        "tests": ["203-multi-checkpoint"],
+        "variant": "continuous-gc",
+        "bug": "b/463857863",
+        "description": [ "the thread_list lock acquired in the test needs to be looked into as ",
+                         "it sometimes causes suspend-all on the gc-thread to deadlock" ]
+    },
+    {
+        "tests": ["2031-zygote-compiled-frame-deopt"],
+        "variant": "continuous-gc",
+        "bug": "b/463464286",
+        "description": [ "Deadlock between marking-pause and reclaim-phase of CMC as we have a ",
+             "window not holding the mutator-lock, wherein another thread can acquire ",
+             "mutator-lock exclusively and then wait for weak-ref access. CC also has similar",
+	     "issue as empty-checkpoint is done without mutator-lock helld." ]
+    },
+    {
+        "tests": ["656-checker-simd-opt-no-interp-ac"],
+        "variant": "continuous-gc & target",
+        "bug": "b/462496090",
+        "description": [ "Timing out on target as test takes long time. Being a checker test, ",
+                "it doesn't add much value to have it in this mode" ]
+    },
+    {
         "tests": ["2040-huge-native-alloc"],
-        "variant": "debuggable | gcstress | interpreter | interp-ac | trace",
+        "variant": "debuggable | gcstress | interpreter | interp-ac | trace | continuous-gc",
         "bug": "b/190148586",
         "description": [ "Checks exact GC timing; fails for many variants that alter that dramatically." ]
     },
@@ -720,7 +802,9 @@
     {
         "tests": ["961-default-iface-resolution-gen",
                   "964-default-iface-init-gen",
-                  "968-default-partial-compile-gen"],
+                  "968-default-partial-compile-gen",
+                  "2410-too-many-methods",
+                  "2416-proxy-many-methods"],
         "env_vars": {"SANITIZE_HOST": "address"},
         "description": ["Test hits dex2oat watchdog timeout (60sec) on art-asan"]
     },
@@ -999,6 +1083,8 @@
           "864-catch",
           "864-move-object",
           "865-fallthrough",
+          "866-fast",
+          "867-backwards-catch",
           "900-hello-plugin",
           "901-hello-ti-agent",
           "903-hello-tagging",
@@ -1069,11 +1155,51 @@
           "2276-const-method-type-gc-cleanup",
           "2281-method-handle-invoke-static-class-unload",
           "2286-invokevirtual-invokeexact",
-          "2287-no-temp-component-class"
+          "2287-no-temp-component-class",
+          "2288-checker-smali-string-builder-wrong-init",
+          "2289-smali-invalid-rti",
+          "2292-checker-smali-peek-poke-truncation",
+          "2294-smali-select-do-not-simplify",
+          "2295-smali-duplicate-phis",
+          "2299-checker-reducible-and-irreducible-loop-opt",
+          "2397-array-verification-edge-cases",
+          "2398-checkexacttype-methodhandles",
+          "2400-setstaticfield-uninitialized",
+          "2404-checker-string-concat",
+          "2408-singlearg-invoke-polymorphic-range",
+          "2410-verifier-invoke-super-final",
+          "2412-invokeinterface-range",
+          "2417-proxy-getclass",
+          "2419-jni-unwind-instrumentation"
         ],
         "variant": "jvm",
-        "bug": "b/73888836",
-        "description": ["Failing on RI. Needs further investigating. Some of these use smali."]
+        "bug": "b/73888836"
+    },
+    {
+        "tests": ["2410-too-many-methods"],
+        "variant": "jvm",
+        "description": [
+            "Fails on JVM because the JVM successfully loads the class without throwing a ",
+            "LinkageError, whereas ART strictly limits the total vtable size to 65,535."
+        ]
+    },
+    {
+        "tests": ["2416-proxy-many-methods"],
+        "variant": "jvm",
+        "description": [
+            "Fails on JVM (RI) with MethodTooLargeException during proxy generation. ",
+            "The RI JVM generates a monolithic class initializer (<clinit>) to lookup ",
+            "and store static Method objects for all 30,000 proxy methods, which ",
+            "exceeds the 64KB compiled method code length limit in JVM class files."
+        ]
+    },
+    {
+        "tests": ["2411-invokeinterface-on-final-object-method"],
+        "variant": "jvm",
+        "description": [
+            "Fails on JVM with IncompatibleClassChangeError because MyInterface ",
+            "declares getClass() which is final in java.lang.Object. ART allows this."
+        ]
     },
     {
         "tests": ["2275-pthread-name"],
@@ -1149,6 +1275,7 @@
                   "734-duplicate-fields",
                   "735-interface-clone",
                   "736-interface-super-Object",
+                  "738-jit-const-string",
                   "808-checker-invoke-super",
                   "809-checker-invoke-super-bss",
                   "810-checker-invoke-super-default",
@@ -1174,6 +1301,16 @@
                   "854-image-inlining",
                   "855-native",
                   "860-vdex-failure",
+                  "869-branches",
+                  "870-constant-if",
+                  "871-switch",
+                  "873-dead-handler",
+                  "874-filled-new-array",
+                  "875-shifts",
+                  "876-ifconst",
+                  "877-long",
+                  "878-can-be-null",
+                  "879-loop-entry",
                   "999-redefine-hiddenapi",
                   "1000-non-moving-space-stress",
                   "1001-app-image-regions",
@@ -1235,7 +1372,12 @@
                   "2270-mh-internal-hiddenapi-use",
                   "2271-profile-inline-cache",
                   "2279-aconfig-flags",
-                  "2286-method-tracing-aot-code"],
+                  "2286-method-tracing-aot-code",
+                  "2396-unmodifiable-final-fields",
+                  "2398-method-trace-opt-code",
+                  "2401-serialize-constructor",
+                  "2403-class-isinstance-constant-folding",
+                  "2280-address-of"],
         "variant": "jvm",
         "description": ["Doesn't run on RI."]
     },
@@ -1252,9 +1394,14 @@
         "description": ["Trace prevents class unloading."]
     },
     {
-        "tests": "677-fsi",
+        "tests": ["677-fsi"],
         "variant": "no-image | no-prebuild | jvm",
         "description": ["Test requires a successful dex2oat invocation"]
+    },
+    {
+        "tests": ["184-dex2oat-dlc"],
+        "variant": "no-image | no-prebuild | debuggable | jvm",
+        "description": ["Test requires successful dex2oat invocations and image loading"]
     },
     {
         "tests": ["990-field-trace",
@@ -1365,6 +1512,11 @@
         "variant": "interpreter | interp-ac | trace | no-image | debuggable | prebuild",
         "bug": "b/174470490",
         "description": "Interpreting BigInteger.add() is too slow (timeouts)"
+    },
+    {
+        "tests": ["656-checker-simd-opt-no-interp-ac"],
+        "variant": "interp-ac | gcstress | trace | debuggable | stream",
+        "description": ["Slow test. Prone to timeouts."]
     },
     {
         "tests": ["2029-contended-monitors", "2043-reference-pauses"],
@@ -1622,7 +1774,9 @@
       "env_vars": {"ART_TEST_ON_VM": "true"}
     },
     {
-      "tests": ["2042-reference-processing"],
+      "tests": ["2042-reference-processing",
+                "656-checker-simd-opt-no-interp-ac",
+                "2416-proxy-many-methods"],
       "description": ["Timeout on QEMU"],
       "env_vars": {"ART_TEST_ON_VM": "true"}
     },
@@ -1639,6 +1793,7 @@
                 "2392-virtual-thread-pinning-jni",
                 "2393-virtual-thread-pinning-monitor",
                 "2394-continuation-yields",
+                "2395-virtual-thread-class-initializer",
                 "2395-virtual-thread-reentrantlock",
                 "2395-virtual-thread-sleep-api"],
       "variant": "jvm",
@@ -1653,17 +1808,99 @@
                         "when there are no live threads in the group and it is otherwise unreachable."]
     },
     {
-        "tests": ["004-StackWalk",
-                  "141-class-unload",
+        "tests": ["141-class-unload",
                   "178-app-image-native-method",
-                  "597-deopt-busy-loop",
-                  "629-vdex-speed",
-                  "638-checker-inline-cache-intrinsic",
-                  "661-oat-writer-layout",
                   "692-vdex-secondary-loader",
                   "850-checker-branches",
                   "2042-reference-processing"],
         "env_vars": {"ART_USE_RESTRICTED_MODE": "true"},
         "description": ["Test failures when using the restricted mode for simulator."]
+    },
+    {
+        "tests": ["597-deopt-busy-loop",
+                  "638-checker-inline-cache-intrinsic"],
+        "env_vars": {"ART_USE_RESTRICTED_MODE": "true"},
+        "description": ["Simulator doesn't yet support JIT compilation and those test",
+                        "force JIT compilation even in --optimizing mode."]
+    },
+    {
+        "tests": ["151-OpenFileLimit"],
+        "env_vars": {"ART_USE_SIMULATOR": "true"},
+        "description": ["The simulator requires a temporary file when creating a new",
+                        " simulator/thread. This file is used in Simulator::CanReadMemory to",
+                        " determine whether certain memory addresses are accessible without",
+                        " generating a fault."]
+    },
+    {
+        "tests": ["2237-checker-simulator"],
+        "variant": "jvm",
+        "description": ["Test for ART simulator, not very useful for jvm. The exepectations",
+                        "are slightly different so the test needs a special expectations",
+                        "file to work on jvm and not worth the additional bookkeeping."]
+    },
+    {
+        "tests": ["2401-pop-frame-on-throw"],
+        "variant": "jvm",
+        "description": ["jvm doesn't seem to pop the frame when requested from exception thrown",
+                        "listener when method exit callbacks are enabled. It works without method",
+                        "exit callbacks. It seems like a bug in jvm."]
+    },
+    {
+        "tests": ["137-cfi"],
+        "env_vars": {"ART_USE_SIMULATOR": "true"},
+        "description": ["Simulator does not currently support cfi relocations."]
+    },
+    {
+        "tests": ["904-object-allocation"],
+        "variant": "continuous-gc",
+        "bug": "b/462511710",
+        "description": ["temporarily disable the test till we investigate the test"]
+    },
+    {
+        "tests": ["2274-checker-environment-input-elimination"],
+        "variant": "jvm",
+        "description": ["Test uses Android-specific @DeadReferenceSafe annotation."]
+    },
+    {
+        "tests": ["2406-synchronization-value-classes"],
+        "variant": "jvm",
+        "bug": "b/488315413",
+        "description": ["Value classes are not even a preview feature"]
+    },
+    {
+        "tests": ["2302-checker-multiple-invoke-static"],
+        "variant": "no-image",
+        "description": ["This test expects java.lang.Integer.toString to be in",
+                        " the boot image for the pattern match."]
+    },
+    {
+        "tests": ["2410-app-images-optional"],
+        "variant": "jit | jit-on-first-use | interpreter | jvm | trace | stream",
+        "description": ["Test asserts AOT compilation and app image loading, ",
+                        "which are not available or compatible with various execution modes."]
+    },
+    {
+        "tests": ["141-class-unload",
+                  "2007-virtual-structural-finalizable"],
+        "env_vars": {"ART_USE_READ_BARRIER": "false", "ART_DEFAULT_GC_TYPE": "MS"},
+        "variant": "host",
+        "description": ["Marking correctness issues with (normally untested) world-stop MS."]
+    },
+    {
+        "tests": ["692-vdex-secondary-loader"],
+        "env_vars": {"ART_USE_READ_BARRIER": "false", "ART_DEFAULT_GC_TYPE": "MS"},
+        "variant": "host",
+        "description": ["Fails (due to LowMemoryMode?) with (normally untested) world-stop MS."]
+    },
+    {
+        "tests": ["2410-too-many-methods"],
+        "variant": "trace",
+        "description": ["Can timeout on bots."]
+    },
+    {
+      "tests": ["2416-proxy-many-methods"],
+      "variant": "debug",
+      "description": ["Can timeout with libartd"]
     }
 ]
+

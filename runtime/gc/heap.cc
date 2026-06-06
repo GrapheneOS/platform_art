@@ -44,6 +44,7 @@
 #include "base/time_utils.h"
 #include "base/utils.h"
 #include "class_root-inl.h"
+#include "com_android_art_flags.h"
 #include "common_throws.h"
 #include "debugger.h"
 #include "dex/dex_file-inl.h"
@@ -142,6 +143,7 @@ void DisableHeapSamplerCallback(void* disable_ptr,
 
 }  // namespace
 #endif
+extern bool ReduceImmuneSpaceZramReads();
 
 namespace gc {
 
@@ -151,8 +153,8 @@ DEFINE_RUNTIME_DEBUG_FLAG(Heap, kStressCollectorTransition);
 // relative to partial/full GC. This may be desirable since sticky GCs interfere less
 // with mutator threads (lower pauses, use less memory bandwidth). The value
 // (1.0) for non-generational GC case is fixed and shall never change.
-static double GetStickyGcThroughputAdjustment(bool use_generational_gc) {
-  return use_generational_gc ? 0.5 : 1.0;
+static double GetStickyGcThroughputAdjustment([[maybe_unused]] bool use_generational_gc) {
+  return 1.0;
 }
 // Whether or not we compact the zygote in PreZygoteFork.
 static constexpr bool kCompactZygote = kMovingCollector;
@@ -221,7 +223,6 @@ uint8_t* const Heap::kPreferredAllocSpaceBegin = reinterpret_cast<uint8_t*>(0x20
 uint8_t* const Heap::kPreferredAllocSpaceBegin = reinterpret_cast<uint8_t*>(0x40000000);
 #endif
 #endif
-
 // Log GC on regular (but fairly large) intervals during GC stress mode.
 // It is expected that the other runtime options will be used to reduce the usual logging.
 // This allows us to make the logging much less verbose while still reporting some
@@ -276,7 +277,7 @@ Heap::Heap(size_t initial_size,
            size_t max_free,
            double target_utilization,
            bool enable_time_based_gc_trigger,
-           size_t memory_gc_cost_factor,
+           double memory_gc_cost_factor,
            double foreground_heap_growth_multiplier,
            size_t stop_for_native_allocs,
            size_t capacity,
@@ -308,6 +309,7 @@ Heap::Heap(size_t initial_size,
            bool verify_pre_sweeping_rosalloc,
            bool verify_post_gc_rosalloc,
            bool gc_stress_mode,
+           bool continuous_gc_mode,
            bool measure_gc_performance,
            bool use_homogeneous_space_compaction_for_oom,
            bool use_generational_gc,
@@ -354,13 +356,14 @@ Heap::Heap(size_t initial_size,
       process_state_update_lock_("process state update lock", kPostMonitorLock),
       min_foreground_target_footprint_(0),
       min_foreground_concurrent_start_bytes_(0),
-      min_foreground_time_based_gc_threshold_(0),
       concurrent_start_bytes_(std::numeric_limits<size_t>::max()),
       total_bytes_freed_ever_(0),
       total_objects_freed_ever_(0),
       num_bytes_allocated_(0),
+      last_reported_heap_size_(0),
       native_bytes_registered_(0),
-      old_native_bytes_allocated_(0),
+      min_native_bytes_since_last_gc_(0),
+      min_native_bytes_since_last_full_gc_(0),
       native_objects_notified_(0),
       num_bytes_freed_revoke_(0),
       num_bytes_alive_after_gc_(0),
@@ -392,7 +395,7 @@ Heap::Heap(size_t initial_size,
       max_free_(max_free),
       target_utilization_(target_utilization),
       enable_time_based_gc_trigger_(enable_time_based_gc_trigger),
-      memory_gc_cost_factor_(memory_gc_cost_factor),
+      time_based_gc_threshold_factor_(ComputeTimeBasedGcThresholdFactor(memory_gc_cost_factor)),
       foreground_heap_growth_multiplier_(foreground_heap_growth_multiplier),
       stop_for_native_allocs_(stop_for_native_allocs),
       total_wait_time_(0),
@@ -416,6 +419,7 @@ Heap::Heap(size_t initial_size,
       use_homogeneous_space_compaction_for_oom_(use_homogeneous_space_compaction_for_oom),
       use_generational_gc_(use_generational_gc),
       running_collection_is_blocking_(false),
+      running_collection_delayed_allocation_(false),
       blocking_gc_count_(0U),
       blocking_gc_time_(0U),
       last_update_time_gc_count_rate_histograms_(  // Round down by the window duration.
@@ -436,12 +440,15 @@ Heap::Heap(size_t initial_size,
       boot_image_spaces_(),
       boot_images_start_address_(0u),
       boot_images_size_(0u),
-      pre_oome_gc_count_(0u) {
+      pre_oome_gc_count_(0u),
+      stray_non_movable_objects_(),
+      stray_objects_lock_("lock for stray_non_movable_objects", kGenericBottomLock) {
   if (VLOG_IS_ON(heap) || VLOG_IS_ON(startup)) {
     LOG(INFO) << "Heap() entering";
   }
 
-  LOG(INFO) << "Using " << foreground_collector_type_ << " GC.";
+  std::string generational = use_generational_gc_ ? "generational " : "non-generational ";
+  LOG(INFO) << "Using " << generational << foreground_collector_type_ << " GC.";
   if (gUseUserfaultfd) {
     CHECK_EQ(foreground_collector_type_, kCollectorTypeCMC);
     CHECK_EQ(background_collector_type_, kCollectorTypeCMCBackground);
@@ -543,9 +550,11 @@ Heap::Heap(size_t initial_size,
       VerifyBootImagesContiguity(boot_image_spaces_);
     }
   } else {
-    if (foreground_collector_type_ == kCollectorTypeCC) {
-      // Need to use a low address so that we can allocate a contiguous 2 * Xmx space
-      // when there's no image (dex2oat for target).
+    if (foreground_collector_type_ == kCollectorTypeCC ||
+        foreground_collector_type_ == kCollectorTypeCMC) {
+      // When no image is mapped, it's possible that one gets mapped later (like
+      // in some gtests). Ensure that a non-overlapping address is picked to
+      // avoid failures.
       request_begin = kPreferredAllocSpaceBegin;
     }
     // Gross hack to make dex2oat deterministic.
@@ -650,34 +659,45 @@ Heap::Heap(size_t initial_size,
     non_moving_space_->SetFootprintLimit(non_moving_space_->Capacity());
     AddSpace(non_moving_space_);
   }
+  size_t main_space_reservation = capacity_;
+  uint8_t* los_hint_addr;
   // Create other spaces based on whether or not we have a moving GC.
   if (foreground_collector_type_ == kCollectorTypeCC) {
     CHECK(separate_non_moving_space);
     // Reserve twice the capacity, to allow evacuating every region for explicit GCs.
+    main_space_reservation += capacity_;
     MemMap region_space_mem_map =
-        space::RegionSpace::CreateMemMap(kRegionSpaceName, capacity_ * 2, request_begin);
+        space::RegionSpace::CreateMemMap(kRegionSpaceName, main_space_reservation, request_begin);
     CHECK(region_space_mem_map.IsValid()) << "No region space mem map";
+    los_hint_addr = region_space_mem_map.End();
     region_space_ = space::RegionSpace::Create(
         kRegionSpaceName, std::move(region_space_mem_map), use_generational_gc_);
     AddSpace(region_space_);
   } else if (IsMovingGc(foreground_collector_type_)) {
     // Create bump pointer spaces.
-    // We only to create the bump pointer if the foreground collector is a compacting GC.
+    los_hint_addr = main_mem_map_1.End();
+    // We only need to create the bump pointer if the foreground collector is a compacting GC.
     // TODO: Place bump-pointer spaces somewhere to minimize size of card table.
     bump_pointer_space_ = space::BumpPointerSpace::CreateFromMemMap("Bump pointer space 1",
                                                                     std::move(main_mem_map_1));
     CHECK(bump_pointer_space_ != nullptr) << "Failed to create bump pointer space";
     AddSpace(bump_pointer_space_);
-    // For Concurrent Mark-compact GC we don't need the temp space to be in
-    // lower 4GB. So its temp space will be created by the GC itself.
+    // For Concurrent Mark-compact GC we don't need the temp space to be in lower 4GB,
+    // unless kObjPtrPoisoning is true. And when needed, it doesn't need to be
+    // contiguous. So its temp space will be created by the GC itself.
     if (foreground_collector_type_ != kCollectorTypeCMC) {
+      main_space_reservation += capacity_;
+      los_hint_addr = main_mem_map_2.End();
       temp_space_ = space::BumpPointerSpace::CreateFromMemMap("Bump pointer space 2",
                                                               std::move(main_mem_map_2));
       CHECK(temp_space_ != nullptr) << "Failed to create bump pointer space";
       AddSpace(temp_space_);
+    } else if (kObjPtrPoisoning) {
+      main_space_reservation += capacity_;
     }
     CHECK(separate_non_moving_space);
   } else {
+    los_hint_addr = main_mem_map_1.End();
     CreateMainMallocSpace(std::move(main_mem_map_1), initial_size, growth_limit_, capacity_);
     CHECK(main_space_ != nullptr);
     AddSpace(main_space_);
@@ -687,12 +707,14 @@ Heap::Heap(size_t initial_size,
     }
     if (main_mem_map_2.IsValid()) {
       const char* name = kUseRosAlloc ? kRosAllocSpaceName[1] : kDlMallocSpaceName[1];
+      los_hint_addr = main_mem_map_2.End();
       main_space_backup_.reset(CreateMallocSpaceFromMemMap(std::move(main_mem_map_2),
                                                            initial_size,
                                                            growth_limit_,
                                                            capacity_,
                                                            name,
                                                            /* can_move_objects= */ true));
+      main_space_reservation += capacity_;
       CHECK(main_space_backup_.get() != nullptr);
       // Add the space so its accounted for in the heap_begin and heap_end.
       AddSpace(main_space_backup_.get());
@@ -702,18 +724,24 @@ Heap::Heap(size_t initial_size,
   CHECK(!non_moving_space_->CanMoveObjects());
   // Allocate the large object space.
   if (large_object_space_type == space::LargeObjectSpaceType::kFreeList) {
-    large_object_space_ = space::FreeListSpace::Create("free list large object space", capacity_);
-    CHECK(large_object_space_ != nullptr) << "Failed to create large object space";
+    // We should leave room for non-heap requirements in low_4gb. So cap the
+    // reservation for main (moving) space and large-object space to 3.5GB.
+    constexpr size_t kMaxHeapLow4GBReservation = 3 * GB + 512 * MB;
+    size_t los_capacity =
+        std::min(capacity_, UnsignedDifference(kMaxHeapLow4GBReservation, main_space_reservation));
+    large_object_space_ =
+        space::FreeListSpace::Create("free list large object space", los_capacity, los_hint_addr);
   } else if (large_object_space_type == space::LargeObjectSpaceType::kMap) {
     large_object_space_ = space::LargeObjectMapSpace::Create("mem map large object space");
     CHECK(large_object_space_ != nullptr) << "Failed to create large object space";
   } else {
-    // Disable the large object space by making the cutoff excessively large.
-    large_object_threshold_ = std::numeric_limits<size_t>::max();
     large_object_space_ = nullptr;
   }
   if (large_object_space_ != nullptr) {
     AddSpace(large_object_space_);
+  } else {
+    // Disable the large object space by making the cutoff excessively large.
+    large_object_threshold_ = std::numeric_limits<size_t>::max();
   }
   // Compute heap capacity. Continuous spaces are sorted in order of Begin().
   CHECK(!continuous_spaces_.empty());
@@ -745,8 +773,8 @@ Heap::Heap(size_t initial_size,
     // Don't add the image mod union table if we are running without an image, this can crash if
     // we use the CardCache implementation.
     for (space::ImageSpace* image_space : GetBootImageSpaces()) {
-      accounting::ModUnionTable* mod_union_table = new accounting::ModUnionTableToZygoteAllocspace(
-          "Image mod-union table", this, image_space);
+      accounting::ModUnionTable* mod_union_table =
+          new accounting::ModUnionTableToAllocspace("Image mod-union table", this, image_space);
       CHECK(mod_union_table != nullptr) << "Failed to create image mod-union table";
       AddModUnionTable(mod_union_table);
     }
@@ -817,6 +845,8 @@ Heap::Heap(size_t initial_size,
   if (gc_stress_mode_) {
     backtrace_lock_ = new Mutex("GC complete lock");
   }
+  continuous_gc_mode_ = continuous_gc_mode && IsGcConcurrent();
+
   if (is_running_on_memory_tool_ || gc_stress_mode_) {
     instrumentation->InstrumentQuickAllocEntryPoints();
   }
@@ -1127,11 +1157,6 @@ void Heap::GrowHeapOnJankPerceptibleSwitch() {
     if (concurrent_start_bytes_ < min_foreground_concurrent_start_bytes_) {
       concurrent_start_bytes_ = min_foreground_concurrent_start_bytes_;
     }
-    if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
-      if (time_based_gc_threshold_ < min_foreground_time_based_gc_threshold_) {
-        time_based_gc_threshold_ = min_foreground_time_based_gc_threshold_;
-      }
-    }
   }
 }
 
@@ -1206,15 +1231,21 @@ void Heap::AddSpace(space::Space* space) {
               [](const space::ContinuousSpace* a, const space::ContinuousSpace* b) {
       return a->Begin() < b->Begin();
     });
+    if (space->IsAllocSpace()) {
+      for (auto& it : alloc_spaces_) {
+        if (it == nullptr) {
+          CHECK_NE(&it, &alloc_spaces_.back()) << "array isn't sufficiently big.";
+          it = space->AsContinuousSpace();
+          break;
+        }
+      }
+    }
   } else {
     CHECK(space->IsDiscontinuousSpace());
     space::DiscontinuousSpace* discontinuous_space = space->AsDiscontinuousSpace();
     live_bitmap_->AddLargeObjectBitmap(discontinuous_space->GetLiveBitmap());
     mark_bitmap_->AddLargeObjectBitmap(discontinuous_space->GetMarkBitmap());
     discontinuous_spaces_.push_back(discontinuous_space);
-  }
-  if (space->IsAllocSpace()) {
-    alloc_spaces_.push_back(space->AsAllocSpace());
   }
 }
 
@@ -1241,9 +1272,21 @@ void Heap::RemoveSpace(space::Space* space) {
       live_bitmap_->RemoveContinuousSpaceBitmap(live_bitmap);
       mark_bitmap_->RemoveContinuousSpaceBitmap(mark_bitmap);
     }
-    auto it = std::find(continuous_spaces_.begin(), continuous_spaces_.end(), continuous_space);
-    DCHECK(it != continuous_spaces_.end());
-    continuous_spaces_.erase(it);
+    {
+      auto it = std::find(continuous_spaces_.begin(), continuous_spaces_.end(), continuous_space);
+      DCHECK(it != continuous_spaces_.end());
+      continuous_spaces_.erase(it);
+    }
+    if (space->IsAllocSpace()) {
+      auto it = std::find(alloc_spaces_.begin(), alloc_spaces_.end(), space->AsContinuousSpace());
+      DCHECK(it != alloc_spaces_.end());
+      auto next = it;
+      for (next++; next != alloc_spaces_.end(); next++) {
+        *it = *next;
+        it = next;
+      }
+      *it = nullptr;
+    }
   } else {
     DCHECK(space->IsDiscontinuousSpace());
     space::DiscontinuousSpace* discontinuous_space = space->AsDiscontinuousSpace();
@@ -1253,11 +1296,6 @@ void Heap::RemoveSpace(space::Space* space) {
                         discontinuous_space);
     DCHECK(it != discontinuous_spaces_.end());
     discontinuous_spaces_.erase(it);
-  }
-  if (space->IsAllocSpace()) {
-    auto it = std::find(alloc_spaces_.begin(), alloc_spaces_.end(), space->AsAllocSpace());
-    DCHECK(it != alloc_spaces_.end());
-    alloc_spaces_.erase(it);
   }
 }
 
@@ -1350,7 +1388,7 @@ void Heap::DumpGcPerformanceInfo(std::ostream& os) {
      << " registered: " << native_bytes_registered_.load(std::memory_order_relaxed) << "\n";
 
   os << "Total native bytes at last GC: "
-     << old_native_bytes_allocated_.load(std::memory_order_relaxed) << "\n";
+     << min_native_bytes_since_last_gc_.load(std::memory_order_relaxed) << "\n";
 
   BaseMutex::DumpAll(os);
 }
@@ -1528,16 +1566,14 @@ void Heap::ThrowOutOfMemoryError(Thread* self, size_t byte_count, AllocatorType 
         Runtime::Current()->GetPreAllocatedOutOfMemoryErrorWhenHandlingStackOverflow());
     return;
   }
-  // Allow plugins to intercept out of memory errors.
-  Runtime::Current()->OutOfMemoryErrorHook();
+  const size_t total_bytes_free = GetFreeMemory();
+  const size_t free_bytes_until_oom = GetFreeMemoryUntilOOME();
 
   std::ostringstream oss;
-  size_t total_bytes_free = GetFreeMemory();
   oss << "Failed to allocate a " << byte_count << " byte allocation with " << total_bytes_free
-      << " free bytes and " << PrettySize(GetFreeMemoryUntilOOME()) << " until OOM,"
+      << " free bytes and " << PrettySize(free_bytes_until_oom) << " until OOM,"
       << " target footprint " << target_footprint_.load(std::memory_order_relaxed)
-      << ", growth limit "
-      << growth_limit_;
+      << ", growth limit " << growth_limit_;
   // If the allocation failed due to fragmentation, print out the largest continuous allocation.
   if (total_bytes_free >= byte_count) {
     space::AllocSpace* space = nullptr;
@@ -1571,7 +1607,14 @@ void Heap::ThrowOutOfMemoryError(Thread* self, size_t byte_count, AllocatorType 
       }
     }
   }
-  self->ThrowOutOfMemoryError(oss.str().c_str());
+
+  std::string error_msg = oss.str();
+
+  // Allow plugins to intercept out of memory errors.
+  Runtime::Current()->OutOfMemoryErrorHook(
+      self, byte_count, total_bytes_free, free_bytes_until_oom, error_msg);
+
+  self->ThrowOutOfMemoryError(error_msg.c_str());
 }
 
 void Heap::DoPendingCollectorTransition() {
@@ -1582,13 +1625,20 @@ void Heap::DoPendingCollectorTransition() {
     // when the app was in background. If not then don't do TransitionGC.
     // num_bytes_allocated_since_gc should always be positive even if initially
     // num_bytes_alive_after_gc_ is coming from Zygote. This gives positive or zero value.
+    bool allow_skipping_transition_gc;
+    if (com::android::art::rw::flags::collector_transition_threshold_skip_on_low_ram()) {
+      allow_skipping_transition_gc = true;
+    } else {
+      allow_skipping_transition_gc = !IsLowMemoryMode();
+    }
+
     size_t num_bytes_allocated_since_gc =
         UnsignedDifference(GetBytesAllocated(), num_bytes_alive_after_gc_);
     if (num_bytes_allocated_since_gc <
         (UnsignedDifference(target_footprint_.load(std::memory_order_relaxed),
                             num_bytes_alive_after_gc_)/4)
         && !kStressCollectorTransition
-        && !IsLowMemoryMode()) {
+        && allow_skipping_transition_gc) {
       return;
     }
   }
@@ -1909,8 +1959,27 @@ void Heap::RecordFree(uint64_t freed_objects, int64_t freed_bytes) {
   // free list backed space, which may increase memory footprint due to padding and binning.
   RACING_DCHECK_LE(freed_bytes,
                    static_cast<int64_t>(num_bytes_allocated_.load(std::memory_order_relaxed)));
-  // Note: This relies on 2s complement for handling negative freed_bytes.
-  num_bytes_allocated_.fetch_sub(static_cast<ssize_t>(freed_bytes), std::memory_order_relaxed);
+  // Note: We rely on 2s complement for handling negative freed_bytes.
+  if (LIKELY(!TraceEnabled())) {
+    num_bytes_allocated_.fetch_sub(static_cast<ssize_t>(freed_bytes), std::memory_order_relaxed);
+  } else {
+    // Acquire load of last_reported_heap_size_ to ensure num_bytes_allocated_
+    // store is not re-ordered, potentially causing under-reporting.
+    size_t curr_reported_size = last_reported_heap_size_.load(std::memory_order_acquire);
+    size_t size_to_report = num_bytes_allocated_.fetch_sub(static_cast<ssize_t>(freed_bytes),
+                                                           std::memory_order_relaxed) -
+                            static_cast<ssize_t>(freed_bytes);
+    do {
+      // The first CAS is done unconditionally to address the possibility
+      // of being in this function with 0-initialized last_reported_heap_size_.
+      if (last_reported_heap_size_.compare_exchange_strong(
+              curr_reported_size, size_to_report, std::memory_order_release)) {
+        TraceHeapSize(size_to_report);
+        break;
+      }
+      size_to_report = GetBytesAllocated();
+    } while (UnsignedDifference(curr_reported_size, size_to_report) > 0);
+  }
   if (Runtime::Current()->HasStatsEnabled()) {
     RuntimeStats* thread_stats = Thread::Current()->GetStats();
     thread_stats->freed_objects += freed_objects;
@@ -2178,8 +2247,15 @@ size_t Heap::GetObjectsAllocated() const {
   ScopedSuspendAll ssa(__FUNCTION__);
   ReaderMutexLock mu(self, *Locks::heap_bitmap_lock_);
   size_t total = 0;
-  for (space::AllocSpace* space : alloc_spaces_) {
-    total += space->GetObjectsAllocated();
+  for (space::ContinuousSpace* space : continuous_spaces_) {
+    if (space->IsAllocSpace() || space->IsZygoteSpace()) {
+      total += space->AsAllocSpace()->GetObjectsAllocated();
+    }
+  }
+  for (space::DiscontinuousSpace* space : discontinuous_spaces_) {
+    if (space->IsAllocSpace()) {
+      total += space->AsAllocSpace()->GetObjectsAllocated();
+    }
   }
   return total;
 }
@@ -2408,7 +2484,7 @@ class ZygoteCompactingCollector final : public collector::SemiSpace {
     bin_live_bitmap_ = space->GetLiveBitmap();
     bin_mark_bitmap_ = space->GetMarkBitmap();
     uintptr_t prev = reinterpret_cast<uintptr_t>(space->Begin());
-    WriterMutexLock mu(Thread::Current(), *Locks::heap_bitmap_lock_);
+    Heap* heap = Runtime::Current()->GetHeap();
     // Note: This requires traversing the space in increasing order of object addresses.
     auto visitor = [&](mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_) {
       uintptr_t object_addr = reinterpret_cast<uintptr_t>(obj);
@@ -2416,7 +2492,11 @@ class ZygoteCompactingCollector final : public collector::SemiSpace {
       // Add the bin consisting of the end of the previous object to the start of the current object.
       AddBin(bin_size, prev);
       prev = object_addr + RoundUp(obj->SizeOf<kDefaultVerifyFlags>(), kObjectAlignment);
+      if (!obj->IsClass()) {
+        heap->AddStrayNonMovableObject(obj);
+      }
     };
+    WriterMutexLock mu(Thread::Current(), *Locks::heap_bitmap_lock_);
     bin_live_bitmap_->Walk(visitor);
     // Add the last bin which spans after the last object to the end of the space.
     AddBin(reinterpret_cast<uintptr_t>(space->End()) - prev, prev);
@@ -2521,7 +2601,15 @@ void Heap::IncrementFreedEver() {
 // This has a large frame, but shouldn't be run anywhere near the stack limit.
 // FIXME: BUT it did exceed... http://b/197647048
 #  pragma clang diagnostic ignored "-Wframe-larger-than="
-void Heap::PreZygoteFork() {
+void Heap::PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS /* TODO: Why? */ {
+  Thread* self = Thread::Current();
+  // Opportunistically log here; empirically logs from the initial PreZygoteFork() are lost.
+  // But for the main zygote, this is typically entered at least twice.
+  {
+    MutexLock mu(self, stray_objects_lock_);
+    LOG(INFO) << "PreZygoteFork(): stray_non_movable_objects_.size() = "
+              << stray_non_movable_objects_.size();
+  }
   if (!HasZygoteSpace()) {
     // We still want to GC in case there is some unreachable non moving objects that could cause a
     // suboptimal bin packing when we compact the zygote space.
@@ -2532,7 +2620,6 @@ void Heap::PreZygoteFork() {
   }
   // We need to close userfaultfd fd for app/webview zygotes to avoid getattr
   // (stat) on the fd during fork.
-  Thread* self = Thread::Current();
   MutexLock mu(self, zygote_creation_lock_);
   // Try to see if we have any Zygote spaces.
   if (HasZygoteSpace()) {
@@ -2549,6 +2636,18 @@ void Heap::PreZygoteFork() {
   // there.
   non_moving_space_->GetMemMap()->Protect(PROT_READ | PROT_WRITE);
   const bool same_space = non_moving_space_ == main_space_;
+  // We create the ZygoteSpace by performing a semi-space collection to copy the main allocation
+  // space into what was the non-moving space. We do so by ignoring and overwriting the meta-
+  // information from the non-moving (dlmalloc) space. An initial pass identifies unused sections
+  // of the heap that we usually try to copy into first. We copy any remaining objects past the
+  // previous end of the old non-moving space. Eeverything up to the last allocated object in the
+  // old non-moving space then becomes ZygoteSpace. Everything after that becomes the new
+  // non-moving space.
+  // There is a subtlety here in that Object.clone() treats objects allocated as non-movable
+  // differently from other objects, and this ZygoteSpace creation process doesn't automatically
+  // preserve that distinction. Thus we must explicitly track this in stray_non_movable_objects_.
+  // Otherwise we have to treat the entire ZygoteSpace as non-movable, which could cause some
+  // weird programming styles to eventually render most of the heap non-movable.
   if (kCompactZygote) {
     // Temporarily disable rosalloc verification because the zygote
     // compaction will mess up the rosalloc internal metadata.
@@ -2577,6 +2676,12 @@ void Heap::PreZygoteFork() {
     zygote_collector.SetToSpace(&target_space);
     zygote_collector.SetSwapSemiSpaces(false);
     zygote_collector.Run(kGcCauseCollectorTransition, false);
+    {
+      MutexLock mu2(self, stray_objects_lock_);
+      uint32_t num_nonmovable = stray_non_movable_objects_.size();
+      // For an AOSP boot, we saw num_nonmovable around a dozen.
+      DCHECK_LT(num_nonmovable, 1000u) << " Too many nonmovable zygote objects?";
+    }
     if (reset_main_space) {
       main_space_->GetMemMap()->Protect(PROT_READ | PROT_WRITE);
       madvise(main_space_->Begin(), main_space_->Capacity(), MADV_DONTNEED);
@@ -2651,8 +2756,16 @@ void Heap::PreZygoteFork() {
   }
 
   // Create the zygote space mod union table.
-  accounting::ModUnionTable* mod_union_table =
-      new accounting::ModUnionTableCardCache("zygote space mod-union table", this, zygote_space_);
+  accounting::ModUnionTable* mod_union_table;
+  if (ReduceImmuneSpaceZramReads()) {
+    mod_union_table = new accounting::ModUnionTableToAllocspace("zygote space mod-union table",
+                                                                this,
+                                                                zygote_space_);
+  } else {
+    mod_union_table = new accounting::ModUnionTableCardCache("zygote space mod-union table",
+                                                             this,
+                                                             zygote_space_);
+  }
   CHECK(mod_union_table != nullptr) << "Failed to create zygote space mod-union table";
 
   if (collector_type_ != kCollectorTypeCC && collector_type_ != kCollectorTypeCMC) {
@@ -2673,13 +2786,14 @@ void Heap::PreZygoteFork() {
     // reference zygote and image objects.
     for (auto& pair : mod_union_tables_) {
       CHECK(pair.first->IsImageSpace());
-      CHECK(!pair.first->AsImageSpace()->GetImageHeader().IsAppImage());
       accounting::ModUnionTable* table = pair.second;
       table->ClearTable();
     }
   }
   AddModUnionTable(mod_union_table);
-  large_object_space_->SetAllLargeObjectsAsZygoteObjects(self, set_mark_bit);
+  if (large_object_space_ != nullptr) {
+    large_object_space_->SetAllLargeObjectsAsZygoteObjects(self, set_mark_bit);
+  }
   if (collector::SemiSpace::kUseRememberedSet) {
     // Add a new remembered set for the post-zygote non-moving space.
     accounting::RememberedSet* post_zygote_non_moving_space_rem_set =
@@ -2744,6 +2858,8 @@ collector::GarbageCollector* Heap::Compact(space::ContinuousMemMapAllocSpace* ta
 void Heap::TraceHeapSize(size_t heap_size) {
   ATraceIntegerValue("Heap size (KB)", heap_size / KB);
 }
+
+bool Heap::TraceEnabled() { return ATraceEnabled(); }
 
 #if defined(__GLIBC__)
 # define IF_GLIBC(x) x
@@ -2864,6 +2980,8 @@ collector::GcType Heap::CollectGarbageInternal(collector::GcType gc_type,
       }
       collector_type_running_ = collector_type_;
       last_gc_cause_ = gc_cause;
+      running_collection_delayed_allocation_ |= (gc_cause == kGcCauseForAlloc);
+      running_collection_is_blocking_ |= running_collection_delayed_allocation_;
     }
     if (gc_cause == kGcCauseForAlloc && runtime->HasStatsEnabled()) {
       ++runtime->GetStats()->gc_for_alloc_count;
@@ -2934,6 +3052,15 @@ collector::GcType Heap::CollectGarbageInternal(collector::GcType gc_type,
     CHECK(collector != nullptr) << "Could not find garbage collector with collector_type="
                                 << static_cast<size_t>(collector_type_)
                                 << " and gc_type=" << gc_type;
+
+    if (com::android::art::flags::weak_const_string() && gc_type != collector::kGcTypeSticky) {
+      // For full collection, prune `DexCache` and .bss references to `const-string`
+      // strings, so that weak interns may be collected. Strings promoted to strong
+      // interns or reachable by some other path shall be kept.
+      ReaderMutexLock mu(self, *Locks::mutator_lock_);
+      Runtime::Current()->GetClassLinker()->PruneDexCacheAndBssStringEntries(self);
+    }
+
     collector->Run(gc_cause, clear_soft_references || runtime->IsZygote());
     IncrementFreedEver();
     RequestTrim(self);
@@ -2941,7 +3068,13 @@ collector::GcType Heap::CollectGarbageInternal(collector::GcType gc_type,
     clear = reference_processor_->CollectClearedReferences(self);
     // Grow the heap so that we know when to perform the next GC.
     GrowForUtilization(collector, bytes_allocated_before_gc);
-    old_native_bytes_allocated_.store(GetNativeBytes());
+
+    size_t native_bytes = GetNativeBytes();
+    min_native_bytes_since_last_gc_.store(native_bytes);
+    if (collector->GetGcType() != collector::kGcTypeSticky) {
+      min_native_bytes_since_last_full_gc_.store(native_bytes);
+    }
+
     LogGC(gc_cause, collector);
     FinishGC(self, gc_type);
     // We're suspended up to this point.
@@ -2977,7 +3110,7 @@ void Heap::LogGC(GcCause gc_cause, collector::GarbageCollector* collector) {
     }
   }
   bool is_sampled = false;
-  if (UNLIKELY(gc_stress_mode_)) {
+  if (UNLIKELY(gc_stress_mode_ || continuous_gc_mode_)) {
     static std::atomic_int64_t accumulated_duration_ns = 0;
     accumulated_duration_ns += duration;
     if (accumulated_duration_ns >= kGcStressModeGcLogSampleFrequencyNs) {
@@ -3028,6 +3161,7 @@ void Heap::FinishGC(Thread* self, collector::GcType gc_type) {
   }
   // Reset.
   running_collection_is_blocking_ = false;
+  running_collection_delayed_allocation_ = false;
   thread_running_gc_ = nullptr;
   if (gc_type != collector::kGcTypeNone) {
     gcs_completed_.fetch_add(1, std::memory_order_release);
@@ -3544,6 +3678,9 @@ void Heap::ProcessCards(TimingLogger* timings,
       const char* name = space->IsZygoteSpace() ? "ZygoteModUnionClearCards" :
           "ImageModUnionClearCards";
       TimingLogger::ScopedTiming t2(name, timings);
+      if (clear_alloc_space_cards) {
+        table->InvalidateCache();
+      }
       table->ProcessCards();
     } else if (use_rem_sets && rem_set != nullptr) {
       DCHECK(collector::SemiSpace::kUseRememberedSet) << static_cast<int>(collector_type_);
@@ -3722,6 +3859,7 @@ collector::GcType Heap::WaitForGcToCompleteLocked(GcCause cause, Thread* self, b
         // task daemon thread, the currently running collection is
         // considered as a blocking GC.
         running_collection_is_blocking_ = true;
+        running_collection_delayed_allocation_ |= (cause == kGcCauseForAlloc);
         VLOG(gc) << "Waiting for a blocking GC " << cause;
       }
       SCOPED_TRACE << "GC: Wait For Completion " << cause;
@@ -3736,12 +3874,6 @@ collector::GcType Heap::WaitForGcToCompleteLocked(GcCause cause, Thread* self, b
       LOG(INFO) << "WaitForGcToComplete blocked " << cause << " on " << last_gc_cause << " for "
                 << PrettyDuration(wait_time);
     }
-  }
-  if (!task_processor_->IsRunningThread(self)) {
-    // The current thread is about to run a collection. If the thread
-    // is not the heap task daemon thread, it's considered as a
-    // blocking GC (i.e., blocking itself).
-    running_collection_is_blocking_ = true;
   }
   DCHECK(only_one || collector_type_running_ == kCollectorTypeNone);
   return last_gc_type;
@@ -3776,7 +3908,52 @@ void Heap::SetIdealFootprint(size_t target_footprint) {
   target_footprint_.store(target_footprint, std::memory_order_relaxed);
 }
 
-bool Heap::IsMovableObject(ObjPtr<mirror::Object> obj) const {
+void Heap::AddStrayNonMovableObject(mirror::Object* obj) {
+  MutexLock mu(Thread::Current(), stray_objects_lock_);
+  stray_non_movable_objects_.insert(
+      mirror::CompressedReference<mirror::Object>::FromMirrorPtr(obj));
+  if (kIsDebugBuild) {
+    size_t current_size = stray_non_movable_objects_.size();
+    static size_t last_reported_size /* GUARDED_BY(stray_objects_lock_) */ = 0;
+    if (current_size % 100 == 0 && current_size > last_reported_size) {
+      LOG(WARNING) << "stray_non_movable_objects_.size() = " << current_size;
+      last_reported_size = current_size;
+    }
+  }
+}
+
+bool Heap::IsNonMovable(ObjPtr<mirror::Object> obj) const {
+  DCHECK(!obj.Ptr()->IsClass());  // We do not correctly track classes in zygote space.
+  if (GetNonMovingSpace()->Contains(obj.Ptr())) {
+    return true;
+  }
+  if ((zygote_space_ != nullptr && zygote_space_->Contains(obj.Ptr())) ||
+      (GetLargeObjectsSpace() != nullptr && GetLargeObjectsSpace()->Contains(obj.Ptr()))) {
+    MutexLock mu(Thread::Current(), stray_objects_lock_);
+    return stray_non_movable_objects_.contains(
+        mirror::CompressedReference<mirror::Object>::FromMirrorPtr(obj.Ptr()));
+  }
+  return false;  // E.g. in the main moving space.
+}
+
+bool Heap::PossiblyAllocatedMovable(ObjPtr<mirror::Object> obj) const {
+  // The CC collector may copy movable objects into NonMovingSpace. It does that only when it
+  // runs out of space, so we assume this does not affect ZygoteSpace.
+  if (!gUseReadBarrier && GetNonMovingSpace()->Contains(obj.Ptr())) {
+    // In some unusual configurations, we use the non-moving space as the main space, and do not
+    // explicitly track nonmovable objects.
+    return main_space_ == GetNonMovingSpace();
+  }
+  if ((zygote_space_ != nullptr && zygote_space_->Contains(obj.Ptr())) ||
+      (GetLargeObjectsSpace() != nullptr && GetLargeObjectsSpace()->Contains(obj.Ptr()))) {
+    MutexLock mu(Thread::Current(), stray_objects_lock_);
+    return !stray_non_movable_objects_.contains(
+        mirror::CompressedReference<mirror::Object>::FromMirrorPtr(obj.Ptr()));
+  }
+  return true;
+}
+
+bool Heap::ObjectMayMove(ObjPtr<mirror::Object> obj) const {
   if (kMovingCollector) {
     space::Space* space = FindContinuousSpaceFromObject(obj.Ptr(), true);
     if (space != nullptr) {
@@ -3815,13 +3992,25 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
   // We know what our utilization is at this moment.
   // This doesn't actually resize any memory. It just lets the heap grow more when necessary.
   const size_t bytes_allocated = GetBytesAllocated();
-  // Trace the new heap size after the GC is finished.
-  TraceHeapSize(bytes_allocated);
+
   uint64_t target_size, grow_bytes;
   collector::GcType gc_type = collector_ran->GetGcType();
-  MutexLock mu(Thread::Current(), process_state_update_lock_);
+  Thread* self = Thread::Current();
+  MutexLock mu(self, process_state_update_lock_);
   // Use the multiplier to grow more for foreground.
   const double multiplier = HeapGrowthMultiplier();
+  collector::GarbageCollector* next_collector = nullptr;
+
+  collector::GcType non_sticky_gc_type = NonStickyGcType();
+  // Find what the next non sticky collector will be.
+  collector::GarbageCollector* non_sticky_collector = FindCollectorByGcType(non_sticky_gc_type);
+  if (use_generational_gc_) {
+    if (non_sticky_collector == nullptr) {
+      non_sticky_collector = FindCollectorByGcType(collector::kGcTypePartial);
+    }
+    CHECK(non_sticky_collector != nullptr);
+  }
+
   if (gc_type != collector::kGcTypeSticky) {
     // Grow the heap for non sticky GC.
     uint64_t delta = bytes_allocated * (1.0 / GetTargetHeapUtilization() - 1.0);
@@ -3832,15 +4021,6 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
     target_size = bytes_allocated + static_cast<uint64_t>(grow_bytes * multiplier);
     next_gc_type_ = collector::kGcTypeSticky;
   } else {
-    collector::GcType non_sticky_gc_type = NonStickyGcType();
-    // Find what the next non sticky collector will be.
-    collector::GarbageCollector* non_sticky_collector = FindCollectorByGcType(non_sticky_gc_type);
-    if (use_generational_gc_) {
-      if (non_sticky_collector == nullptr) {
-        non_sticky_collector = FindCollectorByGcType(collector::kGcTypePartial);
-      }
-      CHECK(non_sticky_collector != nullptr);
-    }
     double sticky_gc_throughput_adjustment = GetStickyGcThroughputAdjustment(use_generational_gc_);
 
     // If the throughput of the current sticky GC >= throughput of the non sticky collector, then
@@ -3857,6 +4037,7 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
       next_gc_type_ = collector::kGcTypeSticky;
     } else {
       next_gc_type_ = non_sticky_gc_type;
+      next_collector = non_sticky_collector;
     }
     // If we have freed enough memory, shrink the heap back down.
     const size_t adjusted_max_free = static_cast<size_t>(max_free_ * multiplier);
@@ -3887,44 +4068,142 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
         : 0;
 
     if (IsGcConcurrent()) {
+      const size_t freed_bytes = current_gc_iteration_.GetFreedBytes() +
+                                 current_gc_iteration_.GetFreedLargeObjectBytes() +
+                                 current_gc_iteration_.GetFreedRevokeBytes();
+      // Records the number of bytes allocated at the time of GC finish, excluding the number of
+      // bytes allocated during GC.
+      num_bytes_alive_after_gc_ = UnsignedDifference(bytes_allocated_before_gc, freed_bytes);
+
+      if (gc_type != collector::kGcTypeSticky ||
+          num_bytes_alive_after_gc_ < num_bytes_alive_after_full_gc_) {
+        num_bytes_alive_after_full_gc_ = num_bytes_alive_after_gc_;
+      }
+
       if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
           enable_time_based_gc_trigger_) {
         // Time based GC triggering isn't based on target footprint. Set a
         // generous value for target footprint as a fallback to ensure we
         // start concurrent GC before running out of heap and provide
         // reasonable values for use in things like GetTotalMemory.
-        SetIdealFootprint(std::numeric_limits<size_t>::max());
+        SetIdealFootprint(growth_limit_);
 
         uint64_t expected_gc_cost_ms = NsToMs(current_gc_iteration_.GetThreadCpuTimeNs());
-        uint64_t memory_gc_cost_factor_kb = memory_gc_cost_factor_ / KB;
-        time_based_gc_threshold_ = 100 * expected_gc_cost_ms * memory_gc_cost_factor_kb;
+        time_based_gc_threshold_ = time_based_gc_threshold_factor_ * expected_gc_cost_ms;
         last_gc_start_time_ = current_gc_iteration_.GetStartTime();
+        if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+          time_based_gc_threshold_progress_.Reset();
+          time_based_gc_threshold_native_progress_.Reset();
+        }
 
-        // Apply growth multiplier.
-        // Store time_based_gc_threshold_ (computed with foreground heap
-        // growth multiplier) for update itself when process state switches to
-        // foreground.
-        min_foreground_time_based_gc_threshold_ =
-            (multiplier <= 1.0) ? time_based_gc_threshold_ * foreground_heap_growth_multiplier_ : 0;
-        time_based_gc_threshold_ *= multiplier;
+        if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+          // Compute the threshold of bytes allocated needed at time of
+          // triggering GC for expected collection throughput of a young GC to
+          // exceed the expected throughput of a full GC.
+          gc_type_bytes_allocated_threshold_ = 0;
+          next_gc_type_ = collector::kGcTypeSticky;
 
-        RequestTimeBasedGcThresholdCheck(Thread::Current());
+          // Right after a full GC we want to do a young GC. Keep the
+          // threshold at 0 in that case. We only need to update the threshold
+          // if we just did a young GC.
+          gc_type_native_bytes_allocated_scale_factor_ = 0.0;
+          if (gc_type == collector::kGcTypeSticky) {
+            // Expected collection throughputs for young and full GCs are:
+            //   young: bytes_allocated_since_last_gc / young_cpu_time
+            //   full:  bytes_allocated_since_last_full_gc / full_cpu_time
+            collector::GarbageCollector* young_collector = collector_ran;
+            collector::GarbageCollector* full_collector = non_sticky_collector;
+            double young_cpu_time = young_collector->GetMeanCpuTime();
+            double full_cpu_time = full_collector->GetMeanCpuTime();
+            gc_type_native_bytes_allocated_scale_factor_ = young_cpu_time / full_cpu_time;
+
+            // X: bytes allocated
+            // Ny: num bytes alive after last gc
+            // Nf: num bytes alive after last full gc
+            // Ey: expected young cpu time
+            // Ef: expected full cpu time
+            //
+            // Expected collection throughputs:
+            //  young: (X - Ny) / Ey
+            //  full:  (X - Nf) / Ef
+            //
+            // Prefer young GC when young throughput exceeds full throughput:
+            //  (X - Ny) / Ey > (X - Nf) / Ef
+            //
+            // Solving for X beyond which we should prefer young GC:
+            //  (X - Ny) / Ey > (X - Nf) / Ef
+            //  X * Ef - Ny * Ef > X * Ey - Nf * Ey
+            //  X * (Ef - Ey) > Ny * Ef - Nf * Ey
+            //  X > (Ny * Ef - Nf * Ey) / (Ef - Ey)
+            double threshold = (num_bytes_alive_after_gc_ * full_cpu_time -
+                                num_bytes_alive_after_full_gc_ * young_cpu_time) /
+                               (full_cpu_time - young_cpu_time);
+
+            if (young_cpu_time < full_cpu_time && !std::isnan(threshold) && threshold > 0.0 &&
+                threshold < std::numeric_limits<size_t>::max()) {
+              gc_type_bytes_allocated_threshold_ = static_cast<size_t>(threshold);
+            } else {
+              // If full GC is faster than young, we'll just use full.
+              gc_type_bytes_allocated_threshold_ = std::numeric_limits<size_t>::max();
+            }
+          }
+        }
+
+        RequestTimeBasedGcThresholdCheck(self);
       }
 
-      const uint64_t freed_bytes = current_gc_iteration_.GetFreedBytes() +
-          current_gc_iteration_.GetFreedLargeObjectBytes() +
-          current_gc_iteration_.GetFreedRevokeBytes();
-      // Records the number of bytes allocated at the time of GC finish,excluding the number of
-      // bytes allocated during GC.
-      num_bytes_alive_after_gc_ = UnsignedDifference(bytes_allocated_before_gc, freed_bytes);
       // Bytes allocated will shrink by freed_bytes after the GC runs, so if we want to figure out
       // how many bytes were allocated during the GC we need to add freed_bytes back on.
       // Almost always bytes_allocated + freed_bytes >= bytes_allocated_before_gc.
       const size_t bytes_allocated_during_gc =
           UnsignedDifference(bytes_allocated + freed_bytes, bytes_allocated_before_gc);
       // Calculate when to perform the next ConcurrentGC.
+      {
+        MutexLock mu2(self, *gc_complete_lock_);  // For running_collection_is_blocking_.
+        if (running_collection_delayed_allocation_) {
+          // Some threads were not able to allocate at normal rate.  bytes_allocated_during_gc is
+          // not indicative of true allocation rate.
+          // It is tempting to get out of this mess by immediately collecting again, increasing
+          // our chance of not blocking. But it is likely that we did not allocate much during the
+          // "allocate black" section of the last GC, and if the next GC is sticky, the window
+          // before we allocate black again tends to be short. So there will not be enough to
+          // collect for the GC to be effective. So try to give ourselves a little bit of time
+          // before we collect again.
+          uint64_t headroom = std::min(freed_bytes, growth_limit_ - bytes_allocated);
+          size_t fraction_allocated_before_start;
+          if (headroom < 11 * bytes_allocated_during_gc / 10) {
+            // We managed to allocate almost as much during our GC as our remaining headroom,
+            // making the situation somewhat hopeless. It's probably best just to collect again
+            // immediately, and maybe push back the next jank episode a bit.
+            fraction_allocated_before_start = 1000;  // An otherwise arbitrary large number.
+          } else {
+            fraction_allocated_before_start =
+                next_gc_type_ == collector::kGcTypeSticky ? 3 : 5;  // FIXME: needs tuning.
+          }
+          min_foreground_concurrent_start_bytes_ = concurrent_start_bytes_ =
+              bytes_allocated + headroom / fraction_allocated_before_start;
+          return;
+        }
+      }
       // Estimate how many remaining bytes we will have when we need to start the next GC.
       size_t remaining_bytes = bytes_allocated_during_gc;
+      // If the gc-type is changing then adjust remaining_bytes such that we don't give too
+      // much/little head-room for the next background GC to finish before hitting
+      // target_footprint_.
+      if (gc_type != next_gc_type_ && use_generational_gc_) {
+        DCHECK_EQ(collector_ran, FindCollectorByGcType(gc_type));
+        if (next_collector == nullptr) {
+          DCHECK_EQ(next_gc_type_, collector::kGcTypeSticky);
+          next_collector = FindCollectorByGcType(next_gc_type_);
+          DCHECK(next_collector != nullptr);
+        }
+        double next_gc_cpu_time = next_collector->GetMeanCpuTime();
+        double cur_gc_cpu_time = collector_ran->GetMeanCpuTime();
+        DCHECK(!std::isnan(cur_gc_cpu_time));
+        if (LIKELY(!std::isnan(next_gc_cpu_time))) {
+          remaining_bytes = remaining_bytes * (next_gc_cpu_time / cur_gc_cpu_time);
+        }
+      }
       size_t target_footprint = target_footprint_.load(std::memory_order_relaxed);
       DCHECK_LE(target_footprint_.load(std::memory_order_relaxed), GetMaxMemory());
       // Start a concurrent GC when we get close to the estimated remaining bytes. When the
@@ -3943,9 +4222,11 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
 }
 
 void Heap::ClampGrowthLimit() {
+  Thread* self = Thread::Current();
+  ScopedObjectAccess soa(self);
+  ScopedGCCriticalSection gcs(self, kGcCauseClampGrowthLimit, kCollectorTypeCriticalSection);
   // Use heap bitmap lock to guard against races with BindLiveToMarkBitmap.
-  ScopedObjectAccess soa(Thread::Current());
-  WriterMutexLock mu(soa.Self(), *Locks::heap_bitmap_lock_);
+  WriterMutexLock mu(self, *Locks::heap_bitmap_lock_);
   capacity_ = growth_limit_;
   for (const auto& space : continuous_spaces_) {
     if (space->IsMallocSpace()) {
@@ -4022,6 +4303,15 @@ class Heap::ConcurrentGCTask : public HeapTask {
     DCHECK(GCNumberLt(my_gc_num_, heap->GetCurrentGcNum() + 2));  // <= current_gc_num + 1
     heap->ConcurrentGC(self, cause_, force_full_, my_gc_num_);
     CHECK_IMPLIES(GCNumberLt(heap->GetCurrentGcNum(), my_gc_num_), runtime->IsShuttingDown(self));
+    if (UNLIKELY(heap->continuous_gc_mode_) && heap->task_processor_->IsRunning()) {
+      // Add some delay to ensure that gc-thread doesn't saturate mutators in
+      // case they want to enter GC critical-section.
+      usleep(1'000);
+      // Add another concurrent GC task. If somebody else beat us with their
+      // gc-num, then this task won't be added. That is fine as the succeeding
+      // task with then add a task.
+      heap->RequestConcurrentGC(self, kGcCauseBackground, /*force_full_=*/false, my_gc_num_);
+    }
   }
 
  private:
@@ -4043,23 +4333,26 @@ bool Heap::RequestConcurrentGC(Thread* self,
                                bool force_full,
                                uint32_t observed_gc_num) {
   uint32_t max_gc_requested = max_gc_requested_.load(std::memory_order_relaxed);
-  if (!GCNumberLt(observed_gc_num, max_gc_requested)) {
-    // observed_gc_num >= max_gc_requested: Nobody beat us to requesting the next gc.
-    if (CanAddHeapTask(self)) {
-      // Since observed_gc_num >= max_gc_requested, this increases max_gc_requested_, if successful.
-      if (max_gc_requested_.CompareAndSetStrongRelaxed(max_gc_requested, observed_gc_num + 1)) {
-        task_processor_->AddTask(self, new ConcurrentGCTask(NanoTime(),  // Start straight away.
-                                                            cause,
-                                                            force_full,
-                                                            observed_gc_num + 1));
-      }
+  while (!GCNumberLt(observed_gc_num, max_gc_requested)) {
+    // observed_gc_num >= max_gc_requested: Nobody beat us to requesting the next gc,
+    // and we failed to set it so far.
+    if (!CanAddHeapTask(self)) {
+      return false;
+    }
+    // Since observed_gc_num >= max_gc_requested, this increases max_gc_requested_, if successful.
+    if (max_gc_requested_.compare_exchange_weak(
+            max_gc_requested, observed_gc_num + 1, std::memory_order_relaxed)) {
+      task_processor_->AddTask(self,
+                               new ConcurrentGCTask(NanoTime(),  // Start straight away.
+                                                    cause,
+                                                    force_full,
+                                                    observed_gc_num + 1));
       DCHECK(GCNumberLt(observed_gc_num, max_gc_requested_.load(std::memory_order_relaxed)));
-      // If we increased max_gc_requested_, then we added a task that will eventually cause
-      // gcs_completed_ to be incremented (to at least observed_gc_num + 1).
-      // If the CAS failed, somebody else did.
+      // We added a task that will eventually cause gcs_completed_ to be incremented
+      // (to at least observed_gc_num + 1).
       return true;
     }
-    return false;
+    // max_gc_requested was re-read by the failed compare_exchange_weak().
   }
   return true;  // Vacuously.
 }
@@ -4239,6 +4532,39 @@ void Heap::RevokeAllThreadLocalBuffers() {
   }
 }
 
+size_t Heap::ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor) {
+  // memory_gc_cost_factor = (C/T) / (G/M), by definition
+  //  where C is the cost of a single GC.
+  //        T is the time between GCs.
+  //        C / T is fraction of a CPU spent doing GC.
+  //        G is memory saved by doing the GC.
+  //        M is total memory on device
+  //        G / M is fraction of device memory saved doing GC.
+  // time_based_gc_threshold = G * T, by definition.
+  // time_based_gc_threshold_factor = G * T / C, by definition.
+  //
+  // Solving for time_based_gc_threshold_factor in terms of
+  // memory_gc_cost_factor gives:
+  //   G * T / C = M / memory_gc_cost_factor
+  double num_pages = static_cast<double>(sysconf(_SC_PHYS_PAGES));
+  double page_size = static_cast<double>(sysconf(_SC_PAGESIZE));
+  double total_memory_kb = num_pages * page_size / KB;
+
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    // The time weighted average of Java heap is half the max value for apps
+    // that allocate at a constant rate. Adjust the memory_gc_cost_factor
+    // accordingly to allow for fair comparison between the two approaches.
+    memory_gc_cost_factor *= 2.0;
+  }
+
+  return static_cast<size_t>(total_memory_kb / memory_gc_cost_factor);
+}
+
+void Heap::TimeIntegral::Reset() {
+  integral_.store(0);
+  time_.store(NanoTime());
+}
+
 class Heap::TimeBasedGcThresholdCheckTask : public HeapTask {
  public:
   explicit TimeBasedGcThresholdCheckTask(uint64_t target_time) : HeapTask(target_time) {}
@@ -4255,18 +4581,21 @@ void Heap::RequestTimeBasedGcThresholdCheck(Thread* self) {
   }
 
   uint64_t target_time = NanoTime();
-  MutexLock mu(self, *pending_task_lock_);
+  TimeBasedGcThresholdCheckTask* added_task = nullptr;
+  {
+    MutexLock mu(self, *pending_task_lock_);
+    next_time_based_gc_threshold_check_ = target_time;
+    bytes_allocated_at_last_gc_threshold_check_ = 0;
 
-  next_time_based_gc_threshold_check_ = target_time;
-  bytes_allocated_at_last_gc_threshold_check_ = 0;
-
-  if (pending_time_based_gc_threshold_check_ == nullptr) {
-    pending_time_based_gc_threshold_check_ = new TimeBasedGcThresholdCheckTask(target_time);
-    task_processor_->AddTask(self, pending_time_based_gc_threshold_check_);
-    return;
+    if (pending_time_based_gc_threshold_check_ != nullptr) {
+      task_processor_->UpdateTargetRunTime(
+          self, pending_time_based_gc_threshold_check_, target_time);
+      return;
+    }
+    added_task = new TimeBasedGcThresholdCheckTask(target_time);
+    pending_time_based_gc_threshold_check_ = added_task;
   }
-
-  task_processor_->UpdateTargetRunTime(self, pending_time_based_gc_threshold_check_, target_time);
+  task_processor_->AddTask(self, added_task);
 }
 
 void Heap::TimeBasedGcThresholdCheck(Thread* self) {
@@ -4283,26 +4612,49 @@ void Heap::TimeBasedGcThresholdCheck(Thread* self) {
   size_t bytes_allocated_since_last_gc_kb = (bytes_allocated - num_bytes_alive_after_gc_) / KB;
   uint64_t now = NanoTime();
   uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
-  if (bytes_allocated_since_last_gc_kb * time_since_last_gc_ms >= time_based_gc_threshold_) {
+
+  uint64_t threshold_progress;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    threshold_progress =
+        time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
+  } else {
+    threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+  }
+
+  bool force_full = false;
+  if (bytes_allocated < gc_type_bytes_allocated_threshold_) {
+    force_full = true;
+    threshold_progress +=
+        time_since_last_gc_ms * ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+  }
+
+  if (threshold_progress >= time_based_gc_threshold_) {
     ScopedTrace t2("PureTimeGcTrigger");
-    RequestConcurrentGC(self, kGcCauseBackground, false, GetCurrentGcNum());
+    RequestConcurrentGC(self, kGcCauseBackground, force_full, GetCurrentGcNum());
 
     MutexLock mu(self, *pending_task_lock_);
     pending_time_based_gc_threshold_check_ = nullptr;
     return;
   }
 
-  MutexLock mu(self, *pending_task_lock_);
   if (bytes_allocated_since_last_gc_kb == 0 || !CanAddHeapTask(self) ||
       !task_processor_->IsRunning()) {
     // The timeout threshold will not be reached until another allocation
     // takes place.
+    MutexLock mu(self, *pending_task_lock_);
     next_time_based_gc_threshold_check_ = std::numeric_limits<uint64_t>::max();
     pending_time_based_gc_threshold_check_ = nullptr;
     return;
   }
 
-  uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
+  uint64_t time_delta_ms;
+  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+    time_delta_ms = time_since_last_gc_ms + (time_based_gc_threshold_ - threshold_progress) /
+                                                bytes_allocated_since_last_gc_kb;
+  } else {
+    time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
+  }
+
   if (bytes_allocated > bytes_allocated_at_last_gc_threshold_check_) {
     // There have been allocations since the last check, which suggests the
     // application is actively allocating objects. Schedule the next check
@@ -4323,15 +4675,21 @@ void Heap::TimeBasedGcThresholdCheck(Thread* self) {
     time_delta_ms = static_cast<uint64_t>(std::sqrt(time_since_last_gc_ms * time_delta_ms));
   }
   uint64_t target_time = last_gc_start_time_ + MsToNs(time_delta_ms);
-  next_time_based_gc_threshold_check_ = target_time;
-  bytes_allocated_at_last_gc_threshold_check_ = bytes_allocated;
 
-  // Throttle threshold checks to avoid spamming them. Being within 10ms of
-  // the pure time trigger is plenty good.
-  target_time = std::max(target_time, now + MsToNs(10));
+  TimeBasedGcThresholdCheckTask* added_task = nullptr;
+  {
+    MutexLock mu(self, *pending_task_lock_);
+    next_time_based_gc_threshold_check_ = target_time;
+    bytes_allocated_at_last_gc_threshold_check_ = bytes_allocated;
 
-  pending_time_based_gc_threshold_check_ = new TimeBasedGcThresholdCheckTask(target_time);
-  task_processor_->AddTask(self, pending_time_based_gc_threshold_check_);
+    // Throttle threshold checks to avoid spamming them. Being within 10ms of
+    // the pure time trigger is plenty good.
+    target_time = std::max(target_time, now + MsToNs(10));
+
+    added_task = new TimeBasedGcThresholdCheckTask(target_time);
+    pending_time_based_gc_threshold_check_ = added_task;
+  }
+  task_processor_->AddTask(self, added_task);
 }
 
 // For GC triggering purposes, we count old (pre-last-GC) and new native allocations as
@@ -4352,42 +4710,111 @@ static constexpr float kStopForNativeFactor = 4.0;
 // Return the ratio of the weighted native + java allocated bytes to its target value.
 // A return value > 1.0 means we should collect. Significantly larger values mean we're falling
 // behind.
-inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes, bool is_gc_concurrent) {
+inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes,
+                                          bool is_gc_concurrent,
+                                          /*out*/ bool* prefer_full) {
+  // Historically we prefer full for native allocations.
+  *prefer_full = true;
+
   // Collection check for native allocation. Does not enforce Java heap bounds.
   // With adj_start_bytes defined below, effectively checks
   // <java bytes allocd> + c1*<old native allocd> + c2*<new native allocd) >= adj_start_bytes,
   // where c3 > 1, and currently c1 and c2 are 1 divided by the values defined above.
-  size_t old_native_bytes = old_native_bytes_allocated_.load(std::memory_order_relaxed);
-  if (old_native_bytes > current_native_bytes) {
-    // Net decrease; skip the check, but update old value.
+  size_t min_native_bytes_since_last_gc =
+      min_native_bytes_since_last_gc_.load(std::memory_order_relaxed);
+  if (min_native_bytes_since_last_gc > current_native_bytes) {
+    // Net decrease; update old value.
     // It's OK to lose an update if two stores race.
-    old_native_bytes_allocated_.store(current_native_bytes, std::memory_order_relaxed);
-    return 0.0;
-  } else {
-    size_t new_native_bytes = UnsignedDifference(current_native_bytes, old_native_bytes);
-    size_t weighted_native_bytes = new_native_bytes / kNewNativeDiscountFactor
-        + old_native_bytes / kOldNativeDiscountFactor;
-    size_t add_bytes_allowed = static_cast<size_t>(
-        NativeAllocationGcWatermark() * HeapGrowthMultiplier());
-    size_t java_gc_start_bytes = is_gc_concurrent
-        ? concurrent_start_bytes_
-        : target_footprint_.load(std::memory_order_relaxed);
-    size_t adj_start_bytes = UnsignedSum(java_gc_start_bytes,
-                                         add_bytes_allowed / kNewNativeDiscountFactor);
-    return static_cast<float>(GetBytesAllocated() + weighted_native_bytes)
-         / static_cast<float>(adj_start_bytes);
+    min_native_bytes_since_last_gc_.store(current_native_bytes, std::memory_order_relaxed);
   }
+
+  size_t min_native_bytes_since_last_full_gc =
+      min_native_bytes_since_last_full_gc_.load(std::memory_order_relaxed);
+  if (min_native_bytes_since_last_full_gc > current_native_bytes) {
+    // Net decrease; update old value.
+    // It's OK to lose an update if two stores race.
+    min_native_bytes_since_last_full_gc_.store(current_native_bytes, std::memory_order_relaxed);
+  }
+
+  if (min_native_bytes_since_last_gc > current_native_bytes) {
+    // Net decrease; skip the check.
+    return 0.0;
+  }
+
+  size_t new_native_bytes =
+      UnsignedDifference(current_native_bytes, min_native_bytes_since_last_gc);
+  size_t weighted_native_bytes = new_native_bytes / kNewNativeDiscountFactor +
+                                 min_native_bytes_since_last_gc / kOldNativeDiscountFactor;
+  size_t java_gc_start_bytes = is_gc_concurrent ? concurrent_start_bytes_
+                                                : target_footprint_.load(std::memory_order_relaxed);
+  size_t weighted_num_bytes_allocated = GetBytesAllocated() + weighted_native_bytes;
+
+  if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
+      time_based_gc_threshold_ != 0) {
+    if (weighted_num_bytes_allocated >= java_gc_start_bytes) {
+      // Time based gc triggering sets java_gc_start_bytes for use as a
+      // last resort to ensure we start GC before running out of heap
+      // entirely.
+      return static_cast<float>(weighted_num_bytes_allocated) /
+             static_cast<float>(java_gc_start_bytes);
+    }
+
+    uint64_t time_since_last_gc_ms = NsToMs(NanoTime() - last_gc_start_time_);
+    uint64_t threshold_progress;
+    if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+      size_t bytes_allocated_since_last_gc_kb =
+          (GetBytesAllocated() - num_bytes_alive_after_gc_) / KB;
+      threshold_progress =
+          time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
+      threshold_progress +=
+          time_based_gc_threshold_native_progress_.AddSample(new_native_bytes / KB);
+    } else {
+      size_t new_num_bytes_allocated = GetBytesAllocated() + new_native_bytes;
+      size_t bytes_allocated_since_last_gc_kb =
+          (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
+      threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+    }
+
+    if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+      size_t java_bytes_allocated = GetBytesAllocated();
+      size_t growth_since_last_gc =
+          UnsignedDifference(java_bytes_allocated + current_native_bytes,
+                             num_bytes_alive_after_gc_ + min_native_bytes_since_last_gc);
+      size_t growth_since_last_full_gc =
+          UnsignedDifference(java_bytes_allocated + current_native_bytes,
+                             num_bytes_alive_after_full_gc_ + min_native_bytes_since_last_full_gc);
+
+      if (growth_since_last_gc >=
+          growth_since_last_full_gc * gc_type_native_bytes_allocated_scale_factor_) {
+        *prefer_full = false;
+      } else {
+        *prefer_full = true;
+        threshold_progress +=
+            time_since_last_gc_ms *
+            (UnsignedDifference(growth_since_last_full_gc, growth_since_last_gc) / KB);
+      }
+    }
+
+    return static_cast<float>(threshold_progress) / static_cast<float>(time_based_gc_threshold_);
+  }
+
+  size_t add_bytes_allowed =
+      static_cast<size_t>(NativeAllocationGcWatermark() * HeapGrowthMultiplier());
+  size_t adj_start_bytes =
+      UnsignedSum(java_gc_start_bytes, add_bytes_allowed / kNewNativeDiscountFactor);
+  return static_cast<float>(weighted_num_bytes_allocated) / static_cast<float>(adj_start_bytes);
 }
 
 inline void Heap::CheckGCForNative(Thread* self) {
   bool is_gc_concurrent = IsGcConcurrent();
   uint32_t starting_gc_num = GetCurrentGcNum();
   size_t current_native_bytes = GetNativeBytes();
-  float gc_urgency = NativeMemoryOverTarget(current_native_bytes, is_gc_concurrent);
+  bool force_full;
+  float gc_urgency = NativeMemoryOverTarget(current_native_bytes, is_gc_concurrent, &force_full);
   if (UNLIKELY(gc_urgency >= 1.0)) {
     if (is_gc_concurrent) {
       bool requested =
-          RequestConcurrentGC(self, kGcCauseForNativeAlloc, /*force_full=*/true, starting_gc_num);
+          RequestConcurrentGC(self, kGcCauseForNativeAlloc, force_full, starting_gc_num);
       if (requested && gc_urgency > kStopForNativeFactor
           && current_native_bytes > stop_for_native_allocs_) {
         // We're in danger of running out of memory due to rampant native allocation.
@@ -4459,6 +4886,11 @@ size_t Heap::GetTotalMemory() const {
 void Heap::AddModUnionTable(accounting::ModUnionTable* mod_union_table) {
   DCHECK(mod_union_table != nullptr);
   mod_union_tables_.Put(mod_union_table->GetSpace(), mod_union_table);
+}
+
+bool Heap::RemoveModUnionTableForSpace(space::Space* space) {
+  DCHECK(space != nullptr);
+  return mod_union_tables_.erase(space) != 0;
 }
 
 void Heap::CheckPreconditionsForAllocObject(ObjPtr<mirror::Class> c, size_t byte_count) {
@@ -4777,6 +5209,66 @@ mirror::Object* Heap::AllocWithNewTLAB(Thread* self,
   return ret;
 }
 
+size_t Heap::UpdateAndReportBytesAllocated(size_t tl_bytes_allocated) {
+  // Partial tlab size should be very close to average value of bytes_tl_bulk_allocated.
+  constexpr size_t kMinHeapSizeToReport = kPartialTlabSize;
+  if (!TraceEnabled()) {
+    return AddBytesAllocated(tl_bytes_allocated);
+  }
+
+  /*
+   * Only trace when we get an increase in the number of bytes allocated. This
+   * happens when obtaining a new TLAB and isn't often enough to hurt performance.
+   *
+   * Load last_reported_heap_size with acquire memory order to ensure that the load of
+   * num_bytes_allocated below doesn't get reorderd. This is necessary to avoid a race
+   * condition which arises if this thread gets scheduled out at this point, and in
+   * meantime the GC thread updates last_reported_heap_size to a lower size. Eventually,
+   * when this thread resumes, an inflated (and wrong) heap size will get reported. By
+   * loading num_byes_allocated after last_reported_heap_size, we ensure that if reported,
+   * our size_to_report will be correct.
+   */
+  size_t last_reported_size = last_reported_heap_size_.load(std::memory_order_acquire);
+  size_t new_bytes_allocated = AddBytesAllocated(tl_bytes_allocated);
+  size_t size_to_report = new_bytes_allocated;
+  /*
+   * With CC collector, during a GC cycle, the heap usage increases as
+   * there are two copies of evacuated objects. Therefore, add evac-bytes
+   * to the heap size. When the GC cycle is not running, evac-bytes
+   * are 0, as required.
+   */
+  if (region_space_ != nullptr) {
+    size_to_report += region_space_->EvacBytes();
+  }
+  // Attempt to push notification as long as size to report is larger than
+  // last reported size and is bigger than the minimum heap size to report. If the GC-thread
+  // updates num_bytes_allocated_ but not last_reported_heap_size_ at this point, then we skip
+  // updating trace-point (because curr_reported_size >= size_to_report). Either the gc-thread
+  // or next allocation will eventually converge the reported heap size.
+  size_t curr_reported_size = last_reported_size;
+  while (UnsignedDifference(size_to_report, curr_reported_size) >= kMinHeapSizeToReport) {
+    // compare_exchange_strong() will update 'curr_reported_size' on failure.
+    if (last_reported_heap_size_.compare_exchange_strong(
+            curr_reported_size, size_to_report, std::memory_order_release)) {
+      // Trace entries may still be written out of order. In very rare cases, this can
+      // effectively cause reports of large allocations to be delayed until a subsequent
+      // allocation is reported. But alternatives increase locking overhead. So, we
+      // settle on this eventually consistent implementation.
+      TraceHeapSize(size_to_report);
+      break;
+    } else if (curr_reported_size < last_reported_size) {
+      // The GC thread has pushed a notification of heap size lower
+      // than what we thought was the last reported size. If it missed this
+      // thread's update of num_bytes_allocated then next TLAB allocation will
+      // catch it. But it's not a good idea to retry CAS as that is more likely
+      // to result in temporarily wrong reporting.
+      break;
+    }
+    last_reported_size = curr_reported_size;
+  }
+  return new_bytes_allocated;
+}
+
 const Verification* Heap::GetVerification() const {
   return verification_.get();
 }
@@ -4842,11 +5334,18 @@ static uint32_t GetPseudoRandomFromUid() {
 }
 
 void Heap::PostForkChildAction(Thread* self) {
+  // It's possible a GC request was enqueued in zygote or early in the child
+  // process before we have a chance here to reset the heap thresholds.
+  // Increment the gc number to ignore those GC requests and avoid GC
+  // immediately post zygote fork (b/442880511).
+  gcs_completed_.fetch_add(1, std::memory_order_release);
+
   uint32_t starting_gc_num = GetCurrentGcNum();
   uint64_t last_adj_time = NanoTime();
   next_gc_type_ = NonStickyGcType();  // Always start with a full gc.
 
-  LOG(INFO) << "Using " << foreground_collector_type_ << " GC.";
+  std::string generational = use_generational_gc_ ? "generational " : "non-generational ";
+  LOG(INFO) << "Using " << generational << foreground_collector_type_ << " GC.";
   if (gUseUserfaultfd) {
     DCHECK_NE(mark_compact_, nullptr);
     mark_compact_->CreateUserfaultfd(/*post_fork*/true);
@@ -4863,6 +5362,10 @@ void Heap::PostForkChildAction(Thread* self) {
     // based on historical concurrent_start_bytes_ rather than time based
     // thresholding.
     time_based_gc_threshold_ = 0;
+    if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+      time_based_gc_threshold_progress_.Reset();
+      time_based_gc_threshold_native_progress_.Reset();
+    }
   }
 
   // Shrink heap after kPostForkMaxHeapDurationMS, to force a memory hog process to GC.

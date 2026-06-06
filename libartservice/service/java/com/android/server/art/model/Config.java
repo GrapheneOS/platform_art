@@ -16,16 +16,16 @@
 
 package com.android.server.art.model;
 
-import static com.android.server.art.ArtManagerLocal.AdjustCompilerFilterCallback;
-import static com.android.server.art.ArtManagerLocal.BatchDexoptStartCallback;
-import static com.android.server.art.ArtManagerLocal.DexoptDoneCallback;
-import static com.android.server.art.ArtManagerLocal.ScheduleBackgroundDexoptJobCallback;
-
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.server.art.ArtManagerLocal;
+import com.android.server.art.ArtManagerLocal.AdjustCompilerFilterCallback;
+import com.android.server.art.ArtManagerLocal.BatchDexoptStartCallback;
+import com.android.server.art.ArtManagerLocal.DexoptDoneCallback;
+import com.android.server.art.ArtManagerLocal.ScheduleBackgroundDexoptJobCallback;
 
 import com.google.auto.value.AutoValue;
 
@@ -37,9 +37,8 @@ import java.util.concurrent.Executor;
 /**
  * A class that stores the configurations set by the consumer of ART Service at runtime. This class
  * is thread-safe.
- *
- * @hide
  */
+@Hide
 public class Config {
     /** @see ArtManagerLocal#setBatchDexoptStartCallback(Executor, BatchDexoptStartCallback) */
     @GuardedBy("this")

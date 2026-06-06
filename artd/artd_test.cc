@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -93,6 +94,7 @@ using ::aidl::com::android::server::art::IArtdCancellationSignal;
 using ::aidl::com::android::server::art::IArtdNotification;
 using ::aidl::com::android::server::art::OutputArtifacts;
 using ::aidl::com::android::server::art::OutputProfile;
+using ::aidl::com::android::server::art::PreRebootStagedFilesStatus;
 using ::aidl::com::android::server::art::PriorityClass;
 using ::aidl::com::android::server::art::ProfilePath;
 using ::aidl::com::android::server::art::RuntimeArtifactsPath;
@@ -110,13 +112,16 @@ using ::android::base::ScopeGuard;
 using ::android::base::Split;
 using ::android::base::WriteStringToFd;
 using ::android::base::WriteStringToFile;
+using ::android::base::testing::HasError;
 using ::android::base::testing::HasValue;
+using ::android::base::testing::WithMessage;
 using ::art::tools::GetBin;
 using ::art::tools::ScopedExec;
 using ::testing::_;
 using ::testing::AllOf;
 using ::testing::AnyNumber;
 using ::testing::AnyOf;
+using ::testing::AtMost;
 using ::testing::Contains;
 using ::testing::ContainsRegex;
 using ::testing::DoAll;
@@ -129,6 +134,7 @@ using ::testing::Matcher;
 using ::testing::MockFunction;
 using ::testing::NiceMock;
 using ::testing::Not;
+using ::testing::Optional;
 using ::testing::Property;
 using ::testing::ResultOf;
 using ::testing::Return;
@@ -143,7 +149,6 @@ using PrimaryCurProfilePath = ProfilePath::PrimaryCurProfilePath;
 using PrimaryRefProfilePath = ProfilePath::PrimaryRefProfilePath;
 using TmpProfilePath = ProfilePath::TmpProfilePath;
 using WritableProfilePath = ProfilePath::WritableProfilePath;
-
 using std::literals::operator""s;  // NOLINT
 
 // User build is missing the SELinux permission for the test process (run as `shell`) to reopen
@@ -220,6 +225,10 @@ ACTION_P(ClearAndWriteToFdFlag, flag, content) {
   WriteToFdFlagImpl(arg0, flag, content, /*assume_empty=*/false);
 }
 
+MATCHER_P(PathIs, path_matcher, "") {
+  return ExplainMatchResult(path_matcher, arg.GetPath(), result_listener);
+}
+
 // Matches a flag that starts with `flag` and whose value matches `matcher`.
 MATCHER_P2(Flag, flag, matcher, "") {
   std::string_view value(arg);
@@ -262,6 +271,15 @@ MATCHER_P(FdHasContent, matcher, "") {
   return ExplainMatchResult(matcher, actual_content, result_listener);
 }
 
+// Matches a container whose last element matches `matcher`.
+MATCHER_P(LastElement, matcher, "") {
+  if (arg.empty()) {
+    *result_listener << "container is empty";
+    return false;
+  }
+  return ExplainMatchResult(matcher, arg[arg.size() - 1], result_listener);
+}
+
 template <typename T, typename U>
 Result<std::pair<ArrayRef<const T>, ArrayRef<const T>>> SplitBy(const std::vector<T>& list,
                                                                 const U& separator) {
@@ -290,7 +308,9 @@ MATCHER_P(HasKeepFdsForImpl, fd_flags, "") {
   for (std::string_view fd_flag : fd_flags) {
     for (const std::string& fd_flag_value : OR_MISMATCH(GetFlagValues(tail, fd_flag))) {
       for (std::string& fd : Split(fd_flag_value, ":")) {
-        fd_flag_values.push_back(std::move(fd));
+        if (fd != "-1") {
+          fd_flag_values.push_back(std::move(fd));
+        }
       }
     }
   }
@@ -341,29 +361,68 @@ class MockExecUtils : public ExecUtils {
               (const));
 };
 
+class MockArtdInjector : public ArtdInjector {
+ public:
+  MOCK_METHOD(std::unique_ptr<tools::SystemProperties>, GetSystemProperties, (), (override));
+  MOCK_METHOD(std::unique_ptr<ExecUtils>, GetExecUtils, (), (override));
+  MOCK_METHOD(int, Kill, (pid_t pid, int sig), (override));
+  MOCK_METHOD(int, Fstat, (int fd, struct stat* statbuf), (override));
+  MOCK_METHOD(int, Poll, (struct pollfd * fds, nfds_t nfds, int timeout), (override));
+  MOCK_METHOD(int,
+              Mount,
+              (const char* source,
+               const char* target,
+               const char* filesystemtype,
+               unsigned long mountflags,  // NOLINT
+               const void* data),
+              (override));
+  MOCK_METHOD(Result<void>,
+              Restorecon,
+              (const std::string& path,
+               const std::optional<OutputArtifacts::PermissionSettings::SeContext>& se_context,
+               bool recurse),
+              (override));
+  MOCK_METHOD(const char*, GetPreRebootTmpDir, (), (override));
+  MOCK_METHOD(const char*, GetInitEnvironRcPath, (), (override));
+  MOCK_METHOD(Result<std::unique_ptr<tools::SystemProperties>>,
+              GetPreRebootBuildSystemProperties,
+              (),
+              (override));
+  MOCK_METHOD(Result<std::string>, GetApexVersions, (Artd * artd), (override));
+  MOCK_METHOD(Result<void>, EnableFsVerity, (const File& file), (override));
+};
+
 class ArtdTest : public CommonArtTest {
  protected:
   void SetUp() override {
     CommonArtTest::SetUp();
+
+    auto mock_injector = std::make_unique<MockArtdInjector>();
+    mock_injector_ = mock_injector.get();
+
     auto mock_props = std::make_unique<MockSystemProperties>();
     mock_props_ = mock_props.get();
     EXPECT_CALL(*mock_props_, GetProperty).Times(AnyNumber()).WillRepeatedly(Return(""));
+    EXPECT_CALL(*mock_injector, GetSystemProperties).WillOnce(Return(std::move(mock_props)));
+
     auto mock_exec_utils = std::make_unique<MockExecUtils>();
     mock_exec_utils_ = mock_exec_utils.get();
-    artd_ = ndk::SharedRefBase::make<Artd>(Options(),
-                                           std::move(mock_props),
-                                           std::move(mock_exec_utils),
-                                           mock_kill_.AsStdFunction(),
-                                           mock_fstat_.AsStdFunction(),
-                                           mock_poll_.AsStdFunction());
+    EXPECT_CALL(*mock_injector, GetExecUtils).WillOnce(Return(std::move(mock_exec_utils)));
+
+    artd_ = ndk::SharedRefBase::make<Artd>(Options(), std::move(mock_injector));
+
     scratch_dir_ = std::make_unique<ScratchDir>();
     scratch_path_ = scratch_dir_->GetPath();
     // Remove the trailing '/';
     scratch_path_.resize(scratch_path_.length() - 1);
 
+    EXPECT_CALL(*mock_props_, GetProperty("dalvik.vm.boot-image"))
+        .WillRepeatedly(Return(scratch_path_ + "/system/framework/boot.art"));
+
     TestOnlySetListRootDir(scratch_path_);
 
-    ON_CALL(mock_fstat_, Call).WillByDefault(fstat);
+    ON_CALL(*mock_injector_, Fstat).WillByDefault(fstat);
+    ON_CALL(*mock_injector_, EnableFsVerity).WillByDefault(Return(Result<void>()));
 
     // Use an arbitrary existing directory as ART root.
     art_root_ = scratch_path_ + "/com.android.art";
@@ -373,6 +432,7 @@ class ArtdTest : public CommonArtTest {
     // Use an arbitrary existing directory as Android data.
     android_data_ = scratch_path_ + "/data";
     std::filesystem::create_directories(android_data_);
+    std::filesystem::create_directories(android_data_ + "/dalvik-cache");
     setenv("ANDROID_DATA", android_data_.c_str(), /*overwrite=*/1);
 
     // Use an arbitrary existing directory as Android expand.
@@ -382,6 +442,9 @@ class ArtdTest : public CommonArtTest {
 
     dex_file_ = scratch_path_ + "/a/b.apk";
     isa_ = "arm64";
+
+    SetUpBcp();
+
     artifacts_path_ = ArtifactsPath{
         .dexPath = dex_file_,
         .isa = isa_,
@@ -397,7 +460,13 @@ class ArtdTest : public CommonArtTest {
                 .isOtherReadable = true,
                 .isOtherExecutable = true,
             },
-        .fileFsPermission =
+        .odexFileFsPermission =
+            FsPermission{
+                .uid = static_cast<int32_t>(st.st_uid),
+                .gid = static_cast<int32_t>(st.st_gid),
+                .isOtherReadable = true,
+            },
+        .vdexFileFsPermission =
             FsPermission{
                 .uid = static_cast<int32_t>(st.st_uid),
                 .gid = static_cast<int32_t>(st.st_gid),
@@ -422,7 +491,6 @@ class ArtdTest : public CommonArtTest {
     dm_path_ = DexMetadataPath{.dexPath = dex_file_};
     std::filesystem::create_directories(
         std::filesystem::path(OR_FATAL(BuildFinalProfilePath(tmp_profile_path_))).parent_path());
-
     sdm_sdc_paths_ = {
         .dexPath = dex_file_,
         .isa = isa_,
@@ -464,7 +532,9 @@ class ArtdTest : public CommonArtTest {
                                               priority_class_,
                                               dexopt_options_,
                                               cancellation_signal,
+                                              ndk::ScopedFileDescriptor(),
                                               &aidl_return);
+    LOG(INFO) << "status: " << status.getMessage();
     ASSERT_THAT(status, std::move(status_matcher)) << status.getMessage();
     if (status.isOk()) {
       ASSERT_THAT(aidl_return, std::move(aidl_return_matcher));
@@ -538,6 +608,39 @@ class ArtdTest : public CommonArtTest {
     ASSERT_EQ(writer.Finish(), 0);
   }
 
+  void SetUpBcp() {
+    std::vector<std::string> bcp_jars = {
+        "/system/framework/core-oj.jar",
+        "/system/framework/core-libart.jar",
+        "/system/framework/okhttp.jar",
+        "/system/framework/bouncycastle.jar",
+        "/system/framework/apache-xml.jar",
+    };
+
+    std::string android_root = scratch_path_ + "/system";
+
+    CreateJars(bcp_jars);
+    // Create a minimal boot image.
+    std::string image_dir = android_root + "/framework";
+    std::filesystem::create_directories(image_dir + "/" + isa_);
+    CreateFile(image_dir + "/" + isa_ + "/boot.art");
+    CreateFile(image_dir + "/" + isa_ + "/boot.oat");
+    CreateFile(image_dir + "/" + isa_ + "/boot.vdex");
+
+    setenv("BOOTCLASSPATH", android::base::Join(bcp_jars, ":").c_str(), 1);
+    setenv("DEX2OATBOOTCLASSPATH", android::base::Join(bcp_jars, ":").c_str(), 1);
+    setenv("ANDROID_ROOT", android_root.c_str(), 1);
+  }
+
+  void CreateJars(const std::vector<std::string>& jars) {
+    for (const std::string& jar : jars) {
+      std::string full_path = scratch_path_ + jar;
+      if (!std::filesystem::exists(full_path)) {
+        CreateZipWithSingleEntry(full_path, "classes.dex", "dex\n035\0");
+      }
+    }
+  }
+
   std::shared_ptr<Artd> artd_;
   std::unique_ptr<ScratchDir> scratch_dir_;
   std::string scratch_path_;
@@ -549,11 +652,14 @@ class ArtdTest : public CommonArtTest {
   ScopedUnsetEnvironmentVariable android_data_env_ = ScopedUnsetEnvironmentVariable("ANDROID_DATA");
   ScopedUnsetEnvironmentVariable android_expand_env_ =
       ScopedUnsetEnvironmentVariable("ANDROID_EXPAND");
+  ScopedUnsetEnvironmentVariable android_root_env_ = ScopedUnsetEnvironmentVariable("ANDROID_ROOT");
+  ScopedUnsetEnvironmentVariable bootclasspath_env_ =
+      ScopedUnsetEnvironmentVariable("BOOTCLASSPATH");
+  ScopedUnsetEnvironmentVariable dex2oatbootclasspath_env_ =
+      ScopedUnsetEnvironmentVariable("DEX2OATBOOTCLASSPATH");
+  MockArtdInjector* mock_injector_;
   MockSystemProperties* mock_props_;
   MockExecUtils* mock_exec_utils_;
-  MockFunction<KillFn> mock_kill_;
-  MockFunction<FstatFn> mock_fstat_;
-  MockFunction<PollFn> mock_poll_;
 
   std::string dex_file_;
   std::string isa_;
@@ -581,8 +687,8 @@ class ArtdTest : public CommonArtTest {
     CreateFile(dex_file_);
     std::filesystem::permissions(dex_file_,
                                  std::filesystem::perms::others_read,
-                                 dex_file_other_readable_ ? std::filesystem::perm_options::add :
-                                                            std::filesystem::perm_options::remove);
+                                 dex_file_other_readable_ ? std::filesystem::perm_options::add
+                                                          : std::filesystem::perm_options::remove);
 
     // Optional files.
     if (vdex_path_.has_value()) {
@@ -596,8 +702,8 @@ class ArtdTest : public CommonArtTest {
       CreateFile(path);
       std::filesystem::permissions(path,
                                    std::filesystem::perms::others_read,
-                                   profile_other_readable_ ? std::filesystem::perm_options::add :
-                                                             std::filesystem::perm_options::remove);
+                                   profile_other_readable_ ? std::filesystem::perm_options::add
+                                                           : std::filesystem::perm_options::remove);
     }
 
     // Files to be replaced.
@@ -715,8 +821,7 @@ TEST_F(ArtdTest, deleteArtifactsFileIsDir) {
 }
 
 TEST_F(ArtdTest, maybeCreateSdc) {
-  // Unable to create OatFileAssistantContext on host to get APEX versions.
-  TEST_DISABLED_FOR_HOST();
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456"));
 
   std::string sdm_file = OR_FAIL(BuildSdmPath(sdm_sdc_paths_));
   std::string sdc_file = OR_FAIL(BuildSdcPath(sdm_sdc_paths_));
@@ -729,8 +834,7 @@ TEST_F(ArtdTest, maybeCreateSdc) {
 }
 
 TEST_F(ArtdTest, maybeCreateSdcAlreadyCreated) {
-  // Unable to create OatFileAssistantContext on host to get APEX versions.
-  TEST_DISABLED_FOR_HOST();
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456"));
 
   std::string sdm_file = OR_FAIL(BuildSdmPath(sdm_sdc_paths_));
   std::string sdc_file = OR_FAIL(BuildSdcPath(sdm_sdc_paths_));
@@ -752,8 +856,7 @@ TEST_F(ArtdTest, maybeCreateSdcAlreadyCreated) {
 }
 
 TEST_F(ArtdTest, maybeCreateSdcOutdatedTimestamp) {
-  // Unable to create OatFileAssistantContext on host to get APEX versions.
-  TEST_DISABLED_FOR_HOST();
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillRepeatedly(Return("123456"));
 
   std::string sdm_file = OR_FAIL(BuildSdmPath(sdm_sdc_paths_));
   std::string sdc_file = OR_FAIL(BuildSdcPath(sdm_sdc_paths_));
@@ -793,31 +896,72 @@ TEST_F(ArtdTest, dexopt) {
   EXPECT_CALL(
       *mock_exec_utils_,
       DoExecAndReturnCode(
-          AllOf(WhenSplitBy(
-                    "--",
-                    AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
-                    AllOf(Contains(art_root_ + "/bin/dex2oat32"),
-                          Contains(Flag("--zip-fd=", FdOf(dex_file_))),
-                          Contains(Flag("--zip-location=", dex_file_)),
-                          Contains(Flag("--oat-location=", scratch_path_ + "/a/oat/arm64/b.odex")),
-                          Contains(Flag("--instruction-set=", "arm64")),
-                          Contains(Flag("--compiler-filter=", "speed")),
-                          Contains(Flag(
-                              "--profile-file-fd=",
-                              FdOf(android_data_ +
-                                   "/misc/profiles/ref/com.android.foo/primary.prof.12345.tmp"))),
-                          Contains(Flag("--input-vdex-fd=",
-                                        FdOf(scratch_path_ + "/a/oat/arm64/b.vdex"))),
-                          Contains(Flag("--dm-fd=", FdOf(scratch_path_ + "/a/b.dm"))))),
-                HasKeepFdsFor("--zip-fd=",
-                              "--profile-file-fd=",
-                              "--input-vdex-fd=",
-                              "--dm-fd=",
-                              "--oat-fd=",
-                              "--output-vdex-fd=",
-                              "--app-image-fd=",
-                              "--class-loader-context-fds=",
-                              "--swap-fd=")),
+          AllOf(
+              WhenSplitBy(
+                  "--",
+                  AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
+                  AllOf(Contains(art_root_ + "/bin/dex2oat32"),
+                        Contains(Flag("--zip-fd=", FdOf(dex_file_))),
+                        Contains(Flag("--zip-location=", dex_file_)),
+                        Contains(Flag("--oat-location=", scratch_path_ + "/a/oat/arm64/b.odex")),
+                        Contains(Flag("--instruction-set=", "arm64")),
+                        Contains(Flag("--compiler-filter=", "speed")),
+                        Contains(Flag(
+                            "--profile-file-fd=",
+                            FdOf(android_data_ +
+                                 "/misc/profiles/ref/com.android.foo/primary.prof.12345.tmp"))),
+                        Contains(
+                            Flag("--input-vdex-fd=", FdOf(scratch_path_ + "/a/oat/arm64/b.vdex"))),
+                        Contains(Flag("--dm-fd=", FdOf(scratch_path_ + "/a/b.dm"))),
+                        Contains(ListFlag(
+                            "-Xbootclasspathfds:",
+                            ElementsAre(FdOf(scratch_path_ + "/system/framework/core-oj.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/core-libart.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/okhttp.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/bouncycastle.jar"),
+                                        FdOf(scratch_path_ + "/system/framework/apache-xml.jar")))),
+                        Contains(
+                            Flag("-Xbootclasspath:",
+                                 "/system/framework/core-oj.jar:/system/framework/core-libart.jar:"
+                                 "/system/framework/okhttp.jar:/system/framework/bouncycastle.jar:"
+                                 "/system/framework/apache-xml.jar")),
+                        Contains(ListFlag("-Xbootclasspathimagefds:",
+                                          ElementsAre(FdOf(scratch_path_ + "/system/framework/" +
+                                                           isa_ + "/boot.art"),
+                                                      "-1",
+                                                      "-1",
+                                                      "-1",
+                                                      "-1"))),
+                        Contains(ListFlag("-Xbootclasspathoatfds:",
+                                          ElementsAre(FdOf(scratch_path_ + "/system/framework/" +
+                                                           isa_ + "/boot.oat"),
+                                                      "-1",
+                                                      "-1",
+                                                      "-1",
+                                                      "-1"))),
+                        Contains(ListFlag("-Xbootclasspathvdexfds:",
+                                          ElementsAre(FdOf(scratch_path_ + "/system/framework/" +
+                                                           isa_ + "/boot.vdex"),
+                                                      "-1",
+                                                      "-1",
+                                                      "-1",
+                                                      "-1"))),
+                        Contains(
+                            ListFlag("--boot-image=",
+                                     ElementsAre(scratch_path_ + "/system/framework/boot.art"))))),
+              HasKeepFdsFor("--zip-fd=",
+                            "--profile-file-fd=",
+                            "--input-vdex-fd=",
+                            "--dm-fd=",
+                            "--oat-fd=",
+                            "--output-vdex-fd=",
+                            "--app-image-fd=",
+                            "--class-loader-context-fds=",
+                            "--swap-fd=",
+                            "-Xbootclasspathfds:",
+                            "-Xbootclasspathimagefds:",
+                            "-Xbootclasspathoatfds:",
+                            "-Xbootclasspathvdexfds:")),
           _,
           _))
       .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("--oat-fd=", "oat")),
@@ -825,6 +969,14 @@ TEST_F(ArtdTest, dexopt) {
                       WithArg<0>(WriteToFdFlag("--app-image-fd=", "art")),
                       SetArgPointee<2>(ProcessStat{.wall_time_ms = 100, .cpu_time_ms = 400}),
                       Return(0)));
+
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.odex")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.vdex")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.art")))
+      .Times(0);
+
   RunDexopt(
       EX_NONE,
       AllOf(Field(&ArtdDexoptResult::cancelled, false),
@@ -964,6 +1116,7 @@ TEST_F(ArtdTest, dexoptDexoptOptions) {
                                             Contains(Flag("-Xtarget-sdk-version:", "123")),
                                             Not(Contains("--debuggable")),
                                             Not(Contains(Flag("--app-image-fd=", _))),
+                                            Not(Contains("--app-image-optional")),
                                             Not(Contains(Flag("-Xhidden-api-policy:", _))),
                                             Contains(Flag("--comments=", "my-comments")))),
                           _,
@@ -994,6 +1147,7 @@ TEST_F(ArtdTest, dexoptDexoptOptions2) {
                                             Contains(Flag("-Xtarget-sdk-version:", "456")),
                                             Contains("--debuggable"),
                                             Contains(Flag("--app-image-fd=", _)),
+                                            Not(Contains("--app-image-optional")),
                                             Contains(Flag("-Xhidden-api-policy:", "enabled")))),
                           _,
                           _))
@@ -1002,8 +1156,58 @@ TEST_F(ArtdTest, dexoptDexoptOptions2) {
   RunDexopt();
 }
 
+TEST_F(ArtdTest, dexoptDexoptOptionsAppImageOptional) {
+  dexopt_options_ = DexoptOptions{
+      .compilationReason = "bg-dexopt",
+      .generateAppImage = true,
+      .appImageOptional = true,
+  };
+
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(WhenSplitBy("--",
+                                              _,
+                                              AllOf(Contains(Flag("--app-image-fd=", _)),
+                                                    Contains("--app-image-optional"))),
+                                  _,
+                                  _))
+      .WillOnce(Return(0));
+
+  RunDexopt();
+}
+
+TEST_F(ArtdTest, dexoptDexoptOptionsAppImageOptionalNoAppImage) {
+  dexopt_options_ = DexoptOptions{
+      .compilationReason = "bg-dexopt",
+      .generateAppImage = false,
+      .appImageOptional = true,  // This flag is ignored if we're not generating an app image.
+  };
+
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(WhenSplitBy("--",
+                                              _,
+                                              AllOf(Not(Contains(Flag("--app-image-fd=", _))),
+                                                    Not(Contains("--app-image-optional")))),
+                                  _,
+                                  _))
+      .WillOnce(Return(0));
+
+  RunDexopt();
+}
+
 TEST_F(ArtdTest, dexoptDefaultFlagsWhenNoSystemProps) {
   dexopt_options_.generateAppImage = true;
+
+  // Set up environment such that GetFirstMainlineFrameworkLibraryFilename finds an APEX jar,
+  // preventing a fatal crash when falling back to default boot image location.
+  // We make DEX2OATBOOTCLASSPATH a prefix of BOOTCLASSPATH, with the remainder being the apex jar.
+  // We use an existing jar (/system/framework/core-oj.jar) from SetUpBcp to avoid "No such file or
+  // directory" errors.
+  setenv("BOOTCLASSPATH",
+         "/system/framework/core-oj.jar:/apex/com.android.runtime/javalib/runtime.jar",
+         1);
+  setenv("DEX2OATBOOTCLASSPATH", "/system/framework/core-oj.jar", 1);
+
+  EXPECT_CALL(*mock_props_, GetProperty("dalvik.vm.boot-image")).WillOnce(Return(""));
 
   EXPECT_CALL(*mock_exec_utils_,
               DoExecAndReturnCode(
@@ -1025,8 +1229,7 @@ TEST_F(ArtdTest, dexoptDefaultFlagsWhenNoSystemProps) {
                                     Not(Contains("--compile-individually")),
                                     Not(Contains(Flag("--image-format=", _))),
                                     Not(Contains(Flag("--assume-value=", _))),
-                                    Not(Contains("--force-jit-zygote")),
-                                    Not(Contains(Flag("--boot-image=", _))))),
+                                    Not(Contains("--force-jit-zygote")))),
                   _,
                   _))
       .WillOnce(Return(0));
@@ -1058,32 +1261,33 @@ TEST_F(ArtdTest, dexoptFlagsFromSystemProps) {
       .WillOnce(Return("--flag1 --flag2  --flag3"));
   EXPECT_CALL(*mock_props_, GetProperty("ro.build.version.sdk")).WillOnce(Return("77"));
 
-  EXPECT_CALL(*mock_exec_utils_,
-              DoExecAndReturnCode(
-                  WhenSplitBy("--",
-                              _,
-                              AllOf(Not(Contains(Flag("--swap-fd=", _))),
-                                    Contains(Flag("--instruction-set-features=", "features")),
-                                    Contains(Flag("--instruction-set-variant=", "variant")),
-                                    Contains(Flag("--max-image-block-size=", "size")),
-                                    Contains(Flag("--very-large-app-threshold=", "threshold")),
-                                    Contains(Flag("--resolve-startup-const-strings=", "strings")),
-                                    Contains("--generate-debug-info"),
-                                    Contains("--generate-mini-debug-info"),
-                                    Not(Contains("-Xdeny-art-apex-data-files")),
-                                    Contains(Flag("-Xms", "xms")),
-                                    Contains(Flag("-Xmx", "xmx")),
-                                    Contains("--compile-individually"),
-                                    Contains(Flag("--image-format=", "imgfmt")),
-                                    Not(Contains("--force-jit-zygote")),
-                                    Contains(Flag("--boot-image=", "boot-image")),
-                                    Contains(Flag("--assume-value=",
-                                                  "Landroid/os/Build$VERSION;->SDK_INT:77")),
-                                    Contains("--flag1"),
-                                    Contains("--flag2"),
-                                    Contains("--flag3"))),
-                  _,
-                  _))
+  EXPECT_CALL(
+      *mock_exec_utils_,
+      DoExecAndReturnCode(
+          WhenSplitBy(
+              "--",
+              _,
+              AllOf(Not(Contains(Flag("--swap-fd=", _))),
+                    Contains(Flag("--instruction-set-features=", "features")),
+                    Contains(Flag("--instruction-set-variant=", "variant")),
+                    Contains(Flag("--max-image-block-size=", "size")),
+                    Contains(Flag("--very-large-app-threshold=", "threshold")),
+                    Contains(Flag("--resolve-startup-const-strings=", "strings")),
+                    Contains("--generate-debug-info"),
+                    Contains("--generate-mini-debug-info"),
+                    Not(Contains("-Xdeny-art-apex-data-files")),
+                    Contains(Flag("-Xms", "xms")),
+                    Contains(Flag("-Xmx", "xmx")),
+                    Contains("--compile-individually"),
+                    Contains(Flag("--image-format=", "imgfmt")),
+                    Not(Contains("--force-jit-zygote")),
+                    Contains(Flag("--boot-image=", "boot-image")),
+                    Contains(Flag("--assume-value=", "Landroid/os/Build$VERSION;->SDK_INT:77")),
+                    Contains("--flag1"),
+                    Contains("--flag2"),
+                    Contains("--flag3"))),
+          _,
+          _))
       .WillOnce(Return(0));
   RunDexopt();
 }
@@ -1284,7 +1488,8 @@ TEST_F(ArtdTest, dexoptCancelledBeforeDex2oat) {
         callbacks.on_end(kPid);
         return Error();
       });
-  EXPECT_CALL(mock_kill_, Call(-kPid, SIGKILL));
+  EXPECT_CALL(*mock_injector_, Kill(kPid, SIGKILL));
+  EXPECT_CALL(*mock_injector_, Kill(-kPid, SIGKILL));
 
   cancellation_signal->cancel();
 
@@ -1293,6 +1498,35 @@ TEST_F(ArtdTest, dexoptCancelledBeforeDex2oat) {
   CheckContent(scratch_path_ + "/a/oat/arm64/b.odex", "old_oat");
   CheckContent(scratch_path_ + "/a/oat/arm64/b.vdex", "old_vdex");
   CheckContent(scratch_path_ + "/a/oat/arm64/b.art", "old_art");
+}
+
+TEST_F(ArtdTest, cancelRightBeforeForkTest) {
+  std::shared_ptr<IArtdCancellationSignal> input_cancellation_signal;
+  ASSERT_TRUE(artd_->createCancellationSignal(&input_cancellation_signal).isOk());
+  // Assume cancelled in Java.
+  input_cancellation_signal->cancel();
+
+  ArtdCancellationSignal* cancellation_signal =
+      static_cast<ArtdCancellationSignal*>(input_cancellation_signal.get());
+  ASSERT_TRUE(cancellation_signal->IsCancelled());
+
+  std::string error_msg;
+  const std::vector<std::string> args{GetBin("sleep"), "9"};
+  constexpr int kTimeoutSeconds = 10;
+  constexpr bool kIsNewProcessGroup = true;
+  constexpr ProcessStat* kProcessStat = nullptr;
+
+  EXPECT_CALL(*mock_injector_, Kill).WillRepeatedly(kill);
+  std::unique_ptr<ExecUtils> exec_utils = std::make_unique<ExecUtils>();
+  ExecResult result = exec_utils->ExecAndReturnResult(args,
+                                                      kTimeoutSeconds,
+                                                      cancellation_signal->CreateExecCallbacks(),
+                                                      kIsNewProcessGroup,
+                                                      kProcessStat,
+                                                      &error_msg);
+
+  EXPECT_EQ(result.status, ExecResult::kSignaled) << error_msg;
+  EXPECT_EQ(result.signal, SIGKILL) << error_msg;
 }
 
 TEST_F(ArtdTest, dexoptCancelledDuringDex2oat) {
@@ -1317,7 +1551,8 @@ TEST_F(ArtdTest, dexoptCancelledDuringDex2oat) {
         return Error();
       });
 
-  EXPECT_CALL(mock_kill_, Call(-kPid, SIGKILL)).WillOnce([&](auto, auto) {
+  EXPECT_CALL(*mock_injector_, Kill(kPid, SIGKILL));
+  EXPECT_CALL(*mock_injector_, Kill(-kPid, SIGKILL)).WillOnce([&](auto, auto) {
     // Step 4.
     process_killed_cv.notify_one();
     return 0;
@@ -1357,7 +1592,7 @@ TEST_F(ArtdTest, dexoptCancelledAfterDex2oat) {
                         callbacks.on_end(kPid);
                         return 0;
                       }));
-  EXPECT_CALL(mock_kill_, Call).Times(0);
+  EXPECT_CALL(*mock_injector_, Kill).Times(0);
 
   RunDexopt(EX_NONE, Field(&ArtdDexoptResult::cancelled, false), cancellation_signal);
 
@@ -1382,11 +1617,12 @@ TEST_F(ArtdTest, dexoptProfileNotOtherReadable) {
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).Times(0);
   RunDexopt(AllOf(Property(&ndk::ScopedAStatus::getExceptionCode, EX_SERVICE_SPECIFIC),
                   Property(&ndk::ScopedAStatus::getMessage,
-                           HasSubstr("Outputs cannot be other-readable because the profile"))));
+                           HasSubstr("Odex file cannot be other-readable because the profile"))));
 }
 
 TEST_F(ArtdTest, dexoptOutputNotOtherReadable) {
-  output_artifacts_.permissionSettings.fileFsPermission.isOtherReadable = false;
+  output_artifacts_.permissionSettings.odexFileFsPermission.isOtherReadable = false;
+  output_artifacts_.permissionSettings.vdexFileFsPermission.isOtherReadable = false;
   dex_file_other_readable_ = false;
   profile_other_readable_ = false;
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).WillOnce(Return(0));
@@ -1395,9 +1631,19 @@ TEST_F(ArtdTest, dexoptOutputNotOtherReadable) {
   CheckOtherReadable(scratch_path_ + "/a/oat/arm64/b.vdex", false);
 }
 
+TEST_F(ArtdTest, dexoptOutputNotOtherReadableExceptVdex) {
+  output_artifacts_.permissionSettings.odexFileFsPermission.isOtherReadable = false;
+  dex_file_other_readable_ = true;  // APk is other-readable.
+  profile_other_readable_ = false;
+  EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).WillOnce(Return(0));
+  RunDexopt();
+  CheckOtherReadable(scratch_path_ + "/a/oat/arm64/b.odex", false);
+  CheckOtherReadable(scratch_path_ + "/a/oat/arm64/b.vdex", true);
+}
+
 TEST_F(ArtdTest, dexoptUidMismatch) {
-  output_artifacts_.permissionSettings.fileFsPermission.uid = 12345;
-  output_artifacts_.permissionSettings.fileFsPermission.isOtherReadable = false;
+  output_artifacts_.permissionSettings.odexFileFsPermission.uid = 12345;
+  output_artifacts_.permissionSettings.odexFileFsPermission.isOtherReadable = false;
   dex_file_other_readable_ = false;
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).Times(0);
   RunDexopt(AllOf(Property(&ndk::ScopedAStatus::getExceptionCode, EX_SERVICE_SPECIFIC),
@@ -1406,8 +1652,8 @@ TEST_F(ArtdTest, dexoptUidMismatch) {
 }
 
 TEST_F(ArtdTest, dexoptGidMismatch) {
-  output_artifacts_.permissionSettings.fileFsPermission.gid = 12345;
-  output_artifacts_.permissionSettings.fileFsPermission.isOtherReadable = false;
+  output_artifacts_.permissionSettings.odexFileFsPermission.gid = 12345;
+  output_artifacts_.permissionSettings.odexFileFsPermission.isOtherReadable = false;
   dex_file_other_readable_ = false;
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).Times(0);
   RunDexopt(AllOf(Property(&ndk::ScopedAStatus::getExceptionCode, EX_SERVICE_SPECIFIC),
@@ -1416,13 +1662,15 @@ TEST_F(ArtdTest, dexoptGidMismatch) {
 }
 
 TEST_F(ArtdTest, dexoptGidMatchesUid) {
-  output_artifacts_.permissionSettings.fileFsPermission = {
+  output_artifacts_.permissionSettings.odexFileFsPermission = {
       .uid = 123, .gid = 123, .isOtherReadable = false};
-  EXPECT_CALL(mock_fstat_, Call(_, _)).WillRepeatedly(fstat);  // For profile.
-  EXPECT_CALL(mock_fstat_, Call(FdOf(dex_file_), _))
-      .WillOnce(DoAll(SetArgPointee<1>((struct stat){
-                          .st_mode = S_IRUSR | S_IRGRP, .st_uid = 123, .st_gid = 456}),
-                      Return(0)));
+  output_artifacts_.permissionSettings.vdexFileFsPermission = {
+      .uid = 123, .gid = 123, .isOtherReadable = false};
+  EXPECT_CALL(*mock_injector_, Fstat(_, _)).WillRepeatedly(fstat);  // For profile.
+  EXPECT_CALL(*mock_injector_, Fstat(FdOf(dex_file_), _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>((struct stat){
+                                .st_mode = S_IRUSR | S_IRGRP, .st_uid = 123, .st_gid = 456}),
+                            Return(0)));
   ON_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).WillByDefault(Return(0));
   // It's okay to fail on chown. This happens when the test is not run as root.
   RunDexopt(AnyOf(Property(&ndk::ScopedAStatus::getExceptionCode, EX_NONE),
@@ -1431,13 +1679,15 @@ TEST_F(ArtdTest, dexoptGidMatchesUid) {
 }
 
 TEST_F(ArtdTest, dexoptGidMatchesGid) {
-  output_artifacts_.permissionSettings.fileFsPermission = {
+  output_artifacts_.permissionSettings.odexFileFsPermission = {
       .uid = 123, .gid = 456, .isOtherReadable = false};
-  EXPECT_CALL(mock_fstat_, Call(_, _)).WillRepeatedly(fstat);  // For profile.
-  EXPECT_CALL(mock_fstat_, Call(FdOf(dex_file_), _))
-      .WillOnce(DoAll(SetArgPointee<1>((struct stat){
-                          .st_mode = S_IRUSR | S_IRGRP, .st_uid = 123, .st_gid = 456}),
-                      Return(0)));
+  output_artifacts_.permissionSettings.vdexFileFsPermission = {
+      .uid = 123, .gid = 456, .isOtherReadable = false};
+  EXPECT_CALL(*mock_injector_, Fstat(_, _)).WillRepeatedly(fstat);  // For profile.
+  EXPECT_CALL(*mock_injector_, Fstat(FdOf(dex_file_), _))
+      .WillRepeatedly(DoAll(SetArgPointee<1>((struct stat){
+                                .st_mode = S_IRUSR | S_IRGRP, .st_uid = 123, .st_gid = 456}),
+                            Return(0)));
   ON_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).WillByDefault(Return(0));
   // It's okay to fail on chown. This happens when the test is not run as root.
   RunDexopt(AnyOf(Property(&ndk::ScopedAStatus::getExceptionCode, EX_NONE),
@@ -1447,7 +1697,9 @@ TEST_F(ArtdTest, dexoptGidMatchesGid) {
 
 TEST_F(ArtdTest, dexoptUidGidChangeOk) {
   // The dex file is other-readable, so we don't check uid and gid.
-  output_artifacts_.permissionSettings.fileFsPermission = {
+  output_artifacts_.permissionSettings.odexFileFsPermission = {
+      .uid = 12345, .gid = 12345, .isOtherReadable = false};
+  output_artifacts_.permissionSettings.vdexFileFsPermission = {
       .uid = 12345, .gid = 12345, .isOtherReadable = false};
   ON_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).WillByDefault(Return(0));
   // It's okay to fail on chown. This happens when the test is not run as root.
@@ -1457,7 +1709,9 @@ TEST_F(ArtdTest, dexoptUidGidChangeOk) {
 }
 
 TEST_F(ArtdTest, dexoptNoUidGidChange) {
-  output_artifacts_.permissionSettings.fileFsPermission = {
+  output_artifacts_.permissionSettings.odexFileFsPermission = {
+      .uid = -1, .gid = -1, .isOtherReadable = false};
+  output_artifacts_.permissionSettings.vdexFileFsPermission = {
       .uid = -1, .gid = -1, .isOtherReadable = false};
   dex_file_other_readable_ = false;
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(_, _, _)).WillOnce(Return(0));
@@ -1925,26 +2179,48 @@ TEST_F(ArtdGetVisibilityTest, getProfileVisibilityPermissionDenied) {
                                     OR_FATAL(BuildProfileOrDmPath(profile_path_.value())));
 }
 
-TEST_F(ArtdGetVisibilityTest, getArtifactsVisibilityOtherReadable) {
-  TestGetVisibilityOtherReadable(&Artd::getArtifactsVisibility,
+TEST_F(ArtdGetVisibilityTest, getOdexVisibilityOtherReadable) {
+  TestGetVisibilityOtherReadable(&Artd::getOdexVisibility,
                                  artifacts_path_,
                                  OR_FATAL(BuildArtifactsPath(artifacts_path_)).oat_path);
 }
 
-TEST_F(ArtdGetVisibilityTest, getArtifactsVisibilityNotOtherReadable) {
-  TestGetVisibilityNotOtherReadable(&Artd::getArtifactsVisibility,
+TEST_F(ArtdGetVisibilityTest, getOdexVisibilityNotOtherReadable) {
+  TestGetVisibilityNotOtherReadable(&Artd::getOdexVisibility,
                                     artifacts_path_,
                                     OR_FATAL(BuildArtifactsPath(artifacts_path_)).oat_path);
 }
 
-TEST_F(ArtdGetVisibilityTest, getArtifactsVisibilityNotFound) {
-  TestGetVisibilityNotFound(&Artd::getArtifactsVisibility, artifacts_path_);
+TEST_F(ArtdGetVisibilityTest, getOdexVisibilityNotFound) {
+  TestGetVisibilityNotFound(&Artd::getOdexVisibility, artifacts_path_);
 }
 
-TEST_F(ArtdGetVisibilityTest, getArtifactsVisibilityPermissionDenied) {
-  TestGetVisibilityPermissionDenied(&Artd::getArtifactsVisibility,
+TEST_F(ArtdGetVisibilityTest, getOdexVisibilityPermissionDenied) {
+  TestGetVisibilityPermissionDenied(&Artd::getOdexVisibility,
                                     artifacts_path_,
                                     OR_FATAL(BuildArtifactsPath(artifacts_path_)).oat_path);
+}
+
+TEST_F(ArtdGetVisibilityTest, getVdexVisibilityOtherReadable) {
+  TestGetVisibilityOtherReadable(&Artd::getVdexVisibility,
+                                 artifacts_path_,
+                                 OR_FATAL(BuildArtifactsPath(artifacts_path_)).vdex_path);
+}
+
+TEST_F(ArtdGetVisibilityTest, getVdexVisibilityNotOtherReadable) {
+  TestGetVisibilityNotOtherReadable(&Artd::getVdexVisibility,
+                                    artifacts_path_,
+                                    OR_FATAL(BuildArtifactsPath(artifacts_path_)).vdex_path);
+}
+
+TEST_F(ArtdGetVisibilityTest, getVdexVisibilityNotFound) {
+  TestGetVisibilityNotFound(&Artd::getVdexVisibility, artifacts_path_);
+}
+
+TEST_F(ArtdGetVisibilityTest, getVdexVisibilityPermissionDenied) {
+  TestGetVisibilityPermissionDenied(&Artd::getVdexVisibility,
+                                    artifacts_path_,
+                                    OR_FATAL(BuildArtifactsPath(artifacts_path_)).vdex_path);
 }
 
 TEST_F(ArtdGetVisibilityTest, getDexFileVisibilityOtherReadable) {
@@ -2427,6 +2703,7 @@ TEST_F(ArtdCleanupTest, cleanupKeepingPreRebootStagedFiles) {
       android_expand_ +
       "/123456-7890/app/~~nkfeankfna==/com.android.bar-jfoeaofiew==/oat/arm64/base.odex.staged");
   CreateGcKeptFile(android_data_ + "/user_de/0/com.android.foo/aaa/oat/arm64/2.odex.staged");
+  CreateGcKeptFile(android_data_ + "/dalvik-cache/staged_metadata.txt.staged");
 
   ASSERT_NO_FATAL_FAILURE(RunCleanup(/*keepPreRebootStagedFiles=*/true));
   Verify();
@@ -2438,6 +2715,7 @@ TEST_F(ArtdCleanupTest, cleanupRemovingPreRebootStagedFiles) {
       android_expand_ +
       "/123456-7890/app/~~nkfeankfna==/com.android.bar-jfoeaofiew==/oat/arm64/base.odex.staged");
   CreateGcRemovedFile(android_data_ + "/user_de/0/com.android.foo/aaa/oat/arm64/2.odex.staged");
+  CreateGcRemovedFile(android_data_ + "/dalvik-cache/staged_metadata.txt.staged");
 
   ASSERT_NO_FATAL_FAILURE(RunCleanup(/*keepPreRebootStagedFiles=*/false));
   Verify();
@@ -2460,6 +2738,9 @@ TEST_F(ArtdCleanupTest, cleanUpPreRebootStagedFiles) {
       android_expand_ +
       "/123456-7890/app/~~nkfeankfna==/com.android.bar-jfoeaofiew==/oat/arm64/base.odex.staged");
   CreateGcRemovedFile(android_data_ + "/user_de/0/com.android.foo/aaa/oat/arm64/2.odex.staged");
+
+  // Pre-reboot staged metadata file.
+  CreateGcRemovedFile(android_data_ + "/dalvik-cache/staged_metadata.txt.staged");
 
   ASSERT_STATUS_OK(artd_->cleanUpPreRebootStagedFiles());
   Verify();
@@ -2732,7 +3013,7 @@ TEST_F(ArtdProfileSaveNotificationTest, initAndWaitSuccess) {
   std::condition_variable wait_started_cv;
   std::mutex mu;
 
-  EXPECT_CALL(mock_poll_, Call)
+  EXPECT_CALL(*mock_injector_, Poll)
       .Times(2)
       .WillRepeatedly(DoAll(
           [&](auto, auto, auto) {
@@ -2772,7 +3053,7 @@ TEST_F(ArtdProfileSaveNotificationTest, initAndWaitSuccess) {
 }
 
 TEST_F(ArtdProfileSaveNotificationTest, initAndWaitProcessGone) {
-  EXPECT_CALL(mock_poll_, Call).WillOnce(poll);
+  EXPECT_CALL(*mock_injector_, Poll).WillOnce(poll);
 
   std::shared_ptr<IArtdNotification> notification;
   ASSERT_STATUS_OK(artd_->initProfileSaveNotification(profile_path_, pid_, &notification));
@@ -2789,7 +3070,7 @@ TEST_F(ArtdProfileSaveNotificationTest, initAndWaitProcessGone) {
 }
 
 TEST_F(ArtdProfileSaveNotificationTest, initAndWaitTimeout) {
-  EXPECT_CALL(mock_poll_, Call).WillOnce(poll).WillOnce(Return(0));
+  EXPECT_CALL(*mock_injector_, Poll).WillOnce(poll).WillOnce(Return(0));
 
   std::shared_ptr<IArtdNotification> notification;
   ASSERT_STATUS_OK(artd_->initProfileSaveNotification(profile_path_, pid_, &notification));
@@ -2807,7 +3088,7 @@ TEST_F(ArtdProfileSaveNotificationTest, initProcessGone) {
   // Kill the process before pidfd_open.
   scope_guard_.reset();
 
-  EXPECT_CALL(mock_poll_, Call).Times(0);
+  EXPECT_CALL(*mock_injector_, Poll).Times(0);
 
   std::shared_ptr<IArtdNotification> notification;
   ASSERT_STATUS_OK(artd_->initProfileSaveNotification(profile_path_, pid_, &notification));
@@ -2815,6 +3096,38 @@ TEST_F(ArtdProfileSaveNotificationTest, initProcessGone) {
   bool aidl_return;
   ASSERT_STATUS_OK(notification->wait(/*in_timeoutMs=*/1000, &aidl_return));
   EXPECT_TRUE(aidl_return);
+}
+
+TEST_F(ArtdTest, hasAllClcDexFilesTrue) {
+  CreateFile(android_data_ + "/app/~~nkfeankfna==/com.android.foo-jfoeaofiew==/base.apk",
+             "base_apk");
+  CreateFile(android_data_ + "/user/0/com.android.foo/secondary1.jar", "secondary1_jar");
+  CreateFile(android_data_ + "/user/0/com.android.foo/secondary2.jar", "secondary2_jar");
+
+  bool aidl_return;
+  ASSERT_STATUS_OK(artd_->hasAllClcDexFiles(
+      android_data_ + "/user/0/com.android.foo/secondary2.jar",
+      ART_FORMAT(
+          "PCL[secondary1.jar];PCL[{}/app/~~nkfeankfna==/com.android.foo-jfoeaofiew==/base.apk]",
+          android_data_),
+      &aidl_return));
+  EXPECT_TRUE(aidl_return);
+}
+
+TEST_F(ArtdTest, hasAllClcDexFilesFalse) {
+  // Simulate that the base APK has gone (e.g., moved to a different directory due to an app
+  // update).
+  CreateFile(android_data_ + "/user/0/com.android.foo/secondary1.jar", "secondary1_jar");
+  CreateFile(android_data_ + "/user/0/com.android.foo/secondary2.jar", "secondary2_jar");
+
+  bool aidl_return;
+  ASSERT_STATUS_OK(artd_->hasAllClcDexFiles(
+      android_data_ + "/user/0/com.android.foo/secondary2.jar",
+      ART_FORMAT(
+          "PCL[secondary1.jar];PCL[{}/app/~~nkfeankfna==/com.android.foo-jfoeaofiew==/base.apk]",
+          android_data_),
+      &aidl_return));
+  EXPECT_FALSE(aidl_return);
 }
 
 TEST_F(ArtdTest, commitPreRebootStagedFiles) {
@@ -2966,6 +3279,20 @@ TEST_F(ArtdTest, BuildSystemProperties) {
   EXPECT_EQ(props.GetOrEmpty("import"), "222");
 }
 
+TEST_F(ArtdTest, BuildSystemPropertiesMalformed) {
+  constexpr std::array<const char*, 3> kMalformedContents = {
+      "abcdefg",
+      "=abcdefg",
+      "?=abcdefg",
+  };
+
+  for (const char* content : kMalformedContents) {
+    CreateFile(scratch_path_ + "/build.prop", content);
+    EXPECT_THAT(BuildSystemProperties::Create(scratch_path_ + "/build.prop"),
+                HasError(WithMessage(HasSubstr("Malformed system property line"))));
+  }
+}
+
 class ArtdPreRebootTest : public ArtdTest {
  protected:
   static constexpr const char* kDefaultBuildVersionSdk = "35";
@@ -2973,17 +3300,33 @@ class ArtdPreRebootTest : public ArtdTest {
   void SetUp() override {
     ArtdTest::SetUp();
 
+    post_reboot_mock_injector_ = mock_injector_;
+    auto mock_injector = std::make_unique<MockArtdInjector>();
+    mock_injector_ = mock_injector.get();
+
     pre_reboot_tmp_dir_ = scratch_path_ + "/artd_tmp";
     std::filesystem::create_directories(pre_reboot_tmp_dir_);
-    init_environ_rc_path_ = scratch_path_ + "/init.environ.rc";
+    ON_CALL(*mock_injector_, GetPreRebootTmpDir).WillByDefault(Return(pre_reboot_tmp_dir_.c_str()));
 
+    init_environ_rc_path_ = scratch_path_ + "/init.environ.rc";
+    ON_CALL(*mock_injector_, GetInitEnvironRcPath)
+        .WillByDefault(Return(init_environ_rc_path_.c_str()));
+
+    post_reboot_mock_props_ = mock_props_;
     auto mock_props = std::make_unique<NiceMock<MockSystemProperties>>();
     mock_props_ = mock_props.get();
     ON_CALL(*mock_props_, GetProperty).WillByDefault(Return(""));
+    EXPECT_CALL(*mock_injector_, GetSystemProperties).WillOnce(Return(std::move(mock_props)));
+
     auto mock_exec_utils = std::make_unique<MockExecUtils>();
     mock_exec_utils_ = mock_exec_utils.get();
+    EXPECT_CALL(*mock_injector_, GetExecUtils).WillOnce(Return(std::move(mock_exec_utils)));
+
     auto mock_pre_reboot_build_props = std::make_unique<NiceMock<MockSystemProperties>>();
     mock_pre_reboot_build_props_ = mock_pre_reboot_build_props.get();
+    EXPECT_CALL(*mock_injector_, GetPreRebootBuildSystemProperties)
+        .Times(AtMost(1))
+        .WillOnce(Return(std::move(mock_pre_reboot_build_props)));
 
     ON_CALL(*mock_pre_reboot_build_props_, GetProperty).WillByDefault(Return(""));
     ON_CALL(*mock_pre_reboot_build_props_, GetProperty("ro.build.version.sdk"))
@@ -2993,39 +3336,84 @@ class ArtdPreRebootTest : public ArtdTest {
     ON_CALL(*mock_pre_reboot_build_props_, GetProperty("ro.build.version.known_codenames"))
         .WillByDefault(Return("VanillaIceCream,Baklava"));
 
-    artd_ = ndk::SharedRefBase::make<Artd>(Options{.is_pre_reboot = true},
-                                           std::move(mock_props),
-                                           std::move(mock_exec_utils),
-                                           mock_kill_.AsStdFunction(),
-                                           mock_fstat_.AsStdFunction(),
-                                           mock_poll_.AsStdFunction(),
-                                           mock_mount_.AsStdFunction(),
-                                           mock_restorecon_.AsStdFunction(),
-                                           pre_reboot_tmp_dir_,
-                                           init_environ_rc_path_,
-                                           std::move(mock_pre_reboot_build_props));
+    // Backup the post-reboot artd and create a pre-reboot artd.
+    post_reboot_artd_ = artd_;
+    artd_ =
+        ndk::SharedRefBase::make<Artd>(Options{.is_pre_reboot = true}, std::move(mock_injector));
 
-    ON_CALL(mock_restorecon_, Call).WillByDefault(Return(Result<void>()));
+    ON_CALL(*mock_injector_, Fstat).WillByDefault(fstat);
+    ON_CALL(*mock_injector_, Restorecon).WillByDefault(Return(Result<void>()));
+    ON_CALL(*mock_injector_, EnableFsVerity).WillByDefault(Return(Result<void>()));
 
     constexpr const char* kInitEnvironRcTmpl = R"(
       on early-init
           export ANDROID_ART_ROOT {}
           export ANDROID_DATA {}
+          export ANDROID_ROOT {}
     )";
-    ASSERT_TRUE(WriteStringToFile(ART_FORMAT(kInitEnvironRcTmpl, art_root_, android_data_),
-                                  init_environ_rc_path_));
+    ASSERT_TRUE(WriteStringToFile(
+        ART_FORMAT(kInitEnvironRcTmpl, art_root_, android_data_, scratch_path_ + "/system"),
+        init_environ_rc_path_));
 
     tmp_profile_path_.finalPath.get<WritableProfilePath::forPrimary>().isPreReboot = true;
     output_artifacts_.artifactsPath.isPreReboot = true;
+
+    CreateJars({"/system/framework/foo.jar", "/system/framework/bar.jar"});
   }
+
+  void SetUpDefaultsForInit() {
+    EXPECT_CALL(
+        *mock_exec_utils_,
+        DoExecAndReturnCode(Contains("/apex/com.android.sdkext/bin/derive_classpath"), _, _))
+        .Times(AtMost(1))
+        .WillOnce(
+            DoAll(WithArg<0>(WriteToFdFlag(
+                      "/proc/self/fd/",
+                      "export BOOTCLASSPATH /system/framework/foo.jar:/system/framework/bar.jar\n"
+                      "export DEX2OATBOOTCLASSPATH /system/framework/foo.jar")),
+                  Return(0)));
+
+    EXPECT_CALL(*mock_injector_, Mount).Times(AtMost(2)).WillRepeatedly(Return(0));
+
+    EXPECT_CALL(*mock_exec_utils_,
+                DoExecAndReturnCode(Contains(art_root_ + "/bin/odrefresh"), _, _))
+        .Times(AtMost(1))
+        .WillOnce(Return(0));
+
+    EXPECT_CALL(*mock_injector_, GetApexVersions)
+        .Times(AnyNumber())
+        .WillRepeatedly(Return("123456"));
+    EXPECT_CALL(*mock_pre_reboot_build_props_, GetProperty).Times(AnyNumber());
+  }
+
+  template <bool kExpectOk = true>
+  Result<ndk::ScopedAStatus> RunPreRebootInit() {
+    std::shared_ptr<IArtdCancellationSignal> cancellation_signal;
+    ndk::ScopedAStatus status = artd_->createCancellationSignal(&cancellation_signal);
+    if (!status.isOk()) {
+      return Error() << status.getMessage();
+    }
+
+    bool aidl_return;
+    status = artd_->preRebootInit(cancellation_signal, &aidl_return);
+    if constexpr (kExpectOk) {
+      if (!status.isOk()) {
+        return Error() << status.getMessage();
+      }
+      if (!aidl_return) {
+        return Errorf("Expected aidl_return to be true");
+      }
+    }
+
+    return status;
+  }
+
+  MockArtdInjector* post_reboot_mock_injector_;
+  MockSystemProperties* post_reboot_mock_props_;
+  std::shared_ptr<Artd> post_reboot_artd_;
 
   std::string pre_reboot_tmp_dir_;
   std::string init_environ_rc_path_;
-  MockFunction<int(const char*, const char*, const char*, uint32_t, const void*)> mock_mount_;
-  MockFunction<Result<void>(const std::string&,
-                            const std::optional<OutputArtifacts::PermissionSettings::SeContext>&,
-                            bool)>
-      mock_restorecon_;
   MockSystemProperties* mock_pre_reboot_build_props_;
 };
 
@@ -3041,56 +3429,57 @@ TEST_F(ArtdPreRebootTest, preRebootInit) {
 
   InSequence seq;
 
-  EXPECT_CALL(*mock_exec_utils_,
-              DoExecAndReturnCode(
-                  AllOf(WhenSplitBy("--",
-                                    AllOf(Contains(art_root_ + "/bin/art_exec"),
-                                          Contains("--drop-capabilities")),
-                                    AllOf(Contains("/apex/com.android.sdkext/bin/derive_classpath"),
-                                          Contains(Flag("--override-device-sdk-version=",
-                                                        kDefaultBuildVersionSdk)),
-                                          Contains(Flag("--override-device-codename=", "Baklava")),
-                                          Contains(Flag("--override-device-known-codenames=",
-                                                        "VanillaIceCream,Baklava")))),
-                        HasKeepFdsFor("/proc/self/fd/")),
-                  _,
-                  _))
-      .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/", "export BOOTCLASSPATH /foo:/bar")),
+  EXPECT_CALL(
+      *mock_exec_utils_,
+      DoExecAndReturnCode(
+          AllOf(WhenSplitBy(
+                    "--",
+                    AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
+                    AllOf(Contains("/apex/com.android.sdkext/bin/derive_classpath"),
+                          Contains(Flag("--override-device-sdk-version=", kDefaultBuildVersionSdk)),
+                          Contains(Flag("--override-device-codename=", "Baklava")),
+                          Contains(Flag("--override-device-known-codenames=",
+                                        "VanillaIceCream,Baklava")))),
+                HasKeepFdsFor("/proc/self/fd/")),
+          _,
+          _))
+      .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/",
+                                               "export BOOTCLASSPATH /foo:/bar\n"
+                                               "export DEX2OATBOOTCLASSPATH /foo")),
                       Return(0)));
 
-  EXPECT_CALL(mock_mount_,
-              Call(StrEq(pre_reboot_tmp_dir_ + "/art_apex_data"),
-                   StrEq("/data/misc/apexdata/com.android.art"),
-                   /*fs_type=*/nullptr,
-                   MS_BIND | MS_PRIVATE,
-                   /*data=*/nullptr))
+  EXPECT_CALL(*mock_injector_,
+              Mount(StrEq(pre_reboot_tmp_dir_ + "/art_apex_data"),
+                    StrEq("/data/misc/apexdata/com.android.art"),
+                    /*fs_type=*/nullptr,
+                    MS_BIND | MS_PRIVATE,
+                    /*data=*/nullptr))
       .WillOnce(Return(0));
 
-  EXPECT_CALL(mock_mount_,
-              Call(StrEq(pre_reboot_tmp_dir_ + "/odrefresh"),
-                   StrEq("/data/misc/odrefresh"),
-                   /*fs_type=*/nullptr,
-                   MS_BIND | MS_PRIVATE,
-                   /*data=*/nullptr))
+  EXPECT_CALL(*mock_injector_,
+              Mount(StrEq(pre_reboot_tmp_dir_ + "/odrefresh"),
+                    StrEq("/data/misc/odrefresh"),
+                    /*fs_type=*/nullptr,
+                    MS_BIND | MS_PRIVATE,
+                    /*data=*/nullptr))
       .WillOnce(Return(0));
 
-  EXPECT_CALL(*mock_exec_utils_,
-              DoExecAndReturnCode(WhenSplitBy("--",
-                                              AllOf(Contains(art_root_ + "/bin/art_exec"),
-                                                    Contains("--drop-capabilities")),
-                                              AllOf(Contains(art_root_ + "/bin/odrefresh"),
-                                                    Contains("--only-boot-images"),
-                                                    Contains("--compile"))),
-                                  _,
-                                  _))
+  EXPECT_CALL(
+      *mock_exec_utils_,
+      DoExecAndReturnCode(
+          WhenSplitBy("--",
+                      AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
+                      AllOf(Contains(art_root_ + "/bin/odrefresh"),
+                            Contains("--only-boot-images"),
+                            Contains(Flag("--platform-sdk-version=", kDefaultBuildVersionSdk)),
+                            LastElement("--compile"))),
+          _,
+          _))
       .WillOnce(Return(0));
 
-  std::shared_ptr<IArtdCancellationSignal> cancellation_signal;
-  ASSERT_STATUS_OK(artd_->createCancellationSignal(&cancellation_signal));
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456"));
 
-  bool aidl_return;
-  ASSERT_STATUS_OK(artd_->preRebootInit(cancellation_signal, &aidl_return));
-  EXPECT_TRUE(aidl_return);
+  OR_FAIL(RunPreRebootInit());
 
   auto env_var_count = []() {
     int count = 0;
@@ -3103,40 +3492,35 @@ TEST_F(ArtdPreRebootTest, preRebootInit) {
   EXPECT_EQ(getenv("ANDROID_ART_ROOT"), art_root_);
   EXPECT_EQ(getenv("ANDROID_DATA"), android_data_);
   EXPECT_STREQ(getenv("BOOTCLASSPATH"), "/foo:/bar");
-  EXPECT_EQ(env_var_count(), 3);
+  EXPECT_STREQ(getenv("DEX2OATBOOTCLASSPATH"), "/foo");
+  EXPECT_EQ(env_var_count(), 5);
   EXPECT_TRUE(std::filesystem::exists(pre_reboot_tmp_dir_ + "/preparation_done"));
 
   // Color the env vars again to simulate that artd died and restarted.
   ASSERT_EQ(setenv("ANDROID_ART_ROOT", "old_value", /*replace=*/1), 0);
   ASSERT_EQ(setenv("ANDROID_DATA", "old_value", /*replace=*/1), 0);
   ASSERT_EQ(setenv("BOOTCLASSPATH", "old_value", /*replace=*/1), 0);
+  ASSERT_EQ(setenv("DEX2OATBOOTCLASSPATH", "old_value", /*replace=*/1), 0);
 
   // Calling again will not involve `mount`, `derive_classpath`, or `odrefresh` but only restore env
   // vars.
+  bool aidl_return;
   ASSERT_STATUS_OK(artd_->preRebootInit(/*in_cancellationSignal=*/nullptr, &aidl_return));
   EXPECT_TRUE(aidl_return);
   EXPECT_EQ(getenv("ANDROID_ART_ROOT"), art_root_);
   EXPECT_EQ(getenv("ANDROID_DATA"), android_data_);
   EXPECT_STREQ(getenv("BOOTCLASSPATH"), "/foo:/bar");
-  EXPECT_EQ(env_var_count(), 3);
+  EXPECT_STREQ(getenv("DEX2OATBOOTCLASSPATH"), "/foo");
+  EXPECT_EQ(env_var_count(), 5);
 }
 
 TEST_F(ArtdPreRebootTest, preRebootInitFailed) {
-  EXPECT_CALL(*mock_exec_utils_,
-              DoExecAndReturnCode(Contains("/apex/com.android.sdkext/bin/derive_classpath"), _, _))
-      .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/", "export BOOTCLASSPATH /foo:/bar")),
-                      Return(0)));
-
-  EXPECT_CALL(mock_mount_, Call).Times(2).WillRepeatedly(Return(0));
+  SetUpDefaultsForInit();
 
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode(Contains(art_root_ + "/bin/odrefresh"), _, _))
       .WillOnce(Return(1));
 
-  std::shared_ptr<IArtdCancellationSignal> cancellation_signal;
-  ASSERT_STATUS_OK(artd_->createCancellationSignal(&cancellation_signal));
-
-  bool aidl_return;
-  ndk::ScopedAStatus status = artd_->preRebootInit(cancellation_signal, &aidl_return);
+  ndk::ScopedAStatus status = OR_FAIL(RunPreRebootInit</*kExpectOk=*/false>());
   EXPECT_FALSE(status.isOk());
   EXPECT_EQ(status.getExceptionCode(), EX_SERVICE_SPECIFIC);
   EXPECT_STREQ(status.getMessage(), "odrefresh returned an unexpected code: 1");
@@ -3156,12 +3540,7 @@ TEST_F(ArtdPreRebootTest, preRebootInitNoRetry) {
 }
 
 TEST_F(ArtdPreRebootTest, preRebootInitCancelled) {
-  EXPECT_CALL(*mock_exec_utils_,
-              DoExecAndReturnCode(Contains("/apex/com.android.sdkext/bin/derive_classpath"), _, _))
-      .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("/proc/self/fd/", "export BOOTCLASSPATH /foo:/bar")),
-                      Return(0)));
-
-  EXPECT_CALL(mock_mount_, Call).Times(2).WillRepeatedly(Return(0));
+  SetUpDefaultsForInit();
 
   std::shared_ptr<IArtdCancellationSignal> cancellation_signal;
   ASSERT_STATUS_OK(artd_->createCancellationSignal(&cancellation_signal));
@@ -3184,7 +3563,8 @@ TEST_F(ArtdPreRebootTest, preRebootInitCancelled) {
         return Error();
       });
 
-  EXPECT_CALL(mock_kill_, Call(-kPid, SIGKILL)).WillOnce([&](auto, auto) {
+  EXPECT_CALL(*mock_injector_, Kill(kPid, SIGKILL));
+  EXPECT_CALL(*mock_injector_, Kill(-kPid, SIGKILL)).WillOnce([&](auto, auto) {
     // Step 4.
     process_killed_cv.notify_one();
     return 0;
@@ -3209,26 +3589,35 @@ TEST_F(ArtdPreRebootTest, preRebootInitCancelled) {
 }
 
 TEST_F(ArtdPreRebootTest, dexopt) {
+  SetUpDefaultsForInit();
+  OR_FAIL(RunPreRebootInit());
+
   std::string profile_file = OR_FATAL(BuildProfileOrDmPath(profile_path_.value()));
   std::string assume_value_sdk_int =
       std::string("Landroid/os/Build$VERSION;->SDK_INT:") + kDefaultBuildVersionSdk;
 
   dexopt_options_.generateAppImage = true;
 
-  EXPECT_CALL(
-      *mock_exec_utils_,
-      DoExecAndReturnCode(
-          WhenSplitBy(
-              "--",
-              _,
-              AllOf(Contains(Flag("--profile-file-fd=", FdOf(profile_file))),
-                    Contains(Flag("--assume-value=", assume_value_sdk_int)))),
-          _,
-          _))
+  EXPECT_CALL(*mock_exec_utils_,
+              DoExecAndReturnCode(
+                  WhenSplitBy("--",
+                              _,
+                              AllOf(Contains(Flag("--profile-file-fd=", FdOf(profile_file))),
+                                    Contains(Flag("--assume-value=", assume_value_sdk_int)))),
+                  _,
+                  _))
       .WillOnce(DoAll(WithArg<0>(WriteToFdFlag("--oat-fd=", "oat")),
                       WithArg<0>(WriteToFdFlag("--output-vdex-fd=", "vdex")),
                       WithArg<0>(WriteToFdFlag("--app-image-fd=", "art")),
                       Return(0)));
+
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.odex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.vdex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.art.staged")))
+      .Times(0);
+
   RunDexopt();
 
   CheckContent(scratch_path_ + "/a/oat/arm64/b.odex.staged", "oat");
@@ -3237,6 +3626,9 @@ TEST_F(ArtdPreRebootTest, dexopt) {
 }
 
 TEST_F(ArtdPreRebootTest, dexoptPreRebootProfile) {
+  SetUpDefaultsForInit();
+  OR_FAIL(RunPreRebootInit());
+
   profile_path_->get<ProfilePath::tmpProfilePath>()
       .finalPath.get<WritableProfilePath::forPrimary>()
       .isPreReboot = true;
@@ -3252,6 +3644,14 @@ TEST_F(ArtdPreRebootTest, dexoptPreRebootProfile) {
                       WithArg<0>(WriteToFdFlag("--output-vdex-fd=", "vdex")),
                       WithArg<0>(WriteToFdFlag("--app-image-fd=", "art")),
                       Return(0)));
+
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.odex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.vdex.staged")))
+      .Times(0);
+  EXPECT_CALL(*mock_injector_, EnableFsVerity(PathIs(scratch_path_ + "/a/oat/arm64/b.art.staged")))
+      .Times(0);
+
   RunDexopt();
 
   CheckContent(scratch_path_ + "/a/oat/arm64/b.odex.staged", "oat");
@@ -3260,6 +3660,9 @@ TEST_F(ArtdPreRebootTest, dexoptPreRebootProfile) {
 }
 
 TEST_F(ArtdPreRebootTest, copyAndRewriteProfile) {
+  SetUpDefaultsForInit();
+  OR_FAIL(RunPreRebootInit());
+
   std::string src_file = OR_FATAL(BuildProfileOrDmPath(profile_path_.value()));
   CreateFile(src_file, "valid_profile");
 
@@ -3279,6 +3682,9 @@ TEST_F(ArtdPreRebootTest, copyAndRewriteProfile) {
 TEST_F(ArtdPreRebootTest, copyAndRewriteEmbeddedProfile) {
   TEST_DISABLED_FOR_SHELL_WITHOUT_MEMFD_ACCESS();
 
+  SetUpDefaultsForInit();
+  OR_FAIL(RunPreRebootInit());
+
   CreateZipWithSingleEntry(dex_file_, "assets/art-profile/baseline.prof", "valid_profile");
 
   EXPECT_CALL(*mock_exec_utils_, DoExecAndReturnCode)
@@ -3293,6 +3699,9 @@ TEST_F(ArtdPreRebootTest, copyAndRewriteEmbeddedProfile) {
 }
 
 TEST_F(ArtdPreRebootTest, mergeProfiles) {
+  SetUpDefaultsForInit();
+  OR_FAIL(RunPreRebootInit());
+
   std::string reference_profile_file = OR_FATAL(BuildProfileOrDmPath(profile_path_.value()));
   CreateFile(reference_profile_file, "abc");
 
@@ -3335,6 +3744,9 @@ TEST_F(ArtdPreRebootTest, mergeProfiles) {
 }
 
 TEST_F(ArtdPreRebootTest, mergeProfilesPreRebootReference) {
+  SetUpDefaultsForInit();
+  OR_FAIL(RunPreRebootInit());
+
   profile_path_->get<ProfilePath::tmpProfilePath>()
       .finalPath.get<WritableProfilePath::forPrimary>()
       .isPreReboot = true;
@@ -3377,6 +3789,119 @@ TEST_F(ArtdPreRebootTest, mergeProfilesPreRebootReference) {
   EXPECT_THAT(output_profile.profilePath.tmpPath,
               ContainsRegex(R"re(/primary\.prof\.staged\.\w+\.tmp$)re"));
   CheckContent(output_profile.profilePath.tmpPath, "merged");
+}
+
+TEST_F(ArtdPreRebootTest, checkPreRebootStagedFilesStatus) {
+  SetUpDefaultsForInit();
+
+  EXPECT_CALL(*mock_pre_reboot_build_props_, GetProperty("ro.system.build.fingerprint"))
+      .WillOnce(Return("abcdefg"));
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456/654321"));
+
+  OR_FAIL(RunPreRebootInit());
+
+  timespec mtime;
+  InitTimeSpec(/*absolute=*/false, /*clock=*/0, /*ms=*/1234567890, /*ns=*/0, &mtime);
+  EXPECT_CALL(*post_reboot_mock_injector_,
+              Fstat(FdOf(OR_FAIL(GetPreRebootStagedMetadataFile())), _))
+      .WillOnce(DoAll(SetArgPointee<1>((struct stat){.st_mtim = mtime}), Return(0)));
+
+  EXPECT_CALL(*post_reboot_mock_props_, GetProperty("ro.system.build.fingerprint"))
+      .WillOnce(Return("abcdefg"));
+  EXPECT_CALL(*post_reboot_mock_injector_, GetApexVersions).WillOnce(Return("123456/654321"));
+
+  std::optional<PreRebootStagedFilesStatus> aidl_return;
+  ASSERT_STATUS_OK(post_reboot_artd_->checkPreRebootStagedFilesStatus(&aidl_return));
+
+  // Check the result.
+  EXPECT_THAT(aidl_return,
+              Optional(AllOf(Field(&PreRebootStagedFilesStatus::isCommittable, true),
+                             Field(&PreRebootStagedFilesStatus::createdAtMillis, 1234567890))));
+
+  // Test file deletion.
+  ASSERT_TRUE(std::filesystem::exists(android_data_ + "/dalvik-cache/staged_metadata.txt.staged"));
+  ASSERT_STATUS_OK(post_reboot_artd_->deletePreRebootStagedMetadata());
+  ASSERT_FALSE(std::filesystem::exists(android_data_ + "/dalvik-cache/staged_metadata.txt.staged"));
+}
+
+TEST_F(ArtdPreRebootTest, checkPreRebootStagedFilesStatusMissing) {
+  std::optional<PreRebootStagedFilesStatus> aidl_return;
+  ASSERT_STATUS_OK(post_reboot_artd_->checkPreRebootStagedFilesStatus(&aidl_return));
+
+  EXPECT_EQ(aidl_return, std::nullopt);
+}
+
+TEST_F(ArtdPreRebootTest, checkPreRebootStagedFilesStatusError) {
+  auto scoped_inaccessible = ScopedInaccessible(android_data_ + "/dalvik-cache");
+  auto scoped_unroot = ScopedUnroot();
+
+  std::optional<PreRebootStagedFilesStatus> aidl_return;
+  ndk::ScopedAStatus status = post_reboot_artd_->checkPreRebootStagedFilesStatus(&aidl_return);
+
+  EXPECT_FALSE(status.isOk());
+  EXPECT_EQ(status.getExceptionCode(), EX_SERVICE_SPECIFIC);
+}
+
+TEST_F(ArtdPreRebootTest, checkPreRebootStagedFilesStatusDifferentVersion) {
+  std::string file = OR_FAIL(GetPreRebootStagedMetadataFile());
+  ASSERT_NO_FATAL_FAILURE(CreateFile(file, "PRE_REBOOT_STAGED_METADATA_000"));
+
+  std::optional<PreRebootStagedFilesStatus> aidl_return;
+  ASSERT_STATUS_OK(post_reboot_artd_->checkPreRebootStagedFilesStatus(&aidl_return));
+
+  EXPECT_THAT(
+      aidl_return,
+      Optional(AllOf(Field(&PreRebootStagedFilesStatus::isCommittable, false),
+                     Field(&PreRebootStagedFilesStatus::reason,
+                           HasSubstr("Magic mismatch: Expected 'PRE_REBOOT_STAGED_METADATA_001', "
+                                     "got 'PRE_REBOOT_STAGED_METADATA_000'")))));
+}
+
+TEST_F(ArtdPreRebootTest, checkPreRebootStagedFilesStatusDifferentBuildFingerprint) {
+  SetUpDefaultsForInit();
+
+  EXPECT_CALL(*mock_pre_reboot_build_props_, GetProperty("ro.system.build.fingerprint"))
+      .WillOnce(Return("abcdefg"));
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456/654321"));
+
+  OR_FAIL(RunPreRebootInit());
+
+  EXPECT_CALL(*post_reboot_mock_props_, GetProperty("ro.system.build.fingerprint"))
+      .WillOnce(Return("other"));
+
+  std::optional<PreRebootStagedFilesStatus> aidl_return;
+  ASSERT_STATUS_OK(post_reboot_artd_->checkPreRebootStagedFilesStatus(&aidl_return));
+
+  EXPECT_THAT(
+      aidl_return,
+      Optional(
+          AllOf(Field(&PreRebootStagedFilesStatus::isCommittable, false),
+                Field(&PreRebootStagedFilesStatus::reason,
+                      HasSubstr("Build fingerprint mismatch: Expected 'other', got 'abcdefg'")))));
+}
+
+TEST_F(ArtdPreRebootTest, checkPreRebootStagedFilesStatusDifferentApexTimestamps) {
+  SetUpDefaultsForInit();
+
+  EXPECT_CALL(*mock_pre_reboot_build_props_, GetProperty("ro.system.build.fingerprint"))
+      .WillOnce(Return("abcdefg"));
+  EXPECT_CALL(*mock_injector_, GetApexVersions).WillOnce(Return("123456/654321"));
+
+  OR_FAIL(RunPreRebootInit());
+
+  EXPECT_CALL(*post_reboot_mock_props_, GetProperty("ro.system.build.fingerprint"))
+      .WillOnce(Return("abcdefg"));
+  EXPECT_CALL(*post_reboot_mock_injector_, GetApexVersions).WillOnce(Return("other"));
+
+  std::optional<PreRebootStagedFilesStatus> aidl_return;
+  ASSERT_STATUS_OK(post_reboot_artd_->checkPreRebootStagedFilesStatus(&aidl_return));
+
+  EXPECT_THAT(
+      aidl_return,
+      Optional(AllOf(
+          Field(&PreRebootStagedFilesStatus::isCommittable, false),
+          Field(&PreRebootStagedFilesStatus::reason,
+                HasSubstr("APEX timestamps mismatch: Expected 'other', got '123456/654321'")))));
 }
 
 }  // namespace

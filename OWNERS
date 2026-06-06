@@ -2,7 +2,6 @@
 dobrota@google.com
 dsrbecky@google.com
 hboehm@google.com
-ishcheikin@google.com
 islamelbanna@google.com
 jiakaiz@google.com
 lokeshgidra@google.com
@@ -17,8 +16,4 @@ solanes@google.com
 vmarko@google.com
 
 # Core Libraries.
-miguelaranda@google.com
-mingaleev@google.com
-prb@google.com
-sorinbasca@google.com
-vichang@google.com
+include platform/libcore:/OWNERS_primary

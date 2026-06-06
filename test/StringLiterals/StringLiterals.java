@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-class StringLiterals {
+public class StringLiterals {
     static class StartupClass {
         static {
             System.out.println("Startup init");
@@ -43,5 +43,9 @@ class StringLiterals {
     void otherMethod() {
         System.out.println("Unexpected error");
         System.out.println("Shutting down!");
+    }
+
+    public static String getUniqueString() {
+      return "Unique string for gtests from StringLiterals";
     }
 }

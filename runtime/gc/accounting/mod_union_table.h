@@ -17,6 +17,10 @@
 #ifndef ART_RUNTIME_GC_ACCOUNTING_MOD_UNION_TABLE_H_
 #define ART_RUNTIME_GC_ACCOUNTING_MOD_UNION_TABLE_H_
 
+#include <functional>
+#include <set>
+#include <vector>
+
 #include "base/allocator.h"
 #include "base/safe_map.h"
 #include "base/tracking_safe_map.h"
@@ -25,15 +29,13 @@
 #include "mirror/object_reference.h"
 #include "runtime_globals.h"
 
-#include <set>
-#include <vector>
-
 namespace art HIDDEN {
 
 namespace mirror {
 class Object;
 }  // namespace mirror
 
+class IsMarkedVisitor;
 class MarkObjectVisitor;
 
 namespace gc {
@@ -52,9 +54,9 @@ class ModUnionTable {
   // A callback for visiting an object in the heap.
   using ObjectCallback = void (*)(mirror::Object*, void*);
 
-  using CardSet = std::set<uint8_t*,
-                           std::less<uint8_t*>,
-                           TrackingAllocator<uint8_t*, kAllocatorTagModUnionCardSet>>;
+  using CardSet = std::set<const uint8_t*,
+                           std::less<const uint8_t*>,
+                           TrackingAllocator<const uint8_t*, kAllocatorTagModUnionCardSet>>;
   using CardBitmap = MemoryRangeBitmap<CardTable::kCardSize>;
 
   explicit ModUnionTable(const std::string& name, Heap* heap, space::ContinuousSpace* space)
@@ -80,8 +82,19 @@ class ModUnionTable {
   // references to other spaces which are stored in the mod-union table.
   virtual void UpdateAndMarkReferences(MarkObjectVisitor* visitor) = 0;
 
+  virtual void IdentifyCardsToSkip(
+      [[maybe_unused]] std::function<bool(mirror::Object*)> is_interesting_ref) {}
+
   // Visit all of the objects that may contain references to other spaces.
   virtual void VisitObjects(ObjectCallback callback, void* arg) = 0;
+
+  // Updates the references cached in the table. This is not required in case of
+  // GCs in which MarkObject() returns updated reference, because then
+  // UpdateAndMarkReferences() takes care of that.
+  virtual void UpdateCachedReferences(IsMarkedVisitor* visitor) = 0;
+  // Invalidates the cache, if any, so that next call of UpdateAndMarkReferences()
+  // has to rebuild it by reading from the heap.
+  virtual void InvalidateCache() = 0;
 
   // Verification: consistency checks that we don't have clean cards which conflict with out
   // cached data for said cards. Exclusive lock is required since verify sometimes uses
@@ -133,10 +146,16 @@ class ModUnionTableReferenceCache : public ModUnionTable {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
 
+  // Add cards containing only uninteresting refs to skip_cards_.
+  void IdentifyCardsToSkip(std::function<bool(mirror::Object*)> is_interesting_ref) override;
+
   void VisitObjects(ObjectCallback callback, void* arg) override
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  void UpdateCachedReferences(IsMarkedVisitor* visitor) override
+      REQUIRES_SHARED(Locks::mutator_lock_);
+  void InvalidateCache() override REQUIRES_SHARED(Locks::mutator_lock_);
   // Exclusive lock is required since verify uses SpaceBitmap::VisitMarkedRange and
   // VisitMarkedRange can't know if the callback will modify the bitmap or not.
   void Verify() override
@@ -159,8 +178,14 @@ class ModUnionTableReferenceCache : public ModUnionTable {
   ModUnionTable::CardSet cleared_cards_;
 
   // Maps from dirty cards to their corresponding alloc space references.
-  AllocationTrackingSafeMap<const uint8_t*, std::vector<mirror::HeapReference<mirror::Object>*>,
-                            kAllocatorTagModUnionReferenceArray> references_;
+  AllocationTrackingSafeMap<const uint8_t*,
+                            std::vector<mirror::CompressedReference<mirror::Object>>,
+                            kAllocatorTagModUnionReferenceArray>
+      references_;
+
+  // Cards to skip during VisitObjects if not dirtied since last invocation of
+  // UpdateAndMarkReferences.
+  std::vector<const uint8_t*> skip_cards_;
 };
 
 // Card caching implementation. Keeps track of which cards we cleared and only this information.
@@ -184,6 +209,10 @@ class ModUnionTableCardCache : public ModUnionTable {
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // There are no cached references in this table.
+  void UpdateCachedReferences([[maybe_unused]] IsMarkedVisitor* visitor) override {}
+  // There is no cache to invalidate.
+  void InvalidateCache() override {};
   // Nothing to verify.
   void Verify() override {}
 

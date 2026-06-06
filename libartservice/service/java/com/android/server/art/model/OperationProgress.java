@@ -16,29 +16,28 @@
 
 package com.android.server.art.model;
 
-import static com.android.server.art.model.DexoptResult.PackageDexoptResult;
-
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 
 import com.android.internal.annotations.Immutable;
+import com.android.server.art.model.DexoptResult.PackageDexoptResult;
 
 import com.google.auto.value.AutoValue;
 
 /**
  * Represents the progress of an operation. Currently, this is only for batch dexopt.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
 @AutoValue
 public abstract class OperationProgress {
-    /** @hide */
+
+    @Hide
     protected OperationProgress() {}
 
-    /** @hide */
+    @Hide
     public static @NonNull OperationProgress create(
             int current, int total, @Nullable PackageDexoptResult packageDexoptResult) {
         return new AutoValue_OperationProgress(current, total, packageDexoptResult);
@@ -54,25 +53,22 @@ public abstract class OperationProgress {
      *
      * Currently, this is the number of packages, for which dexopt has been done, regardless
      * of the results (performed, failed, skipped, etc.).
-     *
-     * @hide
      */
+    @Hide
     public abstract int getCurrent();
 
     /**
      * The total number of items. Stays constant during the operation.
      *
      * Currently, this is the total number of packages to dexopt.
-     *
-     * @hide
      */
+    @Hide
     public abstract int getTotal();
 
     /**
      * The last package dexopt result, or null if {@link #getCurrent} returns 0. Only applicable if
      * this class represents batch dexopt progress.
-     *
-     * @hide
      */
+    @Hide
     public abstract @Nullable PackageDexoptResult getLastPackageDexoptResult();
 }

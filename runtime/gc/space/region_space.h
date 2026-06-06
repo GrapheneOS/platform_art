@@ -102,7 +102,7 @@ class RegionSpace final : public ContinuousMemMapAllocSpace {
   EXPORT size_t AllocationSizeNonvirtual(mirror::Object* obj, size_t* usable_size)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!region_lock_);
 
-  size_t Free(Thread*, mirror::Object*) override {
+  size_t Free(Thread*, mirror::Object*) override REQUIRES_SHARED(Locks::mutator_lock_) {
     UNIMPLEMENTED(FATAL);
     return 0;
   }
@@ -198,11 +198,6 @@ class RegionSpace final : public ContinuousMemMapAllocSpace {
 
   bool CanMoveObjects() const override {
     return true;
-  }
-
-  bool Contains(const mirror::Object* obj) const override {
-    const uint8_t* byte_obj = reinterpret_cast<const uint8_t*>(obj);
-    return byte_obj >= Begin() && byte_obj < Limit();
   }
 
   RegionSpace* AsRegionSpace() override {

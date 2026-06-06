@@ -22,7 +22,7 @@
 #include "base/casts.h"
 #include "base/mutex-inl.h"
 #include "base/time_utils.h"
-#include "indirect_reference_table.h"
+#include "jni/indirect_reference_table.h"
 #include "jni/jni_env_ext.h"
 #include "managed_stack-inl.h"
 #include "obj_ptr-inl.h"
@@ -81,7 +81,7 @@ inline void Thread::AllowThreadSuspension() {
   PoisonObjectPointers();
 }
 
-inline void Thread::CheckSuspend(bool implicit) {
+inline void Thread::CheckSuspend() {
   DCHECK_EQ(Thread::Current(), this);
   while (true) {
     // Memory_order_relaxed should be OK, since RunCheckpointFunction shares a lock with the
@@ -95,8 +95,7 @@ inline void Thread::CheckSuspend(bool implicit) {
       RunCheckpointFunction();
     } else if (state_and_flags.IsFlagSet(ThreadFlag::kSuspendRequest) &&
                !state_and_flags.IsFlagSet(ThreadFlag::kSuspensionImmune)) {
-      FullSuspendCheck(implicit);
-      implicit = false;  // We do not need to `MadviseAwayAlternateSignalStack()` anymore.
+      FullSuspendCheck(/*implicit=*/false);
     } else if (state_and_flags.IsFlagSet(ThreadFlag::kEmptyCheckpointRequest)) {
       RunEmptyCheckpoint();
     } else {
@@ -104,11 +103,28 @@ inline void Thread::CheckSuspend(bool implicit) {
       break;
     }
   }
-  if (implicit) {
-    // For implicit suspend check we want to `madvise()` away
-    // the alternate signal stack to avoid wasting memory.
+}
+
+inline void Thread::CheckSuspendImplicit() {
+  DCHECK_EQ(Thread::Current(), this);
+  // TODO (b/382722942): Revisit after we fix RunEmptyCheckpoint(). See above.
+  StateAndFlags state_and_flags = GetStateAndFlags(std::memory_order_acquire);
+  if (state_and_flags.IsFlagSet(ThreadFlag::kSuspensionImmune)) {
+    while (state_and_flags.IsFlagSet(ThreadFlag::kCheckpointRequest)) {
+      RunCheckpointFunction();
+      state_and_flags = GetStateAndFlags(std::memory_order_acquire);
+    }
+    if (state_and_flags.IsFlagSet(ThreadFlag::kEmptyCheckpointRequest)) {
+      RunEmptyCheckpoint();
+    }
+    // Leave a potential suspend request for later.
+    // We should get here rarely, and we're probably not runnable anyway.
     MadviseAwayAlternateSignalStack();
+    return;
   }
+  // O.w. suspending ourselves allows us to do the madvise away the alternate
+  // stack while suspended, avoiding the kernel call while runnable.
+  FullSuspendCheck(/*implicit=*/true);
 }
 
 inline void Thread::CheckEmptyCheckpointFromWeakRefAccess(BaseMutex* cond_var_mutex) {
@@ -338,7 +354,7 @@ inline void Thread::TransitionFromRunnableToSuspended(ThreadState new_state) {
   // Therefore any code added here (other than debug build assertions) should be gated
   // on some flag being set, so that the JNI stub can take the slow path to get here.
   AssertThreadSuspensionIsAllowable();
-  PoisonObjectPointersIfDebug();
+  PoisonObjectPointersOnCurrentThread();
   DCHECK_EQ(this, Thread::Current());
   // Change to non-runnable state, thereby appearing suspended to the system.
   TransitionToSuspendedAndRunCheckpoints(new_state);
@@ -507,7 +523,13 @@ inline void Thread::RevokeThreadLocalAllocationStack() {
   tlsPtr_.thread_local_alloc_stack_top = nullptr;
 }
 
-inline void Thread::PoisonObjectPointersIfDebug() {
+inline void Thread::PoisonObjectPointers() {
+  if (kObjPtrPoisoning) {
+    ++poison_object_cookie_;
+  }
+}
+
+inline void Thread::PoisonObjectPointersOnCurrentThread() {
   if (kObjPtrPoisoning) {
     Thread::Current()->PoisonObjectPointers();
   }
@@ -609,6 +631,33 @@ template <>
 inline void Thread::SetStackSize<StackType::kHardware>(size_t new_stack_size) {
   tlsPtr_.stack_size = new_stack_size;
 }
+
+#if ART_USE_SIMULATOR
+template <>
+inline uint8_t* Thread::GetStackEnd<StackType::kSimulated>() const {
+  return tlsPtr_.sim_data.sim_stack_end;
+}
+template <>
+inline void Thread::SetStackEnd<StackType::kSimulated>(uint8_t* new_stack_end) {
+  tlsPtr_.sim_data.sim_stack_end = new_stack_end;
+}
+template <>
+inline uint8_t* Thread::GetStackBegin<StackType::kSimulated>() const {
+  return tlsPtr_.sim_data.sim_stack_begin;
+}
+template <>
+inline void Thread::SetStackBegin<StackType::kSimulated>(uint8_t* new_stack_begin) {
+  tlsPtr_.sim_data.sim_stack_begin = new_stack_begin;
+}
+template <>
+inline size_t Thread::GetStackSize<StackType::kSimulated>() const {
+  return tlsPtr_.sim_data.sim_stack_size;
+}
+template <>
+inline void Thread::SetStackSize<StackType::kSimulated>(size_t new_stack_size) {
+  tlsPtr_.sim_data.sim_stack_size = new_stack_size;
+}
+#endif
 
 inline uint8_t* Thread::GetStackEndForInterpreter(bool implicit_overflow_check) const {
   uint8_t* end = GetStackEnd<kNativeStackType>() + (implicit_overflow_check

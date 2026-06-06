@@ -79,12 +79,13 @@ void InstrumentationListener::FieldWritten(Thread* thread,
                                            Handle<mirror::Object> this_object,
                                            ArtMethod* method,
                                            uint32_t dex_pc,
+                                           Handle<mirror::Class> declaring_class,
                                            ArtField* field,
                                            Handle<mirror::Object> field_value) {
   DCHECK(!field->IsPrimitiveType());
   JValue v;
   v.SetL(field_value.Get());
-  FieldWritten(thread, this_object, method, dex_pc, field, v);
+  FieldWritten(thread, this_object, method, dex_pc, declaring_class, field, v);
 }
 
 // Instrumentation works on non-inlined frames by updating returned PCs
@@ -584,8 +585,8 @@ void UpdateNeedsDexPcEventsOnStack(Thread* thread) REQUIRES(Locks::mutator_lock_
   visitor.WalkStack(true);
 }
 
-void ReportMethodEntryForOnStackMethods(InstrumentationListener* listener, Thread* thread)
-    REQUIRES(Locks::mutator_lock_) {
+void Instrumentation::ReportMethodEntryForOnStackMethods(InstrumentationListener* listener,
+                                                         Thread* thread) {
   Locks::mutator_lock_->AssertExclusiveHeld(Thread::Current());
 
   struct InstallStackVisitor final : public StackVisitor {
@@ -771,9 +772,9 @@ static void PotentiallyAddListenerTo(Instrumentation::InstrumentationEvent event
 
 void Instrumentation::AddListener(InstrumentationListener* listener,
                                   uint32_t events,
-                                  bool is_trace_listener) {
+                                  ListenerType listener_type) {
   Locks::mutator_lock_->AssertExclusiveHeld(Thread::Current());
-  if (is_trace_listener) {
+  if (listener_type == ListenerType::kFastTraceListener) {
     PotentiallyAddListenerTo(kMethodEntered,
                              events,
                              method_entry_fast_trace_listeners_,
@@ -788,13 +789,20 @@ void Instrumentation::AddListener(InstrumentationListener* listener,
                              &have_method_entry_listeners_,
                              kSlowMethodEntryExitListeners);
   }
-  if (is_trace_listener) {
+  if (listener_type == ListenerType::kFastTraceListener) {
     PotentiallyAddListenerTo(kMethodExited,
                              events,
                              method_exit_fast_trace_listeners_,
                              listener,
                              &have_method_exit_listeners_,
                              kFastTraceListeners);
+  } else if (listener_type == ListenerType::kSlowTraceListener) {
+    PotentiallyAddListenerTo(kMethodExited,
+                             events,
+                             method_exit_slow_trace_listeners_,
+                             listener,
+                             &have_method_exit_listeners_,
+                             kSlowTraceListeners);
   } else {
     PotentiallyAddListenerTo(kMethodExited,
                              events,
@@ -902,9 +910,9 @@ static void PotentiallyRemoveListenerFrom(Instrumentation::InstrumentationEvent 
 
 void Instrumentation::RemoveListener(InstrumentationListener* listener,
                                      uint32_t events,
-                                     bool is_trace_listener) {
+                                     ListenerType listener_type) {
   Locks::mutator_lock_->AssertExclusiveHeld(Thread::Current());
-  if (is_trace_listener) {
+  if (listener_type == ListenerType::kFastTraceListener) {
     PotentiallyRemoveListenerFrom(kMethodEntered,
                                   events,
                                   method_entry_fast_trace_listeners_,
@@ -919,13 +927,20 @@ void Instrumentation::RemoveListener(InstrumentationListener* listener,
                                   &have_method_entry_listeners_,
                                   kSlowMethodEntryExitListeners);
   }
-  if (is_trace_listener) {
+  if (listener_type == ListenerType::kFastTraceListener) {
     PotentiallyRemoveListenerFrom(kMethodExited,
                                   events,
                                   method_exit_fast_trace_listeners_,
                                   listener,
                                   &have_method_exit_listeners_,
                                   kFastTraceListeners);
+  } else if (listener_type == ListenerType::kSlowTraceListener) {
+    PotentiallyRemoveListenerFrom(kMethodExited,
+                                  events,
+                                  method_exit_slow_trace_listeners_,
+                                  listener,
+                                  &have_method_exit_listeners_,
+                                  kSlowTraceListeners);
   } else {
     PotentiallyRemoveListenerFrom(kMethodExited,
                                   events,
@@ -1463,25 +1478,38 @@ template <>
 void Instrumentation::MethodExitEventImpl(Thread* thread,
                                           ArtMethod* method,
                                           OptionalFrame frame,
-                                          MutableHandle<mirror::Object>& return_value) const {
+                                          MutableHandle<mirror::Object>& return_value,
+                                          bool skip_trace_listeners) const {
   if (HasMethodExitListeners()) {
     for (InstrumentationListener* listener : method_exit_slow_listeners_) {
       if (listener != nullptr) {
         listener->MethodExited(thread, method, frame, return_value);
       }
     }
-    for (InstrumentationListener* listener : method_exit_fast_trace_listeners_) {
-      if (listener != nullptr) {
-        listener->MethodExited(thread, method, frame, return_value);
+    if (!skip_trace_listeners) {
+      // For implementing pop frame and force return features, we rely on method exit listeners
+      // calling multiple times. However we should not notify the trace listeners with these
+      // multiple exit callbacks. We should only report the method exit once.
+      for (InstrumentationListener* listener : method_exit_fast_trace_listeners_) {
+        if (listener != nullptr) {
+          listener->MethodExited(thread, method, frame, return_value);
+        }
+      }
+      for (InstrumentationListener* listener : method_exit_slow_trace_listeners_) {
+        if (listener != nullptr) {
+          listener->MethodExited(thread, method, frame, return_value);
+        }
       }
     }
   }
 }
 
-template<> void Instrumentation::MethodExitEventImpl(Thread* thread,
-                                                     ArtMethod* method,
-                                                     OptionalFrame frame,
-                                                     JValue& return_value) const {
+template <>
+void Instrumentation::MethodExitEventImpl(Thread* thread,
+                                          ArtMethod* method,
+                                          OptionalFrame frame,
+                                          JValue& return_value,
+                                          bool skip_trace_listeners) const {
   if (HasMethodExitListeners()) {
     Thread* self = Thread::Current();
     StackHandleScope<1> hs(self);
@@ -1492,14 +1520,24 @@ template<> void Instrumentation::MethodExitEventImpl(Thread* thread,
           listener->MethodExited(thread, method, frame, return_value);
         }
       }
-      for (InstrumentationListener* listener : method_exit_fast_trace_listeners_) {
-        if (listener != nullptr) {
-          listener->MethodExited(thread, method, frame, return_value);
+      if (!skip_trace_listeners) {
+        // For implementing pop frame and force return features, we rely on method exit listeners
+        // calling multiple times. However we should not notify the trace listeners with these
+        // multiple exit callbacks. We should only report the method exit once.
+        for (InstrumentationListener* listener : method_exit_fast_trace_listeners_) {
+          if (listener != nullptr) {
+            listener->MethodExited(thread, method, frame, return_value);
+          }
+        }
+        for (InstrumentationListener* listener : method_exit_slow_trace_listeners_) {
+          if (listener != nullptr) {
+            listener->MethodExited(thread, method, frame, return_value);
+          }
         }
       }
     } else {
       MutableHandle<mirror::Object> ret(hs.NewHandle(return_value.GetL()));
-      MethodExitEventImpl(thread, method, frame, ret);
+      MethodExitEventImpl(thread, method, frame, ret, skip_trace_listeners);
       return_value.SetL(ret.Get());
     }
   }
@@ -1554,13 +1592,15 @@ void Instrumentation::FieldReadEventImpl(Thread* thread,
                                          ObjPtr<mirror::Object> this_object,
                                          ArtMethod* method,
                                          uint32_t dex_pc,
+                                         ObjPtr<mirror::Class> declaring_class,
                                          ArtField* field) const {
   Thread* self = Thread::Current();
-  StackHandleScope<1> hs(self);
+  StackHandleScope<2> hs(self);
   Handle<mirror::Object> thiz(hs.NewHandle(this_object));
+  Handle<mirror::Class> cls(hs.NewHandle(declaring_class));
   for (InstrumentationListener* listener : field_read_listeners_) {
     if (listener != nullptr) {
-      listener->FieldRead(thread, thiz, method, dex_pc, field);
+      listener->FieldRead(thread, thiz, method, dex_pc, cls, field);
     }
   }
 }
@@ -1569,22 +1609,24 @@ void Instrumentation::FieldWriteEventImpl(Thread* thread,
                                           ObjPtr<mirror::Object> this_object,
                                           ArtMethod* method,
                                           uint32_t dex_pc,
+                                          ObjPtr<mirror::Class> declaring_class,
                                           ArtField* field,
                                           const JValue& field_value) const {
   Thread* self = Thread::Current();
-  StackHandleScope<2> hs(self);
+  StackHandleScope<3> hs(self);
   Handle<mirror::Object> thiz(hs.NewHandle(this_object));
+  Handle<mirror::Class> cls(hs.NewHandle(declaring_class));
   if (field->IsPrimitiveType()) {
     for (InstrumentationListener* listener : field_write_listeners_) {
       if (listener != nullptr) {
-        listener->FieldWritten(thread, thiz, method, dex_pc, field, field_value);
+        listener->FieldWritten(thread, thiz, method, dex_pc, cls, field, field_value);
       }
     }
   } else {
     Handle<mirror::Object> val(hs.NewHandle(field_value.GetL()));
     for (InstrumentationListener* listener : field_write_listeners_) {
       if (listener != nullptr) {
-        listener->FieldWritten(thread, thiz, method, dex_pc, field, val);
+        listener->FieldWritten(thread, thiz, method, dex_pc, cls, field, val);
       }
     }
   }

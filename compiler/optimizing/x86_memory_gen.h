@@ -37,7 +37,7 @@ class X86MemoryOperandGeneration : public HOptimization {
           "x86_memory_operand_generation";
 
  private:
-  bool do_implicit_null_checks_;
+  CodeGenerator* codegen_;
 };
 
 }  // namespace x86

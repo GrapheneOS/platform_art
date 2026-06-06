@@ -80,15 +80,10 @@ class CompilerCallbacks {
   virtual void UpdateClassState([[maybe_unused]] ClassReference ref,
                                 [[maybe_unused]] ClassStatus state) {}
 
-  virtual bool CanUseOatStatusForVerification([[maybe_unused]] mirror::Class* klass)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    return false;
-  }
+  virtual bool ShouldEnableProfileCode() const = 0;
 
-  virtual bool ShouldEnableProfileCode() {
-    bool build_enabled = GetBoolProperty("dalvik.vm.allow_profile_code", false);
-    return com::android::art::rw::flags::enable_profile_code_rw() && build_enabled;
-  }
+  // Returns true if the runtime should skip the profile code check when loading an OAT file.
+  virtual bool SkipProfileCodeCheck() const = 0;
 
  protected:
   explicit CompilerCallbacks(CallbackMode mode) : mode_(mode) { }

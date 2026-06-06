@@ -16,17 +16,17 @@
 
 #include "jit_code_cache.h"
 
-#include <sstream>
-
 #include <android-base/logging.h>
+
+#include <sstream>
 
 #include "arch/context.h"
 #include "art_method-inl.h"
 #include "base/histogram-inl.h"
 #include "base/logging.h"  // For VLOG.
+#include "base/mem_map.h"
 #include "base/membarrier.h"
 #include "base/memfd.h"
-#include "base/mem_map.h"
 #include "base/pointer_size.h"
 #include "base/quasi_atomic.h"
 #include "base/stl_util.h"
@@ -34,6 +34,7 @@
 #include "base/time_utils.h"
 #include "base/utils.h"
 #include "cha.h"
+#include "class_linker-inl.h"
 #include "debugger_interface.h"
 #include "dex/dex_file_loader.h"
 #include "dex/method_reference.h"
@@ -47,8 +48,9 @@
 #include "instrumentation.h"
 #include "intern_table.h"
 #include "jit/jit.h"
-#include "jit/profiling_info.h"
 #include "jit/jit_scoped_code_cache_write.h"
+#include "jit/profiling_info.h"
+#include "jit_code_cache-inl.h"
 #include "linear_alloc.h"
 #include "mirror/method_type.h"
 #include "oat/oat_file-inl.h"
@@ -61,6 +63,7 @@
 #include "thread-inl.h"
 #include "thread_list.h"
 #include "well_known_classes-inl.h"
+#include "write_barrier.h"
 
 namespace art HIDDEN {
 namespace jit {
@@ -262,6 +265,7 @@ JitCodeCache::JitCodeCache()
       inline_cache_cond_("Jit inline cache condition variable", *Locks::jit_lock_),
       reserved_capacity_(GetInitialCapacity() * kReservedCapacityMultiplier),
       zygote_map_(&shared_region_),
+      log_new_bcp_code_ptrs_(false),
       lock_cond_("Jit code cache condition variable", *Locks::jit_lock_),
       collection_in_progress_(false),
       garbage_collect_code_(true),
@@ -390,15 +394,21 @@ static void DCheckRootsAreValid(const std::vector<Handle<mirror::Object>>& roots
   }
   // Put all roots in `roots_data`.
   for (Handle<mirror::Object> object : roots) {
-    // Ensure the string is strongly interned. b/32995596
+    // Check that the string is interned. b/32995596
     if (object->IsString()) {
       ObjPtr<mirror::String> str = object->AsString();
       ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
-      CHECK(class_linker->GetInternTable()->LookupStrong(Thread::Current(), str) != nullptr);
+      ObjPtr<mirror::String> interned = com::android::art::flags::weak_const_string()
+          ? class_linker->GetInternTable()->LookupWeak(Thread::Current(), str)
+          : nullptr;
+      if (interned == nullptr) {
+        interned = class_linker->GetInternTable()->LookupStrong(Thread::Current(), str);
+      }
+      CHECK(str == interned);
     }
-    // Ensure that we don't put movable objects in the shared region.
+    // Check that we don't put movable objects in the shared region.
     if (is_shared_region) {
-      CHECK(!Runtime::Current()->GetHeap()->IsMovableObject(object.Get()));
+      CHECK(Runtime::Current()->GetHeap()->IsNonMovable(object.Get()));
     }
   }
 }
@@ -408,9 +418,13 @@ void JitCodeCache::SweepRootTables(IsMarkedVisitor* visitor) {
   ScopedDebugDisallowReadBarriers sddrb(self);
   {
     ReaderMutexLock mu(self, *Locks::jit_mutator_lock_);
-    for (const auto& entry : method_code_map_) {
+    for (auto [code, method] : method_code_map_) {
+      if (com::android::art::flags::weak_const_string() &&
+          visitor->IsMarked(method->GetDeclaringClass<kWithoutReadBarrier>().Ptr()) == nullptr) {
+        continue;  // Do not process the root table for a method of a dead class.
+      }
       uint32_t number_of_roots = 0;
-      const uint8_t* root_table = GetRootTable(entry.first, &number_of_roots);
+      const uint8_t* root_table = GetRootTable(code, &number_of_roots);
       uint8_t* roots_data = private_region_.IsInDataSpace(root_table)
           ? private_region_.GetWritableDataAddress(root_table)
           : shared_region_.GetWritableDataAddress(root_table);
@@ -422,15 +436,16 @@ void JitCodeCache::SweepRootTables(IsMarkedVisitor* visitor) {
           // entry got deleted in a previous sweep.
         } else if (object->IsString<kDefaultVerifyFlags>()) {
           mirror::Object* new_object = visitor->IsMarked(object);
-          // We know the string is marked because it's a strongly-interned string that
-          // is always alive.
-          // TODO: Do not use IsMarked for j.l.Class, and adjust once we move this method
-          // out of the weak access/creation pause. b/32167580
+          // We know the string is marked because it's a strongly-interned string that is
+          // always alive (with the `weak_const_string` flag disabled) or because it's
+          // marked by `VisitRootTables()` (with the `weak_const_string` flag enabled).
           DCHECK_NE(new_object, nullptr) << "old-string:" << object;
           if (new_object != object) {
             roots[i] = GcRoot<mirror::Object>(new_object);
           }
         } else if (object->IsClass<kDefaultVerifyFlags>()) {
+          // TODO: Do not use IsMarked for j.l.Class, and adjust once we move this method
+          // out of the weak access/creation pause. b/32167580
           mirror::Object* new_klass = visitor->IsMarked(object);
           if (new_klass == nullptr) {
             roots[i] = GcRoot<mirror::Object>(Runtime::GetWeakClassSentinel());
@@ -583,7 +598,6 @@ void JitCodeCache::RemoveMethodsIn(Thread* self, const LinearAlloc& alloc) {
         VLOG(jit) << "JIT removed " << it->second->PrettyMethod() << ": " << it->first;
         zombie_code_.erase(it->first);
         processed_zombie_code_.erase(it->first);
-        method_code_map_reversed_.erase(it->second);
         it = method_code_map_.erase(it);
       } else {
         ++it;
@@ -597,6 +611,12 @@ void JitCodeCache::RemoveMethodsIn(Thread* self, const LinearAlloc& alloc) {
         it = osr_code_map_.erase(it);
       } else {
         ++it;
+      }
+    }
+    for (auto it = linear_alloc_to_code_set_.begin(); it != linear_alloc_to_code_set_.end(); it++) {
+      if (it->first == &alloc) {
+        linear_alloc_to_code_set_.erase(it);
+        break;
       }
     }
   }
@@ -679,6 +699,36 @@ void JitCodeCache::CopyInlineCacheInto(
     if (object != nullptr) {
       DCHECK_LT(classes->Size(), classes->Capacity());
       classes->NewHandle(object);
+    }
+  }
+}
+
+void JitCodeCache::VisitBcpRoots(RootVisitor* visitor, VisitRootFlags flags) {
+  Thread* self = Thread::Current();
+  ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
+  // When enabling logging new roots, it should be done in the same critical
+  // section of jit_mutator_lock_ in which all roots from code-ptrs are visited.
+  // This ensures that we don't miss any new root from being logged.
+  WriterMutexLock mu(self, *Locks::jit_mutator_lock_);
+  if ((flags & kVisitRootFlagAllRoots) != 0) {
+    UnbufferedRootVisitor cache_visitor(visitor, RootInfo(kRootVMInternal));
+    // ScopedDebugDisallowReadBarriers is done by VisitRootsLocked().
+    VisitRootsLocked(class_linker->GetAllocatorForClassLoader(nullptr), cache_visitor);
+  } else if (!gUseReadBarrier && (flags & kVisitRootFlagNewRoots) != 0) {
+    UnbufferedRootVisitor cache_visitor(visitor, RootInfo(kRootVMInternal));
+    ScopedDebugDisallowReadBarriers sddrb(self);
+    // Visit all newly jitted code-ptrs for boot-classpath classes since heap-GC
+    // asked to log new roots.
+    VisitRootTables(new_bcp_code_ptrs_, cache_visitor);
+  }
+  if (!gUseReadBarrier) {
+    if ((flags & kVisitRootFlagClearRootLog) != 0) {
+      new_bcp_code_ptrs_.clear();
+    }
+    if ((flags & kVisitRootFlagStartLoggingNewRoots) != 0) {
+      log_new_bcp_code_ptrs_ = true;
+    } else if ((flags & kVisitRootFlagStopLoggingNewRoots) != 0) {
+      log_new_bcp_code_ptrs_ = false;
     }
   }
 }
@@ -791,28 +841,43 @@ bool JitCodeCache::Commit(Thread* self,
         ScopedDebugDisallowReadBarriers sddrb(self);
         zygote_map_.Put(code_ptr, method);
       } else {
-        ScopedDebugDisallowReadBarriers sddrb(self);
         WriterMutexLock mu2(self, *Locks::jit_mutator_lock_);
-        method_code_map_.Put(code_ptr, method);
+        {
+          ScopedDebugDisallowReadBarriers sddrb(self);
+          method_code_map_.Put(code_ptr, method);
+        }
 
         // Searching for MethodType-s in roots. They need to be treated as strongly reachable while
         // the corresponding ArtMethod is not removed.
         ObjPtr<mirror::Class> method_type_class =
-            WellKnownClasses::java_lang_invoke_MethodType.Get<kWithoutReadBarrier>();
-
+            WellKnownClasses::java_lang_invoke_MethodType.Get();
+        ObjPtr<mirror::ClassLoader> class_loader = method->GetClassLoader();
+        LinearAlloc* linear_alloc =
+            Runtime::Current()->GetClassLinker()->GetAllocatorForClassLoader(class_loader);
+        auto code_ptrs_it = linear_alloc_to_code_set_.find(linear_alloc);
+        HashSet<const void*>* code_ptrs;
+        if (code_ptrs_it == linear_alloc_to_code_set_.end()) {
+          auto [it, success] =
+              linear_alloc_to_code_set_.emplace(linear_alloc, HashSet<const void*>());
+          DCHECK(success);
+          code_ptrs = &it->second;
+        } else {
+          code_ptrs = &code_ptrs_it->second;
+        }
         for (const Handle<mirror::Object>& root : roots) {
-          ObjPtr<mirror::Class> klass = root->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>();
-          if (klass == method_type_class ||
-              klass == ReadBarrier::IsMarked(method_type_class.Ptr()) ||
-              ReadBarrier::IsMarked(klass.Ptr()) == method_type_class) {
-            auto it = method_code_map_reversed_.FindOrAdd(method, std::vector<const void*>());
-            std::vector<const void*>& code_ptrs = it->second;
+          ObjPtr<mirror::Class> klass = root->GetClass<kDefaultVerifyFlags>();
+          if ((com::android::art::flags::weak_const_string() && klass->IsStringClass()) ||
+              klass == method_type_class) {
+            auto [it, success] = code_ptrs->insert(code_ptr);
+            DCHECK(success);
 
-            DCHECK(std::find(code_ptrs.begin(), code_ptrs.end(), code_ptr) == code_ptrs.end());
-            it->second.emplace_back(code_ptr);
-
-            // `MethodType`s are strong GC roots and need write barrier.
-            WriteBarrier::ForEveryFieldWrite(method->GetDeclaringClass<kWithoutReadBarrier>());
+            // `String`s (with `weak_const_string` enabled) and `MethodType`s are strong
+            // GC roots and need a write barrier.
+            if (class_loader != nullptr) {
+              WriteBarrier::ForEveryFieldWrite(class_loader);
+            } else if (log_new_bcp_code_ptrs_) {
+              new_bcp_code_ptrs_.push_back(code_ptr);
+            }
             break;
           }
         }
@@ -906,6 +971,28 @@ bool JitCodeCache::RemoveMethodLocked(ArtMethod* method, bool release_memory) {
       processed_zombie_jni_code_.erase(method);
     }
   } else {
+    HashSet<const void*>* code_ptrs = nullptr;
+    // In the case of CC GC we cannot read class-loader from ArtMethod without
+    // invoking read-barrier, which is correctly disallowed here as it might
+    // try to insert class-loader reference to mark-stack at a time when it's
+    // not allowed by the GC algorithm. So in that case we iterate through
+    // linear_alloc_to_code_set_ to find the code-ptrs.
+    if (!gUseReadBarrier) {
+      LinearAlloc* linear_alloc =
+          Runtime::Current()->GetClassLinker()->GetAllocatorForClassLoader(
+              method->GetClassLoader());
+      auto it = linear_alloc_to_code_set_.find(linear_alloc);
+      if (it != linear_alloc_to_code_set_.end()) {
+        code_ptrs = &it->second;
+      }
+    } else {
+      for (auto& iter : linear_alloc_to_code_set_) {
+        if (iter.first->Contains(method)) {
+          code_ptrs = &iter.second;
+          break;
+        }
+      }
+    }
     for (auto it = method_code_map_.begin(); it != method_code_map_.end();) {
       if (it->second == method) {
         in_cache = true;
@@ -914,12 +1001,23 @@ bool JitCodeCache::RemoveMethodLocked(ArtMethod* method, bool release_memory) {
         }
         VLOG(jit) << "JIT removed " << it->second->PrettyMethod() << ": " << it->first;
         zombie_code_.erase(it->first);
+        if (code_ptrs != nullptr) {
+          auto code_ptrs_it = code_ptrs->find(it->first);
+          if (code_ptrs_it != code_ptrs->end()) {
+            code_ptrs->erase(code_ptrs_it);
+            for (auto iter = new_bcp_code_ptrs_.begin(); iter != new_bcp_code_ptrs_.end(); iter++) {
+              if (*iter == it->first) {
+                new_bcp_code_ptrs_.erase(iter);
+                break;
+              }
+            }
+          }
+        }
         it = method_code_map_.erase(it);
       } else {
         ++it;
       }
     }
-    method_code_map_reversed_.erase(method);
 
     auto osr_it = osr_code_map_.find(method);
     if (osr_it != osr_code_map_.end()) {
@@ -970,12 +1068,6 @@ void JitCodeCache::MoveObsoleteMethod(ArtMethod* old_method, ArtMethod* new_meth
   if (code_map != osr_code_map_.end()) {
     osr_code_map_.Put(new_method, code_map->second);
     osr_code_map_.erase(old_method);
-  }
-
-  auto node = method_code_map_reversed_.extract(old_method);
-  if (!node.empty()) {
-    node.key() = new_method;
-    method_code_map_reversed_.insert(std::move(node));
   }
 }
 
@@ -1177,25 +1269,46 @@ void JitCodeCache::RemoveUnmarkedCode(Thread* self) {
     } else {
       OatQuickMethodHeader* header = OatQuickMethodHeader::FromCodePointer(code_ptr);
       method_headers.insert(header);
-      {
-        WriterMutexLock mu2(self, *Locks::jit_mutator_lock_);
-        auto method_it = method_code_map_.find(header->GetCode());
-
-        if (method_it != method_code_map_.end()) {
-          ArtMethod* method = method_it->second;
-          auto code_ptrs_it = method_code_map_reversed_.find(method);
-
-          if (code_ptrs_it != method_code_map_reversed_.end()) {
-            std::vector<const void*>& code_ptrs = code_ptrs_it->second;
-            RemoveElement(code_ptrs, code_ptr);
-
-            if (code_ptrs.empty()) {
-              method_code_map_reversed_.erase(code_ptrs_it);
+      ArtMethod* method;
+      WriterMutexLock mu2(self, *Locks::jit_mutator_lock_);
+      auto method_it = method_code_map_.find(header->GetCode());
+      if (method_it != method_code_map_.end()) {
+        method = method_it->second;
+        method_code_map_.erase(method_it);
+        HashSet<const void*>* code_ptrs = nullptr;
+        // In the case of CC GC we cannot read class-loader from ArtMethod without
+        // invoking read-barrier, which is correctly disallowed here as it might
+        // try to insert class-loader reference to mark-stack at a time when it's
+        // not allowed by the GC algorithm. So in that case we iterate through
+        // linear_alloc_to_code_set_ to find the code-ptrs.
+        if (gUseReadBarrier) {
+          for (auto& iter : linear_alloc_to_code_set_) {
+            if (iter.first->Contains(method)) {
+              code_ptrs = &iter.second;
+              break;
+            }
+          }
+        } else {
+          LinearAlloc* linear_alloc =
+              Runtime::Current()->GetClassLinker()->GetAllocatorForClassLoader(
+                  method->GetClassLoader());
+          auto iter = linear_alloc_to_code_set_.find(linear_alloc);
+          if (iter != linear_alloc_to_code_set_.end()) {
+            code_ptrs = &iter->second;
+          }
+        }
+        if (code_ptrs != nullptr) {
+          auto code_ptrs_it = code_ptrs->find(code_ptr);
+          if (code_ptrs_it != code_ptrs->end()) {
+            code_ptrs->erase(code_ptrs_it);
+            for (auto iter = new_bcp_code_ptrs_.begin(); iter != new_bcp_code_ptrs_.end(); iter++) {
+              if (*iter == code_ptr) {
+                new_bcp_code_ptrs_.erase(iter);
+                break;
+              }
             }
           }
         }
-
-        method_code_map_.erase(header->GetCode());
       }
       VLOG(jit) << "JIT removed " << *it;
       it = processed_zombie_code_.erase(it);
@@ -1215,7 +1328,7 @@ void JitCodeCache::RemoveUnmarkedCode(Thread* self) {
         OatQuickMethodHeader* header = OatQuickMethodHeader::FromCodePointer(data.GetCode());
         method_headers.insert(header);
         CHECK(ContainsPc(header));
-        VLOG(jit) << "JIT removed native code of" << method->PrettyMethod();
+        VLOG(jit) << "JIT removed native code of " << method->PrettyMethod();
         jni_stubs_map_.erase(stub);
       } else {
         stub->first.UpdateShorty(stub->second.GetMethods().front());
@@ -1530,8 +1643,8 @@ void JitCodeCache::GetProfiledMethods(const std::set<std::string>& dex_base_loca
   ScopedTrace trace(__FUNCTION__);
   Thread* self = Thread::Current();
 
-  // Preserve class loaders to prevent unloading while we're processing
-  // ArtMethods.
+  // Preserve class loaders to prevent ArtMethod and ProfilingInfo objects from being unloaded while
+  // we're processing them.
   VariableSizedHandleScope handles(self);
   Runtime::Current()->GetClassLinker()->GetClassLoaders(self, &handles);
 
@@ -1544,99 +1657,96 @@ void JitCodeCache::GetProfiledMethods(const std::set<std::string>& dex_base_loca
   WaitUntilInlineCacheAccessible(self);
 
   SafeMap<ArtMethod*, ProfilingInfo*> profiling_infos;
-  std::vector<ArtMethod*> copies;
   {
     MutexLock mu(self, *Locks::jit_lock_);
     profiling_infos = profiling_infos_;
-    ReaderMutexLock mu2(self, *Locks::jit_mutator_lock_);
-    for (const auto& entry : method_code_map_) {
-      copies.push_back(entry.second);
-    }
   }
-  for (ArtMethod* method : copies) {
-    auto it = profiling_infos.find(method);
-    ProfilingInfo* info = (it == profiling_infos.end()) ? nullptr : it->second;
+  for (const auto [method, info] : profiling_infos) {
+    // The code below can take a lot of time, so we explicitly check for suspension requests at
+    // every iteration.
+    self->AllowThreadSuspension();
+
     const DexFile* dex_file = method->GetDexFile();
     const std::string base_location = DexFileLoader::GetBaseLocation(dex_file->GetLocation());
     if (!ContainsElement(dex_base_locations, base_location)) {
       // Skip dex files which are not profiled.
       continue;
     }
+
+    // If the method is still baseline compiled and doesn't meet the inline cache threshold, don't
+    // save the inline caches because they might be incomplete.
+    // Although we don't deoptimize for incomplete inline caches in AOT-compiled code, inlining
+    // leads to larger generated code.
+    // If the inline cache is empty the compiler will generate a regular invoke virtual/interface.
+    const void* entry_point = method->GetEntryPointFromQuickCompiledCode();
+    if (ContainsPc(entry_point) &&
+        CodeInfo::IsBaseline(
+            OatQuickMethodHeader::FromEntryPoint(entry_point)->GetOptimizedCodeInfoPtr()) &&
+        (ProfilingInfo::GetOptimizeThreshold() - info->GetBaselineHotnessCount()) <
+            inline_cache_threshold) {
+      continue;
+    }
+
     std::vector<ProfileMethodInfo::ProfileInlineCache> inline_caches;
 
-    if (info != nullptr) {
-      // If the method is still baseline compiled and doesn't meet the inline cache threshold, don't
-      // save the inline caches because they might be incomplete.
-      // Although we don't deoptimize for incomplete inline caches in AOT-compiled code, inlining
-      // leads to larger generated code.
-      // If the inline cache is empty the compiler will generate a regular invoke virtual/interface.
-      const void* entry_point = method->GetEntryPointFromQuickCompiledCode();
-      if (ContainsPc(entry_point) &&
-          CodeInfo::IsBaseline(
-              OatQuickMethodHeader::FromEntryPoint(entry_point)->GetOptimizedCodeInfoPtr()) &&
-          (ProfilingInfo::GetOptimizeThreshold() - info->GetBaselineHotnessCount()) <
-              inline_cache_threshold) {
-        methods.emplace_back(/*ProfileMethodInfo*/
-            MethodReference(dex_file, method->GetDexMethodIndex()), inline_caches);
-        continue;
+    for (size_t i = 0; i < info->number_of_inline_caches_; ++i) {
+      std::vector<TypeReference> profile_classes;
+      const InlineCache& cache = info->GetInlineCaches()[i];
+      ArtMethod* caller = info->GetMethod();
+      bool is_missing_types = false;
+      for (size_t k = 0; k < InlineCache::kIndividualCacheSize; k++) {
+        mirror::Class* cls = cache.classes_[k].Read();
+        if (cls == nullptr) {
+          break;
+        }
+
+        // Check if the receiver is in the boot class path or if it's in the
+        // same class loader as the caller. If not, skip it, as there is not
+        // much we can do during AOT.
+        if (!cls->IsBootStrapClassLoaded() &&
+            caller->GetClassLoader() != cls->GetClassLoader()) {
+          is_missing_types = true;
+          continue;
+        }
+
+        const DexFile* class_dex_file = nullptr;
+        dex::TypeIndex type_index;
+
+        if (cls->GetDexCache() == nullptr) {
+          DCHECK(cls->IsArrayClass()) << cls->PrettyClass();
+          // Make a best effort to find the type index in the method's dex file.
+          // We could search all open dex files but that might turn expensive
+          // and probably not worth it.
+          class_dex_file = dex_file;
+          type_index = cls->FindTypeIndexInOtherDexFile(*dex_file);
+        } else {
+          class_dex_file = &(cls->GetDexFile());
+          type_index = cls->GetDexTypeIndex();
+        }
+        if (!type_index.IsValid()) {
+          // Could be a proxy class or an array for which we couldn't find the type index.
+          is_missing_types = true;
+          continue;
+        }
+        if (ContainsElement(dex_base_locations,
+                            DexFileLoader::GetBaseLocation(class_dex_file->GetLocation()))) {
+          // Only consider classes from the same apk (including multidex).
+          profile_classes.emplace_back(/*ProfileMethodInfo::ProfileClassReference*/
+              class_dex_file, type_index);
+        } else {
+          is_missing_types = true;
+        }
       }
-
-      for (size_t i = 0; i < info->number_of_inline_caches_; ++i) {
-        std::vector<TypeReference> profile_classes;
-        const InlineCache& cache = info->GetInlineCaches()[i];
-        ArtMethod* caller = info->GetMethod();
-        bool is_missing_types = false;
-        for (size_t k = 0; k < InlineCache::kIndividualCacheSize; k++) {
-          mirror::Class* cls = cache.classes_[k].Read();
-          if (cls == nullptr) {
-            break;
-          }
-
-          // Check if the receiver is in the boot class path or if it's in the
-          // same class loader as the caller. If not, skip it, as there is not
-          // much we can do during AOT.
-          if (!cls->IsBootStrapClassLoaded() &&
-              caller->GetClassLoader() != cls->GetClassLoader()) {
-            is_missing_types = true;
-            continue;
-          }
-
-          const DexFile* class_dex_file = nullptr;
-          dex::TypeIndex type_index;
-
-          if (cls->GetDexCache() == nullptr) {
-            DCHECK(cls->IsArrayClass()) << cls->PrettyClass();
-            // Make a best effort to find the type index in the method's dex file.
-            // We could search all open dex files but that might turn expensive
-            // and probably not worth it.
-            class_dex_file = dex_file;
-            type_index = cls->FindTypeIndexInOtherDexFile(*dex_file);
-          } else {
-            class_dex_file = &(cls->GetDexFile());
-            type_index = cls->GetDexTypeIndex();
-          }
-          if (!type_index.IsValid()) {
-            // Could be a proxy class or an array for which we couldn't find the type index.
-            is_missing_types = true;
-            continue;
-          }
-          if (ContainsElement(dex_base_locations,
-                              DexFileLoader::GetBaseLocation(class_dex_file->GetLocation()))) {
-            // Only consider classes from the same apk (including multidex).
-            profile_classes.emplace_back(/*ProfileMethodInfo::ProfileClassReference*/
-                class_dex_file, type_index);
-          } else {
-            is_missing_types = true;
-          }
-        }
-        if (!profile_classes.empty()) {
-          inline_caches.emplace_back(/*ProfileMethodInfo::ProfileInlineCache*/
-              cache.dex_pc_, is_missing_types, profile_classes);
-        }
+      if (!profile_classes.empty()) {
+        inline_caches.emplace_back(/*ProfileMethodInfo::ProfileInlineCache*/
+            cache.dex_pc_, is_missing_types, profile_classes);
       }
     }
-    methods.emplace_back(/*ProfileMethodInfo*/
-        MethodReference(dex_file, method->GetDexMethodIndex()), inline_caches);
+
+    if (!inline_caches.empty()) {
+      methods.emplace_back(/*ProfileMethodInfo*/
+          MethodReference(dex_file, method->GetDexMethodIndex()), inline_caches);
+    }
   }
 }
 
@@ -1647,87 +1757,51 @@ bool JitCodeCache::IsOsrCompiled(ArtMethod* method) {
   return osr_code_map_.find(method) != osr_code_map_.end();
 }
 
-bool JitCodeCache::NotifyCompilationOf(ArtMethod* method,
-                                       Thread* self,
-                                       CompilationKind compilation_kind,
-                                       bool prejit) {
-  if (compilation_kind != CompilationKind::kOsr) {
-    const void* existing_entry_point = method->GetEntryPointFromQuickCompiledCode();
-    if (ContainsPc(existing_entry_point)) {
-      CompilationKind existing_kind = CodeInfo::GetCompilationKind(
-          OatQuickMethodHeader::FromEntryPoint(existing_entry_point)->GetOptimizedCodeInfoPtr());
-      if (static_cast<size_t>(existing_kind >= compilation_kind)) {
-        // The existing entry point is either already baseline, or optimized. No
-        // need to compile.
-        VLOG(jit) << "Not compiling "
-                  << method->PrettyMethod() << " " << compilation_kind
-                  << " because it has already been compiled " << existing_kind;
-        return false;
-      }
-    }
+bool JitCodeCache::HasCompiledCodeFor(ArtMethod* method,
+                                      Thread* self,
+                                      CompilationKind compilation_kind) {
+  if (compilation_kind == CompilationKind::kOsr) {
+    DCHECK(!method->IsNative());
+    return IsOsrCompiled(method);
   }
 
-  if (method->NeedsClinitCheckBeforeCall() && !prejit) {
-    // We do not need a synchronization barrier for checking the visibly initialized status
-    // or checking the initialized status just for requesting visible initialization.
-    ClassStatus status = method->GetDeclaringClass()
-        ->GetStatus<kDefaultVerifyFlags, /*kWithSynchronizationBarrier=*/ false>();
-    if (status != ClassStatus::kVisiblyInitialized) {
-      // Unless we're pre-jitting, we currently don't save the JIT compiled code if we cannot
-      // update the entrypoint due to needing an initialization check.
-      if (status == ClassStatus::kInitialized) {
-        // Request visible initialization but do not block to allow compiling other methods.
-        // Hopefully, this will complete by the time the method becomes hot again.
-        Runtime::Current()->GetClassLinker()->MakeInitializedClassesVisiblyInitialized(
-            self, /*wait=*/ false);
-      }
-      VLOG(jit) << "Not compiling "
-                << method->PrettyMethod()
-                << " because it has the resolution stub";
-      return false;
-    }
+  const void* existing_entry_point = method->GetEntryPointFromQuickCompiledCode();
+  if (ContainsPc(existing_entry_point)) {
+    CompilationKind existing_kind = CodeInfo::GetCompilationKind(
+        OatQuickMethodHeader::FromEntryPoint(existing_entry_point)->GetOptimizedCodeInfoPtr());
+    return existing_kind >= compilation_kind;
+  }
+
+  if (LIKELY(!method->IsNative())) {
+    return false;
   }
 
   ScopedDebugDisallowReadBarriers sddrb(self);
-  if (compilation_kind == CompilationKind::kOsr) {
-    ReaderMutexLock mu(self, *Locks::jit_mutator_lock_);
-    if (osr_code_map_.find(method) != osr_code_map_.end()) {
-      return false;
-    }
+  JniStubKey key(method);
+  MutexLock mu2(self, *Locks::jit_lock_);
+  WriterMutexLock mu(self, *Locks::jit_mutator_lock_);
+  auto it = jni_stubs_map_.find(key);
+  if (it == jni_stubs_map_.end()) {
+    it = jni_stubs_map_.Put(key, JniStubData{});
+    it->second.AddMethod(method);
+    return false;
   }
-
-  if (UNLIKELY(method->IsNative())) {
-    JniStubKey key(method);
-    MutexLock mu2(self, *Locks::jit_lock_);
-    WriterMutexLock mu(self, *Locks::jit_mutator_lock_);
-    auto it = jni_stubs_map_.find(key);
-    bool new_compilation = false;
-    if (it == jni_stubs_map_.end()) {
-      // Create a new entry to mark the stub as being compiled.
-      it = jni_stubs_map_.Put(key, JniStubData{});
-      new_compilation = true;
+  // We have code for the native method, update all entrypoints.
+  JniStubData* data = &it->second;
+  data->AddMethod(method);
+  if (data->IsCompiled()) {
+    OatQuickMethodHeader* method_header = OatQuickMethodHeader::FromCodePointer(data->GetCode());
+    const void* entrypoint = method_header->GetEntryPoint();
+    // Update also entrypoints of other methods held by the JniStubData.
+    // We could simply update the entrypoint of `method` but if the last JIT GC has
+    // changed these entrypoints to GenericJNI in preparation for a full GC, we may
+    // as well change them back as this stub shall not be collected anyway and this
+    // can avoid a few expensive GenericJNI calls.
+    for (ArtMethod* m : it->second.GetMethods()) {
+      zombie_jni_code_.erase(m);
+      processed_zombie_jni_code_.erase(m);
     }
-    JniStubData* data = &it->second;
-    data->AddMethod(method);
-    if (data->IsCompiled()) {
-      OatQuickMethodHeader* method_header = OatQuickMethodHeader::FromCodePointer(data->GetCode());
-      const void* entrypoint = method_header->GetEntryPoint();
-      // Update also entrypoints of other methods held by the JniStubData.
-      // We could simply update the entrypoint of `method` but if the last JIT GC has
-      // changed these entrypoints to GenericJNI in preparation for a full GC, we may
-      // as well change them back as this stub shall not be collected anyway and this
-      // can avoid a few expensive GenericJNI calls.
-      for (ArtMethod* m : it->second.GetMethods()) {
-        zombie_jni_code_.erase(m);
-        processed_zombie_jni_code_.erase(m);
-      }
-      data->UpdateEntryPoints(entrypoint);
-    }
-    return new_compilation;
-  } else {
-    if (compilation_kind == CompilationKind::kBaseline) {
-      DCHECK(CanAllocateProfilingInfo());
-    }
+    data->UpdateEntryPoints(entrypoint);
   }
   return true;
 }

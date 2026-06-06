@@ -59,11 +59,12 @@
 #include "dex/dex_file_types.h"
 #include "dex/method_reference.h"
 #include "dex/type_reference.h"
+#include "inline_cache_format_util.h"
 #include "profile/profile_boot_info.h"
 #include "profile/profile_compilation_info.h"
 #include "profile_assistant.h"
 #include "profman/profman_result.h"
-#include "inline_cache_format_util.h"
+#include "synthetic_class_format_util.h"
 
 namespace art {
 
@@ -175,6 +176,8 @@ NO_RETURN static void Usage(const char *fmt, ...) {
   UsageError("      include it in the final preloaded classes.");
   UsageError("  --preloaded-classes-denylist=file");
   UsageError("      a file listing the classes that should not be preloaded in Zygote");
+  UsageError("  --record-preloaded-classes-denylist");
+  UsageError("      record preloaded classes denylist in the binary profile");
   UsageError("  --upgrade-startup-to-hot=true|false:");
   UsageError("      whether or not to upgrade startup methods to hot");
   UsageError("  --special-package=pkg_name:percentage between 0 and 100");
@@ -393,6 +396,8 @@ class ProfMan final {
                 preloaded_classes_denylist.c_str(), nullptr));  // No post-processing.
         boot_image_options_.preloaded_classes_denylist.insert(
             denylist->begin(), denylist->end());
+      } else if (option == "--record-preloaded-classes-denylist") {
+        boot_image_options_.record_preloaded_classes_denylist = true;
       } else if (option.starts_with("--upgrade-startup-to-hot=")) {
         ParseBoolOption(option,
                         "--upgrade-startup-to-hot=",
@@ -536,8 +541,8 @@ class ProfMan final {
             } else {
               // Remove any annotations from the profile key before comparing with the keys we get from apks.
               std::string base_key = ProfileCompilationInfo::GetBaseKeyFromAugmentedKey(profile_key);
-              return profile_filter_keys.find(ProfileFilterKey(base_key, checksum)) !=
-                  profile_filter_keys.end();
+              std::string base_location = DexFileLoader::GetBaseLocation(base_key);
+              return profile_filter_keys.count(ProfileFilterKey(base_location, checksum)) != 0;
             }
         };
 
@@ -563,16 +568,16 @@ class ProfMan final {
 
   bool GetProfileFilterKeyFromApks(std::set<ProfileFilterKey>* profile_filter_keys) {
     return ForEachApkFile([&](File file, const std::string& location) {
+      std::string base_key(ProfileCompilationInfo::GetLocationBasename(location));
       ArtDexFileLoader dex_file_loader(&file, location);
-      std::vector<std::pair<std::string, uint32_t>> checksums;
+      std::vector<uint32_t> checksums;
       std::string error_msg;
-      if (!dex_file_loader.GetMultiDexChecksums(&checksums, &error_msg)) {
+      if (!dex_file_loader.GetMultiDexChecksums(location, &checksums, &error_msg)) {
         LOG(ERROR) << "Open failed for '" << location << "' " << error_msg;
         return false;
       }
-      for (const auto& [multi_dex_location, checksum] : checksums) {
-        profile_filter_keys->emplace(
-            ProfileCompilationInfo::GetProfileDexFileBaseKey(multi_dex_location), checksum);
+      for (const auto checksum : checksums) {
+        profile_filter_keys->emplace(base_key, checksum);
       }
       return true;
     });
@@ -592,7 +597,8 @@ class ProfMan final {
     std::vector<std::unique_ptr<const DexFile>> dex_files_for_location;
     bool result = ForEachApkFile([&](File file, const std::string& location) {
       ArtDexFileLoader dex_file_loader(&file, location);
-      if (!dex_file_loader.Open(/*verify=*/false,
+      if (!dex_file_loader.Open(location,
+                                /*verify=*/false,
                                 kVerifyChecksum,
                                 /*allow_no_dex_files=*/true,
                                 &error_msg,
@@ -993,22 +999,53 @@ class ProfMan final {
     return output.release();
   }
 
+  // Find class klass_descriptor in the given dex_files and store its reference
+  // in the out parameter class_ref, and/or the in_out class_def parameter if provided.
+  // Return true if a reference of the class was found in any of the dex_files (and the ClassDef
+  // handle was available, if requested).
+  template <typename Container>
+  bool FindClassImpl(const Container& dex_files,
+                     std::string_view klass_descriptor,
+                     /*out*/ TypeReference* class_ref,
+                     /*in_out*/ const dex::ClassDef** class_def = nullptr) {
+    auto find_class_impl = [&](std::string_view desc) {
+      for (const auto& dex_file : dex_files) {
+        const dex::TypeId* type_id = dex_file->FindTypeId(desc);
+        if (type_id == nullptr) {
+          continue;
+        }
+        dex::TypeIndex type_index = dex_file->GetIndexForTypeId(*type_id);
+        if (class_def != nullptr) {
+          *class_def = dex_file->FindClassDef(type_index);
+          if (*class_def == nullptr) {
+            continue;
+          }
+        }
+        *class_ref = TypeReference(std::to_address(dex_file), type_index);
+        return true;
+      }
+      return false;
+    };
+
+    if (find_class_impl(klass_descriptor)) {
+      return true;
+    }
+
+    // Try to find the class with the rewritten name.
+    if (auto rewritten_klass = RewriteSyntheticProfileClassIfNeeded(klass_descriptor)) {
+      return find_class_impl(*rewritten_klass);
+    }
+
+    return false;
+  }
+
   // Find class definition for a descriptor.
   const dex::ClassDef* FindClassDef(const std::vector<std::unique_ptr<const DexFile>>& dex_files,
                                     std::string_view klass_descriptor,
                                     /*out*/ TypeReference* class_ref) {
-    for (const std::unique_ptr<const DexFile>& dex_file : dex_files) {
-      const dex::TypeId* type_id = dex_file->FindTypeId(klass_descriptor);
-      if (type_id != nullptr) {
-        dex::TypeIndex type_index = dex_file->GetIndexForTypeId(*type_id);
-        const dex::ClassDef* class_def = dex_file->FindClassDef(type_index);
-        if (class_def != nullptr) {
-          *class_ref = TypeReference(dex_file.get(), type_index);
-          return class_def;
-        }
-      }
-    }
-    return nullptr;
+    const dex::ClassDef* class_def = nullptr;
+    FindClassImpl(dex_files, klass_descriptor, class_ref, &class_def);
+    return class_def;
   }
 
   // Find class klass_descriptor in the given dex_files and store its reference
@@ -1017,15 +1054,13 @@ class ProfMan final {
   bool FindClass(const std::vector<std::unique_ptr<const DexFile>>& dex_files,
                  std::string_view klass_descriptor,
                  /*out*/ TypeReference* class_ref) {
-    for (const std::unique_ptr<const DexFile>& dex_file_ptr : dex_files) {
-      const DexFile* dex_file = dex_file_ptr.get();
-      const dex::TypeId* type_id = dex_file->FindTypeId(klass_descriptor);
-      if (type_id != nullptr) {
-        *class_ref = TypeReference(dex_file, dex_file->GetIndexForTypeId(*type_id));
-        return true;
-      }
-    }
-    return false;
+    return FindClassImpl(dex_files, klass_descriptor, class_ref);
+  }
+
+  bool FindClass(const DexFile* dex_file,
+                 std::string_view klass_descriptor,
+                 /*out*/ TypeReference* class_ref) {
+    return FindClassImpl(std::array{dex_file}, klass_descriptor, class_ref);
   }
 
   // Find the method specified by method_spec in the class class_ref.
@@ -1286,6 +1321,10 @@ class ProfMan final {
       const dex::MethodId* cur_id =
           dex->FindMethodIdByIndex(cur_candidate, method_name, method_proto);
       if (cur_id != nullptr) {
+        if (dex->GetClassData(*cur_class_def) == nullptr) {
+          // Class has no fields or methods.
+          return std::nullopt;
+        }
         if (dex->GetCodeItemOffset(*cur_class_def, dex->GetIndexForMethodId(*cur_id)).has_value()) {
           return ClassMethodReference{TypeReference(dex, cur_candidate),
                                       dex->GetIndexForMethodId(*cur_id)};
@@ -1298,6 +1337,37 @@ class ProfMan final {
       update_slow = !update_slow;
     }
     return std::nullopt;
+  }
+
+  // Process preloaded-classes-denylist. For every class on the list, try to find it in one of the
+  // dex files. If found, add the class to the profile. If not found, this is also fine: we may use
+  // one aggregated denylist that contains classes from different dex files, or the denylist may be
+  // outdated.
+  bool ProcessPreloadedClassesDenylist(const std::vector<std::unique_ptr<const DexFile>>& dex_files,
+                                       /*out*/ ProfileCompilationInfo* profile) {
+    DCHECK(boot_image_options_.record_preloaded_classes_denylist);
+
+    if (boot_image_options_.preloaded_classes_denylist.empty() &&
+        !profile->AddNoPreloadMarker(dex_files)) {
+      LOG(ERROR) << "Unable to add no-preload marker to the profile";
+      return false;
+    }
+
+    for (const std::string& klass : boot_image_options_.preloaded_classes_denylist) {
+      // There should be no arrays in preloaded-classes-denylist.
+      CHECK_EQ(klass.find('['), std::string::npos);
+
+      std::string descriptor = DotToDescriptor(klass);
+      TypeReference class_ref(/*dex_file=*/nullptr, dex::TypeIndex());
+      if (FindClassDef(dex_files, descriptor, &class_ref) != nullptr) {
+        if (!profile->AddClassNoPreload(*class_ref.dex_file, class_ref.TypeIndex())) {
+          LOG(ERROR) << "Unable to add class '" << klass
+                     << "' from preloaded-classes-denylist to the profile";
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   // Process a line defining a class or a method and its inline caches.
@@ -1481,16 +1551,15 @@ class ProfMan final {
         } else {
           // Get the type-ref the method code will use.
           std::string_view receiver_descriptor = segment.GetReceiverType();
-          const dex::TypeId *type_id = class_ref.dex_file->FindTypeId(receiver_descriptor);
-          if (type_id == nullptr) {
+          TypeReference receiver_ref(/* dex_file= */ nullptr, dex::TypeIndex());
+          if (!FindClass(class_ref.dex_file, receiver_descriptor, &receiver_ref)) {
             LOG(WARNING) << "Could not find class: "
                          << segment.GetReceiverType() << " in dex-file "
                          << class_ref.dex_file << ". Ignoring IC group: '"
                          << segment << "'";
             continue;
           }
-          dex::TypeIndex target_index =
-              class_ref.dex_file->GetIndexForTypeId(*type_id);
+          dex::TypeIndex target_index = receiver_ref.TypeIndex();
 
           GetAllInvokes(resolved_class_method_ref->type_,
                         resolved_class_method_ref->method_index_,
@@ -1724,6 +1793,10 @@ class ProfMan final {
 
     for (const auto& line : *user_lines) {
       ProcessLine(dex_files, line, &info);
+    }
+
+    if (boot_image_options_.record_preloaded_classes_denylist) {
+      ProcessPreloadedClassesDenylist(dex_files, &info);
     }
 
     // Write the profile file.

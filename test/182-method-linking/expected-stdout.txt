@@ -50,3 +50,37 @@ Calling pkg2.I2.foo on pkg2.DXI2
 Caught IllegalAccessError
 Calling pkg1.I1.foo on InheritingProtectedAbstract
 Caught IllegalAccessError
+Caught expected LinkageError for OverrideFinal
+Caught expected LinkageError for FinalOverrideFinal
+pkg2.NoOverrideFinal.bar (not an override)
+Caught expected LinkageError for OverridingFinalOverride
+Calling pkg1.A.foo on pkg1.CF
+pkg1.CF.foo (final)
+Calling pkg2.B.foo on pkg1.CF
+pkg2.B.foo
+pkg1.CF.foo (final)
+Calling pkg1.A.foo on pkg2.DF
+pkg1.CF.foo (final)
+Calling pkg2.B.foo on pkg2.DF
+pkg2.DF.foo
+pkg1.CF.foo (final)
+pkg2.DF.foo
+Calling pkg1.A.foo on pkg2.BF
+pkg1.A.foo
+pkg2.BF.foo (final)
+Calling pkg1.A.foo on pkg1.C3
+pkg1.C3.foo
+pkg2.BF.foo (final)
+pkg1.C3.foo
+Caught expected LinkageError for D3
+pkg1.AF.foo (final)
+pkg1.AF.foo (final)
+pkg2.B4.foo
+Caught expected LinkageError for C4
+Caught expected LinkageError for C4F
+Calling pkg1.A.foo on pkg1.C2F
+pkg1.C2F.foo (final)
+Calling pkg2.B.foo on pkg1.C2F
+pkg2.B.foo
+pkg1.C2F.foo (final)
+Caught expected LinkageError for D2F

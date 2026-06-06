@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "arch/arm64/asm_support_arm64.h"
+#include "arch/arm64/instruction_set_features_arm64.h"
 #include "base/bit_utils.h"
 #include "entrypoints/entrypoint_utils.h"
 #include "entrypoints/jni/jni_entrypoints.h"
@@ -77,8 +78,16 @@ extern "C" mirror::Object* art_quick_read_barrier_mark_introspection_gc_roots(mi
 extern "C" void art_quick_record_entry_trace_event();
 extern "C" void art_quick_record_exit_trace_event();
 
+extern "C" void art_quick_record_entry_trace_event_with_flush();
+extern "C" void art_quick_record_exit_trace_event_with_flush();
+
 extern "C" void art_quick_record_long_running_entry_trace_event();
 extern "C" void art_quick_record_long_running_exit_trace_event();
+
+extern "C" void art_quick_lock_object_lse(mirror::Object*);
+extern "C" void art_quick_unlock_object_lse(mirror::Object*);
+extern "C" void art_jni_lock_object_lse(mirror::Object*);
+extern "C" void art_jni_unlock_object_lse(mirror::Object*);
 
 extern "C" void art_quick_nop_record_entry_trace_event() {
   return;
@@ -87,6 +96,26 @@ extern "C" void art_quick_nop_record_entry_trace_event() {
 extern "C" void art_quick_nop_record_exit_trace_event() {
   return;
 }
+
+extern "C" void art_quick_nop_uprobe_method_entry_hook() {
+  return;
+}
+
+namespace {
+
+bool ShouldUseLSEQuickLock() {
+  const Runtime* runtime = Runtime::Current();
+  if (runtime == nullptr) {
+    return false;
+  }
+  const InstructionSetFeatures* features = runtime->GetRuntimeInstructionSetFeatures();
+  if (features == nullptr) {
+    return false;
+  }
+  return features->AsArm64InstructionSetFeatures()->HasLSE();
+}
+
+}  // namespace
 
 void UpdateReadBarrierEntrypoints(QuickEntryPoints* qpoints, bool is_active) {
   // ARM64 is the architecture with the largest number of core
@@ -222,6 +251,13 @@ void InitEntryPoints(JniEntryPoints* jpoints,
     qpoints->SetRecordEntryTraceEvent(art_quick_nop_record_entry_trace_event);
     qpoints->SetRecordExitTraceEvent(art_quick_nop_record_exit_trace_event);
   }
+
+  if (ShouldUseLSEQuickLock() && !UNLIKELY(VLOG_IS_ON(systrace_lock_logging))) {
+    qpoints->SetLockObject(art_quick_lock_object_lse);
+    qpoints->SetUnlockObject(art_quick_unlock_object_lse);
+    qpoints->SetJniLockObject(art_jni_lock_object_lse);
+    qpoints->SetJniUnlockObject(art_jni_unlock_object_lse);
+  }
 }
 
 void UpdateLowOverheadTraceEntrypoints(QuickEntryPoints* qpoints, LowOverheadTraceType type) {
@@ -229,6 +265,10 @@ void UpdateLowOverheadTraceEntrypoints(QuickEntryPoints* qpoints, LowOverheadTra
     case LowOverheadTraceType::kAllMethods:
       qpoints->SetRecordEntryTraceEvent(art_quick_record_entry_trace_event);
       qpoints->SetRecordExitTraceEvent(art_quick_record_exit_trace_event);
+      break;
+    case LowOverheadTraceType::kAllMethodsWithFlush:
+      qpoints->SetRecordEntryTraceEvent(art_quick_record_entry_trace_event_with_flush);
+      qpoints->SetRecordExitTraceEvent(art_quick_record_exit_trace_event_with_flush);
       break;
     case LowOverheadTraceType::kLongRunningMethods:
       qpoints->SetRecordEntryTraceEvent(art_quick_record_long_running_entry_trace_event);
@@ -239,6 +279,10 @@ void UpdateLowOverheadTraceEntrypoints(QuickEntryPoints* qpoints, LowOverheadTra
       qpoints->SetRecordExitTraceEvent(art_quick_nop_record_exit_trace_event);
       break;
   }
+}
+
+uintptr_t GetNopUprobeMethodEntryHookAddress() {
+  return reinterpret_cast<uintptr_t>(art_quick_nop_uprobe_method_entry_hook);
 }
 
 }  // namespace art

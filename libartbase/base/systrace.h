@@ -49,7 +49,7 @@ inline void ATraceIntegerValue(const char* name, int32_t value) {
 
 class ScopedTrace {
  public:
-  explicit ScopedTrace(const char* name) {
+  [[nodiscard]] explicit ScopedTrace(const char* name) {
     ATraceBegin(name);
   }
   template <typename Fn>

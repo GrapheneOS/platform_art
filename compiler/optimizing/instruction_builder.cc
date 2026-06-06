@@ -24,6 +24,7 @@
 #include "class_linker-inl.h"
 #include "code_generator.h"
 #include "data_type-inl.h"
+#include "deoptimization_kind.h"
 #include "dex/bytecode_utils.h"
 #include "dex/dex_instruction-inl.h"
 #include "driver/compiler_options.h"
@@ -380,9 +381,16 @@ bool HInstructionBuilder::Build() {
 
     if (graph_->IsEntryBlock(current_block_)) {
       InitializeParameters();
-      AppendInstruction(new (allocator_) HSuspendCheck(0u));
-      if (graph_->IsDebuggable() && code_generator_->GetCompilerOptions().IsJitCompiler()) {
-        AppendInstruction(new (allocator_) HMethodEntryHook(0u));
+      // If not inlining, add `HSuspendCheck` and also `HMethodEntryHook` if applicable.
+      // It is OK to not add `HMethodEntryHook`s for inlined functions. In debug mode we
+      // don't inline and in release mode method tracing is best effort so OK to avoid them.
+      if (!IsBuildingInlinedGraph()) {
+        // Do suspend check after method entry hooks. If suspend check leads to a deoptimization
+        // then we miss calling method entry listeners.
+        if (graph_->IsDebuggable() && code_generator_->GetCompilerOptions().IsJitCompiler()) {
+          AppendInstruction(new (allocator_) HMethodEntryHook(0u));
+        }
+        AppendInstruction(new (allocator_) HSuspendCheck(0u));
       }
       AppendInstruction(new (allocator_) HGoto(0u));
       continue;
@@ -632,25 +640,25 @@ void HInstructionBuilder::UpdateLocal(uint32_t reg_number, HInstruction* stored_
 void HInstructionBuilder::InitializeParameters() {
   DCHECK(graph_->IsEntryBlock(current_block_));
 
-  // outer_compilation_unit_ is null only when unit testing.
-  if (outer_compilation_unit_ == nullptr) {
+  // The method index is `kDexNoIndex` only for unit tests.
+  if (dex_compilation_unit_->GetDexMethodIndex() == dex::kDexNoIndex) {
     return;
   }
 
   const char* shorty = dex_compilation_unit_->GetShorty();
   uint16_t number_of_parameters = graph_->GetNumberOfInVRegs();
   uint16_t locals_index = graph_->GetNumberOfLocalVRegs();
-  uint16_t parameter_index = 0;
+  uint16_t input_vreg_index = 0;
 
   const dex::MethodId& referrer_method_id =
       dex_file_->GetMethodId(dex_compilation_unit_->GetDexMethodIndex());
   if (!dex_compilation_unit_->IsStatic()) {
     // Add the implicit 'this' argument, not expressed in the signature.
     HParameterValue* parameter = new (allocator_) HParameterValue(*dex_file_,
-                                                              referrer_method_id.class_idx_,
-                                                              parameter_index++,
-                                                              DataType::Type::kReference,
-                                                              /* is_this= */ true);
+                                                                  referrer_method_id.class_idx_,
+                                                                  input_vreg_index++,
+                                                                  DataType::Type::kReference,
+                                                                  /* is_this= */ true);
     AppendInstruction(parameter);
     UpdateLocal(locals_index++, parameter);
     number_of_parameters--;
@@ -665,7 +673,7 @@ void HInstructionBuilder::InitializeParameters() {
     HParameterValue* parameter = new (allocator_) HParameterValue(
         *dex_file_,
         arg_types->GetTypeItem(shorty_pos - 1).type_idx_,
-        parameter_index++,
+        input_vreg_index++,
         DataType::FromShorty(shorty[shorty_pos]),
         /* is_this= */ false);
     ++shorty_pos;
@@ -676,7 +684,7 @@ void HInstructionBuilder::InitializeParameters() {
     if (DataType::Is64BitType(parameter->GetType())) {
       i++;
       locals_index++;
-      parameter_index++;
+      input_vreg_index++;
     }
   }
 }
@@ -1164,6 +1172,14 @@ bool HInstructionBuilder::BuildInvoke(const Instruction& instruction,
     return HandleInvoke(invoke, operands, shorty, /* is_unresolved= */ true);
   }
 
+  if (invoke_type == kVirtual) {
+    ScopedObjectAccess soa(Thread::Current());
+    if (resolved_method->IsFinalMethodWithoutVTableEntry()) {
+      // Call it directly since it is not in the vtable.
+      invoke_type = kDirect;
+    }
+  }
+
   // Replace calls to String.<init> with StringFactory.
   if (is_string_constructor) {
     uint32_t string_init_entry_point = WellKnownClasses::StringInitToEntryPoint(resolved_method);
@@ -1296,21 +1312,6 @@ bool HInstructionBuilder::BuildInvoke(const Instruction& instruction,
                                                !graph_->IsDebuggable());
   }
   return HandleInvoke(invoke, operands, shorty, /* is_unresolved= */ false);
-}
-
-static bool VarHandleAccessorNeedsReturnTypeCheck(HInvoke* invoke, DataType::Type return_type) {
-  mirror::VarHandle::AccessModeTemplate access_mode_template =
-      mirror::VarHandle::GetAccessModeTemplateByIntrinsic(invoke->GetIntrinsic());
-
-  switch (access_mode_template) {
-    case mirror::VarHandle::AccessModeTemplate::kGet:
-    case mirror::VarHandle::AccessModeTemplate::kGetAndUpdate:
-    case mirror::VarHandle::AccessModeTemplate::kCompareAndExchange:
-      return return_type == DataType::Type::kReference;
-    case mirror::VarHandle::AccessModeTemplate::kSet:
-    case mirror::VarHandle::AccessModeTemplate::kCompareAndSet:
-      return false;
-  }
 }
 
 // This function initializes `VarHandleOptimizations`, does a number of static checks and disables
@@ -1489,32 +1490,29 @@ bool HInstructionBuilder::BuildInvokePolymorphic(uint32_t dex_pc,
   // MethodHandle.invokeExact intrinsic needs to check whether call-site matches with MethodHandle's
   // type. To do that, MethodType corresponding to the call-site is passed as an extra input.
   // Other invoke-polymorphic calls do not need it.
-  bool can_be_intrinsified =
+  bool is_invoke_exact =
       static_cast<Intrinsics>(resolved_method->GetIntrinsic()) ==
           Intrinsics::kMethodHandleInvokeExact;
 
-  uint32_t number_of_other_inputs = can_be_intrinsified ? 1u : 0u;
+  uint32_t number_of_other_inputs = is_invoke_exact ? 1u : 0u;
 
-  HInvoke* invoke = new (allocator_) HInvokePolymorphic(allocator_,
-                                                        number_of_arguments,
-                                                        operands.GetNumberOfOperands(),
-                                                        number_of_other_inputs,
-                                                        return_type,
-                                                        dex_pc,
-                                                        method_reference,
-                                                        resolved_method,
-                                                        resolved_method_reference,
-                                                        proto_idx);
+  HInvokePolymorphic* invoke = new (allocator_) HInvokePolymorphic(allocator_,
+                                                                   number_of_arguments,
+                                                                   operands.GetNumberOfOperands(),
+                                                                   number_of_other_inputs,
+                                                                   return_type,
+                                                                   dex_pc,
+                                                                   method_reference,
+                                                                   resolved_method,
+                                                                   resolved_method_reference,
+                                                                   proto_idx);
   if (!HandleInvoke(invoke, operands, shorty, /* is_unresolved= */ false)) {
     return false;
   }
 
-  DCHECK_EQ(invoke->AsInvokePolymorphic()->IsMethodHandleInvokeExact(), can_be_intrinsified);
+  DCHECK_EQ(invoke->AsInvokePolymorphic()->IsMethodHandleInvokeExact(), is_invoke_exact);
 
-  if (invoke->GetIntrinsic() != Intrinsics::kNone &&
-      invoke->GetIntrinsic() != Intrinsics::kMethodHandleInvoke &&
-      invoke->GetIntrinsic() != Intrinsics::kMethodHandleInvokeExact &&
-      VarHandleAccessorNeedsReturnTypeCheck(invoke, return_type)) {
+  if (invoke->NeedsReturnTypeCheck()) {
     // Type check is needed because VarHandle intrinsics do not type check the retrieved reference.
     ScopedObjectAccess soa(Thread::Current());
     ArtMethod* referrer = graph_->GetArtMethod();
@@ -1649,13 +1647,14 @@ void HInstructionBuilder::BuildConstructorFenceForAllocation(HInstruction* alloc
 
 static bool IsInImage(ObjPtr<mirror::Class> cls, const CompilerOptions& compiler_options)
     REQUIRES_SHARED(Locks::mutator_lock_) {
+  DCHECK(!cls->IsArrayClass());
+  DCHECK(!cls->IsPrimitive());
   if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(cls)) {
     return true;
   }
-  if (compiler_options.IsGeneratingImage()) {
-    std::string temp;
-    const char* descriptor = cls->GetDescriptor(&temp);
-    return compiler_options.IsImageClass(descriptor);
+  if (compiler_options.IsRequiredImage()) {
+    TypeReference type_ref(&cls->GetDexFile(), cls->GetDexTypeIndex());
+    return compiler_options.IsImageClass(type_ref, /*array_dim=*/ 0u);
   } else {
     return false;
   }
@@ -1861,7 +1860,7 @@ bool HInstructionBuilder::IsInitialized(ObjPtr<mirror::Class> cls) const {
   // information to the builder. (We could also check if we're guaranteed a non-null instance
   // of `cls` at this location but that's outside the scope of the instruction builder.)
   bool is_subclass = IsSubClass(outer_compilation_unit_->GetCompilingClass().Get(), cls);
-  if (dex_compilation_unit_ != outer_compilation_unit_) {
+  if (IsBuildingInlinedGraph()) {
     is_subclass = is_subclass ||
                   IsSubClass(dex_compilation_unit_->GetCompilingClass().Get(), cls);
   }
@@ -2028,6 +2027,57 @@ bool HInstructionBuilder::HandleInvoke(HInvoke* invoke,
 
   AppendInstruction(invoke);
   latest_result_ = invoke;
+
+  if (invoke->IsInvokePolymorphic()) {
+    HInvokePolymorphic* invoke_polymorphic = invoke->AsInvokePolymorphic();
+
+    // invokeExact has to check that target method handle matches exactly with the call site type.
+    // Doing it in IR instead of intrinsics: IR can be reasoned about and eventually this check
+    // and const-method-type instructions could be eliminated.
+    // Skipping in OSR mode because it does not allow deoptimization nodes.
+    if (invoke_polymorphic->IsMethodHandleInvokeExact() && !graph_->IsCompilingOsr()) {
+      DCHECK(invoke->InputAt(invoke->GetNumberOfArguments())->IsLoadMethodType());
+      HLoadMethodType* load_method_type =
+          invoke->InputAt(invoke->GetNumberOfArguments())->AsLoadMethodType();
+
+      // Null check is done in SetupInvokeArguments.
+      HInstruction* receiver = invoke_polymorphic->InputAt(0);
+
+      // Ideally here should be a call to checkExactType(MethodHandle,MethodType).
+      // But the MethodHandle.type() call in that method can be deopted in some configurations
+      // and that is not handled well in the interpreter. Current implementation represents
+      // MethodHandle.type() as InstanceFieldGet instruction.
+      HInstanceFieldGet* method_handle_type;
+      {
+        ScopedObjectAccess soa(Thread::Current());
+        method_handle_type = new (allocator_) HInstanceFieldGet(
+          receiver,
+          WellKnownClasses::java_lang_invoke_MethodHandle_type,
+          DataType::Type::kReference,
+          WellKnownClasses::java_lang_invoke_MethodHandle_type->GetOffset(),
+          /*is_volatile=*/ false,
+          WellKnownClasses::java_lang_invoke_MethodHandle_type->GetDexFieldIndex(),
+          WellKnownClasses::java_lang_invoke_MethodHandle->GetDexClassDefIndex(),
+          WellKnownClasses::java_lang_invoke_MethodHandle->GetDexFile(),
+          invoke_polymorphic->GetDexPc());
+      }
+      current_block_->InsertInstructionBefore(method_handle_type, invoke_polymorphic);
+
+      HNotEqual* not_equal = new (allocator_) HNotEqual(method_handle_type, load_method_type);
+      current_block_->InsertInstructionBefore(not_equal, invoke_polymorphic);
+
+      HDeoptimize* deopt = new (allocator_) HDeoptimize(
+          allocator_,
+          not_equal,
+          DeoptimizationKind::kMethodHandleTypeMismatch,
+          invoke_polymorphic->GetDexPc());
+      current_block_->InsertInstructionBefore(deopt, invoke_polymorphic);
+      deopt->CopyEnvironmentFrom(invoke_polymorphic->GetEnvironment());
+
+      invoke_polymorphic->SkipCallSiteTypeCheck();
+      invoke_polymorphic->RemoveInputAt(invoke_polymorphic->GetNumberOfArguments());
+    }
+  }
 
   return true;
 }
@@ -2267,7 +2317,7 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
   uint16_t field_index = instruction.VRegC_22c();
 
   ScopedObjectAccess soa(Thread::Current());
-  ArtField* resolved_field = ResolveField(field_index, /* is_static= */ false, is_put);
+  auto [cls, resolved_field] = ResolveField(field_index, /* is_static= */ false, is_put);
 
   // Generate an explicit null check on the reference, unless the field access
   // is unresolved. In that case, we rely on the runtime to perform various
@@ -2289,7 +2339,7 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
-      uint16_t class_def_index = resolved_field->GetDeclaringClass()->GetDexClassDefIndex();
+      uint16_t class_def_index = cls->GetDexClassDefIndex();
       field_set = new (allocator_) HInstanceFieldSet(object,
                                                      value,
                                                      resolved_field,
@@ -2312,7 +2362,7 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
-      uint16_t class_def_index = resolved_field->GetDeclaringClass()->GetDexClassDefIndex();
+      uint16_t class_def_index = cls->GetDexClassDefIndex();
       field_get = new (allocator_) HInstanceFieldGet(object,
                                                      resolved_field,
                                                      field_type,
@@ -2347,15 +2397,18 @@ void HInstructionBuilder::BuildUnresolvedStaticFieldAccess(const Instruction& in
   }
 }
 
-ArtField* HInstructionBuilder::ResolveField(uint16_t field_idx, bool is_static, bool is_put) {
+std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(uint16_t field_idx,
+                                                                              bool is_static,
+                                                                              bool is_put) {
   ScopedObjectAccess soa(Thread::Current());
 
   ClassLinker* class_linker = dex_compilation_unit_->GetClassLinker();
   Handle<mirror::ClassLoader> class_loader = dex_compilation_unit_->GetClassLoader();
 
-  ArtField* resolved_field = class_linker->ResolveFieldJLS(field_idx,
-                                                           dex_compilation_unit_->GetDexCache(),
-                                                           class_loader);
+  auto [declaring_class, resolved_field] =
+      class_linker->ResolveFieldJLS(field_idx,
+                                    dex_compilation_unit_->GetDexCache(),
+                                    class_loader);
   DCHECK_EQ(resolved_field == nullptr, soa.Self()->IsExceptionPending())
       << "field="
       << ((resolved_field == nullptr) ? "null" : resolved_field->PrettyField())
@@ -2364,11 +2417,11 @@ ArtField* HInstructionBuilder::ResolveField(uint16_t field_idx, bool is_static, 
   if (UNLIKELY(resolved_field == nullptr)) {
     // Clean up any exception left by field resolution.
     soa.Self()->ClearException();
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
 
   if (UNLIKELY(resolved_field->IsStatic() != is_static)) {
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
 
   // Check access.
@@ -2376,7 +2429,6 @@ ArtField* HInstructionBuilder::ResolveField(uint16_t field_idx, bool is_static, 
   if (compiling_class == nullptr) {
     // Check if the declaring class or referencing class is accessible.
     SamePackageCompare same_package(*dex_compilation_unit_);
-    ObjPtr<mirror::Class> declaring_class = resolved_field->GetDeclaringClass();
     bool declaring_class_accessible = declaring_class->IsPublic() || same_package(declaring_class);
     if (!declaring_class_accessible) {
       // It is possible to access members from an inaccessible superclass
@@ -2387,7 +2439,7 @@ ArtField* HInstructionBuilder::ResolveField(uint16_t field_idx, bool is_static, 
           class_loader.Get());
       DCHECK(referenced_class != nullptr);  // Must have been resolved when resolving the field.
       if (!referenced_class->IsPublic() && !same_package(referenced_class)) {
-        return nullptr;
+        return std::make_pair(nullptr, nullptr);
       }
     }
     // Check whether the field itself is accessible.
@@ -2397,35 +2449,37 @@ ArtField* HInstructionBuilder::ResolveField(uint16_t field_idx, bool is_static, 
     // in superlass, so we handle only access to public member or within the package.
     if (resolved_field->IsPrivate() ||
         (!resolved_field->IsPublic() && !declaring_class_accessible)) {
-      return nullptr;
+      return std::make_pair(nullptr, nullptr);
     }
-  } else if (!compiling_class->CanAccessResolvedField(resolved_field->GetDeclaringClass(),
+  } else if (!compiling_class->CanAccessResolvedField(declaring_class,
                                                       resolved_field,
                                                       dex_compilation_unit_->GetDexCache().Get(),
                                                       field_idx)) {
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
 
   if (is_put) {
     if (resolved_field->IsFinal() &&
-        (compiling_class.Get() != resolved_field->GetDeclaringClass())) {
+        (compiling_class.Get() != declaring_class)) {
       // Final fields can only be updated within their own class.
       // TODO: Only allow it in constructors. b/34966607.
-      return nullptr;
+      return std::make_pair(nullptr, nullptr);
     }
 
     // Note: We do not need to resolve the field type for `get` opcodes.
     StackArtFieldHandleScope<1> rhs(soa.Self());
     ReflectiveHandle<ArtField> resolved_field_handle(rhs.NewHandle(resolved_field));
+    StackHandleScope<1> hs(soa.Self());
+    HandleWrapperObjPtr<mirror::Class> h = hs.NewHandleWrapper(&declaring_class);
     if (resolved_field->ResolveType().IsNull()) {
       // ArtField::ResolveType() may fail as evidenced with a dexing bug (b/78788577).
       soa.Self()->ClearException();
-      return nullptr;  // Failure
+      return std::make_pair(nullptr, nullptr);  // Failure
     }
     resolved_field = resolved_field_handle.Get();
   }
 
-  return resolved_field;
+  return std::make_pair(declaring_class, resolved_field);
 }
 
 void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
@@ -2435,7 +2489,7 @@ void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
   uint16_t field_index = instruction.VRegB_21c();
 
   ScopedObjectAccess soa(Thread::Current());
-  ArtField* resolved_field = ResolveField(field_index, /* is_static= */ true, is_put);
+  auto [declaring_class, resolved_field] = ResolveField(field_index, /* is_static= */ true, is_put);
 
   if (resolved_field == nullptr) {
     MaybeRecordStat(compilation_stats_,
@@ -2447,8 +2501,7 @@ void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
 
   DataType::Type field_type = GetFieldAccessType(*dex_file_, field_index);
 
-  Handle<mirror::Class> klass =
-      graph_->GetHandleCache()->NewHandle(resolved_field->GetDeclaringClass());
+  Handle<mirror::Class> klass = graph_->GetHandleCache()->NewHandle(declaring_class);
   HLoadClass* constant = BuildLoadClass(klass->GetDexTypeIndex(),
                                         klass->GetDexFile(),
                                         klass,
@@ -2627,7 +2680,7 @@ void HInstructionBuilder::BuildFillArrayData(HInstruction* object,
   }
 }
 
-void HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc) {
+bool HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc) {
   HInstruction* array = LoadNullCheckedLocal(instruction.VRegA_31t(), dex_pc);
 
   int32_t payload_offset = instruction.VRegB_31t() + dex_pc;
@@ -2639,7 +2692,7 @@ void HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uin
 
   if (element_count == 0u) {
     // For empty payload we emit only the null check above.
-    return;
+    return true;
   }
 
   HInstruction* length = new (allocator_) HArrayLength(array, dex_pc);
@@ -2679,9 +2732,11 @@ void HInstructionBuilder::BuildFillArrayData(const Instruction& instruction, uin
                              dex_pc);
       break;
     default:
-      LOG(FATAL) << "Unknown element width for " << payload->element_width;
+      LOG(WARNING) << "Unknown element width for " << payload->element_width;
+      return false;
   }
   graph_->SetHasBoundsChecks(true);
+  return true;
 }
 
 void HInstructionBuilder::BuildFillWideArrayData(HInstruction* object,
@@ -2819,8 +2874,7 @@ bool HInstructionBuilder::LoadClassNeedsAccessCheck(dex::TypeIndex type_index,
     }
     // For inlined methods we also need to check if the compiling class
     // is public or in the same package as the inlined method's class.
-    if (dex_compilation_unit_ != outer_compilation_unit_ &&
-        (outer_class_def.access_flags_ & kAccPublic) == 0) {
+    if (IsBuildingInlinedGraph() && (outer_class_def.access_flags_ & kAccPublic) == 0) {
       DCHECK(dex_compilation_unit_->GetCompilingClass() != nullptr);
       SamePackageCompare same_package(*outer_compilation_unit_);
       if (!same_package(dex_compilation_unit_->GetCompilingClass().Get())) {
@@ -3778,7 +3832,9 @@ bool HInstructionBuilder::ProcessDexInstruction(const Instruction& instruction, 
     }
 
     case Instruction::FILL_ARRAY_DATA: {
-      BuildFillArrayData(instruction, dex_pc);
+      if (!BuildFillArrayData(instruction, dex_pc)) {
+        return false;
+      }
       break;
     }
 
@@ -3960,7 +4016,7 @@ bool HInstructionBuilder::ProcessDexInstruction(const Instruction& instruction, 
 
     case Instruction::MONITOR_ENTER: {
       AppendInstruction(new (allocator_) HMonitorOperation(
-          LoadLocal<DataType::Type::kReference>(instruction.VRegA_11x()),
+          LoadNullCheckedLocal(instruction.VRegA_11x(), dex_pc),
           HMonitorOperation::OperationKind::kEnter,
           dex_pc));
       graph_->SetHasMonitorOperations(true);
@@ -3969,7 +4025,7 @@ bool HInstructionBuilder::ProcessDexInstruction(const Instruction& instruction, 
 
     case Instruction::MONITOR_EXIT: {
       AppendInstruction(new (allocator_) HMonitorOperation(
-          LoadLocal<DataType::Type::kReference>(instruction.VRegA_11x()),
+          LoadNullCheckedLocal(instruction.VRegA_11x(), dex_pc),
           HMonitorOperation::OperationKind::kExit,
           dex_pc));
       graph_->SetHasMonitorOperations(true);

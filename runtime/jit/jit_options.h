@@ -118,6 +118,14 @@ class JitOptions {
     return use_baseline_compiler_;
   }
 
+  void SetUseFastCompilerOnly() {
+    use_fast_compiler_only_ = true;
+  }
+
+  bool UseFastCompilerOnly() const {
+    return use_fast_compiler_only_;
+  }
+
  private:
   // We add the sample in batches of size kJitSamplesBatchSize.
   // This method rounds the threshold so that it is multiple of the batch size.
@@ -126,6 +134,7 @@ class JitOptions {
   bool use_jit_compilation_;
   bool use_profiled_jit_compilation_;
   bool use_baseline_compiler_;
+  bool use_fast_compiler_only_;
   size_t code_cache_initial_capacity_;
   size_t code_cache_max_capacity_;
   uint32_t optimize_threshold_;
@@ -141,6 +150,7 @@ class JitOptions {
       : use_jit_compilation_(false),
         use_profiled_jit_compilation_(false),
         use_baseline_compiler_(false),
+        use_fast_compiler_only_(false),
         code_cache_initial_capacity_(0),
         code_cache_max_capacity_(0),
         optimize_threshold_(0),

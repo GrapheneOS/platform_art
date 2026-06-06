@@ -386,5 +386,8 @@ while hprof.read(1):
         print("CONTROL SETTINGS %x %d" % (flags, depth))
     elif tag == 0x2C:
         print("HEAP DUMP END")
+    elif tag == 0xA0:
+        uptimeNanos = readu8(hprof)
+        print("ART CLOCK MONOTONIC %x" % uptimeNanos)
     else:
         raise Exception("TODO: TAG %x" % tag)

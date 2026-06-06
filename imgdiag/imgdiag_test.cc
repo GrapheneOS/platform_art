@@ -92,8 +92,7 @@ class ImgDiagTest : public CommonRuntimeTest {
         GetClassPathOption("-Xbootclasspath:", GetLibCoreDexFileNames()),
         "--runtime-arg",
         GetClassPathOption("-Xbootclasspath-locations:", GetLibCoreDexLocations()),
-        "--boot-image=" + boot_image
-    };
+        "--boot-image=" + boot_image};
 
     return ::art::Exec(exec_argv, error_msg);
   }

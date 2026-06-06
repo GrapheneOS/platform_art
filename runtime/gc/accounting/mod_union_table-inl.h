@@ -17,24 +17,25 @@
 #ifndef ART_RUNTIME_GC_ACCOUNTING_MOD_UNION_TABLE_INL_H_
 #define ART_RUNTIME_GC_ACCOUNTING_MOD_UNION_TABLE_INL_H_
 
-#include "mod_union_table.h"
-
+#include "gc/heap.h"
 #include "gc/space/space.h"
+#include "mod_union_table.h"
 
 namespace art HIDDEN {
 namespace gc {
 namespace accounting {
 
-// A mod-union table to record image references to the Zygote and alloc space.
-class ModUnionTableToZygoteAllocspace : public ModUnionTableReferenceCache {
+// A mod-union table to record image references to the alloc spaces.
+class ModUnionTableToAllocspace : public ModUnionTableReferenceCache {
  public:
-  explicit ModUnionTableToZygoteAllocspace(const std::string& name,
-                                           Heap* heap,
-                                           space::ContinuousSpace* space)
+  explicit ModUnionTableToAllocspace(const std::string& name,
+                                     Heap* heap,
+                                     space::ContinuousSpace* space)
       : ModUnionTableReferenceCache(name, heap, space) {}
 
-  bool ShouldAddReference(const mirror::Object* ref) const override ALWAYS_INLINE {
-    return !space_->HasAddress(ref);
+  bool ShouldAddReference(const mirror::Object* ref) const override ALWAYS_INLINE
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    return !space_->Contains(ref) && heap_->ObjectIsInAllocSpace(ref);
   }
 };
 

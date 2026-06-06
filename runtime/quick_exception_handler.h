@@ -86,6 +86,8 @@ class QuickExceptionHandler {
   }
 
   void SetHandlerQuickFramePc(uintptr_t handler_quick_frame_pc) {
+    // We should always set the PC to something we can jump to.
+    CHECK_NE(handler_quick_frame_pc, 0u);
     handler_quick_frame_pc_ = handler_quick_frame_pc;
   }
 

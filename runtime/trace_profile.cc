@@ -45,6 +45,8 @@ static constexpr size_t kMaxBytesPerTraceEntry = sizeof(uintptr_t);
 
 static constexpr size_t kMaxEntriesAfterFlush = kAlwaysOnTraceBufSize / 2;
 
+static constexpr size_t kMaxEntriesForRecordingEvent = 2;
+
 // We don't handle buffer overflows when processing the raw trace entries. We have a maximum of
 // kAlwaysOnTraceBufSize raw entries and we need a maximum of kMaxBytesPerTraceEntry to encode
 // each entry. To avoid overflow, we ensure that there are at least kMinBufSizeForEncodedData
@@ -54,7 +56,8 @@ static constexpr size_t kMinBufSizeForEncodedData = kAlwaysOnTraceBufSize * kMax
 // TODO(mythria): 10 is a randomly chosen value. Tune it if required.
 static constexpr size_t kBufSizeForEncodedData = kMinBufSizeForEncodedData * 10;
 
-static constexpr size_t kAlwaysOnTraceHeaderSize = 12;
+static constexpr size_t kAlwaysOnTraceHeaderSize = 17;
+static constexpr size_t kAlwaysOnEntriesHeaderSize = 12;
 static constexpr size_t kAlwaysOnMethodInfoHeaderSize = 11;
 static constexpr size_t kAlwaysOnThreadInfoHeaderSize = 7;
 
@@ -114,8 +117,6 @@ void TraceProfiler::AllocateBuffer(Thread* thread) {
     return;
   }
 
-  Thread* self = Thread::Current();
-  MutexLock mu(self, *Locks::trace_lock_);
   if (!profile_in_progress_) {
     return;
   }
@@ -136,6 +137,10 @@ void TraceProfiler::AllocateBuffer(Thread* thread) {
 
 LowOverheadTraceType TraceProfiler::GetTraceType() {
   MutexLock mu(Thread::Current(), *Locks::trace_lock_);
+  if (Trace::IsTracingEnabledLocked()) {
+    DCHECK_EQ(trace_data_, nullptr);
+    return Trace::GetTraceType();
+  }
   // LowOverhead trace entry points are configured based on the trace type. When trace_data_ is null
   // then there is no low overhead tracing running, so we use nop entry points.
   if (trace_data_ == nullptr) {
@@ -146,61 +151,6 @@ LowOverheadTraceType TraceProfiler::GetTraceType() {
 }
 
 namespace {
-void RecordMethodsOnThreadStack(Thread* thread, uintptr_t* method_trace_buffer)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  struct MethodEntryStackVisitor final : public StackVisitor {
-    MethodEntryStackVisitor(Thread* thread_in, Context* context)
-        : StackVisitor(thread_in, context, StackVisitor::StackWalkKind::kSkipInlinedFrames) {}
-
-    bool VisitFrame() override REQUIRES_SHARED(Locks::mutator_lock_) {
-      ArtMethod* m = GetMethod();
-      if (m != nullptr && !m->IsRuntimeMethod()) {
-        if (GetCurrentShadowFrame() != nullptr) {
-          // TODO(mythria): Support low-overhead tracing for the switch interpreter.
-        } else {
-          const OatQuickMethodHeader* method_header = GetCurrentOatQuickMethodHeader();
-          if (method_header == nullptr) {
-            // TODO(mythria): Consider low-overhead tracing support for the GenericJni stubs.
-          } else {
-            // Ignore nterp methods. We don't support recording trace events in nterp.
-            if (!method_header->IsNterpMethodHeader()) {
-              stack_methods_.push_back(m);
-            }
-          }
-        }
-      }
-      return true;
-    }
-
-    std::vector<ArtMethod*> stack_methods_;
-  };
-
-  std::unique_ptr<Context> context(Context::Create());
-  MethodEntryStackVisitor visitor(thread, context.get());
-  visitor.WalkStack(true);
-
-  // Create method entry events for all methods currently on the thread's stack.
-  uint64_t init_ts = TimestampCounter::GetTimestamp();
-  // Set the lsb to 0 to indicate method entry.
-  init_ts = init_ts & ~1;
-  size_t index = kAlwaysOnTraceBufSize - 1;
-  for (auto smi = visitor.stack_methods_.rbegin(); smi != visitor.stack_methods_.rend(); smi++) {
-    method_trace_buffer[index--] = reinterpret_cast<uintptr_t>(*smi);
-    method_trace_buffer[index--] = init_ts;
-
-    if (index < kMaxEntriesAfterFlush) {
-      // To keep the implementation simple, ignore methods deep down the stack. If the call stack
-      // unwinds beyond this point then we will see method exits without corresponding method
-      // entries.
-      break;
-    }
-  }
-
-  // Record a placeholder method exit event into the buffer so we record method exits for the
-  // methods that are currently on stack.
-  method_trace_buffer[index] = 0x1;
-  thread->SetMethodTraceBuffer(method_trace_buffer, index);
-}
 
 // Records the thread and method info.
 void DumpThreadMethodInfo(const std::unordered_map<size_t, std::string>& traced_threads,
@@ -288,8 +238,14 @@ static class LongRunningMethodsTraceStartCheckpoint final : public Closure {
  public:
   void Run(Thread* thread) override REQUIRES_SHARED(Locks::mutator_lock_) {
     auto buffer = new uintptr_t[kAlwaysOnTraceBufSize];
+    thread->SetMethodTraceBuffer(buffer, kAlwaysOnTraceBufSize);
     // Record methods that are currently on stack.
-    RecordMethodsOnThreadStack(thread, buffer);
+    TraceProfiler::ReportOnStackMethods(thread, [](ArtMethod* m, Thread* t, bool is_entry) {
+      TraceProfiler::RecordTraceEvent(m, t, is_entry);
+    });
+    // Record a placeholder method exit event into the buffer so we record method exits for the
+    // methods that are currently on stack.
+    TraceProfiler::RecordTraceEvent(nullptr, thread, /*is_entry=*/false);
     thread->UpdateTlsLowOverheadTraceEntrypoints(LowOverheadTraceType::kLongRunningMethods);
   }
 } long_running_methods_checkpoint_;
@@ -356,7 +312,7 @@ void TraceProfiler::Start(LowOverheadTraceType trace_type, uint64_t trace_durati
       } else {
         // TODO(mythria): Use Async trace events here. We don't have hooks for
         // these yet, so just use a ScopedTrace events for now.
-        ScopedTrace("LowOverheadTraceLongRunning::Start");
+        ScopedTrace trace("LowOverheadTraceLongRunning::Start");
         runtime->GetThreadList()->RunCheckpoint(&long_running_methods_checkpoint_);
       }
 
@@ -419,12 +375,53 @@ void TraceProfiler::StopLocked() {
   trace_data_ = nullptr;
 }
 
+void TraceProfiler::ReportOnStackMethods(
+    Thread* thread, std::function<void(ArtMethod*, Thread*, bool)> record_event) {
+  struct MethodEntryStackVisitor final : public StackVisitor {
+    MethodEntryStackVisitor(Thread* thread_in, Context* context)
+        : StackVisitor(thread_in, context, StackVisitor::StackWalkKind::kSkipInlinedFrames) {}
+
+    bool VisitFrame() override REQUIRES_SHARED(Locks::mutator_lock_) {
+      ArtMethod* m = GetMethod();
+      if (m == nullptr || m->IsRuntimeMethod()) {
+        // Skip upcall / runtime methods
+        return true;
+      }
+
+      if (GetCurrentShadowFrame() != nullptr) {
+        stack_methods_.push_back(m);
+        return true;
+      }
+
+      const OatQuickMethodHeader* method_header = GetCurrentOatQuickMethodHeader();
+      if (method_header != nullptr && !m->IsNative() && !method_header->IsNterpMethodHeader()) {
+        DCHECK(method_header->IsOptimized());
+        DCHECK(!IsInInlinedFrame());
+        stack_methods_.push_back(m);
+      }
+
+      return true;
+    }
+
+    std::vector<ArtMethod*> stack_methods_;
+  };
+
+  std::unique_ptr<Context> context(Context::Create());
+  MethodEntryStackVisitor visitor(thread, context.get());
+  visitor.WalkStack(true);
+
+  // Create method entry events for all methods currently on the thread's stack.
+  for (auto smi = visitor.stack_methods_.rbegin(); smi != visitor.stack_methods_.rend(); smi++) {
+    record_event(*smi, thread, /*is_entry=*/true);
+  }
+}
+
 size_t TraceProfiler::DumpBuffer(uint32_t thread_id,
                                  uintptr_t* method_trace_entries,
                                  uint8_t* buffer,
                                  std::unordered_set<ArtMethod*>& methods) {
   // Encode header at the end once we compute the number of records.
-  uint8_t* curr_buffer_ptr = buffer + kAlwaysOnTraceHeaderSize;
+  uint8_t* curr_buffer_ptr = buffer + kAlwaysOnEntriesHeaderSize;
 
   int num_records = 0;
   uintptr_t prev_method_action_encoding = 0;
@@ -520,6 +517,16 @@ void TraceProfiler::Dump(std::unique_ptr<File>&& trace_file, std::ostringstream&
     threads_running_checkpoint = runtime->GetThreadList()->RunCheckpoint(checkpoint.get());
   }
 
+  uint64_t end_timestamp = TimestampCounter::GetNanoTime(TimestampCounter::GetTimestamp());
+  uint64_t monotonic_timer = NanoTime();
+
+  // Add a header packet with end time stamp and a monotonic timer.
+  uint8_t trace_header[kAlwaysOnTraceHeaderSize];
+  trace_header[0] = kSummaryHeaderV2;
+  Append8LE(trace_header + 1, end_timestamp);
+  Append8LE(trace_header + 9, monotonic_timer);
+  os.write(reinterpret_cast<char*>(trace_header), kAlwaysOnTraceHeaderSize);
+
   // Wait for all threads to dump their data.
   if (threads_running_checkpoint != 0) {
     checkpoint->WaitForThreadsToRunThroughCheckpoint(threads_running_checkpoint);
@@ -573,7 +580,7 @@ size_t TraceProfiler::DumpLongRunningMethodBuffer(uint32_t thread_id,
                                                   uint8_t* buffer,
                                                   std::unordered_set<ArtMethod*>& methods) {
   // Encode header at the end once we compute the number of records.
-  uint8_t* curr_buffer_ptr = buffer + kAlwaysOnTraceHeaderSize;
+  uint8_t* curr_buffer_ptr = buffer + kAlwaysOnEntriesHeaderSize;
 
   int num_records = 0;
   uintptr_t prev_time_action_encoding = 0;
@@ -625,67 +632,89 @@ size_t TraceProfiler::DumpLongRunningMethodBuffer(uint32_t thread_id,
   Append4LE(buffer + 1, thread_id);
   Append3LE(buffer + 5, num_records);
   size_t size = curr_buffer_ptr - buffer;
-  Append4LE(buffer + 8, size - kAlwaysOnTraceHeaderSize);
+  Append4LE(buffer + 8, size - kAlwaysOnEntriesHeaderSize);
   return curr_buffer_ptr - buffer;
 }
 
-void TraceProfiler::FlushBufferAndRecordTraceEvent(ArtMethod* method,
-                                                   Thread* thread,
-                                                   bool is_entry) {
-  uint64_t timestamp = TimestampCounter::GetTimestamp();
+void TraceProfiler::RecordTraceEventIfNeeded(ArtMethod* method, Thread* thread, bool is_entry) {
+  if (!ShouldEnableProfileCode()) {
+    return;
+  }
+
+  {
+    // Check if low-overhead tracing is in progress. We may have non-null buffer
+    // if we are doing regular method tracing.
+    MutexLock mu(Thread::Current(), *Locks::trace_lock_);
+    if (!IsTraceProfileInProgress()) {
+      return;
+    }
+  }
+  RecordTraceEvent(method, thread, is_entry);
+}
+
+void TraceProfiler::RecordTraceEvent(ArtMethod* method, Thread* thread, bool is_entry) {
   std::unordered_set<ArtMethod*> traced_methods;
   uintptr_t* method_trace_entries = thread->GetMethodTraceBuffer();
-  DCHECK(method_trace_entries != nullptr);
+  DCHECK_NE(method_trace_entries, nullptr);
+
   uintptr_t** method_trace_curr_ptr = thread->GetTraceBufferCurrEntryPtr();
-
-  // Find the last method exit event. We can flush all the entries before this event. We cannot
-  // flush remaining events because we haven't determined if they are long running or not.
-  uintptr_t* processed_events_ptr = nullptr;
-  for (uintptr_t* ptr = *method_trace_curr_ptr;
-       ptr < method_trace_entries + kAlwaysOnTraceBufSize;) {
-    if (*ptr & 0x1) {
-      // Method exit. We need to keep events until (including this method exit) here.
-      processed_events_ptr = ptr + 1;
-      break;
+  size_t index = *method_trace_curr_ptr - method_trace_entries;
+  size_t num_bytes = 0;
+  std::unique_ptr<uint8_t[]> buffer_ptr;
+  // Check if there is sufficient space to record entries. We start recording from the end of the
+  // buffer so the current index indicates the number of remaining entries.
+  if (index < kMaxEntriesForRecordingEvent) {
+    // Find the last method exit event. We can flush all the entries before this event. We cannot
+    // flush remaining events because we haven't determined if they are long running or not.
+    uintptr_t* processed_events_ptr = nullptr;
+    for (uintptr_t* ptr = *method_trace_curr_ptr;
+         ptr < method_trace_entries + kAlwaysOnTraceBufSize;) {
+      if (*ptr & 0x1) {
+        // Method exit. We need to keep events until (including this method exit) here.
+        processed_events_ptr = ptr + 1;
+        break;
+      }
+      ptr += 2;
     }
-    ptr += 2;
+
+    size_t num_occupied_entries = (processed_events_ptr - *method_trace_curr_ptr);
+    index = kAlwaysOnTraceBufSize;
+
+    buffer_ptr.reset(new uint8_t[kBufSizeForEncodedData]);
+    if (num_occupied_entries > kMaxEntriesAfterFlush) {
+      // If we don't have sufficient space just record a placeholder exit and flush all the existing
+      // events. We have accurate timestamps to filter out these events in a post-processing step.
+      // This would happen only when we have very deeply (~1024) nested code.
+      num_bytes = DumpLongRunningMethodBuffer(thread->GetTid(),
+                                              method_trace_entries,
+                                              *method_trace_curr_ptr,
+                                              buffer_ptr.get(),
+                                              traced_methods);
+
+      // Encode a placeholder exit event. This will be ignored when dumping the methods.
+      method_trace_entries[--index] = 0x1;
+    } else {
+      // Flush all the entries till the method exit event.
+      num_bytes = DumpLongRunningMethodBuffer(thread->GetTid(),
+                                              method_trace_entries,
+                                              processed_events_ptr,
+                                              buffer_ptr.get(),
+                                              traced_methods);
+
+      // Move the remaining events to the start of the buffer.
+      for (uintptr_t* ptr = processed_events_ptr - 1; ptr >= *method_trace_curr_ptr; ptr--) {
+        method_trace_entries[--index] = *ptr;
+      }
+    }
   }
 
-  size_t num_occupied_entries = (processed_events_ptr - *method_trace_curr_ptr);
-  size_t index = kAlwaysOnTraceBufSize;
-
-  std::unique_ptr<uint8_t[]> buffer_ptr(new uint8_t[kBufSizeForEncodedData]);
-  size_t num_bytes;
-  if (num_occupied_entries > kMaxEntriesAfterFlush) {
-    // If we don't have sufficient space just record a placeholder exit and flush all the existing
-    // events. We have accurate timestamps to filter out these events in a post-processing step.
-    // This would happen only when we have very deeply (~1024) nested code.
-    num_bytes = DumpLongRunningMethodBuffer(thread->GetTid(),
-                                            method_trace_entries,
-                                            *method_trace_curr_ptr,
-                                            buffer_ptr.get(),
-                                            traced_methods);
-
-    // Encode a placeholder exit event. This will be ignored when dumping the methods.
-    method_trace_entries[--index] = 0x1;
-  } else {
-    // Flush all the entries till the method exit event.
-    num_bytes = DumpLongRunningMethodBuffer(thread->GetTid(),
-                                            method_trace_entries,
-                                            processed_events_ptr,
-                                            buffer_ptr.get(),
-                                            traced_methods);
-
-    // Move the remaining events to the start of the buffer.
-    for (uintptr_t* ptr = processed_events_ptr - 1; ptr >= *method_trace_curr_ptr; ptr--) {
-      method_trace_entries[--index] = *ptr;
-    }
-  }
-
-  // Record new entry
+  uint64_t timestamp = TimestampCounter::GetTimestamp();
   if (is_entry) {
     method_trace_entries[--index] = reinterpret_cast<uintptr_t>(method);
     method_trace_entries[--index] = timestamp & ~1;
+  } else if (method == nullptr) {
+    // Record a placeholder exit event.
+    method_trace_entries[--index] = 0x1;
   } else {
     if (method_trace_entries[index] & 0x1) {
       method_trace_entries[--index] = timestamp | 1;
@@ -701,10 +730,24 @@ void TraceProfiler::FlushBufferAndRecordTraceEvent(ArtMethod* method,
   }
   *method_trace_curr_ptr = method_trace_entries + index;
 
-  MutexLock mu(Thread::Current(), *Locks::trace_lock_);
-  trace_data_->AppendToLongRunningMethods(buffer_ptr.get(), num_bytes);
-  trace_data_->AddTracedMethods(traced_methods);
-  trace_data_->AddTracedThread(thread);
+  if (num_bytes > 0) {
+    MutexLock mu(Thread::Current(), *Locks::trace_lock_);
+    // When clearing trace_data_, we install a checkpoint to clear per-thread buffer pointer but do
+    // not wait for all threads to run the checkpoint. This allows short pause when stopping the
+    // trace. This means that, there could be cases where the per-thread buffer is still non-null
+    // but we have deleted the trace_data_. So it is required to check if the profile is still in
+    // progress.
+    if (!profile_in_progress_) {
+      // Clear the per-thread buffer. The checkpoint can handle cases where the buffer pointer is
+      // already cleared so it is safe to clear it here.
+      delete[] method_trace_entries;
+      thread->SetMethodTraceBuffer(/* buffer= */ nullptr, /* offset= */ 0);
+      return;
+    }
+    trace_data_->AppendToLongRunningMethods(buffer_ptr.get(), num_bytes);
+    trace_data_->AddTracedMethods(traced_methods);
+    trace_data_->AddTracedThread(thread);
+  }
 }
 
 std::string TraceProfiler::GetLongRunningMethodsString() {
@@ -729,12 +772,17 @@ void TraceDumpCheckpoint::Run(Thread* thread) {
                                                                     method_trace_curr_ptr,
                                                                     buffer_ptr.get(),
                                                                     traced_methods);
-      MutexLock mu(Thread::Current(), trace_file_lock_);
-      if (trace_file_ != nullptr) {
-        if (!trace_file_->WriteFully(buffer_ptr.get(), num_bytes)) {
-          PLOG(WARNING) << "Failed streaming a tracing event.";
+      bool flush_to_file = false;
+      {
+        MutexLock mu(Thread::Current(), trace_file_lock_);
+        if (trace_file_ != nullptr) {
+          if (!trace_file_->WriteFully(buffer_ptr.get(), num_bytes)) {
+            PLOG(WARNING) << "Failed streaming a tracing event.";
+          }
+          flush_to_file = true;
         }
-      } else {
+      }
+      if (!flush_to_file) {
         trace_data_->AppendToLongRunningMethods(buffer_ptr.get(), num_bytes);
       }
     } else {

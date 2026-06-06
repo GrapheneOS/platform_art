@@ -22,7 +22,6 @@
 #include <set>
 #include <string>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -190,22 +189,15 @@ class ClassLinker {
                             std::vector<std::unique_ptr<const DexFile>>&& additional_dex_files)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  // Add image spaces to the class linker, may fix up classloader fields and dex cache fields.
-  // The dex files that were newly opened for the space are placed in the out argument `dex_files`.
+  // Add an image space to the class linker, may fix up classloader fields and dex cache fields.
   // Returns true if the operation succeeded.
-  // The space must be already added to the heap before calling AddImageSpace since we need to
-  // properly handle read barriers and object marking.
-  bool AddImageSpaces(ArrayRef<gc::space::ImageSpace*> spaces,
-                      Handle<mirror::ClassLoader> class_loader,
-                      ClassLoaderContext* context,
-                      /*out*/ std::vector<std::unique_ptr<const DexFile>>* dex_files,
-                      /*out*/ std::string* error_msg) REQUIRES(!Locks::dex_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
-  EXPORT bool OpenImageDexFiles(gc::space::ImageSpace* space,
-                                std::vector<std::unique_ptr<const DexFile>>* out_dex_files,
-                                std::string* error_msg)
-      REQUIRES(!Locks::dex_lock_)
+  // The space must be already added to the heap before calling `AddImageSpace()` since we need
+  // to properly handle read barriers and object marking.
+  bool AddImageSpace(gc::space::ImageSpace* space,
+                     Handle<mirror::ClassLoader> class_loader,
+                     ClassLoaderContext* context,
+                     const std::vector<std::unique_ptr<const DexFile>>& dex_files,
+                     std::string* error_msg) REQUIRES(!Locks::dex_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds a class by its descriptor, loading it if necessary.
@@ -262,6 +254,9 @@ class ClassLinker {
       REQUIRES(!Locks::classlinker_classes_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  ObjPtr<mirror::DexCache> LookupDexCache(const dex::FieldId& field_id)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
   ObjPtr<mirror::Class> LookupPrimitiveClass(char type) REQUIRES_SHARED(Locks::mutator_lock_);
   ObjPtr<mirror::Class> FindPrimitiveClass(char type) REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -299,9 +294,6 @@ class ClassLinker {
   ObjPtr<mirror::Class> ResolveType(dex::TypeIndex type_idx, ObjPtr<mirror::Class> referrer)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
-  ObjPtr<mirror::Class> ResolveType(dex::TypeIndex type_idx, ArtField* referrer)
-      REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
   ObjPtr<mirror::Class> ResolveType(dex::TypeIndex type_idx, ArtMethod* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
@@ -320,8 +312,6 @@ class ClassLinker {
   // target DexCache and ClassLoader to use for lookup.
   ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_idx,
                                            ObjPtr<mirror::Class> referrer)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-  ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_idx, ArtField* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_);
   ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_idx, ArtMethod* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -384,15 +374,19 @@ class ClassLinker {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
-  ArtField* LookupResolvedField(uint32_t field_idx, ArtMethod* referrer, bool is_static)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> LookupResolvedField(uint32_t field_idx,
+                                                                  ArtMethod* referrer,
+                                                                  bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_);
   // Find a field by its field index.
-  ArtField* LookupResolvedField(uint32_t field_idx,
+  std::pair<ObjPtr<mirror::Class>, ArtField*> LookupResolvedField(uint32_t field_idx,
                                 ObjPtr<mirror::DexCache> dex_cache,
                                 ObjPtr<mirror::ClassLoader> class_loader,
                                 bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  ArtField* ResolveField(uint32_t field_idx, ArtMethod* referrer, bool is_static)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveField(uint32_t field_idx,
+                                                           ArtMethod* referrer,
+                                                           bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
@@ -400,10 +394,10 @@ class ClassLinker {
   // and ClassLoader, storing the result in DexCache. The ClassLinker and ClassLoader
   // are used as in ResolveType. What is unique is the is_static argument which is used
   // to determine if we are resolving a static or non-static field.
-  ArtField* ResolveField(uint32_t field_idx,
-                         Handle<mirror::DexCache> dex_cache,
-                         Handle<mirror::ClassLoader> class_loader,
-                         bool is_static)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveField(uint32_t field_idx,
+                                                           Handle<mirror::DexCache> dex_cache,
+                                                           Handle<mirror::ClassLoader> class_loader,
+                                                           bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
@@ -411,9 +405,10 @@ class ClassLinker {
   // and ClassLoader, storing the result in DexCache. The ClassLinker and ClassLoader
   // are used as in ResolveType. No is_static argument is provided so that Java
   // field resolution semantics are followed.
-  EXPORT ArtField* ResolveFieldJLS(uint32_t field_idx,
-                                   Handle<mirror::DexCache> dex_cache,
-                                   Handle<mirror::ClassLoader> class_loader)
+  EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldJLS(
+      uint32_t field_idx,
+      Handle<mirror::DexCache> dex_cache,
+      Handle<mirror::ClassLoader> class_loader)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
@@ -421,21 +416,23 @@ class ClassLinker {
   // and ClassLoader, storing the result in DexCache. The declaring class is assumed
   // to have been already resolved into `klass`. The `is_static` argument is used to
   // determine if we are resolving a static or non-static field.
-  EXPORT ArtField* FindResolvedField(ObjPtr<mirror::Class> klass,
-                                     ObjPtr<mirror::DexCache> dex_cache,
-                                     ObjPtr<mirror::ClassLoader> class_loader,
-                                     uint32_t field_idx,
-                                     bool is_static)
+  EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> FindResolvedField(
+      ObjPtr<mirror::Class> klass,
+      ObjPtr<mirror::DexCache> dex_cache,
+      ObjPtr<mirror::ClassLoader> class_loader,
+      uint32_t field_idx,
+      bool is_static)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Find a field with a given ID from the DexFile associated with the given DexCache
   // and ClassLoader, storing the result in DexCache. The declaring class is assumed
   // to have been already resolved into `klass`. No is_static argument is provided
   // so that Java field resolution semantics are followed.
-  ArtField* FindResolvedFieldJLS(ObjPtr<mirror::Class> klass,
-                                 ObjPtr<mirror::DexCache> dex_cache,
-                                 ObjPtr<mirror::ClassLoader> class_loader,
-                                 uint32_t field_idx)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindResolvedFieldJLS(
+      ObjPtr<mirror::Class> klass,
+      ObjPtr<mirror::DexCache> dex_cache,
+      ObjPtr<mirror::ClassLoader> class_loader,
+      uint32_t field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Resolve a method type with a given ID from the DexFile associated with a given DexCache
@@ -523,6 +520,19 @@ class ClassLinker {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_);
 
+  void PruneDexCacheAndBssStringEntries(Thread* self)
+      REQUIRES_SHARED(Locks::mutator_lock_)
+      REQUIRES(!Locks::dex_lock_);
+
+  void RemoveOatFileRelRoRoots(const OatFile* oat_file)
+      REQUIRES(!Locks::classlinker_classes_lock_);
+
+  // Note: Moving GCs should process .data.img.rel.ro roots in an early pause, or otherwise ensure
+  // that compiled code does not break GC invariants by loading a from-space reference from there.
+  void VisitOatFileRelRoRoots(RootVisitor* visitor)
+      REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
   void VisitClassRoots(RootVisitor* visitor, VisitRootFlags flags)
       REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -550,9 +560,9 @@ class ClassLinker {
   // arenas being concurrently added. Therefore we require these allocations to be
   // done with the mutator lock held shared as this prevents concurrent execution
   // with the `CompactionPause()` where we hold the mutator lock exclusively.
-  LengthPrefixedArray<ArtField>* AllocArtFieldArray(Thread* self,
-                                                    LinearAlloc* allocator,
-                                                    size_t length)
+  EXPORT LengthPrefixedArray<ArtField>* AllocArtFieldArray(Thread* self,
+                                                           LinearAlloc* allocator,
+                                                           size_t length)
       REQUIRES_SHARED(Locks::mutator_lock_);
   LengthPrefixedArray<ArtMethod>* AllocArtMethodArray(Thread* self,
                                                       LinearAlloc* allocator,
@@ -607,11 +617,10 @@ class ClassLinker {
       verifier::HardFailLogMode log_level = verifier::HardFailLogMode::kLogNone)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_);
-  EXPORT  // For `libarttest.so`.
-  bool VerifyClassUsingOatFile(Thread* self,
-                               const DexFile& dex_file,
-                               Handle<mirror::Class> klass,
-                               ClassStatus& oat_file_class_status)
+  EXPORT virtual bool VerifyClassUsingOatFile(Thread* self,
+                                              const DexFile& dex_file,
+                                              Handle<mirror::Class> klass,
+                                              ClassStatus& oat_file_class_status)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_);
   void ResolveClassExceptionHandlerTypes(Handle<mirror::Class> klass)
@@ -863,7 +872,7 @@ class ClassLinker {
 
   struct DexCacheData {
     // Construct an invalid data object.
-    DexCacheData() : weak_root(nullptr), class_table(nullptr) {
+    DexCacheData() : weak_root(nullptr), class_table(nullptr), dex_file(nullptr) {
       static std::atomic_uint64_t s_registration_count(0);
       registration_index = s_registration_count.fetch_add(1, std::memory_order_seq_cst);
     }
@@ -880,6 +889,8 @@ class ClassLinker {
     // Monotonically increasing integer which records the order in which DexFiles were registered.
     // Used only to preserve determinism when creating compiled image.
     uint64_t registration_index;
+    // The dex file associated with the dex cache.
+    const DexFile* dex_file;
 
    private:
     DISALLOW_COPY_AND_ASSIGN(DexCacheData);
@@ -1021,7 +1032,9 @@ class ClassLinker {
   };
 
   void VisiblyInitializedCallbackDone(Thread* self, VisiblyInitializedCallback* callback);
-  VisiblyInitializedCallback* MarkClassInitialized(Thread* self, Handle<mirror::Class> klass)
+  VisiblyInitializedCallback* MarkClassInitialized(Thread* self,
+                                                   Handle<mirror::Class> klass,
+                                                   uint32_t hash)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Ensures that the supertype of 'klass' ('supertype') is verified. Returns false and throws
@@ -1222,10 +1235,8 @@ class ClassLinker {
                                                ObjPtr<mirror::DexCache> dex_cache)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  // Implementation of ResolveType() called when the type was not found in the dex cache. May be
-  // used with ArtField*, ArtMethod* or ObjPtr<Class>.
-  template <typename RefType>
-  EXPORT ObjPtr<mirror::Class> DoResolveType(dex::TypeIndex type_idx, RefType referrer)
+  EXPORT ObjPtr<mirror::Class> DoResolveType(dex::TypeIndex type_idx,
+                                             ObjPtr<mirror::Class> referrer)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
   EXPORT ObjPtr<mirror::Class> DoResolveType(dex::TypeIndex type_idx,
@@ -1248,7 +1259,7 @@ class ClassLinker {
                              ObjPtr<mirror::ClassLoader> class_loader)
       REQUIRES(Locks::dex_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  const DexCacheData* FindDexCacheDataLocked(const DexFile& dex_file)
+  EXPORT const DexCacheData* FindDexCacheDataLocked(const DexFile& dex_file)
       REQUIRES_SHARED(Locks::dex_lock_);
   const DexCacheData* FindDexCacheDataLocked(const OatDexFile& oat_dex_file)
       REQUIRES_SHARED(Locks::dex_lock_);
@@ -1311,6 +1322,7 @@ class ClassLinker {
       REQUIRES_SHARED(Locks::mutator_lock_);
   bool VerifyRecordClass(Handle<mirror::Class> klass, ObjPtr<mirror::Class> super)
       REQUIRES_SHARED(Locks::mutator_lock_);
+  bool VerifyValueClass(Handle<mirror::Class> klass) REQUIRES_SHARED(Locks::mutator_lock_);
 
   void CheckProxyConstructor(ArtMethod* constructor) const
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -1320,7 +1332,7 @@ class ClassLinker {
   size_t GetDexCacheCount() REQUIRES_SHARED(Locks::mutator_lock_, Locks::dex_lock_) {
     return dex_caches_.size();
   }
-  const std::unordered_map<const DexFile*, DexCacheData>& GetDexCachesData()
+  const SafeMap<const uint8_t*, DexCacheData>& GetDexCachesData()
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::dex_lock_) {
     return dex_caches_;
   }
@@ -1401,25 +1413,13 @@ class ClassLinker {
   LengthPrefixedArray<ArtField>* GetEmptyFieldArray() REQUIRES_SHARED(Locks::mutator_lock_);
   LengthPrefixedArray<ArtMethod>* GetEmptyMethodArray() REQUIRES_SHARED(Locks::mutator_lock_);
 
-  bool OpenAndInitImageDexFiles(const gc::space::ImageSpace* space,
-                                Handle<mirror::ClassLoader> class_loader,
-                                std::vector<std::unique_ptr<const DexFile>>* out_dex_files,
-                                std::string* error_msg) REQUIRES(!Locks::dex_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
-  bool AddImageSpace(gc::space::ImageSpace* space,
-                     Handle<mirror::ClassLoader> class_loader,
-                     ClassLoaderContext* context,
-                     const std::vector<std::unique_ptr<const DexFile>>& dex_files,
-                     std::string* error_msg) REQUIRES(!Locks::dex_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
   std::vector<const DexFile*> boot_class_path_;
   std::vector<std::unique_ptr<const DexFile>> boot_dex_files_;
 
   // JNI weak globals and side data to allow dex caches to get unloaded. We lazily delete weak
   // globals when we register new dex files.
-  std::unordered_map<const DexFile*, DexCacheData> dex_caches_ GUARDED_BY(Locks::dex_lock_);
+  // The key is the dex file header pointer (dex_file->Begin()).
+  SafeMap<const uint8_t*, DexCacheData> dex_caches_ GUARDED_BY(Locks::dex_lock_);
 
   // This contains the class loaders which have class tables. It is populated by
   // InsertClassTableForClassLoader.
@@ -1435,10 +1435,6 @@ class ClassLinker {
   // Boot image oat files with new .bss GC roots to be visited in the pause by CMS.
   std::vector<const OatFile*> new_bss_roots_boot_oat_files_
       GUARDED_BY(Locks::classlinker_classes_lock_);
-
-  // Number of times we've searched dex caches for a class. After a certain number of misses we move
-  // the classes into the class_table_ to avoid dex cache based searches.
-  Atomic<uint32_t> failed_dex_cache_class_lookups_;
 
   // Well known mirror::Class roots.
   GcRoot<mirror::ObjectArray<mirror::Class>> class_roots_;
@@ -1493,6 +1489,31 @@ class ClassLinker {
   // Load unique JNI stubs from boot images. If the subsequently loaded native methods could find a
   // matching stub, then reuse it without JIT/AOT compilation.
   JniStubHashMap<const void*> boot_image_jni_stubs_;
+
+  class OatFileRelRoRoots {
+   public:
+    struct InternMapping {
+      uint32_t relocation_index;
+      uint32_t app_image_address;
+    };
+
+    OatFileRelRoRoots(const OatFile* oat_file, std::vector<InternMapping>&& intern_mappings)
+        : oat_file_(oat_file), intern_mappings_(std::move(intern_mappings)) {}
+
+    const OatFile* GetOatFile() const {
+      return oat_file_;
+    }
+
+    ArrayRef<const InternMapping> GetInternMappings() const {
+      return ArrayRef<const InternMapping>(intern_mappings_);
+    }
+
+   private:
+    const OatFile* oat_file_;
+    std::vector<InternMapping> intern_mappings_;
+  };
+  std::vector<OatFileRelRoRoots> oat_file_rel_ro_roots_
+      GUARDED_BY(Locks::classlinker_classes_lock_);
 
   std::unique_ptr<ClassHierarchyAnalysis> cha_;
 

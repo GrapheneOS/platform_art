@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -25,6 +26,8 @@ import androidx.annotation.RequiresApi;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.art.model.DexMetadata;
 import com.android.server.art.proto.DexMetadataConfig;
+import com.android.server.art.utils.AsLog;
+import com.android.server.art.utils.Utils;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -38,9 +41,8 @@ import java.util.zip.ZipFile;
  *
  * Note that this is not the only consumer of dm files. A dm file is a container that contains
  * various types of files for various purposes, passed down to various layers and consumed by them.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class DexMetadataHelper {
     @NonNull private final Injector mInjector;
@@ -119,9 +121,8 @@ public class DexMetadataHelper {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull

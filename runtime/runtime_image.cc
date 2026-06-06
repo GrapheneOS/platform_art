@@ -17,6 +17,7 @@
 #include "runtime_image.h"
 
 #include <lz4.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "android-base/file.h"
@@ -803,10 +804,6 @@ class RuntimeImageHelper {
     cache->SetResolvedMethodsArray(visitor(old_method_array));
     RelocateNativeDexCacheArray(old_method_array, dex_file.NumMethodIds(), visitor);
 
-    mirror::NativeArray<ArtField>* old_field_array = cache->GetResolvedFieldsArray();
-    cache->SetResolvedFieldsArray(visitor(old_field_array));
-    RelocateNativeDexCacheArray(old_field_array, dex_file.NumFieldIds(), visitor);
-
     mirror::GcRootArray<mirror::String>* old_strings_array = cache->GetStringsArray();
     cache->SetStringsArray(visitor(old_strings_array));
 
@@ -879,8 +876,10 @@ class RuntimeImageHelper {
 
     // Update the class pointer of individual fields.
     for (size_t i = 0; i != number_of_fields; ++i) {
-      dest_array->At(i).GetDeclaringClassAddressWithoutBarrier()->Assign(
-          reinterpret_cast<mirror::Class*>(class_image_address));
+      if (cur_fields->At(i).IsValid()) {
+        dest_array->At(i).GetDeclaringClassAddressWithoutBarrier()->Assign(
+            reinterpret_cast<mirror::Class*>(class_image_address));
+      }
     }
   }
 
@@ -903,6 +902,7 @@ class RuntimeImageHelper {
     native_relocations_.Put(cur_methods,
                             std::make_pair(NativeRelocationKind::kArtMethodArray, offset));
 
+    uint16_t hotness_threshold = jit::Jit::GetInitialHotnessThreshold();
     for (size_t i = 0; i != number_of_methods; ++i) {
       ArtMethod* method = &cur_methods->At(i);
       ArtMethod* copy = &dest_array->At(i);
@@ -978,6 +978,10 @@ class RuntimeImageHelper {
             code_item - method->GetDexFile()->DataBegin());;
         copy->SetDataPtrSize(
             reinterpret_cast<const void*>(code_item_offset), kRuntimePointerSize);
+      }
+
+      if (method->HasCodeItem()) {
+        copy->ResetCounter(hotness_threshold);
       }
     }
   }
@@ -1324,14 +1328,6 @@ class RuntimeImageHelper {
     // Store the array pointer in the dex cache, which will be relocated at the end.
     reinterpret_cast<mirror::DexCache*>(copy)->SetResolvedMethodsArray(resolved_methods);
 
-    // Copy the ArtField array.
-    mirror::NativeArray<ArtField>* resolved_fields = cache->GetResolvedFieldsArray();
-    CopyNativeDexCacheArray(cache->GetDexFile()->NumFieldIds(),
-                            mirror::DexCache::kDexCacheFieldCacheSize,
-                            resolved_fields);
-    // Store the array pointer in the dex cache, which will be relocated at the end.
-    reinterpret_cast<mirror::DexCache*>(copy)->SetResolvedFieldsArray(resolved_fields);
-
     // Copy the type array.
     mirror::GcRootArray<mirror::Class>* resolved_types = cache->GetResolvedTypesArray();
     CreateGcRootDexCacheArray(cache->GetDexFile()->NumTypeIds(),
@@ -1451,7 +1447,7 @@ class RuntimeImageHelper {
       if (!it.HasNext()) {
         break;
       }
-      ArtField* art_field = linker->LookupResolvedField(field.GetIndex(),
+      auto [_, art_field] = linker->LookupResolvedField(field.GetIndex(),
                                                         cls->GetDexCache(),
                                                         cls->GetClassLoader(),
                                                         /* is_static= */ true);
@@ -1603,11 +1599,11 @@ class RuntimeImageHelper {
 
     // Clear internal state.
     mirror::Class* copy = reinterpret_cast<mirror::Class*>(objects_.data() + offset);
-    copy->SetClinitThreadId(static_cast<pid_t>(0u));
     if (cls->IsArrayClass()) {
       DCHECK(copy->IsVisiblyInitialized());
     } else {
       copy->SetStatusInternal(cls->IsVerified() ? ClassStatus::kVerified : ClassStatus::kResolved);
+      copy->ClearThreadId();
     }
 
     // Clear static field values.
@@ -1906,6 +1902,14 @@ bool RuntimeImage::WriteImageToDisk(std::string* error_msg) {
 
   if (image_file == nullptr) {
     *error_msg = "Could not open " + temp_path + " for writing";
+    return false;
+  }
+
+  // Make the file read-only immediately after creation to prevent tampering
+  // during the generation window. Writes to the open file descriptor will
+  // still succeed.
+  if (fchmod(image_file->Fd(), S_IRUSR | S_IRGRP | S_IROTH) != 0) {
+    *error_msg = "Failed to make runtime image read-only: " + std::string(strerror(errno));
     return false;
   }
 

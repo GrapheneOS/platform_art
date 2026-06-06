@@ -94,6 +94,10 @@ class HInstructionBuilder : public ValueObject {
   void InsertInstructionAtTop(HInstruction* instruction);
   void InitializeInstruction(HInstruction* instruction);
 
+  bool IsBuildingInlinedGraph() const {
+    return dex_compilation_unit_ != outer_compilation_unit_;
+  }
+
   void InitializeParameters();
 
   template<typename T>
@@ -187,7 +191,7 @@ class HInstructionBuilder : public ValueObject {
                            dex::TypeIndex type_index,
                            const InstructionOperands& operands);
 
-  void BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc);
+  bool BuildFillArrayData(const Instruction& instruction, uint32_t dex_pc);
 
   // Fills the given object with data as specified in the fill-array-data
   // instruction. Currently only used for non-reference and non-floating point
@@ -297,7 +301,9 @@ class HInstructionBuilder : public ValueObject {
 
   // Try to resolve a field using the class linker. Return null if it could not
   // be found.
-  ArtField* ResolveField(uint16_t field_idx, bool is_static, bool is_put);
+  std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveField(uint16_t field_idx,
+                                                           bool is_static,
+                                                           bool is_put);
 
   ObjPtr<mirror::Class> LookupResolvedType(dex::TypeIndex type_index,
                                            const DexCompilationUnit& compilation_unit) const

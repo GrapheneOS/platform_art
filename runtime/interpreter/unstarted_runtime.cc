@@ -61,6 +61,7 @@
 #include "nativehelper/scoped_local_ref.h"
 #include "nth_caller_visitor.h"
 #include "reflection.h"
+#include "runtime.h"
 #include "thread-inl.h"
 #include "unstarted_runtime_list.h"
 #include "well_known_classes-inl.h"
@@ -216,11 +217,14 @@ static std::function<hiddenapi::AccessContext()> GetHiddenapiAccessContextFuncti
 }
 
 template<typename T>
-static ALWAYS_INLINE bool ShouldDenyAccessToMember(T* member, ShadowFrame* frame)
+static ALWAYS_INLINE bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
+                                                   T* member,
+                                                   ShadowFrame* frame)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   // All uses in this file are from reflection
   constexpr hiddenapi::AccessMethod kAccessMethod = hiddenapi::AccessMethod::kReflection;
-  return hiddenapi::ShouldDenyAccessToMember(member,
+  return hiddenapi::ShouldDenyAccessToMember(declaring_class,
+                                             member,
                                              GetHiddenapiAccessContextFunction(frame),
                                              kAccessMethod);
 }
@@ -325,7 +329,7 @@ void UnstartedRuntime::UnstartedClassNewInstance(
   auto* cl = runtime->GetClassLinker();
   if (cl->EnsureInitialized(self, h_klass, true, true)) {
     ArtMethod* cons = h_klass->FindConstructor("()V", cl->GetImagePointerSize());
-    if (cons != nullptr && ShouldDenyAccessToMember(cons, shadow_frame)) {
+    if (cons != nullptr && ShouldDenyAccessToMember(h_klass, cons, shadow_frame)) {
       cons = nullptr;
     }
     if (cons != nullptr) {
@@ -362,7 +366,9 @@ void UnstartedRuntime::UnstartedClassGetDeclaredField(
       break;
     }
   }
-  if (found != nullptr && ShouldDenyAccessToMember(found, shadow_frame)) {
+  StackHandleScope<1> hs(self);
+  Handle<mirror::Class> declaring_class = hs.NewHandle(klass);
+  if (found != nullptr && ShouldDenyAccessToMember(declaring_class, found, shadow_frame)) {
     found = nullptr;
   }
   if (found == nullptr) {
@@ -371,7 +377,8 @@ void UnstartedRuntime::UnstartedClassGetDeclaredField(
                            klass->PrettyDescriptor().c_str());
     return;
   }
-  ObjPtr<mirror::Field> field = mirror::Field::CreateFromArtField(self, found, true);
+  ObjPtr<mirror::Field> field =
+      mirror::Field::CreateFromArtField(self, declaring_class, found, true);
   result->SetL(field);
 }
 
@@ -403,7 +410,9 @@ void UnstartedRuntime::UnstartedClassGetPublicDeclaredFields(
 void UnstartedRuntime::UnstartedClassGetDeclaredMethod(
     Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
   // Special managed code cut-out to allow method lookup in a un-started runtime.
-  ObjPtr<mirror::Class> klass = shadow_frame->GetVRegReference(arg_offset)->AsClass();
+  StackHandleScope<1> hs(self);
+  Handle<mirror::Class> klass(hs.NewHandle(
+      reinterpret_cast<mirror::Class*>(shadow_frame->GetVRegReference(arg_offset))));
   if (klass == nullptr) {
     ThrowNullPointerExceptionForMethodAccess(shadow_frame->GetMethod(), InvokeType::kVirtual);
     return;
@@ -415,10 +424,10 @@ void UnstartedRuntime::UnstartedClassGetDeclaredMethod(
   auto fn_hiddenapi_access_context = GetHiddenapiAccessContextFunction(shadow_frame);
   ObjPtr<mirror::Method> method = (pointer_size == PointerSize::k64)
       ? mirror::Class::GetDeclaredMethodInternal<PointerSize::k64>(
-            self, klass, name, args, fn_hiddenapi_access_context)
+            self, klass.Get(), name, args, fn_hiddenapi_access_context)
       : mirror::Class::GetDeclaredMethodInternal<PointerSize::k32>(
-            self, klass, name, args, fn_hiddenapi_access_context);
-  if (method != nullptr && ShouldDenyAccessToMember(method->GetArtMethod(), shadow_frame)) {
+            self, klass.Get(), name, args, fn_hiddenapi_access_context);
+  if (method != nullptr && ShouldDenyAccessToMember(klass, method->GetArtMethod(), shadow_frame)) {
     method = nullptr;
   }
   result->SetL(method);
@@ -427,7 +436,9 @@ void UnstartedRuntime::UnstartedClassGetDeclaredMethod(
 // Special managed code cut-out to allow constructor lookup in a un-started runtime.
 void UnstartedRuntime::UnstartedClassGetDeclaredConstructor(
     Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
-  ObjPtr<mirror::Class> klass = shadow_frame->GetVRegReference(arg_offset)->AsClass();
+  StackHandleScope<1> hs(self);
+  Handle<mirror::Class> klass(hs.NewHandle(
+      reinterpret_cast<mirror::Class*>(shadow_frame->GetVRegReference(arg_offset))));
   if (klass == nullptr) {
     ThrowNullPointerExceptionForMethodAccess(shadow_frame->GetMethod(), InvokeType::kVirtual);
     return;
@@ -436,10 +447,10 @@ void UnstartedRuntime::UnstartedClassGetDeclaredConstructor(
       shadow_frame->GetVRegReference(arg_offset + 1)->AsObjectArray<mirror::Class>();
   PointerSize pointer_size = Runtime::Current()->GetClassLinker()->GetImagePointerSize();
   ObjPtr<mirror::Constructor> constructor = (pointer_size == PointerSize::k64)
-      ? mirror::Class::GetDeclaredConstructorInternal<PointerSize::k64>(self, klass, args)
-      : mirror::Class::GetDeclaredConstructorInternal<PointerSize::k32>(self, klass, args);
+      ? mirror::Class::GetDeclaredConstructorInternal<PointerSize::k64>(self, klass.Get(), args)
+      : mirror::Class::GetDeclaredConstructorInternal<PointerSize::k32>(self, klass.Get(), args);
   if (constructor != nullptr &&
-      ShouldDenyAccessToMember(constructor->GetArtMethod(), shadow_frame)) {
+      ShouldDenyAccessToMember(klass, constructor->GetArtMethod(), shadow_frame)) {
     constructor = nullptr;
   }
   result->SetL(constructor);
@@ -757,6 +768,10 @@ void UnstartedRuntime::UnstartedJNIExecutableGetParameterTypesInternal(
   }
 
   ArtMethod* method = executable->GetArtMethod();
+  if (method == nullptr) {
+    result->SetL(nullptr);
+    return;
+  }
   const dex::TypeList* params = method->GetParameterTypeList();
   if (params == nullptr) {
     result->SetL(nullptr);
@@ -1598,7 +1613,8 @@ void UnstartedRuntime::UnstartedRuntimeAvailableProcessors(Thread* self,
     // 8 as a conservative upper approximation.
     result->SetI(8);
   } else if (CheckCallers(shadow_frame,
-                          { "void java.util.concurrent.ConcurrentHashMap.<clinit>()" })) {
+                          {"void java.util.concurrent.ConcurrentHashMap.runtimeSetup()",
+                           "void java.util.concurrent.ConcurrentHashMap.<clinit>()"})) {
     // ConcurrentHashMap uses it for striding. 8 still seems an OK general value, as it's likely
     // a good upper bound.
     // TODO: Consider resetting in the zygote?
@@ -1613,12 +1629,12 @@ void UnstartedRuntime::UnstartedRuntimeAvailableProcessors(Thread* self,
 
 void UnstartedRuntime::UnstartedUnsafeCompareAndSwapLong(
     Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
-  UnstartedJdkUnsafeCompareAndSwapLong(self, shadow_frame, result, arg_offset);
+  UnstartedJdkUnsafeCompareAndSetLong(self, shadow_frame, result, arg_offset);
 }
 
 void UnstartedRuntime::UnstartedUnsafeCompareAndSwapObject(
     Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
-  UnstartedJdkUnsafeCompareAndSwapObject(self, shadow_frame, result, arg_offset);
+  UnstartedJdkUnsafeCompareAndSetReference(self, shadow_frame, result, arg_offset);
 }
 
 void UnstartedRuntime::UnstartedUnsafeGetObjectVolatile(
@@ -1634,22 +1650,31 @@ void UnstartedRuntime::UnstartedUnsafePutObjectVolatile(
 }
 
 void UnstartedRuntime::UnstartedUnsafePutOrderedObject(
-    Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset)
+    Thread* self, ShadowFrame* shadow_frame, [[maybe_unused]] JValue* result, size_t arg_offset)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  UnstartedJdkUnsafePutOrderedObject(self, shadow_frame, result, arg_offset);
+  // Argument 0 is the Unsafe instance, skip.
+  mirror::Object* obj = shadow_frame->GetVRegReference(arg_offset + 1);
+  if (obj == nullptr) {
+    AbortTransactionOrFail(self, "Cannot access null object, retry at runtime.");
+    return;
+  }
+  int64_t offset = shadow_frame->GetVRegLong(arg_offset + 2);
+  mirror::Object* new_value = shadow_frame->GetVRegReference(arg_offset + 4);
+  std::atomic_thread_fence(std::memory_order_release);
+  Runtime* runtime = Runtime::Current();
+  if (runtime->IsActiveTransaction()) {
+    if (runtime->GetClassLinker()->TransactionWriteConstraint(self, obj) ||
+        runtime->GetClassLinker()->TransactionWriteValueConstraint(self, new_value)) {
+      DCHECK(self->IsExceptionPending());
+      return;
+    }
+    obj->SetFieldObject<true>(MemberOffset(offset), new_value);
+  } else {
+    obj->SetFieldObject<false>(MemberOffset(offset), new_value);
+  }
 }
 
 void UnstartedRuntime::UnstartedJdkUnsafeCompareAndSetLong(
-    Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
-  UnstartedJdkUnsafeCompareAndSwapLong(self, shadow_frame, result, arg_offset);
-}
-
-void UnstartedRuntime::UnstartedJdkUnsafeCompareAndSetReference(
-    Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
-  UnstartedJdkUnsafeCompareAndSwapObject(self, shadow_frame, result, arg_offset);
-}
-
-void UnstartedRuntime::UnstartedJdkUnsafeCompareAndSwapLong(
     Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
   // Argument 0 is the Unsafe instance, skip.
   mirror::Object* obj = shadow_frame->GetVRegReference(arg_offset + 1);
@@ -1679,7 +1704,7 @@ void UnstartedRuntime::UnstartedJdkUnsafeCompareAndSwapLong(
   result->SetZ(success ? 1 : 0);
 }
 
-void UnstartedRuntime::UnstartedJdkUnsafeCompareAndSwapObject(
+void UnstartedRuntime::UnstartedJdkUnsafeCompareAndSetReference(
     Thread* self, ShadowFrame* shadow_frame, JValue* result, size_t arg_offset) {
   // Argument 0 is the Unsafe instance, skip.
   mirror::Object* obj = shadow_frame->GetVRegReference(arg_offset + 1);
@@ -1768,33 +1793,6 @@ void UnstartedRuntime::UnstartedJdkUnsafePutReferenceVolatile(Thread* self,
     obj->SetFieldObjectVolatile<true>(MemberOffset(offset), value);
   } else {
     obj->SetFieldObjectVolatile<false>(MemberOffset(offset), value);
-  }
-}
-
-void UnstartedRuntime::UnstartedJdkUnsafePutOrderedObject(Thread* self,
-                                                          ShadowFrame* shadow_frame,
-                                                          [[maybe_unused]] JValue* result,
-                                                          size_t arg_offset)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  // Argument 0 is the Unsafe instance, skip.
-  mirror::Object* obj = shadow_frame->GetVRegReference(arg_offset + 1);
-  if (obj == nullptr) {
-    AbortTransactionOrFail(self, "Cannot access null object, retry at runtime.");
-    return;
-  }
-  int64_t offset = shadow_frame->GetVRegLong(arg_offset + 2);
-  mirror::Object* new_value = shadow_frame->GetVRegReference(arg_offset + 4);
-  std::atomic_thread_fence(std::memory_order_release);
-  Runtime* runtime = Runtime::Current();
-  if (runtime->IsActiveTransaction()) {
-    if (runtime->GetClassLinker()->TransactionWriteConstraint(self, obj) ||
-        runtime->GetClassLinker()->TransactionWriteValueConstraint(self, new_value)) {
-      DCHECK(self->IsExceptionPending());
-      return;
-    }
-    obj->SetFieldObject<true>(MemberOffset(offset), new_value);
-  } else {
-    obj->SetFieldObject<false>(MemberOffset(offset), new_value);
   }
 }
 
@@ -2010,17 +2008,6 @@ void UnstartedRuntime::UnstartedJNIMathExp([[maybe_unused]] Thread* self,
   result->SetD(exp(value.GetD()));
 }
 
-void UnstartedRuntime::UnstartedJNIAtomicLongVMSupportsCS8(
-    [[maybe_unused]] Thread* self,
-    [[maybe_unused]] ArtMethod* method,
-    [[maybe_unused]] mirror::Object* receiver,
-    [[maybe_unused]] uint32_t* args,
-    JValue* result) {
-  result->SetZ(QuasiAtomic::LongAtomicsUseMutexes(Runtime::Current()->GetInstructionSet())
-                   ? 0
-                   : 1);
-}
-
 void UnstartedRuntime::UnstartedJNIClassGetNameNative(Thread* self,
                                                       [[maybe_unused]] ArtMethod* method,
                                                       mirror::Object* receiver,
@@ -2164,6 +2151,16 @@ void UnstartedRuntime::UnstartedJNIThrowableNativeFillInStackTrace(
     [[maybe_unused]] uint32_t* args,
     JValue* result) {
   ScopedObjectAccessUnchecked soa(self);
+  Runtime* runtime = Runtime::Current();
+  if (runtime->IsActiveTransaction()) {
+    // Abort the transaction.
+    // The stack trace contains pointers to methods which would be bogus when written
+    // to the image. We would need to check if all classes owning these methods are
+    // image classes and then we would need to fix up these pointers in `ImageWriter`.
+    DCHECK(runtime->IsAotCompiler());
+    runtime->GetClassLinker()->AbortTransactionF(self, "Stack trace not supported for dex2oat");
+    return;
+  }
   result->SetL(self->CreateInternalStackTrace(soa));
 }
 
@@ -2173,7 +2170,7 @@ void UnstartedRuntime::UnstartedJNIUnsafeCompareAndSwapInt(
     mirror::Object* receiver,
     uint32_t* args,
     JValue* result) {
-  UnstartedJNIJdkUnsafeCompareAndSwapInt(self, method, receiver, args, result);
+  UnstartedJNIJdkUnsafeCompareAndSetInt(self, method, receiver, args, result);
 }
 
 void UnstartedRuntime::UnstartedJNIUnsafeGetIntVolatile(Thread* self,
@@ -2215,10 +2212,10 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeAddressSize([[maybe_unused]] Thread*
                                                         [[maybe_unused]] mirror::Object* receiver,
                                                         [[maybe_unused]] uint32_t* args,
                                                         JValue* result) {
-  result->SetI(sizeof(void*));
+  result->SetI(static_cast<jint>(Runtime::Current()->GetClassLinker()->GetImagePointerSize()));
 }
 
-void UnstartedRuntime::UnstartedJNIJdkUnsafeCompareAndSwapInt(
+void UnstartedRuntime::UnstartedJNIJdkUnsafeCompareAndSetInt(
     Thread* self,
     [[maybe_unused]] ArtMethod* method,
     [[maybe_unused]] mirror::Object* receiver,
@@ -2254,15 +2251,6 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeCompareAndSwapInt(
   result->SetZ(success ? JNI_TRUE : JNI_FALSE);
 }
 
-void UnstartedRuntime::UnstartedJNIJdkUnsafeCompareAndSetInt(
-    Thread* self,
-    ArtMethod* method,
-    mirror::Object* receiver,
-    uint32_t* args,
-    JValue* result) {
-  UnstartedJNIJdkUnsafeCompareAndSwapInt(self, method, receiver, args, result);
-}
-
 void UnstartedRuntime::UnstartedJNIJdkUnsafeGetIntVolatile(
     Thread* self,
     [[maybe_unused]] ArtMethod* method,
@@ -2271,7 +2259,7 @@ void UnstartedRuntime::UnstartedJNIJdkUnsafeGetIntVolatile(
     JValue* result) {
   ObjPtr<mirror::Object> obj = reinterpret_cast32<mirror::Object*>(args[0]);
   if (obj == nullptr) {
-    AbortTransactionOrFail(self, "Unsafe.compareAndSwapIntVolatile with null object.");
+    AbortTransactionOrFail(self, "Unsafe.getIntVolatile with null object.");
     return;
   }
 
@@ -2480,11 +2468,9 @@ void UnstartedRuntime::Invoke(Thread* self, const CodeItemDataAccessor& accessor
     result->SetL(nullptr);
 
     // Push the shadow frame. This is so the failing method can be seen in abort dumps.
-    self->PushShadowFrame(shadow_frame);
+    ScopedShadowFrame pusher(self, shadow_frame);
 
     (*iter->second)(self, shadow_frame, result, arg_offset);
-
-    self->PopShadowFrame();
   } else {
     if (!EnsureInitialized(self, shadow_frame)) {
       return;

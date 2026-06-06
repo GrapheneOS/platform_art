@@ -217,18 +217,6 @@ class HeapLocationCollector final : public CRTPGraphVisitor<HeapLocationCollecto
     return std::distance(heap_locations_.cbegin(), res);
   }
 
-  HInstruction* HuntForOriginalReference(HInstruction* ref) const {
-    // An original reference can be transformed by instructions like:
-    //   i0 NewArray
-    //   i1 HInstruction(i0)  <-- NullCheck, BoundType, IntermediateAddress.
-    //   i2 ArrayGet(i1, index)
-    DCHECK(ref != nullptr);
-    while (ref->IsNullCheck() || ref->IsBoundType() || ref->IsIntermediateAddress()) {
-      ref = ref->InputAt(0);
-    }
-    return ref;
-  }
-
   ReferenceInfo* FindReferenceInfoOf(HInstruction* ref) const {
     return ref_infos_[ref->GetId()];
   }
@@ -236,7 +224,7 @@ class HeapLocationCollector final : public CRTPGraphVisitor<HeapLocationCollecto
   size_t GetFieldHeapLocation(HInstruction* object, const FieldInfo* field) const {
     DCHECK(object != nullptr);
     DCHECK(field != nullptr);
-    return FindHeapLocationIndex(FindReferenceInfoOf(HuntForOriginalReference(object)),
+    return FindHeapLocationIndex(FindReferenceInfoOf(object->HuntForOriginalReference()),
                                  field->GetFieldType(),
                                  field->GetFieldOffset().SizeValue(),
                                  nullptr,
@@ -261,7 +249,7 @@ class HeapLocationCollector final : public CRTPGraphVisitor<HeapLocationCollecto
     } else {
       DCHECK(instruction->IsArrayGet());
     }
-    return FindHeapLocationIndex(FindReferenceInfoOf(HuntForOriginalReference(array)),
+    return FindHeapLocationIndex(FindReferenceInfoOf(array->HuntForOriginalReference()),
                                  type,
                                  HeapLocation::kInvalidFieldOffset,
                                  index,
@@ -447,7 +435,7 @@ class HeapLocationCollector final : public CRTPGraphVisitor<HeapLocationCollecto
                                size_t vector_length,
                                int16_t declaring_class_def_index,
                                bool is_vec_op) {
-    HInstruction* original_ref = HuntForOriginalReference(ref);
+    HInstruction* original_ref = ref->HuntForOriginalReference();
     ReferenceInfo* ref_info = GetOrCreateReferenceInfo(original_ref);
     size_t heap_location_idx = FindHeapLocationIndex(
         ref_info, type, offset, index, vector_length, declaring_class_def_index, is_vec_op);

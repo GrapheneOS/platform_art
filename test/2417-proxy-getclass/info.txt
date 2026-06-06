@@ -1,0 +1,1 @@
+Verifies that dynamically generating a Proxy class for an interface that illegally overrides getClass() fails with LinkageError.

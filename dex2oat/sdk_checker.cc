@@ -32,7 +32,8 @@ SdkChecker* SdkChecker::Create(const std::string& public_sdk, std::string* error
   std::unique_ptr<SdkChecker> sdk_checker(new SdkChecker());
   for (const std::string& path : dex_file_paths) {
     DexFileLoader dex_file_loader(path);
-    if (!dex_file_loader.Open(/*verify=*/true,
+    if (!dex_file_loader.Open(path,
+                              /*verify=*/true,
                               /*verify_checksum*/ false,
                               error_msg,
                               &sdk_checker->sdk_dex_files_)) {

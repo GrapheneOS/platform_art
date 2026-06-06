@@ -24,13 +24,13 @@
 #include "base/pointer_size.h"
 #include "base/globals.h"
 #include "class_linker.h"
+#include "gc/verify_object.h"
 #include "handle_scope.h"
 #include "jni/jni_internal.h"
 #include "jni_id_type.h"
 #include "mirror/array.h"
 #include "mirror/object.h"
 #include "object-inl.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 namespace mirror {
@@ -45,12 +45,8 @@ inline bool ClassExt::EnsureJniIdsArrayPresent(MemberOffset off, size_t count) {
   Thread* self = Thread::Current();
   StackHandleScope<2> hs(self);
   Handle<ClassExt> h_this(hs.NewHandle(this));
-  MutableHandle<Object> new_arr(hs.NewHandle<Object>(nullptr));
-  if (UNLIKELY(Runtime::Current()->GetJniIdType() == JniIdType::kSwapablePointer)) {
-    new_arr.Assign(Runtime::Current()->GetJniIdManager()->GetPointerMarker());
-  } else {
-    new_arr.Assign(Runtime::Current()->GetClassLinker()->AllocPointerArray(self, count));
-  }
+  Handle<PointerArray> new_arr(hs.NewHandle(
+      Runtime::Current()->GetClassLinker()->AllocPointerArray(self, count)));
   if (new_arr.IsNull()) {
     // Fail.
     self->AssertPendingOOMException();
@@ -96,13 +92,7 @@ inline ObjPtr<Object> ClassExt::GetInstanceJFieldIDs() {
       OFFSET_OF_OBJECT_MEMBER(ClassExt, instance_jfield_ids_));
 }
 template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
-inline bool ClassExt::HasInstanceFieldPointerIdMarker() {
-  ObjPtr<Object> arr(GetInstanceJFieldIDs<kVerifyFlags, kReadBarrierOption>());
-  return !arr.IsNull() && !arr->IsArrayInstance();
-}
-template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
 inline ObjPtr<PointerArray> ClassExt::GetInstanceJFieldIDsPointerArray() {
-  DCHECK(!HasInstanceFieldPointerIdMarker());
   return down_cast<PointerArray*>(GetInstanceJFieldIDs<kVerifyFlags, kReadBarrierOption>().Ptr());
 }
 
@@ -113,13 +103,7 @@ inline ObjPtr<Object> ClassExt::GetStaticJFieldIDs() {
 }
 template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
 inline ObjPtr<PointerArray> ClassExt::GetStaticJFieldIDsPointerArray() {
-  DCHECK(!HasStaticFieldPointerIdMarker());
   return down_cast<PointerArray*>(GetStaticJFieldIDs<kVerifyFlags, kReadBarrierOption>().Ptr());
-}
-template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
-inline bool ClassExt::HasStaticFieldPointerIdMarker() {
-  ObjPtr<Object> arr(GetStaticJFieldIDs<kVerifyFlags, kReadBarrierOption>());
-  return !arr.IsNull() && !arr->IsArrayInstance();
 }
 
 template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
@@ -135,13 +119,7 @@ inline ObjPtr<Object> ClassExt::GetJMethodIDs() {
 }
 template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
 inline ObjPtr<PointerArray> ClassExt::GetJMethodIDsPointerArray() {
-  DCHECK(!HasMethodPointerIdMarker());
   return down_cast<PointerArray*>(GetJMethodIDs<kVerifyFlags, kReadBarrierOption>().Ptr());
-}
-template <VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
-inline bool ClassExt::HasMethodPointerIdMarker() {
-  ObjPtr<Object> arr(GetJMethodIDs<kVerifyFlags, kReadBarrierOption>());
-  return !arr.IsNull() && !arr->IsArrayInstance();
 }
 
 inline ObjPtr<Throwable> ClassExt::GetErroneousStateError() {

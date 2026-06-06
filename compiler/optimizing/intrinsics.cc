@@ -81,7 +81,7 @@ static bool CanReferenceBootImageObjects(HInvoke* invoke, const CompilerOptions&
 }
 
 void IntrinsicVisitor::ComputeValueOfLocations(HInvoke* invoke,
-                                               CodeGenerator* codegen,
+                                               const CodeGenerator* codegen,
                                                int32_t low,
                                                int32_t length,
                                                Location return_location,
@@ -109,7 +109,7 @@ void IntrinsicVisitor::ComputeValueOfLocations(HInvoke* invoke,
     locations->SetOut(return_location);
   } else {
     locations->SetInAt(0, Location::ConstantLocation(input));
-    locations->SetOut(Location::RequiresRegister());
+    locations->SetOut(Location::RequiresCoreRegister());
   }
 }
 
@@ -180,7 +180,7 @@ MemberOffset IntrinsicVisitor::GetReferenceSlowPathEnabledOffset() {
 }
 
 void IntrinsicVisitor::CreateReferenceGetReferentLocations(HInvoke* invoke,
-                                                           CodeGenerator* codegen) {
+                                                           const CodeGenerator* codegen) {
   if (!CanReferenceBootImageObjects(invoke, codegen->GetCompilerOptions())) {
     return;
   }
@@ -188,11 +188,12 @@ void IntrinsicVisitor::CreateReferenceGetReferentLocations(HInvoke* invoke,
   ArenaAllocator* allocator = codegen->GetGraph()->GetAllocator();
   LocationSummary* locations =
       LocationSummary::Create(allocator, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister());
 }
 
-void IntrinsicVisitor::CreateReferenceRefersToLocations(HInvoke* invoke, CodeGenerator* codegen) {
+void IntrinsicVisitor::CreateReferenceRefersToLocations(HInvoke* invoke,
+                                                        const CodeGenerator* codegen) {
   if (codegen->EmitNonBakerReadBarrier()) {
     // Unimplemented for non-Baker read barrier.
     return;
@@ -201,16 +202,16 @@ void IntrinsicVisitor::CreateReferenceRefersToLocations(HInvoke* invoke, CodeGen
   ArenaAllocator* allocator = codegen->GetGraph()->GetAllocator();
   LocationSummary* locations =
       LocationSummary::Create(allocator, invoke, LocationSummary::kCallOnSlowPath, kIntrinsified);
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetInAt(1, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetInAt(1, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister());
 }
 
 void IntrinsicVisitor::AssertNonMovableStringClass() {
   if (kIsDebugBuild) {
     ScopedObjectAccess soa(Thread::Current());
     ObjPtr<mirror::Class> string_class = GetClassRoot<mirror::String>();
-    CHECK(!art::Runtime::Current()->GetHeap()->IsMovableObject(string_class));
+    CHECK(!art::Runtime::Current()->GetHeap()->ObjectMayMove(string_class));
   }
 }
 

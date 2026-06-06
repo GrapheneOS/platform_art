@@ -24,7 +24,16 @@ public class Main {
     for (int i = 0; i < 5000; ++i) {
       Object obj = new Object();
       synchronized(obj) {
-        // Should force inflation.
+        // With the new approach (which is behind the flag
+        // com.android.art.rw.flags.FlagscompactObjectHeader we no longer store hashes in the
+        // object header. So call Object.wait to force an inflation. We call it with a small
+        // timeout to keep the test simple. It is not easy to use aconfig flags in java code, so
+        // we are not flagging this code.
+        try {
+          obj.wait(0, 100 * 1000);
+        } catch (InterruptedException e) {
+          System.out.println("Unexpected Exception in obj.wait");
+        }
         all.put(obj, obj.hashCode());
       }
     }

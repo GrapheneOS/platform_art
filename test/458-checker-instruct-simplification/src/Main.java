@@ -2694,8 +2694,8 @@ public class Main {
   /// CHECK-DAG:      <<Zero:i\d+>>     IntConstant 0
   /// CHECK-DAG:      <<Minus1:i\d+>>   IntConstant -1
   /// CHECK-DAG:      <<Eq:z\d+>>       Equal [<<Arg>>,<<x>>]
-  /// CHECK-DAG:      <<Select:i\d+>>   Select [<<Minus1>>,<<Zero>>,<<Eq>>]
-  /// CHECK-DAG:                        Return [<<Select>>]
+  /// CHECK-DAG:      <<Add:i\d+>>      Add [<<Eq>>,<<Minus1>>]
+  /// CHECK-DAG:                        Return [<<Add>>]
   public static int $noinline$singleCharStringIndexOf(int ch) {
     return "x".indexOf(ch);
   }
@@ -3892,6 +3892,477 @@ public class Main {
     return (byte) ((arg << 16) >>> 16);
   }
 
+  private static int[] $inline$createArray(int n) {
+    int[] a = new int[n];
+    return a;
+  }
+
+  /// CHECK-START: int Main.$noinline$testArrayLength(int) instruction_simplifier$after_loop_opt (before)
+  /// CHECK:                     ParameterValue
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:     <<Length:i\d+>> ArrayLength [<<Array>>]
+  /// CHECK:                     Return [<<Length>>]
+
+  /// CHECK-START: int Main.$noinline$testArrayLength(int) instruction_simplifier$after_loop_opt (after)
+  /// CHECK:     <<Param:i\d+>>  ParameterValue
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:                     ArrayLength [<<Array>>]
+  /// CHECK:                     Return [<<Param>>]
+
+  /// CHECK-START: int Main.$noinline$testArrayLength(int) dead_code_elimination$after_loop_opt (after)
+  /// CHECK-NOT:                 ArrayLength
+  private static int $noinline$testArrayLength(int n) {
+    int[] a = $inline$createArray(n);
+    return a.length;
+  }
+
+  private static Object $inline$varargsMethod(Object... args) {
+    return args;
+  }
+
+  /// CHECK-START: int Main.$noinline$testArrayLengthBoundType(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object) instruction_simplifier$after_inlining (before)
+  /// CHECK:                     ParameterValue
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:     <<Bound:l\d+>>  BoundType [<<Array>>]
+  /// CHECK:     <<Null:l\d+>>   NullCheck [<<Bound>>]
+  /// CHECK:     <<Length:i\d+>> ArrayLength [<<Null>>]
+  /// CHECK:                     Return [<<Length>>]
+
+  /// CHECK-START: int Main.$noinline$testArrayLengthBoundType(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object) instruction_simplifier$after_inlining (after)
+  /// CHECK:     <<Const4:i\d+>> IntConstant 4
+  /// CHECK:                     Return [<<Const4>>]
+
+  /// CHECK-START: int Main.$noinline$testArrayLengthBoundType(java.lang.Object, java.lang.Object, java.lang.Object, java.lang.Object) dead_code_elimination$after_inlining (after)
+  /// CHECK-NOT:                 ArrayLength
+  private static int $noinline$testArrayLengthBoundType(
+      Object obj1, Object obj2, Object obj3, Object obj4) {
+    Object args = $inline$varargsMethod(obj1, obj2, obj3, obj4);
+    Object[] castedArgs = (Object[]) args;
+    return castedArgs.length;
+  }
+
+  /// CHECK-START: int[] Main.$noinline$testArrayLengthLoop(int) BCE (before)
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:                     ArrayLength [<<Array>>]
+  /// CHECK:                     BoundsCheck
+
+  /// CHECK-START: int[] Main.$noinline$testArrayLengthLoop(int) instruction_simplifier$after_loop_opt (before)
+  /// CHECK:                     ParameterValue
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:     <<Length:i\d+>> ArrayLength [<<Array>>]
+  /// CHECK:     <<Idx:i\d+>>    Phi
+  /// CHECK:                     GreaterThanOrEqual [<<Idx>>,<<Length>>]
+
+  /// CHECK-START: int[] Main.$noinline$testArrayLengthLoop(int) instruction_simplifier$after_loop_opt (after)
+  /// CHECK:     <<Param:i\d+>>  ParameterValue
+  /// CHECK:     <<Array:l\d+>>  NewArray
+  /// CHECK:                     ArrayLength [<<Array>>]
+  /// CHECK:     <<Idx:i\d+>>    Phi
+  /// CHECK:                     GreaterThanOrEqual [<<Idx>>,<<Param>>]
+
+  /// CHECK-START: int[] Main.$noinline$testArrayLengthLoop(int) dead_code_elimination$after_loop_opt (after)
+  /// CHECK-NOT:                 ArrayLength
+  private static int[] $noinline$testArrayLengthLoop(int n) {
+    int[] a = $inline$createArray(n);
+    for (int i = 0; i < a.length; i++) {
+      a[i] = i;
+    }
+    return a;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:i\d+>>   IntConstant 5
+  /// CHECK-DAG:     <<Const9:i\d+>>   IntConstant 9
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<Const5>>,<<Const9>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:i\d+>>   IntConstant 5
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const2>>]
+  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Shl>>,<<Const5>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAdd(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftAdd(boolean cond) {
+      return cond ? 9 : 5;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const12:i\d+>>  IntConstant 12
+  /// CHECK-DAG:     <<Const16:i\d+>>  IntConstant 16
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<Const12>>,<<Const16>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Arg>>,<<Const3>>]
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Add>>,<<Const2>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftAddLateShift(boolean cond) {
+      return cond ? 16 : 12;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSub(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:i\d+>>  IntConstant 10
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<Const10>>,<<Const2>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSub(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:i\d+>>  IntConstant 10
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const3>>]
+  /// CHECK-DAG:     <<Sub:i\d+>>      Sub [<<Const10>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSub(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftSub(boolean cond) {
+      return cond ? 2 : 10;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const40:i\d+>>  IntConstant 40
+  /// CHECK-DAG:     <<Const32:i\d+>>  IntConstant 32
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<Const40>>,<<Const32>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:i\d+>>   IntConstant 5
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Sub:i\d+>>      Sub [<<Const5>>,<<Arg>>]
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Sub>>,<<Const3>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftSubLateShift(boolean cond) {
+      return cond ? 32 : 40;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:j\d+>>   LongConstant 5
+  /// CHECK-DAG:     <<Const9:j\d+>>   LongConstant 9
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Const5>>,<<Const9>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:j\d+>>   LongConstant 5
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const2>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Shl>>,<<Const5>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLong(boolean cond) {
+      return cond ? 9L : 5L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const12:j\d+>>  LongConstant 12
+  /// CHECK-DAG:     <<Const16:j\d+>>  LongConstant 16
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Const12>>,<<Const16>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const3:j\d+>>   LongConstant 3
+  /// CHECK-DAG:     <<Const2:i\d+>>   IntConstant 2
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Conv>>,<<Const3>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Add>>,<<Const2>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLongLateShift(boolean cond) {
+      return cond ? 16L : 12L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLong(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:j\d+>>  LongConstant 10
+  /// CHECK-DAG:     <<Const2:j\d+>>   LongConstant 2
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Const10>>,<<Const2>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const10:j\d+>>  LongConstant 10
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const3>>]
+  /// CHECK-DAG:     <<Sub:j\d+>>      Sub [<<Const10>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLong(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLong(boolean cond) {
+      return cond ? 2L : 10L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const40:j\d+>>  LongConstant 40
+  /// CHECK-DAG:     <<Const32:j\d+>>  LongConstant 32
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Const40>>,<<Const32>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const5:j\d+>>   LongConstant 5
+  /// CHECK-DAG:     <<Const3:i\d+>>   IntConstant 3
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Sub:j\d+>>      Sub [<<Const5>>,<<Conv>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Sub>>,<<Const3>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLongLateShift(boolean cond) {
+      return cond ? 32L : 40L;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddWrapAround(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:i\d+>>  IntConstant -2130706432
+  /// CHECK-DAG:     <<FalseVal:i\d+>> IntConstant 1627389952
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<FalseVal:i\d+>> IntConstant 1627389952
+  /// CHECK-DAG:     <<Const29:i\d+>>  IntConstant 29
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const29>>]
+  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Shl>>,<<FalseVal>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftAddWrapAround(boolean cond) {
+      return cond ? -0x7f000000 : 0x61000000;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:i\d+>>  IntConstant -2147483648
+  /// CHECK-DAG:     <<FalseVal:i\d+>> IntConstant 2013265920
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const15:i\d+>>  IntConstant 15
+  /// CHECK-DAG:     <<Const27:i\d+>>  IntConstant 27
+  /// CHECK-DAG:     <<Add:i\d+>>      Add [<<Arg>>,<<Const15>>]
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Add>>,<<Const27>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftAddWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftAddWrapAroundLateShift(boolean cond) {
+      return cond ? Integer.MIN_VALUE : 0x78000000;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubWrapAround(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:i\d+>>  IntConstant 1627389952
+  /// CHECK-DAG:     <<FalseVal:i\d+>> IntConstant -2130706432
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<FalseVal:i\d+>> IntConstant -2130706432
+  /// CHECK-DAG:     <<Const29:i\d+>>  IntConstant 29
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Arg>>,<<Const29>>]
+  /// CHECK-DAG:     <<Sub:i\d+>>      Sub [<<FalseVal>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftSubWrapAround(boolean cond) {
+      return cond ? 0x61000000 : -0x7f000000;
+  }
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:i\d+>>  IntConstant 2013265920
+  /// CHECK-DAG:     <<FalseVal:i\d+>> IntConstant -2147483648
+  /// CHECK-DAG:     <<Select:i\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<ConstM16:i\d+>> IntConstant -16
+  /// CHECK-DAG:     <<Const27:i\d+>>  IntConstant 27
+  /// CHECK-DAG:     <<Sub:i\d+>>      Sub [<<ConstM16>>,<<Arg>>]
+  /// CHECK-DAG:     <<Shl:i\d+>>      Shl [<<Sub>>,<<Const27>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: int Main.$noinline$SelectShiftSubWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static int $noinline$SelectShiftSubWrapAroundLateShift(boolean cond) {
+      return cond ? 0x78000000 : Integer.MIN_VALUE;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongWrapAround(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:j\d+>>  LongConstant -9151314442816847872
+  /// CHECK-DAG:     <<FalseVal:j\d+>> LongConstant 6989586621679009792
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<FalseVal:j\d+>> LongConstant 6989586621679009792
+  /// CHECK-DAG:     <<Const61:i\d+>>  IntConstant 61
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const61>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Shl>>,<<FalseVal>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLongWrapAround(boolean cond) {
+      return cond ? -0x7f00000000000000L : 0x6100000000000000L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:j\d+>>  LongConstant -9223372036854775808
+  /// CHECK-DAG:     <<FalseVal:j\d+>> LongConstant 8646911284551352320
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Const15:j\d+>>  LongConstant 15
+  /// CHECK-DAG:     <<Const59:i\d+>>  IntConstant 59
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Conv>>,<<Const15>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Add>>,<<Const59>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLongWrapAroundLateShift(boolean cond) {
+      return cond ? Long.MIN_VALUE : 0x7800000000000000L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongWrapAround(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:j\d+>>  LongConstant 6989586621679009792
+  /// CHECK-DAG:     <<FalseVal:j\d+>> LongConstant -9151314442816847872
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<FalseVal:j\d+>> LongConstant -9151314442816847872
+  /// CHECK-DAG:     <<Const61:i\d+>>  IntConstant 61
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const61>>]
+  /// CHECK-DAG:     <<Sub:j\d+>>      Sub [<<FalseVal>>,<<Shl>>]
+  /// CHECK-DAG:                       Return [<<Sub>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongWrapAround(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLongWrapAround(boolean cond) {
+      return cond ? 0x6100000000000000L : -0x7f00000000000000L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<TrueVal:j\d+>>  LongConstant 8646911284551352320
+  /// CHECK-DAG:     <<FalseVal:j\d+>> LongConstant -9223372036854775808
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<FalseVal>>,<<TrueVal>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<ConstM16:j\d+>> LongConstant -16
+  /// CHECK-DAG:     <<Const59:i\d+>>  IntConstant 59
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Sub:j\d+>>      Sub [<<ConstM16>>,<<Conv>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Sub>>,<<Const59>>]
+  /// CHECK-DAG:                       Return [<<Shl>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongWrapAroundLateShift(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLongWrapAroundLateShift(boolean cond) {
+      return cond ? 0x7800000000000000L : Long.MIN_VALUE;
+  }
+
+  // As part of the instruction simplifier work we compute 9223372036854775807 - (-1) which
+  // overflows int64_t. These tests make sure we still emit the correct instructions.
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<M1:j\d+>>       LongConstant -1
+  /// CHECK-DAG:     <<Big:j\d+>>      LongConstant 9223372036854775807
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<M1>>,<<Big>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<M1:j\d+>>       LongConstant -1
+  /// CHECK-DAG:     <<Const63:i\d+>>  IntConstant 63
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const63>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Shl>>,<<M1>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftAddLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftAddLongOverflow(boolean cond) {
+      return cond ? Long.MAX_VALUE : -1L;
+  }
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongOverflow(boolean) instruction_simplifier$after_gvn (before)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<M1:j\d+>>       LongConstant -1
+  /// CHECK-DAG:     <<Big:j\d+>>      LongConstant 9223372036854775807
+  /// CHECK-DAG:     <<Select:j\d+>>   Select [<<Big>>,<<M1>>,<<Arg>>]
+  /// CHECK-DAG:                       Return [<<Select>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-DAG:     <<Arg:z\d+>>      ParameterValue
+  /// CHECK-DAG:     <<Big:j\d+>>      LongConstant 9223372036854775807
+  /// CHECK-DAG:     <<Const63:i\d+>>  IntConstant 63
+  /// CHECK-DAG:     <<Conv:j\d+>>     TypeConversion [<<Arg>>]
+  /// CHECK-DAG:     <<Shl:j\d+>>      Shl [<<Conv>>,<<Const63>>]
+  /// CHECK-DAG:     <<Add:j\d+>>      Add [<<Shl>>,<<Big>>]
+  /// CHECK-DAG:                       Return [<<Add>>]
+
+  /// CHECK-START: long Main.$noinline$SelectShiftSubLongOverflow(boolean) instruction_simplifier$after_gvn (after)
+  /// CHECK-NOT:                       Select
+  private static long $noinline$SelectShiftSubLongOverflow(boolean cond) {
+      // Note: We previuously emitted `Sub` but we now emit `Add`. The result of the
+      // expression is the same. We're keeping the "Sub" in the name for historical reasons.
+      return cond ? -1L : Long.MAX_VALUE;
+  }
+
   public static void main(String[] args) throws Exception {
     Class smaliTests2 = Class.forName("SmaliTests2");
     Method $noinline$XorAllOnes = smaliTests2.getMethod("$noinline$XorAllOnes", int.class);
@@ -4328,6 +4799,57 @@ public class Main {
 
     assertIntEquals(0x0b, $noinline$testCharToCharToByte((char) 0xaa0b));
     assertIntEquals(0xffffffbb, $noinline$testCharToCharToByte((char) 0xaabb));
+
+    assertIntEquals(10, $noinline$testArrayLength(10));
+    assertIntEquals(4, $noinline$testArrayLengthBoundType("1", "2", "3", "4"));
+
+    int len = 10;
+    int[] a = $noinline$testArrayLengthLoop(len);
+
+    for (int i = 0; i < len; i++) {
+      assertIntEquals(a[i], i);
+    }
+
+    assertIntEquals(9, $noinline$SelectShiftAdd(true));
+    assertIntEquals(5, $noinline$SelectShiftAdd(false));
+    assertIntEquals(16, $noinline$SelectShiftAddLateShift(true));
+    assertIntEquals(12, $noinline$SelectShiftAddLateShift(false));
+    assertIntEquals(2, $noinline$SelectShiftSub(true));
+    assertIntEquals(10, $noinline$SelectShiftSub(false));
+    assertIntEquals(32, $noinline$SelectShiftSubLateShift(true));
+    assertIntEquals(40, $noinline$SelectShiftSubLateShift(false));
+
+    assertLongEquals(9L, $noinline$SelectShiftAddLong(true));
+    assertLongEquals(5L, $noinline$SelectShiftAddLong(false));
+    assertLongEquals(16L, $noinline$SelectShiftAddLongLateShift(true));
+    assertLongEquals(12L, $noinline$SelectShiftAddLongLateShift(false));
+    assertLongEquals(2L, $noinline$SelectShiftSubLong(true));
+    assertLongEquals(10L, $noinline$SelectShiftSubLong(false));
+    assertLongEquals(32L, $noinline$SelectShiftSubLongLateShift(true));
+    assertLongEquals(40L, $noinline$SelectShiftSubLongLateShift(false));
+
+    assertIntEquals(-0x7f000000, $noinline$SelectShiftAddWrapAround(true));
+    assertIntEquals(0x61000000, $noinline$SelectShiftAddWrapAround(false));
+    assertIntEquals(Integer.MIN_VALUE, $noinline$SelectShiftAddWrapAroundLateShift(true));
+    assertIntEquals(0x78000000, $noinline$SelectShiftAddWrapAroundLateShift(false));
+    assertIntEquals(0x61000000, $noinline$SelectShiftSubWrapAround(true));
+    assertIntEquals(-0x7f000000, $noinline$SelectShiftSubWrapAround(false));
+    assertIntEquals(0x78000000, $noinline$SelectShiftSubWrapAroundLateShift(true));
+    assertIntEquals(Integer.MIN_VALUE, $noinline$SelectShiftSubWrapAroundLateShift(false));
+
+    assertLongEquals(-0x7f00000000000000L, $noinline$SelectShiftAddLongWrapAround(true));
+    assertLongEquals(0x6100000000000000L, $noinline$SelectShiftAddLongWrapAround(false));
+    assertLongEquals(Long.MIN_VALUE, $noinline$SelectShiftAddLongWrapAroundLateShift(true));
+    assertLongEquals(0x7800000000000000L, $noinline$SelectShiftAddLongWrapAroundLateShift(false));
+    assertLongEquals(0x6100000000000000L, $noinline$SelectShiftSubLongWrapAround(true));
+    assertLongEquals(-0x7f00000000000000L, $noinline$SelectShiftSubLongWrapAround(false));
+    assertLongEquals(0x7800000000000000L, $noinline$SelectShiftSubLongWrapAroundLateShift(true));
+    assertLongEquals(Long.MIN_VALUE, $noinline$SelectShiftSubLongWrapAroundLateShift(false));
+
+    assertLongEquals(Long.MAX_VALUE, $noinline$SelectShiftAddLongOverflow(true));
+    assertLongEquals(-1L, $noinline$SelectShiftAddLongOverflow(false));
+    assertLongEquals(-1L, $noinline$SelectShiftSubLongOverflow(true));
+    assertLongEquals(Long.MAX_VALUE, $noinline$SelectShiftSubLongOverflow(false));
   }
 
   private static boolean $inline$true() { return true; }

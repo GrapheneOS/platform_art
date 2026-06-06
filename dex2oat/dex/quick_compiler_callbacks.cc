@@ -70,15 +70,4 @@ void QuickCompilerCallbacks::UpdateClassState(ClassReference ref, ClassStatus st
   }
 }
 
-bool QuickCompilerCallbacks::CanUseOatStatusForVerification(mirror::Class* klass) {
-  // No dex files: conservatively false.
-  if (dex_files_ == nullptr) {
-    return false;
-  }
-
-  // If the class isn't from one of the dex files, accept oat file data.
-  const DexFile* dex_file = &klass->GetDexFile();
-  return std::find(dex_files_->begin(), dex_files_->end(), dex_file) == dex_files_->end();
-}
-
 }  // namespace art

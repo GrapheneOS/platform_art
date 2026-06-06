@@ -37,8 +37,14 @@ parcelable DexoptOptions {
     boolean debuggable;
     /** --app-image-fd */
     boolean generateAppImage;
+    /** --app-image-optional */
+    boolean appImageOptional;
     /** -Xhidden-api-policy:enabled */
     boolean hiddenApiPolicyEnabled;
     /** --comments */
     @utf8InCpp String comments;
+    /** -verbose */
+    @utf8InCpp String verboseLogTags;
+    /** Whether or not the compilation should be done using CompOS. */
+    boolean useCompOS;
 }

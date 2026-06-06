@@ -29,9 +29,11 @@
 #include "android-base/file.h"
 #include "android-base/result-gmock.h"
 #include "android-base/result.h"
+#include "artd.h"
 #include "base/common_art_test.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "testing.h"
 
 namespace art {
 namespace artd {
@@ -72,6 +74,16 @@ class UnkeepableFile : public NewFile {
   explicit UnkeepableFile(NewFile&& other) : NewFile(std::move(other)) {}
 };
 
+class FakeArtdInjector : public ArtdInjector {
+ public:
+  Result<void> EnableFsVerity(const File& file) override {
+    enabled_verity_paths_.push_back(file.GetPath());
+    return {};
+  }
+
+  std::vector<std::string> enabled_verity_paths_;
+};
+
 class FileUtilsTest : public CommonArtTest {
  protected:
   void SetUp() override {
@@ -81,15 +93,18 @@ class FileUtilsTest : public CommonArtTest {
     ASSERT_EQ(stat(scratch_dir_->GetPath().c_str(), &st), 0);
     fs_permission_ = FsPermission{.uid = static_cast<int32_t>(st.st_uid),
                                   .gid = static_cast<int32_t>(st.st_gid)};
+    injector_ = std::make_unique<FakeArtdInjector>();
   }
 
   void TearDown() override {
+    injector_.reset();
     scratch_dir_.reset();
     CommonArtTest::TearDown();
   }
 
   FsPermission fs_permission_;
   std::unique_ptr<ScratchDir> scratch_dir_;
+  std::unique_ptr<FakeArtdInjector> injector_;
 };
 
 TEST_F(FileUtilsTest, NewFileCreate) {
@@ -379,6 +394,75 @@ TEST_F(FileUtilsTest, DirFsPermissionToMode) {
             S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IXOTH);
   EXPECT_EQ(DirFsPermissionToMode(FsPermission{.isOtherReadable = true, .isOtherExecutable = true}),
             S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
+}
+
+TEST_F(FileUtilsTest, FileHolderForCompilationCommitAllOrAbandon) {
+  std::string file_1_path = scratch_dir_->GetPath() + "/file_1";
+  std::string file_2_path = scratch_dir_->GetPath() + "/file_2";
+  std::string file_3_path = scratch_dir_->GetPath() + "/file_3";
+  ASSERT_TRUE(WriteStringToFile("old_file_1", file_1_path));
+  ASSERT_TRUE(WriteStringToFile("old_file_3", file_3_path));
+
+  FileHolderForCompilation file_holder(injector_.get(),
+                                       /*use_compos=*/false);
+
+  FsPermission permission;
+  permission.uid = -1;
+  permission.gid = -1;
+
+  auto file_1_info = OR_FAIL(file_holder.OpenOutputFileForCommit(file_1_path, permission));
+  auto file_2_info = OR_FAIL(file_holder.OpenOutputFileForCommit(file_2_path, permission));
+  file_holder.MarkFileForDeletion(file_3_path);
+
+  ASSERT_TRUE(WriteStringToFd("new_file_1", file_1_info.Fd()));
+  ASSERT_TRUE(WriteStringToFd("new_file_2", file_2_info.Fd()));
+
+  EXPECT_THAT(file_holder.CommitAllOrAbandon(), Ok());
+
+  CheckContent(file_1_path, "new_file_1");
+  CheckContent(file_2_path, "new_file_2");
+  EXPECT_FALSE(std::filesystem::exists(file_3_path));
+}
+
+TEST_F(FileUtilsTest, FileHolderForCompilationEnableVerityOnCommittedFiles) {
+  FileHolderForCompilation file_holder(injector_.get(),
+                                       /*use_compos=*/true);
+
+  std::string file_path = scratch_dir_->GetPath() + "/file";
+
+  auto file_info = OR_FAIL(file_holder.OpenOutputFileForCommit(file_path, fs_permission_, true));
+
+  ASSERT_TRUE(WriteStringToFd("new_content", file_info.Fd()));
+
+  EXPECT_THAT(file_holder.CommitAllOrAbandon(), Ok());
+
+  EXPECT_THAT(file_holder.MaybeEnableVerityOnCommittedFiles(), Ok());
+
+  CheckContent(file_path, "new_content");
+
+  // Verify that EnableFsVerity was called on the injector.
+  ASSERT_EQ(injector_->enabled_verity_paths_.size(), 1u);
+  EXPECT_EQ(injector_->enabled_verity_paths_[0], file_path);
+}
+
+TEST_F(FileUtilsTest, FileHolderForCompilationNoVerityIfNoSecureCompilation) {
+  FileHolderForCompilation file_holder(injector_.get(),
+                                       /*use_compos=*/false);
+
+  std::string file_path = scratch_dir_->GetPath() + "/file";
+
+  auto file_info = OR_FAIL(file_holder.OpenOutputFileForCommit(file_path, fs_permission_, true));
+
+  ASSERT_TRUE(WriteStringToFd("new_content", file_info.Fd()));
+
+  EXPECT_THAT(file_holder.CommitAllOrAbandon(), Ok());
+
+  EXPECT_THAT(file_holder.MaybeEnableVerityOnCommittedFiles(), Ok());
+
+  CheckContent(file_path, "new_content");
+
+  // Verify that EnableFsVerity was NOT called on the injector.
+  EXPECT_THAT(injector_->enabled_verity_paths_, IsEmpty());
 }
 
 }  // namespace

@@ -51,6 +51,7 @@ enum LockLevel : uint8_t {
   // A generic lock level for mutexes that should not allow any additional mutexes to be gained
   // after acquiring it.
   kGenericBottomLock,
+  kLinearAllocLock,
   // Tracks the second acquisition at the same lock level for kThreadWaitLock. This is an exception
   // to the normal lock ordering, used to implement Monitor::Wait - while holding one kThreadWait
   // level lock, it is permitted to acquire a second one - with internal safeguards to ensure that

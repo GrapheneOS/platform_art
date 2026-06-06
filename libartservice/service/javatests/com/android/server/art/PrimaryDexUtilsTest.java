@@ -16,8 +16,6 @@
 
 package com.android.server.art;
 
-import static com.android.server.art.PrimaryDexUtils.DetailedPrimaryDexInfo;
-import static com.android.server.art.PrimaryDexUtils.PrimaryDexInfo;
 import static com.android.server.art.testing.TestDataHelper.newLibrary;
 import static com.android.server.art.testing.TestDataHelper.newPackageState;
 import static com.android.server.art.testing.TestDataHelper.newSplit;
@@ -31,6 +29,8 @@ import android.util.Pair;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.server.art.PrimaryDexUtils.DetailedPrimaryDexInfo;
+import com.android.server.art.PrimaryDexUtils.PrimaryDexInfo;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.AndroidPackageSplit;
 import com.android.server.pm.pkg.PackageState;
@@ -117,6 +117,23 @@ public class PrimaryDexUtilsTest {
                         Pair.create("split_2", "DLC[];PCL[base.apk]" + sharedLibrariesContext),
                         Pair.create("split_3", "PCL[]"),
                         Pair.create("split_4", "PCL[];PCL[split_3.apk]"));
+    }
+
+    @Test
+    public void testGetDetailedDexInfoStrictlyNative() {
+        SharedLibrary libraryNative =
+                newLibrary().addCodePaths("library_native.so").setNative(true).build();
+        var baseSplit = newSplit()
+                                .setPath("/somewhere/app/foo/base.apk")
+                                .setClassLoaderName(PathClassLoader.class.getName());
+        PackageState pkgState = newPackageState("com.example.foo")
+                                        .addSharedLibraryDeps(libraryNative)
+                                        .addSplit(baseSplit.build())
+                                        .build();
+        List<DetailedPrimaryDexInfo> infos =
+                PrimaryDexUtils.getDetailedDexInfo(pkgState, pkgState.getAndroidPackage());
+        assertThat(infos).hasSize(1);
+        assertThat(infos.get(0).classLoaderContext()).isEqualTo("PCL[]");
     }
 
     private <T extends PrimaryDexInfo> void checkBasicInfo(List<T> infos) {

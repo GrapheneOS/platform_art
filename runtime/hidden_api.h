@@ -26,6 +26,7 @@
 #include "base/locks.h"
 #include "base/macros.h"
 #include "dex/class_accessor.h"
+#include "dex/signature.h"
 #include "intrinsics_enum.h"
 #include "jni/jni_internal.h"
 #include "mirror/class.h"
@@ -108,6 +109,12 @@ class AccessContext {
 
   // Initialize from Class.
   explicit AccessContext(ObjPtr<mirror::Class> klass) REQUIRES_SHARED(Locks::mutator_lock_)
+      : klass_(klass),
+        dex_file_(GetDexFileFromDexCache(klass->GetDexCache())),
+        native_caller_addr_(nullptr),
+        domain_(ComputeDomain(klass, dex_file_)) {}
+
+  explicit AccessContext(mirror::Class* klass) REQUIRES_SHARED(Locks::mutator_lock_)
       : klass_(klass),
         dex_file_(GetDexFileFromDexCache(klass->GetDexCache())),
         native_caller_addr_(nullptr),
@@ -211,8 +218,13 @@ class ScopedHiddenApiEnforcementPolicySetting {
 
 void InitializeCorePlatformApiPrivateFields() REQUIRES(!Locks::mutator_lock_);
 
+// TODO(b/377676642): Replace this with an inline android_get_device_api_level()
+// >= 37 check once the flag is fully ramped.
+bool EnableHiddenapiPlatformEnforcement();
+
 template <typename T>
-bool ShouldDenyJniAccessToMember(T* member,
+bool ShouldDenyJniAccessToMember(Handle<mirror::Class> declaring_class,
+                                 T* member,
                                  Thread* self,
                                  AccessMethod access_kind,
                                  void* native_caller_addr) REQUIRES_SHARED(Locks::mutator_lock_);
@@ -233,17 +245,18 @@ class MemberSignature {
     kMethod,
   };
 
-  std::string class_name_;
-  std::string member_name_;
-  std::string type_signature_;
   std::string tmp_;
+  std::string_view class_name_;
+  std::string_view member_name_;
+  std::string_view type_signature_str_;
+  Signature type_signature_sig_;
   MemberType type_;
 
-  inline std::vector<const char*> GetSignatureParts() const;
-
  public:
-  explicit MemberSignature(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_);
-  explicit MemberSignature(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_);
+  MemberSignature(Handle<mirror::Class> declaring_class, ArtField* field)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+  MemberSignature(Handle<mirror::Class> declaring_class, ArtMethod* method)
+      REQUIRES_SHARED(Locks::mutator_lock_);
   explicit MemberSignature(const ClassAccessor::Field& field);
   explicit MemberSignature(const ClassAccessor::Method& method);
 
@@ -279,12 +292,14 @@ class MemberSignature {
 // Locates hiddenapi flags for `member` in the corresponding dex file.
 // NB: This is an O(N) operation, linear with the number of members in the class def.
 template<typename T>
-uint32_t GetDexFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_);
+uint32_t GetDexFlags(Handle<mirror::Class> declaring_class, T* member)
+  REQUIRES_SHARED(Locks::mutator_lock_);
 
 // Handler of detected core platform API violations. Returns true if access to
 // `member` should be denied.
 template <typename T>
-bool HandleCorePlatformApiViolation(T* member,
+bool HandleCorePlatformApiViolation(Handle<mirror::Class> declaring_class,
+                                    T* member,
                                     ApiList api_list,
                                     uint32_t runtime_flags,
                                     const AccessContext& caller_context,
@@ -293,18 +308,26 @@ bool HandleCorePlatformApiViolation(T* member,
                                     EnforcementPolicy policy) REQUIRES_SHARED(Locks::mutator_lock_);
 
 template <typename T>
-bool ShouldDenyAccessToMemberImpl(T* member,
+bool ShouldDenyAccessToMemberImpl(Handle<mirror::Class> declaring_class,
+                                  T* member,
                                   ApiList api_list,
                                   uint32_t runtime_flags,
                                   const AccessContext& caller_context,
                                   const AccessContext& callee_context,
                                   AccessMethod access_method) REQUIRES_SHARED(Locks::mutator_lock_);
 
-inline ArtField* GetInterfaceMemberIfProxy(ArtField* field) { return field; }
+inline std::pair<ObjPtr<mirror::Class>, ArtField*> GetInterfaceMemberIfProxy(
+    ObjPtr<mirror::Class> declaring_class,
+    ArtField* field) {
+  return std::make_pair(declaring_class, field);
+}
 
-inline ArtMethod* GetInterfaceMemberIfProxy(ArtMethod* method)
+inline std::pair<ObjPtr<mirror::Class>, ArtMethod*> GetInterfaceMemberIfProxy(
+    [[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
+    ArtMethod* method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  return method->GetInterfaceMethodIfProxy(kRuntimePointerSize);
+  ArtMethod* new_method = method->GetInterfaceMethodIfProxy(kRuntimePointerSize);
+  return std::make_pair(new_method->GetDeclaringClass(), new_method);
 }
 
 // Returns access flags for the runtime representation of a class member (ArtField/ArtMember).
@@ -338,8 +361,9 @@ ALWAYS_INLINE inline uint32_t CreateRuntimeFlags(const ClassAccessor::BaseItem& 
 
 // Returns access flags for the runtime representation of a class member (ArtField/ArtMember).
 template<typename T>
-ALWAYS_INLINE inline uint32_t CreateRuntimeFlags(T* member) REQUIRES_SHARED(Locks::mutator_lock_) {
-  return detail::CreateRuntimeFlags_Impl(detail::GetDexFlags(member));
+ALWAYS_INLINE inline uint32_t CreateRuntimeFlags(Handle<mirror::Class> declaring_class, T* member)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  return detail::CreateRuntimeFlags_Impl(detail::GetDexFlags(declaring_class, member));
 }
 
 // Extracts hiddenapi runtime flags from access flags of ArtField.
@@ -394,9 +418,6 @@ ALWAYS_INLINE inline uint32_t GetRuntimeFlags(ArtMethod* method)
       case Intrinsics::kUnsafeStoreFence:
       case Intrinsics::kUnsafeFullFence:
       case Intrinsics::kJdkUnsafeArrayBaseOffset:
-      case Intrinsics::kJdkUnsafeCASInt:
-      case Intrinsics::kJdkUnsafeCASLong:
-      case Intrinsics::kJdkUnsafeCASObject:
       case Intrinsics::kJdkUnsafeCompareAndSetInt:
       case Intrinsics::kJdkUnsafeCompareAndSetLong:
       case Intrinsics::kJdkUnsafeCompareAndSetReference:
@@ -411,11 +432,8 @@ ALWAYS_INLINE inline uint32_t GetRuntimeFlags(ArtMethod* method)
       case Intrinsics::kJdkUnsafeGetReferenceAcquire:
       case Intrinsics::kJdkUnsafeGetVolatile:
       case Intrinsics::kJdkUnsafeGetAcquire:
-      case Intrinsics::kJdkUnsafePutLongOrdered:
       case Intrinsics::kJdkUnsafePutLongVolatile:
       case Intrinsics::kJdkUnsafePutLongRelease:
-      case Intrinsics::kJdkUnsafePutOrderedInt:
-      case Intrinsics::kJdkUnsafePutOrderedObject:
       case Intrinsics::kJdkUnsafePutReferenceVolatile:
       case Intrinsics::kJdkUnsafePutReferenceRelease:
       case Intrinsics::kJdkUnsafePutVolatile:
@@ -425,14 +443,18 @@ ALWAYS_INLINE inline uint32_t GetRuntimeFlags(ArtMethod* method)
       case Intrinsics::kJdkUnsafeFullFence:
       case Intrinsics::kJdkUnsafeGet:
       case Intrinsics::kJdkUnsafeGetAbsolute:
+      case Intrinsics::kJdkUnsafeGetUnaligned:
       case Intrinsics::kJdkUnsafeGetLong:
+      case Intrinsics::kJdkUnsafeGetLongUnaligned:
       case Intrinsics::kJdkUnsafeGetByte:
       case Intrinsics::kJdkUnsafeGetReference:
       case Intrinsics::kJdkUnsafePutLong:
+      case Intrinsics::kJdkUnsafePutLongUnaligned:
       case Intrinsics::kJdkUnsafePut:
       case Intrinsics::kJdkUnsafePutAbsolute:
       case Intrinsics::kJdkUnsafePutReference:
       case Intrinsics::kJdkUnsafePutByte:
+      case Intrinsics::kIdentityHashCode:
         return 0u;
       case Intrinsics::kFP16Ceil:
       case Intrinsics::kFP16Compare:
@@ -479,7 +501,8 @@ void InitializeDexFileDomain(const DexFile& dex_file, ObjPtr<mirror::ClassLoader
 // considered.
 // This function might print warnings into the log if the member is hidden.
 template<typename T>
-bool ShouldDenyAccessToMember(T* member,
+bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
+                              T* member,
                               const std::function<AccessContext()>& fn_get_access_context,
                               AccessMethod access_method)
     REQUIRES_SHARED(Locks::mutator_lock_);
@@ -487,12 +510,14 @@ bool ShouldDenyAccessToMember(T* member,
 // Helper method for callers where access context can be determined beforehand.
 // Wraps AccessContext in a lambda and passes it to the real ShouldDenyAccessToMember.
 template<typename T>
-inline bool ShouldDenyAccessToMember(T* member,
+inline bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
+                                     T* member,
                                      const AccessContext& access_context,
                                      AccessMethod access_method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   access_context.GetClass().AssertValid();
-  return ShouldDenyAccessToMember(member, [&]() { return access_context; }, access_method);
+  return ShouldDenyAccessToMember(
+      declaring_class, member, [&]() { return access_context; }, access_method);
 }
 
 }  // namespace hiddenapi

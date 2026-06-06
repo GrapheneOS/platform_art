@@ -18,7 +18,6 @@
 #define ART_RUNTIME_ART_METHOD_INL_H_
 
 #include "art_method.h"
-
 #include "base/callee_save_type.h"
 #include "class_linker-inl.h"
 #include "common_throws.h"
@@ -31,9 +30,6 @@
 #include "dex/signature.h"
 #include "gc_root-inl.h"
 #include "imtable-inl.h"
-#include "jit/jit.h"
-#include "jit/jit_code_cache-inl.h"
-#include "jit/jit_options.h"
 #include "mirror/class-inl.h"
 #include "mirror/dex_cache-inl.h"
 #include "mirror/object-inl.h"
@@ -44,6 +40,7 @@
 #include "read_barrier-inl.h"
 #include "runtime-inl.h"
 #include "thread-current-inl.h"
+#include "well_known_classes-inl.h"
 
 namespace art HIDDEN {
 
@@ -315,6 +312,22 @@ inline bool ArtMethod::IsOverridableByDefaultMethod() {
   // in the `Class` object is stored before creating the `ArtMethod` and storing
   // the declaring class reference. See `ReadBarrierOption`.
   return GetDeclaringClass<kWithoutReadBarrier>()->IsInterface();
+}
+
+inline bool ArtMethod::IsFinalMethodWithoutVTableEntry() {
+  if (!IsVirtual() || GetDeclaringClass()->IsInterface()) {
+    return false;
+  }
+  bool result = GetVtableIndex() == kVTableIndexNonOverridable;
+  DCHECK_IMPLIES(result, IsFinal());
+  return result;
+}
+
+
+inline size_t ArtMethod::GetVtableIndex() {
+  DCHECK(IsVirtual()) << PrettyMethod();
+  DCHECK(!GetDeclaringClass()->IsInterface() || IsCopied()) << PrettyMethod();
+  return GetMethodIndex();
 }
 
 inline bool ArtMethod::CheckIncompatibleClassChange(InvokeType type) {
@@ -622,13 +635,6 @@ void ArtMethod::VisitRoots(RootVisitorType& visitor, PointerSize pointer_size) {
       }
     }
   }
-
-  // JIT-ted code can hold references to heap objects like MethodType-s. Visiting them here to
-  // treat them as strongly reachable.
-  Runtime* runtime = Runtime::Current();
-  if (runtime->GetJit() != nullptr) {
-    runtime->GetJit()->GetCodeCache()->VisitRootTables(this, visitor);
-  }
 }
 
 template<typename RootVisitorType>
@@ -725,7 +731,6 @@ inline CodeItemDebugInfoAccessor ArtMethod::DexInstructionDebugInfo() {
 
 inline bool ArtMethod::CounterHasChanged(uint16_t threshold) {
   DCHECK(!IsAbstract());
-  DCHECK_EQ(threshold, Runtime::Current()->GetJITOptions()->GetWarmupThreshold());
   return hotness_count_ != threshold;
 }
 
@@ -736,7 +741,6 @@ inline void ArtMethod::ResetCounter(uint16_t new_value) {
   if (IsMemorySharedMethod()) {
     return;
   }
-  DCHECK_EQ(new_value, Runtime::Current()->GetJITOptions()->GetWarmupThreshold());
   // Avoid dirtying the value if possible.
   if (hotness_count_ != new_value) {
     hotness_count_ = new_value;

@@ -19,20 +19,21 @@
 
 #include <memory>
 #include <ostream>
-#include <string_view>
 #include <string>
+#include <string_view>
 #include <tuple>
-#include <vector>
 #include <variant>
+#include <vector>
 
-#include "base/macros.h"
-#include "base/indenter.h"
 #include "base/calloc_arena_pool.h"
+#include "base/indenter.h"
+#include "base/macros.h"
 #include "base/scoped_arena_allocator.h"
 #include "builder.h"
 #include "common_compiler_test.h"
 #include "dex/code_item_accessors-inl.h"
 #include "dex/dex_file.h"
+#include "dex/dex_file_loader.h"
 #include "dex/dex_instruction.h"
 #include "dex/standard_dex_file.h"
 #include "driver/dex_compilation_unit.h"
@@ -95,20 +96,21 @@ inline std::ostream& operator<<(std::ostream& os, const InstructionDumper& id) {
 #define ASSERT_BLOCK_REMOVED(b) ASSERT_TRUE(IsRemoved(b)) << "Not removed: B" << b->GetBlockId()
 #define ASSERT_BLOCK_RETAINED(b) ASSERT_FALSE(IsRemoved(b)) << "Removed: B" << b->GetBlockId()
 
+// Build a `LiveInterval`. Does not support pair intervals.
 inline LiveInterval* BuildInterval(const size_t ranges[][2],
                                    size_t number_of_ranges,
                                    ScopedArenaAllocator* allocator,
-                                   int reg = -1,
+                                   uint32_t regs = kNoRegisters,
                                    HInstruction* defined_by = nullptr) {
   LiveInterval* interval =
-      LiveInterval::MakeInterval(allocator, DataType::Type::kInt32, defined_by);
+      LiveInterval::MakeInterval(allocator, DataType::Type::kInt32, /*is_pair=*/ false, defined_by);
   if (defined_by != nullptr) {
     defined_by->SetLiveInterval(interval);
   }
   for (size_t i = number_of_ranges; i > 0; --i) {
     interval->AddRange(ranges[i - 1][0], ranges[i - 1][1]);
   }
-  interval->SetRegister(reg);
+  interval->SetRegisters(regs);
   return interval;
 }
 
@@ -244,13 +246,12 @@ class OptimizingUnitTestHelper {
 
     // Create the dex file based on the fake data. Call the constructor so that we can use virtual
     // functions. Don't use the arena for the StandardDexFile otherwise the dex location leaks.
-    auto container =
-        std::make_shared<MemoryDexFileContainer>(dex_data, sizeof(StandardDexFile::Header));
+    auto storage = DexFileLoader::CreateMemoryDexStorage(dex_data, sizeof(StandardDexFile::Header));
     dex_files_.emplace_back(new StandardDexFile(dex_data,
                                                 "no_location",
-                                                /*location_checksum=*/ 0,
-                                                /*oat_dex_file=*/ nullptr,
-                                                std::move(container)));
+                                                /*location_checksum=*/0,
+                                                /*oat_dex_file=*/nullptr,
+                                                std::move(storage)));
 
     graph_ = new (allocator) HGraph(
         allocator,
@@ -347,6 +348,32 @@ class OptimizingUnitTestHelper {
     MakeGoto(else_block);
 
     return {if_block, then_block, else_block};
+  }
+
+  // Insert "switch_block", `num_entries` "case" blocks and a "default" block before a given
+  // `merge_block`. Return the switch block. Adds `HGoto` to "case" blocks and "default" block.
+  // Adds `HPackedSwitch` to the "switch_block" if the caller provides a `switch_input`.
+  HBasicBlock* CreateSwitchPattern(HBasicBlock* merge_block,
+                                   uint32_t num_entries,
+                                   HInstruction* switch_input = nullptr,
+                                   int32_t start_value = 0) {
+    HBasicBlock* switch_block = AddNewBlock();
+
+    HBasicBlock* predecessor = merge_block->GetSinglePredecessor();
+    predecessor->ReplaceSuccessor(merge_block, switch_block);
+
+    for ([[maybe_unused]] uint32_t i : Range(num_entries + /* default block */ 1u)) {
+      HBasicBlock* case_block = AddNewBlock();
+      switch_block->AddSuccessor(case_block);
+      case_block->AddSuccessor(merge_block);
+      MakeGoto(case_block);
+    }
+
+    if (switch_input != nullptr) {
+      MakePackedSwitch(switch_block, switch_input, start_value, num_entries);
+    }
+
+    return switch_block;
   }
 
   // Insert "pre-header", "loop-header" and "loop-body" blocks before a given `loop_exit` block
@@ -880,6 +907,43 @@ class OptimizingUnitTestHelper {
     return suspend_check;
   }
 
+  HLoadConstantTableEntry* MakeLoadConstantTableEntry(HBasicBlock* block,
+                                                      DataType::Type type,
+                                                      HInstruction* index,
+                                                      ArrayRef<const int64_t> entries,
+                                                      uint32_t dex_pc = kNoDexPc) {
+    HLoadConstantTableEntry* lcte = new (GetAllocator()) HLoadConstantTableEntry(
+        type, index, entries, GetAllocator(), dex_pc);
+    AddOrInsertInstruction(block, lcte);
+    return lcte;
+  }
+
+  template <typename T>
+  HLoadConstantTableEntry* MakeLoadConstantTableEntry(HBasicBlock* block,
+                                                      DataType::Type type,
+                                                      HInstruction* index,
+                                                      std::initializer_list<T> entries,
+                                                      uint32_t dex_pc = kNoDexPc) {
+    std::vector<int64_t> i64_entries;
+    auto copy_entries = [&](auto&& convert) {
+      for (T entry : entries) {
+        i64_entries.push_back(convert(entry));
+      }
+    };
+    if (std::is_same_v<T, double>) {
+      CHECK_EQ(type, DataType::Type::kFloat64);
+      copy_entries([](double e) { return bit_cast<int64_t, double>(e); });
+    } else if (std::is_same_v<T, float>) {
+      CHECK_EQ(type, DataType::Type::kFloat32);
+      copy_entries([](float e) { return bit_cast<uint32_t, float>(e); });
+    } else {
+      CHECK_IMPLIES(type != DataType::Type::kInt64, DataType::Kind(type) == DataType::Type::kInt32);
+      copy_entries([](T e) { return e; });
+    }
+    return MakeLoadConstantTableEntry(
+        block, type, index, ArrayRef<const int64_t>(i64_entries), dex_pc);
+  }
+
   void AddOrInsertInstruction(HBasicBlock* block, HInstruction* instruction) {
     CHECK(!instruction->IsControlFlow());
     if (block->GetLastInstruction() != nullptr && block->GetLastInstruction()->IsControlFlow()) {
@@ -893,6 +957,17 @@ class OptimizingUnitTestHelper {
     HIf* if_insn = new (GetAllocator()) HIf(cond, dex_pc);
     block->AddInstruction(if_insn);
     return if_insn;
+  }
+
+  HPackedSwitch* MakePackedSwitch(HBasicBlock* block,
+                                  HInstruction* input,
+                                  int32_t start_value,
+                                  uint32_t num_entries,
+                                  uint32_t dex_pc = kNoDexPc) {
+    HPackedSwitch* switch_insn =
+        new (GetAllocator()) HPackedSwitch(start_value, num_entries, input, dex_pc);
+    block->AddInstruction(switch_insn);
+    return switch_insn;
   }
 
   HGoto* MakeGoto(HBasicBlock* block, uint32_t dex_pc = kNoDexPc) {
@@ -928,6 +1003,31 @@ class OptimizingUnitTestHelper {
     }
     block->AddPhi(phi);
     return phi;
+  }
+
+  template <typename T>
+  HInstruction* GetConstant(DataType::Type type, T value) {
+    if constexpr (std::is_same_v<T, float>) {
+      DCHECK_EQ(type, DataType::Type::kFloat32);
+      return graph_->GetFloatConstant(value);
+    } else if constexpr (std::is_same_v<T, double>) {
+      DCHECK_EQ(type, DataType::Type::kFloat64);
+      return graph_->GetDoubleConstant(value);
+    } else {
+      DCHECK(!DataType::IsFloatingPointType(type));
+      return graph_->GetConstant(type, value);
+    }
+  }
+
+  HDeoptimize* MakeDeoptimize(HBasicBlock* block,
+                              HInstruction* cond,
+                              DeoptimizationKind kind,
+                              std::initializer_list<HInstruction*> env = {},
+                              uint32_t dex_pc = kNoDexPc) {
+    HDeoptimize* deoptimize = new (GetAllocator()) HDeoptimize(GetAllocator(), cond, kind, dex_pc);
+    block->AddInstruction(deoptimize);
+    ManuallyBuildEnvFor(deoptimize, env);
+    return deoptimize;
   }
 
   std::tuple<HPhi*, HAdd*> MakeLinearLoopVar(HBasicBlock* header,
@@ -993,7 +1093,11 @@ class OptimizingUnitTestHelper {
   // Creates a parameter. The instruction is automatically added to the entry-block.
   HParameterValue* MakeParam(DataType::Type type, std::optional<dex::TypeIndex> ti = std::nullopt) {
     HParameterValue* val = new (GetAllocator()) HParameterValue(
-        graph_->GetDexFile(), ti ? *ti : DefaultTypeIndexForType(type), param_count_++, type);
+        graph_->GetDexFile(),
+        ti ? *ti : DefaultTypeIndexForType(type),
+        param_input_vreg_index_,
+        type);
+    param_input_vreg_index_ += DataType::Is64BitType(type) ? 2u : 1u;
     AddOrInsertInstruction(graph_->GetEntryBlock(), val);
     return val;
   }
@@ -1041,7 +1145,7 @@ class OptimizingUnitTestHelper {
   HBasicBlock* entry_block_;
   HBasicBlock* exit_block_;
 
-  size_t param_count_ = 0;
+  size_t param_input_vreg_index_ = 0;
   size_t class_idx_ = 42;
   uint32_t method_idx_ = 100;
 

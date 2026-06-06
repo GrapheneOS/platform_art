@@ -37,7 +37,6 @@
 #include "gc/space/image_space.h"
 #include "gc/space/large_object_space.h"
 #include "gc/space/space-inl.h"
-#include "indirect_reference_table.h"
 #include "intern_table.h"
 #include "jni/jni_internal.h"
 #include "mark_sweep-inl.h"
@@ -270,6 +269,24 @@ class SemiSpace::VerifyNoFromSpaceReferencesVisitor {
   space::ContinuousMemMapAllocSpace* const from_space_;
 };
 
+class SemiSpace::ImmuneObjectVisitor {
+ public:
+  explicit ImmuneObjectVisitor(SemiSpace* ss) : collector_(ss) {}
+
+  ALWAYS_INLINE void operator()(mirror::Object* obj) const
+      REQUIRES(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+    collector_->ScanObject(obj);
+  }
+
+  static void Callback(mirror::Object* obj, void* arg)
+      REQUIRES(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+    reinterpret_cast<ImmuneObjectVisitor*>(arg)->operator()(obj);
+  }
+
+ private:
+  SemiSpace* const collector_;
+};
+
 void SemiSpace::VerifyNoFromSpaceReferences(Object* obj) {
   DCHECK(!from_space_->HasAddress(obj)) << "Scanning object " << obj << " in from space";
   VerifyNoFromSpaceReferencesVisitor visitor(from_space_);
@@ -293,7 +310,11 @@ void SemiSpace::MarkReachableObjects() {
           space->IsZygoteSpace() ? "UpdateAndMarkZygoteModUnionTable" :
                                    "UpdateAndMarkImageModUnionTable",
                                    GetTimings());
+      ImmuneObjectVisitor visitor(this);
+      // Cached references are updated by UpdateAndMarkReferences(), whereas
+      // references on the heap are updated by VisitObjects().
       table->UpdateAndMarkReferences(this);
+      table->VisitObjects(ImmuneObjectVisitor::Callback, &visitor);
       DCHECK(GetHeap()->FindRememberedSetFromSpace(space) == nullptr);
     } else if (space->IsImageSpace() && space->GetLiveBitmap() != nullptr) {
       // If the space has no mod union table (the non-moving space, app image spaces, main spaces

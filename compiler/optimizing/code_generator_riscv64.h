@@ -56,6 +56,7 @@ static_assert(kQuietNaN == 0x200);
 static constexpr int32_t kFClassNaNMinValue = 0x100;
 
 #define UNIMPLEMENTED_INTRINSIC_LIST_RISCV64(V) \
+  V(ClassIsAssignableFrom)                      \
   V(FP16Ceil)                                   \
   V(FP16Compare)                                \
   V(FP16Floor)                                  \
@@ -91,6 +92,7 @@ static constexpr int32_t kFClassNaNMinValue = 0x100;
   V(MethodHandleInvoke)                         \
   V(UnsafeArrayBaseOffset)                      \
   V(JdkUnsafeArrayBaseOffset)                   \
+  V(IdentityHashCode)                           \
 
 // Method register on invoke.
 static const XRegister kArtMethodRegister = A0;
@@ -209,22 +211,22 @@ class FieldAccessCallingConventionRISCV64 : public FieldAccessCallingConvention 
   FieldAccessCallingConventionRISCV64() {}
 
   Location GetObjectLocation() const override {
-    return Location::RegisterLocation(A1);
+    return Location::CoreRegister(A1);
   }
   Location GetFieldIndexLocation() const override {
-    return Location::RegisterLocation(A0);
+    return Location::CoreRegister(A0);
   }
   Location GetReturnLocation(DataType::Type type ATTRIBUTE_UNUSED) const override {
-    return Location::RegisterLocation(A0);
+    return Location::CoreRegister(A0);
   }
   Location GetSetValueLocation(DataType::Type type ATTRIBUTE_UNUSED,
                                bool is_instance) const override {
     return is_instance
-        ? Location::RegisterLocation(A2)
-        : Location::RegisterLocation(A1);
+        ? Location::CoreRegister(A2)
+        : Location::CoreRegister(A1);
   }
   Location GetFpuLocation(DataType::Type type ATTRIBUTE_UNUSED) const override {
-    return Location::FpuRegisterLocation(FA0);
+    return Location::FpuRegister(FA0);
   }
 
  private:
@@ -483,8 +485,6 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
 
   void MaybeGenerateInlineCacheCheck(HInstruction* instruction, XRegister klass);
 
-  void SetupBlockedRegisters();
-
   size_t SaveCoreRegister(size_t stack_index, uint32_t reg_id) override;
   size_t RestoreCoreRegister(size_t stack_index, uint32_t reg_id) override;
   size_t SaveFloatingPointRegister(size_t stack_index, uint32_t reg_id) override;
@@ -492,6 +492,7 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
 
   void DumpCoreRegister(std::ostream& stream, int reg) const override;
   void DumpFloatingPointRegister(std::ostream& stream, int reg) const override;
+  void DumpVectorRegister(std::ostream& stream, int reg) const override;
 
   InstructionSet GetInstructionSet() const override { return InstructionSet::kRiscv64; }
 
@@ -515,8 +516,6 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
                                            SlowPathCode* slow_path);
 
   ParallelMoveResolver* GetMoveResolver() override { return &move_resolver_; }
-
-  bool NeedsTwoRegisters([[maybe_unused]] DataType::Type type) const override { return false; }
 
   void IncreaseFrame(size_t adjustment) override;
   void DecreaseFrame(size_t adjustment) override;
@@ -598,6 +597,9 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
   PcRelativePatchInfo* NewBootImageStringPatch(const DexFile& dex_file,
                                                dex::StringIndex string_index,
                                                const PcRelativePatchInfo* info_high = nullptr);
+  PcRelativePatchInfo* NewAppImageStringPatch(const DexFile& dex_file,
+                                              dex::StringIndex string_index,
+                                              const PcRelativePatchInfo* info_high = nullptr);
   PcRelativePatchInfo* NewStringBssEntryPatch(const DexFile& dex_file,
                                               dex::StringIndex string_index,
                                               const PcRelativePatchInfo* info_high = nullptr);
@@ -636,6 +638,8 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
   void GenerateVirtualCall(HInvokeVirtual* invoke,
                            Location temp,
                            SlowPathCode* slow_path = nullptr) override;
+  void GenerateInvokeInterfaceCall(HInvokeInterface* invoke, bool branch_with_link);
+
   void MoveFromReturnRegister(Location trg, DataType::Type type) override;
 
   void GenerateMemoryBarrier(MemBarrierKind kind);
@@ -644,6 +648,7 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
 
   bool CanUseImplicitSuspendCheck() const;
 
+  bool IsIntrinsicCallFree(HInvoke* invoke) const override;
 
   // Create slow path for a Baker read barrier for a GC root load within `instruction`.
   SlowPathCodeRISCV64* AddGcRootBakerBarrierBarrierSlowPath(
@@ -784,6 +789,9 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
   void SwapLocations(Location loc1, Location loc2, DataType::Type type);
 
  private:
+  static RegisterSet ComputeCalleeSaves();
+  static RegisterSet ComputeBlockedRegisters(HGraph* graph);
+
   using Uint32ToLiteralMap = ArenaSafeMap<uint32_t, Literal*>;
   using Uint64ToLiteralMap = ArenaSafeMap<uint64_t, Literal*>;
   using StringToLiteralMap =
@@ -836,6 +844,8 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
   ArenaDeque<PcRelativePatchInfo> package_type_bss_entry_patches_;
   // PC-relative String patch info for kBootImageLinkTimePcRelative.
   ArenaDeque<PcRelativePatchInfo> boot_image_string_patches_;
+  // PC-relative String patch info for kAppImageRelRo.
+  ArenaDeque<PcRelativePatchInfo> app_image_string_patches_;
   // PC-relative String patch info for kBssEntry.
   ArenaDeque<PcRelativePatchInfo> string_bss_entry_patches_;
   // PC-relative method patch info for kBootImageLinkTimePcRelative+kCallCriticalNative.

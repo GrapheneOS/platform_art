@@ -46,6 +46,8 @@ def parse_arguments():
                       help="Don't print the whole cfg file in case of test failure")
   parser.add_argument("-q", "--quiet", action="store_true",
                       help="print only errors")
+  parser.add_argument("--enable-flag", dest="enabled_flags", action="append", default=[],
+                        help="Enable a feature flag for CHECK-IF conditions")
   return parser.parse_args()
 
 
@@ -90,14 +92,20 @@ def find_checker_files(path):
     Logger.fail('Source path "{}" not found'.format(path))
 
 
-def run_tests(check_prefix, check_path, output_filename, target_arch, debuggable_mode, print_cfg):
+def run_tests(check_prefix,
+              check_path,
+              output_filename,
+              target_arch,
+              debuggable_mode,
+              print_cfg,
+              enabled_flags):
   c1_file = parse_c1_visualizer_stream(output_filename, open(output_filename, "r"))
   for check_filename in find_checker_files(check_path):
     checker_file = parse_checker_stream(os.path.basename(check_filename),
                                         check_prefix,
                                         open(check_filename, "r"),
                                         target_arch)
-    match_files(checker_file, c1_file, target_arch, debuggable_mode, print_cfg)
+    match_files(checker_file, c1_file, target_arch, debuggable_mode, print_cfg, enabled_flags)
 
 
 if __name__ == "__main__":
@@ -112,4 +120,4 @@ if __name__ == "__main__":
     dump_pass(args.tested_file, args.dump_pass)
   else:
     run_tests(args.check_prefix, args.source_path, args.tested_file, args.arch, args.debuggable,
-              args.print_cfg)
+              args.print_cfg, args.enabled_flags)

@@ -20,12 +20,14 @@ bootstrap_go_package {
         "soong-android",
         "soong-apex",
         "soong-cc",
+        "soong-cc-config",
     ],
     srcs: [
         "art.go",
-        "art_gob_enc.go",
+        "art_enc.go",
         "codegen.go",
         "makevars.go",
+        "test_suite_data.go",
     ],
     pluginFor: ["soong_build"],
 }
@@ -83,6 +85,10 @@ art_global_defaults {
 
     name: "art_defaults",
 
+    // Our hand-written assembler doesn't have BTI support,
+    // so ignore the fact that basically everything we build has no BTI.
+    defaults: ["no_bti"],
+
     // This is the default visibility for the //art package, but we repeat it
     // here so that it gets merged with other visibility rules in modules
     // extending these defaults.
@@ -92,9 +98,6 @@ art_global_defaults {
         // Base set of cflags used by all things ART.
         "-fno-rtti",
         "-ggdb3",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
         "-Wstrict-aliasing",
         "-fstrict-aliasing",
         "-Wunreachable-code",

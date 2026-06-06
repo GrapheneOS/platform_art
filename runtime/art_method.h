@@ -28,6 +28,7 @@
 #include "base/casts.h"
 #include "base/logging.h"
 #include "base/macros.h"
+#include "base/offsets.h"
 #include "base/pointer_size.h"
 #include "base/runtime_debug.h"
 #include "dex/dex_file_structs.h"
@@ -38,7 +39,6 @@
 #include "gc_root.h"
 #include "intrinsics_enum.h"
 #include "obj_ptr.h"
-#include "offsets.h"
 #include "read_barrier_option.h"
 
 namespace art HIDDEN {
@@ -94,6 +94,11 @@ class EXPORT ArtMethod final {
   // The runtime dex_method_index is kDexNoIndex. To lower dependencies, we use this
   // constexpr, and ensure that the value is correct in art_method.cc.
   static constexpr uint32_t kRuntimeMethodDexMethodIndex = 0xFFFFFFFF;
+
+  // Sentinel value for virtual methods that are final and non-overridable.
+  // Such methods are omitted from the vtable to save memory.
+  // Callers can devirtualize invocations to these methods.
+  static constexpr uint16_t kVTableIndexNonOverridable = 0xFFFF;
 
   ArtMethod() : access_flags_(0), dex_method_index_(0),
       method_index_(0), hotness_count_(0) { }
@@ -229,8 +234,7 @@ class EXPORT ArtMethod final {
   }
 
   bool IsVirtual() const {
-    uint32_t access_flags = GetAccessFlags();
-    return !IsDirect(access_flags) && !IsStatic(access_flags);
+    return !IsDirect();
   }
 
   // Returns true if the method is declared synchronized.
@@ -286,8 +290,7 @@ class EXPORT ArtMethod final {
     static_assert((kAccCopied & kAccIntrinsicBits) != 0,
                   "kAccCopied deliberately overlaps intrinsic bits");
     const bool copied = (access_flags & (kAccIntrinsic | kAccCopied)) == kAccCopied;
-    // (IsMiranda() || IsDefaultConflicting()) implies copied
-    DCHECK(!(IsMiranda(access_flags) || IsDefaultConflicting(access_flags)) || copied)
+    DCHECK_IMPLIES(IsMiranda(access_flags) || IsDefaultConflicting(access_flags), copied)
         << "Miranda or default-conflict methods must always be copied.";
     return copied;
   }
@@ -549,6 +552,10 @@ class EXPORT ArtMethod final {
 
   bool IsSignaturePolymorphic() REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // Returns true if this method is final and non-overridable, and thus needs
+  // to be called directly.
+  bool IsFinalMethodWithoutVTableEntry() REQUIRES_SHARED(Locks::mutator_lock_);
+
   bool SkipAccessChecks() const {
     // The kAccSkipAccessChecks flag value is used with a different meaning for native methods,
     // so we need to check the kAccNative flag as well.
@@ -665,9 +672,7 @@ class EXPORT ArtMethod final {
   // Doesn't do erroneous / unresolved class checks.
   uint16_t GetMethodIndexDuringLinking() REQUIRES_SHARED(Locks::mutator_lock_);
 
-  size_t GetVtableIndex() REQUIRES_SHARED(Locks::mutator_lock_) {
-    return GetMethodIndex();
-  }
+  size_t GetVtableIndex() REQUIRES_SHARED(Locks::mutator_lock_);
 
   void SetMethodIndex(uint16_t new_method_index) REQUIRES_SHARED(Locks::mutator_lock_) {
     // Not called within a transaction.
@@ -931,9 +936,9 @@ class EXPORT ArtMethod final {
   }
 
   static bool NeedsCodeItem(uint32_t access_flags) {
-    return !IsNative(access_flags) &&
-           !IsAbstract(access_flags) &&
-           !IsDefaultConflicting(access_flags);
+    DCHECK_EQ(IsInvokable(access_flags),
+              !IsAbstract(access_flags) && !IsDefaultConflicting(access_flags));
+    return !IsNative(access_flags) && IsInvokable(access_flags);
   }
 
   void SetCodeItem(const dex::CodeItem* code_item)

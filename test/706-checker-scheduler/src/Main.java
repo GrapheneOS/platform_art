@@ -512,13 +512,17 @@ public class Main {
   /// CHECK:               Div
   public static int intDiv(int arg) {
     int res = 0;
-    int tmp = arg;
-    for (int i = 1; i < arg; i++) {
-      tmp -= i;
-      res = res / i;  // div-zero check barrier.
-      static_variable++;
-    }
-    res += tmp;
+    // Use a try/catch to prevent cleanup of DivZeroCheck's environment, otherwise it will not act
+    // as a barrier.
+    try {
+      int tmp = arg;
+      for (int i = 1; i < arg; i++) {
+        tmp -= i;
+        res = res / i;  // div-zero check barrier.
+        static_variable++;
+      }
+      res += tmp;
+    } catch (Exception e) {}
     return res;
   }
 
@@ -634,17 +638,29 @@ public class Main {
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
   /// CHECK:     LessThanOrEqual
-  /// CHECK:     Select
+  /// CHECK:     Sub
+  /// CHECK:     Shl
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArraySet
   /// CHECK:     Add
 
-  /// CHECK-START-{ARM,ARM64}: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
+  /// CHECK-START-ARM: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
   /// CHECK:     IntermediateAddress
   /// CHECK:     ArrayGet
-  /// CHECK:     IntermediateAddress
   /// CHECK:     LessThanOrEqual
-  /// CHECK:     Select
+  /// CHECK:     Sub
+  /// CHECK:     IntermediateAddress
+  /// CHECK:     Shl
+  /// CHECK:     ArraySet
+  /// CHECK:     Add
+
+  /// CHECK-START-ARM64: void Main.testNoSelfDependantSchedNode(int) scheduler (after)
+  /// CHECK:     IntermediateAddress
+  /// CHECK:     ArrayGet
+  /// CHECK:     LessThanOrEqual
+  /// CHECK:     IntermediateAddress
+  /// CHECK:     Sub
+  /// CHECK:     Shl
   /// CHECK:     ArraySet
   /// CHECK:     Add
   //

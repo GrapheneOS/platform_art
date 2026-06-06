@@ -25,6 +25,8 @@ LIBNATIVELOADER_1 {
     FindNativeLoaderNamespaceByClassLoader; # apex
     CreateClassLoaderNamespace; # apex
     NativeLoaderFreeErrorMessage; # apex
+    NativeLoaderGetJniTrampoline; # apex
+    NativeLoaderGetGenericTrampoline; # apex
   local:
     *;
 };

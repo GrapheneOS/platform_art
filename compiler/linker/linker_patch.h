@@ -60,10 +60,12 @@ class LinkerPatch {
     kPublicTypeBssEntry,
     kPackageTypeBssEntry,
     kStringRelative,
+    kStringAppImageRelRo,
     kStringBssEntry,
     kMethodTypeBssEntry,
     kCallEntrypoint,
     kBakerReadBarrierBranch,
+    kCheckCastStub,
   };
 
   static LinkerPatch IntrinsicReferencePatch(size_t literal_offset,
@@ -192,6 +194,16 @@ class LinkerPatch {
     return patch;
   }
 
+  static LinkerPatch StringAppImageRelRoPatch(size_t literal_offset,
+                                              const DexFile* target_dex_file,
+                                              uint32_t pc_insn_offset,
+                                              uint32_t target_string_idx) {
+    LinkerPatch patch(literal_offset, Type::kStringAppImageRelRo, target_dex_file);
+    patch.string_idx_ = target_string_idx;
+    patch.pc_insn_offset_ = pc_insn_offset;
+    return patch;
+  }
+
   static LinkerPatch StringBssEntryPatch(size_t literal_offset,
                                          const DexFile* target_dex_file,
                                          uint32_t pc_insn_offset,
@@ -229,6 +241,14 @@ class LinkerPatch {
                       /* target_dex_file= */ nullptr);
     patch.baker_custom_value1_ = custom_value1;
     patch.baker_custom_value2_ = custom_value2;
+    return patch;
+  }
+
+  static LinkerPatch CheckCastStubPatch(size_t literal_offset, uint32_t class_reg) {
+    LinkerPatch patch(literal_offset,
+                      Type::kCheckCastStub,
+                      /* target_dex_file= */ nullptr);
+    patch.check_cast_stub_class_register_ = class_reg;
     return patch;
   }
 
@@ -273,6 +293,7 @@ class LinkerPatch {
 
   StringReference TargetString() const {
     DCHECK(patch_type_ == Type::kStringRelative ||
+           patch_type_ == Type::kStringAppImageRelRo ||
            patch_type_ == Type::kStringBssEntry);
     return StringReference(target_dex_file_, dex::StringIndex(string_idx_));
   }
@@ -295,6 +316,7 @@ class LinkerPatch {
            patch_type_ == Type::kPublicTypeBssEntry ||
            patch_type_ == Type::kPackageTypeBssEntry ||
            patch_type_ == Type::kStringRelative ||
+           patch_type_ == Type::kStringAppImageRelRo ||
            patch_type_ == Type::kStringBssEntry ||
            patch_type_ == Type::kMethodTypeBssEntry);
     return pc_insn_offset_;
@@ -313,6 +335,11 @@ class LinkerPatch {
   uint32_t GetBakerCustomValue2() const {
     DCHECK(patch_type_ == Type::kBakerReadBarrierBranch);
     return baker_custom_value2_;
+  }
+
+  uint32_t GetCheckCastStubClassRegister() const {
+    DCHECK(patch_type_ == Type::kCheckCastStub);
+    return check_cast_stub_class_register_;
   }
 
  private:
@@ -341,12 +368,15 @@ class LinkerPatch {
     uint32_t intrinsic_data_;     // Data for IntrinsicObjects.
     uint32_t entrypoint_offset_;  // Entrypoint offset in the Thread object.
     uint32_t baker_custom_value1_;
+    uint32_t check_cast_stub_class_register_;
     static_assert(sizeof(method_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(type_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(string_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(proto_idx_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(intrinsic_data_) == sizeof(cmp1_), "needed by relational operators");
     static_assert(sizeof(baker_custom_value1_) == sizeof(cmp1_), "needed by relational operators");
+    static_assert(sizeof(check_cast_stub_class_register_) == sizeof(cmp1_),
+                  "needed by relational operators");
   };
   union {
     // Note: To avoid uninitialized padding on 64-bit systems, we use `size_t` for `cmp2_`.

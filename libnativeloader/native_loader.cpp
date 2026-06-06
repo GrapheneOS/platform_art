@@ -87,7 +87,7 @@ std::optional<NativeLoaderNamespace> FindApexNamespace(const char* caller_locati
     // Native Bridge is never used for APEXes.
     Result<NativeLoaderNamespace> ns =
         NativeLoaderNamespace::GetExportedNamespace(name.value(), /*is_bridged=*/false);
-    LOG_ALWAYS_FATAL_IF(!ns.ok(),
+    LOG_ALWAYS_FATAL_IF(!ns.has_value(),
                         "Error finding ns %s for APEX location %s: %s",
                         name.value().c_str(),
                         caller_location,
@@ -136,15 +136,14 @@ Result<NativeLoaderNamespace*> GetNativeloaderExtraLibsNamespace() REQUIRES(g_na
                                     /*permitted_paths=*/"",
                                     /*parent=*/nullptr,
                                     /*is_shared=*/false,
-                                    /*is_exempt_list_enabled=*/false,
                                     /*also_used_as_anonymous=*/false);
-  if (!ns.ok()) {
+  if (!ns.has_value()) {
     return ns.error();
   }
   g_nativeloader_extra_libs_namespace = new NativeLoaderNamespace(std::move(ns.value()));
   Result<void> linked =
       CreateNativeloaderDefaultNamespaceLibsLink(*g_nativeloader_extra_libs_namespace);
-  if (!linked.ok()) {
+  if (!linked.has_value()) {
     return linked.error();
   }
   return g_nativeloader_extra_libs_namespace;
@@ -165,7 +164,7 @@ Result<void*> TryLoadNativeloaderExtraLib(const char* path) {
 
   std::lock_guard<std::mutex> guard(g_namespaces_mutex);
   Result<NativeLoaderNamespace*> ns = GetNativeloaderExtraLibsNamespace();
-  if (!ns.ok()) {
+  if (!ns.has_value()) {
     return ns.error();
   }
 
@@ -173,7 +172,7 @@ Result<void*> TryLoadNativeloaderExtraLib(const char* path) {
   ALOGD("Load %s using ns %s from NATIVELOADER_DEFAULT_NAMESPACE_LIBS match: %s",
         path,
         ns.value()->name().c_str(),
-        res.ok() ? "ok" : res.error().message().c_str());
+        res.has_value() ? "ok" : res.error().message().c_str());
   return res;
 }
 
@@ -196,11 +195,11 @@ Result<NativeLoaderNamespace*> CreateClassLoaderNamespaceLocked(JNIEnv* env,
                                                            library_path_j,
                                                            permitted_path_j,
                                                            uses_library_list_j);
-  if (!ns.ok()) {
+  if (!ns.has_value()) {
     return ns;
   }
   Result<void> linked = CreateNativeloaderDefaultNamespaceLibsLink(*ns.value());
-  if (!linked.ok()) {
+  if (!linked.has_value()) {
     return linked.error();
   }
   return ns;
@@ -244,7 +243,7 @@ jstring CreateClassLoaderNamespace(JNIEnv* env,
   }
 
   Result<nativeloader::ApiDomain> api_domain = nativeloader::GetApiDomainFromPathList(dex_path);
-  if (!api_domain.ok()) {
+  if (!api_domain.has_value()) {
     return env->NewStringUTF(api_domain.error().message().c_str());
   }
 
@@ -258,7 +257,7 @@ jstring CreateClassLoaderNamespace(JNIEnv* env,
                                                                        library_path_j,
                                                                        permitted_path_j,
                                                                        uses_library_list_j);
-  if (!ns.ok()) {
+  if (!ns.has_value()) {
     return env->NewStringUTF(ns.error().message().c_str());
   }
 
@@ -330,7 +329,7 @@ void* OpenNativeLibrary(JNIEnv* env,
     // be loaded from the kNativeloaderExtraLibs namespace.
     {
       Result<void*> handle = TryLoadNativeloaderExtraLib(path);
-      if (!handle.ok()) {
+      if (!handle.has_value()) {
         *error_msg = strdup(handle.error().message().c_str());
         return nullptr;
       }
@@ -391,7 +390,7 @@ void* OpenNativeLibrary(JNIEnv* env,
         }
 
         Result<NativeLoaderNamespace> ns = GetNamespaceForApiDomain(caller_api_domain, is_bridged);
-        if (!ns.ok()) {
+        if (!ns.has_value()) {
           ALOGD("Failed to find ns for caller %s in API domain %d to load %s (is_bridged=%b): %s",
                 caller_location,
                 caller_api_domain,
@@ -409,8 +408,8 @@ void* OpenNativeLibrary(JNIEnv* env,
               ns.value().name().c_str(),
               caller_location,
               is_bridged,
-              handle.ok() ? "ok" : handle.error().message().c_str());
-        if (!handle.ok()) {
+              handle.has_value() ? "ok" : handle.error().message().c_str());
+        if (!handle.has_value()) {
           *error_msg = strdup(handle.error().message().c_str());
           return nullptr;
         }
@@ -441,7 +440,7 @@ void* OpenNativeLibrary(JNIEnv* env,
                                            library_path_j,
                                            /*permitted_path_j=*/nullptr,
                                            /*uses_library_list_j=*/nullptr);
-      if (!res.ok()) {
+      if (!res.has_value()) {
         ALOGD("Failed to create isolated ns for %s (caller=%s)",
               path,
               caller_location == nullptr ? "<unknown>" : caller_location);
@@ -460,8 +459,8 @@ void* OpenNativeLibrary(JNIEnv* env,
         ns_descr,
         ns->name().c_str(),
         caller_location == nullptr ? "<unknown>" : caller_location,
-        handle.ok() ? "ok" : handle.error().message().c_str());
-  if (!handle.ok()) {
+        handle.has_value() ? "ok" : handle.error().message().c_str());
+  if (!handle.has_value()) {
     *error_msg = strdup(handle.error().message().c_str());
     return nullptr;
   }
@@ -538,17 +537,64 @@ void NativeLoaderFreeErrorMessage(char* msg) {
   free(msg);
 }
 
+void* NativeLoaderGetJniTrampoline(struct NativeLoaderNamespace* ns,
+                                   void* handle,
+                                   const char* name,
+                                   const char* shorty,
+                                   uint32_t len,
+                                   JNICallType jni_call_type) {
+#if defined(ART_TARGET_ANDROID)
+  if (ns != nullptr) {
+    return ns->GetTrampoline(handle, name, shorty, len, jni_call_type);
+  }
+#else
+  UNUSED(ns);
+#endif
+  // If the library is not in a namespace (e.g. on host), but native bridge
+  // is initialized, use it to get the trampoline.
+  if (android::NativeBridgeInitialized()) {
+    void* trampoline =
+        android::NativeBridgeGetTrampoline2(handle, name, shorty, len, jni_call_type);
+    if (trampoline != nullptr) {
+      return trampoline;
+    }
+  }
+  return dlsym(handle, name);
+}
+
+void* NativeLoaderGetGenericTrampoline(struct NativeLoaderNamespace* ns,
+                                       void* handle,
+                                       const char* name,
+                                       const char* signature) {
+#if defined(ART_TARGET_ANDROID)
+  if (ns != nullptr) {
+    return ns->GetGenericTrampoline(handle, name, signature);
+  }
+#else
+  UNUSED(ns);
+#endif
+  // If the library is not in a namespace (e.g. on host), but native bridge
+  // is initialized, use it to get the trampoline.
+  if (android::NativeBridgeInitialized()) {
+    void* trampoline = android::NativeBridgeGetTrampolineGeneric(handle, name, signature);
+    if (trampoline != nullptr) {
+      return trampoline;
+    }
+  }
+  return dlsym(handle, name);
+}
+
 #if defined(ART_TARGET_ANDROID)
 void* OpenNativeLibraryInNamespace(NativeLoaderNamespace* ns, const char* path,
                                    bool* needs_native_bridge, char** error_msg) {
   Result<void*> handle = ns->Load(path);
-  if (!handle.ok() && error_msg != nullptr) {
+  if (!handle.has_value() && error_msg != nullptr) {
     *error_msg = strdup(handle.error().message().c_str());
   }
   if (needs_native_bridge != nullptr) {
     *needs_native_bridge = ns->IsBridged();
   }
-  return handle.ok() ? *handle : nullptr;
+  return handle.has_value() ? *handle : nullptr;
 }
 
 bool IsNamespaceNativeBridged(const struct NativeLoaderNamespace* ns) { return ns->IsBridged(); }
@@ -576,13 +622,13 @@ void LinkNativeLoaderNamespaceToExportedNamespaceLibrary(struct NativeLoaderName
                                                          char** error_msg) {
   Result<NativeLoaderNamespace> exported_ns =
       NativeLoaderNamespace::GetExportedNamespace(exported_ns_name, ns->IsBridged());
-  if (!exported_ns.ok()) {
+  if (!exported_ns.has_value()) {
     *error_msg = strdup(exported_ns.error().message().c_str());
     return;
   }
 
   Result<void> linked = ns->Link(&exported_ns.value(), std::string(library_name));
-  if (!linked.ok()) {
+  if (!linked.has_value()) {
     *error_msg = strdup(linked.error().message().c_str());
   }
 }

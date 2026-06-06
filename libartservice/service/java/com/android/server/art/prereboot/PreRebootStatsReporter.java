@@ -16,6 +16,7 @@
 
 package com.android.server.art.prereboot;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.os.Build;
 
@@ -25,21 +26,26 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalManagerRegistry;
 import com.android.server.art.ArtManagerLocal;
 import com.android.server.art.ArtStatsLog;
-import com.android.server.art.ArtdRefCache;
-import com.android.server.art.AsLog;
+import com.android.server.art.PreRebootDexoptJob;
 import com.android.server.art.ReasonMapping;
-import com.android.server.art.Utils;
 import com.android.server.art.model.DexoptStatus;
+import com.android.server.art.model.OperationProgress;
 import com.android.server.art.prereboot.PreRebootDriver.PreRebootResult;
 import com.android.server.art.proto.PreRebootStats;
 import com.android.server.art.proto.PreRebootStats.FailureReason;
 import com.android.server.art.proto.PreRebootStats.JobRun;
 import com.android.server.art.proto.PreRebootStats.JobType;
 import com.android.server.art.proto.PreRebootStats.Status;
+import com.android.server.art.utils.ArtdRefCache;
+import com.android.server.art.utils.AsLog;
+import com.android.server.art.utils.AsyncExecutor;
+import com.android.server.art.utils.Utils;
+import com.android.server.art.utils.Utils.Clock;
 import com.android.server.pm.PackageManagerLocal;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,8 +55,10 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 
 /**
@@ -61,11 +69,26 @@ import java.util.function.Function;
  * During Pre-reboot Dexopt, both the old version and the new version of this code is run. The old
  * version writes to disk first, and the new version writes to disk later. After reboot, the new
  * version loads from disk.
- *
- * @hide
  */
-@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+@Hide
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
 public class PreRebootStatsReporter {
+    // Shorthands for those ultra long names in the stats proto generated code.
+    public static final int END_STATUS_UNSPECIFIED =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_UNSPECIFIED;
+    public static final int END_STATUS_COMMITTED =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_COMMITTED;
+    public static final int END_STATUS_MISSING =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_MISSING;
+    public static final int END_STATUS_ERROR =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_ERROR;
+    public static final int END_STATUS_EXPIRED =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_EXPIRED;
+    public static final int END_STATUS_OBSOLETE =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_OBSOLETE;
+    public static final int END_STATUS_SUPERSEDED =
+            ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__ARTIFACTS_END_STATUS__END_STATUS_SUPERSEDED;
+
     private static final String FILENAME = "/data/system/pre-reboot-stats.pb";
 
     @NonNull private final Injector mInjector;
@@ -74,29 +97,49 @@ public class PreRebootStatsReporter {
         this(new Injector());
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public PreRebootStatsReporter(@NonNull Injector injector) {
         mInjector = injector;
     }
 
-    public void recordJobScheduled(boolean isAsync, boolean isOtaUpdate) {
-        PreRebootStats.Builder statsBuilder = PreRebootStats.newBuilder();
-        statsBuilder.setStatus(Status.STATUS_SCHEDULED)
-                .setJobType(isOtaUpdate ? JobType.JOB_TYPE_OTA : JobType.JOB_TYPE_MAINLINE);
+    public void recordJobScheduled(
+            PreRebootDexoptJob.JobSynchronicity jobSynchronicity, boolean isOtaUpdate) {
+        recordJobScheduled(jobSynchronicity, isOtaUpdate, false /* continueFromPrevious */);
+    }
+
+    public void recordJobScheduled(PreRebootDexoptJob.JobSynchronicity jobSynchronicity,
+            boolean isOtaUpdate, boolean continueFromPrevious) {
+        PreRebootStats.Builder statsBuilder =
+                continueFromPrevious ? load() : PreRebootStats.newBuilder();
+        statsBuilder
+                .setStatus(continueFromPrevious ? Status.STATUS_PARTIALLY_FINISHED
+                                                : Status.STATUS_SCHEDULED)
+                .setJobType(isOtaUpdate ? JobType.JOB_TYPE_OTA : JobType.JOB_TYPE_MAINLINE)
+                .setJobSynchronicity(getJobSynchronicityForStatsProto(jobSynchronicity));
         // Omit job_scheduled_timestamp_millis to indicate a synchronous job.
-        if (isAsync) {
-            statsBuilder.setJobScheduledTimestampMillis(mInjector.getCurrentTimeMillis());
+        if (jobSynchronicity != PreRebootDexoptJob.JobSynchronicity.SYNC) {
+            statsBuilder.setJobScheduledTimestampMillis(mInjector.getClock().currentTimeMillis());
         }
         save(statsBuilder);
     }
 
-    public void recordJobNotScheduled(@NonNull Status reason, boolean isOtaUpdate) {
+    public void recordJobNotScheduled(Status reason,
+            PreRebootDexoptJob.JobSynchronicity jobSynchronicity, boolean isOtaUpdate) {
+        recordJobNotScheduled(
+                reason, jobSynchronicity, isOtaUpdate, false /* continueFromPrevious */);
+    }
+
+    public void recordJobNotScheduled(Status reason,
+            PreRebootDexoptJob.JobSynchronicity jobSynchronicity, boolean isOtaUpdate,
+            boolean continueFromPrevious) {
         Utils.check(reason == Status.STATUS_NOT_SCHEDULED_DISABLED
                 || reason == Status.STATUS_NOT_SCHEDULED_JOB_SCHEDULER);
-        PreRebootStats.Builder statsBuilder = PreRebootStats.newBuilder();
-        statsBuilder.setStatus(reason).setJobType(
-                isOtaUpdate ? JobType.JOB_TYPE_OTA : JobType.JOB_TYPE_MAINLINE);
+        PreRebootStats.Builder statsBuilder =
+                continueFromPrevious ? load() : PreRebootStats.newBuilder();
+        statsBuilder.setStatus(reason)
+                .setJobType(isOtaUpdate ? JobType.JOB_TYPE_OTA : JobType.JOB_TYPE_MAINLINE)
+                .setJobSynchronicity(getJobSynchronicityForStatsProto(jobSynchronicity));
         save(statsBuilder);
     }
 
@@ -107,8 +150,8 @@ public class PreRebootStatsReporter {
             return;
         }
 
-        JobRun.Builder runBuilder =
-                JobRun.newBuilder().setJobStartedTimestampMillis(mInjector.getCurrentTimeMillis());
+        JobRun.Builder runBuilder = JobRun.newBuilder().setJobStartedTimestampMillis(
+                mInjector.getClock().currentTimeMillis());
         statsBuilder.setStatus(Status.STATUS_STARTED)
                 .clearFailureReason()
                 .addJobRuns(runBuilder)
@@ -156,7 +199,7 @@ public class PreRebootStatsReporter {
         Utils.check(lastRun.getJobEndedTimestampMillis() == 0);
 
         JobRun.Builder runBuilder = JobRun.newBuilder(lastRun).setJobEndedTimestampMillis(
-                mInjector.getCurrentTimeMillis());
+                mInjector.getClock().currentTimeMillis());
 
         Utils.check(result.status() == Status.STATUS_FINISHED
                 || result.status() == Status.STATUS_FAILED
@@ -172,21 +215,34 @@ public class PreRebootStatsReporter {
 
     public class AfterRebootSession {
         private @NonNull Set<String> mPackagesWithArtifacts = new HashSet<>();
+        private int mArtifactsEndStatus = END_STATUS_UNSPECIFIED;
+        private long mArtifactsAgeMillis = 0;
+        private boolean mExpectFound = true;
 
         public void recordPackageWithArtifacts(@NonNull String packageName) {
             mPackagesWithArtifacts.add(packageName);
         }
 
+        public void recordArtifactsEndStatus(int status, long ageMillis) {
+            mArtifactsEndStatus = status;
+            mArtifactsAgeMillis = ageMillis;
+        }
+
+        public void setExpectFound(boolean value) {
+            mExpectFound = value;
+        }
+
         public void reportAsync() {
-            new CompletableFuture().runAsync(this::report).exceptionally(t -> {
+            mInjector.getAsyncExecutor().executeAsync(this::report).exceptionally(t -> {
                 AsLog.e("Failed to report stats", t);
                 return null;
             });
         }
 
-        @VisibleForTesting
         public void report() {
-            PreRebootStats.Builder statsBuilder = load();
+            Utils.check(mArtifactsEndStatus != END_STATUS_UNSPECIFIED);
+
+            PreRebootStats.Builder statsBuilder = load(mExpectFound);
             delete();
 
             if (statsBuilder.getStatus() == Status.STATUS_UNKNOWN) {
@@ -196,17 +252,20 @@ public class PreRebootStatsReporter {
 
             ArtManagerLocal artManagerLocal = mInjector.getArtManagerLocal();
 
-            // This takes some time (~3ms per package). It probably fine because we are running
-            // asynchronously. Consider removing this in the future.
-            int packagesWithArtifactsUsableCount;
-            try (var snapshot = mInjector.getPackageManagerLocal().withFilteredSnapshot();
-                    var pin = mInjector.createArtdPin()) {
-                packagesWithArtifactsUsableCount =
-                        (int) mPackagesWithArtifacts.stream()
-                                .map(packageName
-                                        -> artManagerLocal.getDexoptStatus(snapshot, packageName))
-                                .filter(status -> hasUsablePreRebootArtifacts(status))
-                                .count();
+            int packagesWithArtifactsUsableCount = 0;
+            if (mArtifactsEndStatus == END_STATUS_COMMITTED) {
+                // This takes some time (~3ms per package). It probably fine because we are running
+                // asynchronously. Consider removing this in the future.
+                try (var snapshot = mInjector.getPackageManagerLocal().withFilteredSnapshot();
+                        var pin = mInjector.createArtdPin()) {
+                    packagesWithArtifactsUsableCount =
+                            (int) mPackagesWithArtifacts.stream()
+                                    .map(packageName
+                                            -> artManagerLocal.getDexoptStatus(
+                                                    snapshot, packageName))
+                                    .filter(status -> hasUsablePreRebootArtifacts(status))
+                                    .count();
+                }
             }
 
             List<JobRun> jobRuns = statsBuilder.getJobRunsList();
@@ -223,11 +282,18 @@ public class PreRebootStatsReporter {
             if (jobRuns.size() == 0) {
                 jobDurationMs = -1;
             }
-            long jobLatencyMs =
-                    (jobRuns.size() > 0 && statsBuilder.getJobScheduledTimestampMillis() > 0)
-                    ? (jobRuns.get(0).getJobStartedTimestampMillis()
-                              - statsBuilder.getJobScheduledTimestampMillis())
-                    : -1;
+            long jobLatencyMs = -1;
+            long scheduledTime = statsBuilder.getJobScheduledTimestampMillis();
+            if (scheduledTime > 0) {
+                Optional<JobRun> firstAsyncRun =
+                        jobRuns.stream()
+                                .filter(run -> run.getJobStartedTimestampMillis() >= scheduledTime)
+                                .findFirst();
+                if (firstAsyncRun.isPresent()) {
+                    jobLatencyMs =
+                            firstAsyncRun.get().getJobStartedTimestampMillis() - scheduledTime;
+                }
+            }
 
             mInjector.writeStats(ArtStatsLog.PREREBOOT_DEXOPT_JOB_ENDED,
                     getStatusForStatsd(statsBuilder.getStatus()),
@@ -237,19 +303,33 @@ public class PreRebootStatsReporter {
                     packagesWithArtifactsUsableCount, jobRuns.size(),
                     statsBuilder.getPackagesWithArtifactsBeforeRebootCount(),
                     getJobTypeForStatsd(statsBuilder.getJobType()),
-                    getFailureReasonForStatsd(statsBuilder.getFailureReason()));
+                    getFailureReasonForStatsd(statsBuilder.getFailureReason()), mArtifactsEndStatus,
+                    mArtifactsAgeMillis,
+                    getJobSynchronicityForStatsd(statsBuilder.getJobSynchronicity()));
         }
     }
 
-    private int getStatusForStatsd(@NonNull Status status) {
+    public OperationProgress getProgress() {
+        PreRebootStats.Builder statsBuilder = load();
+        return OperationProgress.create(statsBuilder.getOptimizedPackageCount()
+                        + statsBuilder.getFailedPackageCount()
+                        + statsBuilder.getSkippedPackageCount(),
+                statsBuilder.getTotalPackageCount(), null /* packageDexoptResult */);
+    }
+
+    @VisibleForTesting
+    public static int getStatusForStatsd(@NonNull Status status) {
         return switch (status) {
+            case UNRECOGNIZED -> ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_UNKNOWN;
             case STATUS_UNKNOWN -> ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_UNKNOWN;
             case STATUS_SCHEDULED ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_SCHEDULED;
             case STATUS_STARTED -> ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_STARTED;
+            case STATUS_PARTIALLY_FINISHED ->
+                ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_PARTIALLY_FINISHED;
+            case STATUS_FAILED -> ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_FAILED;
             case STATUS_FINISHED ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_FINISHED;
-            case STATUS_FAILED -> ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_FAILED;
             case STATUS_CANCELLED ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_CANCELLED;
             case STATUS_ABORTED_SYSTEM_REQUIREMENTS ->
@@ -258,23 +338,25 @@ public class PreRebootStatsReporter {
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_NOT_SCHEDULED_DISABLED;
             case STATUS_NOT_SCHEDULED_JOB_SCHEDULER ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__STATUS__STATUS_NOT_SCHEDULED_JOB_SCHEDULER;
-            default -> throw new IllegalStateException("Unknown status: " + status.getNumber());
         };
     }
 
-    private int getJobTypeForStatsd(@NonNull JobType jobType) {
+    private static int getJobTypeForStatsd(@NonNull JobType jobType) {
         return switch (jobType) {
+            case UNRECOGNIZED ->
+                ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_TYPE__JOB_TYPE_UNKNOWN;
             case JOB_TYPE_UNKNOWN ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_TYPE__JOB_TYPE_UNKNOWN;
             case JOB_TYPE_OTA -> ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_TYPE__JOB_TYPE_OTA;
             case JOB_TYPE_MAINLINE ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_TYPE__JOB_TYPE_MAINLINE;
-            default -> throw new IllegalStateException("Unknown job type: " + jobType.getNumber());
         };
     }
 
-    private int getFailureReasonForStatsd(@NonNull FailureReason failureReason) {
+    private static int getFailureReasonForStatsd(@NonNull FailureReason failureReason) {
         return switch (failureReason) {
+            case UNRECOGNIZED ->
+                ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__FAILURE_REASON__FAILURE_UNSPECIFIED;
             case FAILURE_UNSPECIFIED ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__FAILURE_REASON__FAILURE_UNSPECIFIED;
             case FAILURE_UPDATE_ENGINE ->
@@ -283,13 +365,41 @@ public class PreRebootStatsReporter {
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__FAILURE_REASON__FAILURE_CHROOT_SETUP;
             case FAILURE_CLASS_LOADER ->
                 ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__FAILURE_REASON__FAILURE_CLASS_LOADER;
-            default ->
-                throw new IllegalStateException(
-                        "Unknown failure reason: " + failureReason.getNumber());
         };
     }
 
-    private boolean hasUsablePreRebootArtifacts(@NonNull DexoptStatus status) {
+    @VisibleForTesting
+    public static PreRebootStats.JobSynchronicity getJobSynchronicityForStatsProto(
+            PreRebootDexoptJob.JobSynchronicity jobSynchronicity) {
+        return switch (jobSynchronicity) {
+            case AUTO -> throw new IllegalStateException("AUTO is not expected");
+            case SYNC -> PreRebootStats.JobSynchronicity.JOB_SYNCHRONICITY_SYNC;
+            case ASYNC -> PreRebootStats.JobSynchronicity.JOB_SYNCHRONICITY_ASYNC;
+            case HYBRID -> PreRebootStats.JobSynchronicity.JOB_SYNCHRONICITY_HYBRID;
+        };
+    }
+
+    @VisibleForTesting
+    public static int getJobSynchronicityForStatsd(
+            PreRebootStats.JobSynchronicity jobSynchronicity) {
+        return switch (jobSynchronicity) {
+            case UNRECOGNIZED ->
+                ArtStatsLog
+                        .PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_SYNCHRONICITY__JOB_SYNCHRONICITY_UNSPECIFIED;
+            case JOB_SYNCHRONICITY_UNSPECIFIED ->
+                ArtStatsLog
+                        .PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_SYNCHRONICITY__JOB_SYNCHRONICITY_UNSPECIFIED;
+            case JOB_SYNCHRONICITY_SYNC ->
+                ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_SYNCHRONICITY__JOB_SYNCHRONICITY_SYNC;
+            case JOB_SYNCHRONICITY_ASYNC ->
+                ArtStatsLog.PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_SYNCHRONICITY__JOB_SYNCHRONICITY_ASYNC;
+            case JOB_SYNCHRONICITY_HYBRID ->
+                ArtStatsLog
+                        .PRE_REBOOT_DEXOPT_JOB_ENDED__JOB_SYNCHRONICITY__JOB_SYNCHRONICITY_HYBRID;
+        };
+    }
+
+    private static boolean hasUsablePreRebootArtifacts(@NonNull DexoptStatus status) {
         // For simplicity, we consider all artifacts of a package usable if we see at least one
         // `REASON_PRE_REBOOT_DEXOPT` because it's not easy to know which files are committed.
         return status.getDexContainerFileDexoptStatuses().stream().anyMatch(fileStatus
@@ -299,12 +409,19 @@ public class PreRebootStatsReporter {
 
     @NonNull
     private PreRebootStats.Builder load() {
+        return load(true /* expectFound */);
+    }
+
+    @NonNull
+    private PreRebootStats.Builder load(boolean expectFound) {
         PreRebootStats.Builder statsBuilder = PreRebootStats.newBuilder();
         try (InputStream in = new FileInputStream(mInjector.getFilename())) {
             statsBuilder.mergeFrom(in);
         } catch (IOException e) {
             // Nothing else we can do but to start from scratch.
-            AsLog.e("Failed to load pre-reboot stats", e);
+            if (expectFound || !(e instanceof FileNotFoundException)) {
+                AsLog.e("Failed to load pre-reboot stats", e);
+            }
         }
         return statsBuilder;
     }
@@ -326,15 +443,14 @@ public class PreRebootStatsReporter {
         }
     }
 
-    public void delete() {
+    private void delete() {
         Utils.deleteIfExistsSafe(new File(mInjector.getFilename()));
     }
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull
@@ -342,8 +458,8 @@ public class PreRebootStatsReporter {
             return FILENAME;
         }
 
-        public long getCurrentTimeMillis() {
-            return System.currentTimeMillis();
+        public Clock getClock() {
+            return Clock.DEFAULT;
         }
 
         @NonNull
@@ -369,12 +485,19 @@ public class PreRebootStatsReporter {
                 long jobDurationMillis, long jobLatencyMillis,
                 int packagesWithArtifactsAfterRebootCount,
                 int packagesWithArtifactsUsableAfterRebootCount, int jobRunCount,
-                int packagesWithArtifactsBeforeRebootCount, int jobType, int failureReason) {
+                int packagesWithArtifactsBeforeRebootCount, int jobType, int failureReason,
+                int artifactsEndStatus, long artifactsAgeMillis, int jobSynchronicity) {
             ArtStatsLog.write(code, status, optimizedPackageCount, failedPackageCount,
                     skippedPackageCount, totalPackageCount, jobDurationMillis, jobLatencyMillis,
                     packagesWithArtifactsAfterRebootCount,
                     packagesWithArtifactsUsableAfterRebootCount, jobRunCount,
-                    packagesWithArtifactsBeforeRebootCount, jobType, failureReason);
+                    packagesWithArtifactsBeforeRebootCount, jobType, failureReason,
+                    artifactsEndStatus, artifactsAgeMillis, jobSynchronicity);
+        }
+
+        @NonNull
+        public AsyncExecutor getAsyncExecutor() {
+            return AsyncExecutor.getInstance();
         }
     }
 }

@@ -137,7 +137,8 @@ class SuperblockCloner : public ValueObject {
  public:
   // TODO: Investigate optimal types for the containers.
   using HBasicBlockMap = ArenaSafeMap<HBasicBlock*, HBasicBlock*>;
-  using HInstructionMap = ArenaSafeMap<HInstruction*, HInstruction*>;
+  using HInstructionMap =
+      ArenaSafeMap<HInstruction*, HInstruction*, HInstruction::HInstructionIdComparator>;
   using HBasicBlockSet = ArenaBitVector;
   using HEdgeSet = ArenaHashSet<HEdge>;
 
@@ -196,15 +197,6 @@ class SuperblockCloner : public ValueObject {
     HBasicBlock* block = bb_map_->Get(orig_block);
     DCHECK(block != nullptr);
     return block;
-  }
-
-  HInstruction* GetInstrOrig(HInstruction* copy_instr) const {
-    for (auto it : *hir_map_) {
-      if (it.second == copy_instr) {
-        return it.first;
-      }
-    }
-    return nullptr;
   }
 
   bool IsInOrigBBSet(uint32_t block_id) const {

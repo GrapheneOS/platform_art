@@ -160,6 +160,11 @@ public final class TestDataHelper {
             return this;
         }
 
+        public PackageStateBuilder setShouldVerifyCompilationArtifacts(boolean shouldVerify) {
+            lenient().when(mPkgState.shouldVerifyCompilationArtifacts()).thenReturn(shouldVerify);
+            return this;
+        }
+
         public PackageStateBuilder setIsolatedSplitLoading(boolean isIsolatedSplitLoading) {
             lenient().when(mPkg.isIsolatedSplitLoading()).thenReturn(isIsolatedSplitLoading);
             return this;

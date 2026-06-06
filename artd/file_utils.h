@@ -26,12 +26,16 @@
 #include <vector>
 
 #include "aidl/com/android/server/art/FsPermission.h"
+#include "android-base/logging.h"
 #include "android-base/result.h"
+#include "android-base/strings.h"
+#include "android-base/unique_fd.h"
 #include "base/os.h"
 
 namespace art {
 namespace artd {
 
+class ArtdInjector;
 // A class that creates a new file that will eventually be committed to the given path. The new file
 // is created at a temporary location. It will not overwrite the file at the given path until
 // `CommitOrAbandon` has been called and will be automatically cleaned up on object destruction
@@ -116,8 +120,118 @@ class NewFile {
   aidl::com::android::server::art::FsPermission fs_permission_;
 };
 
+class FdLogger {
+ public:
+  void Add(const NewFile& file) { fd_mapping_.emplace_back(file.Fd(), file.TempPath()); }
+  void Add(const File& file) { fd_mapping_.emplace_back(file.Fd(), file.GetPath()); }
+
+  std::string GetFds() {
+    std::vector<int> fds;
+    fds.reserve(fd_mapping_.size());
+    for (const auto& [fd, path] : fd_mapping_) {
+      fds.push_back(fd);
+    }
+    return ::android::base::Join(fds, ':');
+  }
+
+ private:
+  std::vector<std::pair<int, std::string>> fd_mapping_;
+  friend std::ostream& operator<<(std::ostream& os, const FdLogger& fd_logger);
+};
+
+std::ostream& operator<<(std::ostream& os, const FdLogger& fd_logger);
+
+class FileHolderInterface {
+ public:
+  class FileInfo {
+   public:
+    explicit FileInfo(const File* file) : file_(file) {}
+    explicit FileInfo(const NewFile* file) : file_(file) {}
+    int Fd() const {
+      if (std::holds_alternative<const File*>(file_)) {
+        return std::get<const File*>(file_)->Fd();
+      }
+      return std::get<const NewFile*>(file_)->Fd();
+    }
+    std::string_view GetPath() const {
+      if (std::holds_alternative<const File*>(file_)) {
+        return std::get<const File*>(file_)->GetPath();
+      }
+      return std::get<const NewFile*>(file_)->TempPath();
+    }
+
+   private:
+    std::variant<const File*, const NewFile*> file_;
+  };
+  virtual ~FileHolderInterface() = default;
+  virtual android::base::Result<FileInfo> OpenTemporaryOutputFile(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission) = 0;
+  virtual android::base::Result<FileInfo> OpenOutputFileForCommit(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission,
+      bool maybe_enable_verity = false) = 0;
+
+  virtual android::base::Result<FileInfo> OpenInputFile(const std::string& path) = 0;
+  virtual void AddInputFiles(std::vector<std::unique_ptr<File>>&& files) = 0;
+  virtual void MarkFileForDeletion(const std::string& path) = 0;
+  virtual FdLogger* GetFdLogger() = 0;
+};
+
+class FileHolderForCompilation : public FileHolderInterface {
+ public:
+  explicit FileHolderForCompilation(ArtdInjector* injector, bool use_compos)
+      : use_compos_(use_compos), injector_(injector) {
+    if (!use_compos) {
+      fd_logger_ = std::make_unique<FdLogger>();
+    }
+  }
+  android::base::Result<FileInfo> OpenTemporaryOutputFile(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission) override;
+  android::base::Result<FileInfo> OpenOutputFileForCommit(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission,
+      bool maybe_enable_verity = false) override;
+  android::base::Result<FileInfo> OpenInputFile(const std::string& path) override;
+  void AddInputFiles(std::vector<std::unique_ptr<File>>&& files) override;
+
+  void MarkFileForDeletion(const std::string& path) override;
+  FdLogger* GetFdLogger() override;
+  // Commits all new files and removes files marked for deletion. Or abandons new files and restores
+  // old files at best effort if any error occurs.
+  android::base::Result<void> CommitAllOrAbandon();
+  // Returns the size of all files before commit in bytes.
+  size_t GetSizeBytesBeforeCommit() const { return size_before_bytes_; }
+  // Returns the size of all files after commit in bytes.
+  size_t GetSizeBytesAfterCommit() const { return size_after_bytes_; }
+  // Enables verity on all files that have been committed and are marked for verity enablement.
+  android::base::Result<void> MaybeEnableVerityOnCommittedFiles();
+
+ private:
+  android::base::Result<FileInfo> OpenOutputFile(
+      const std::string& path,
+      const aidl::com::android::server::art::FsPermission& fs_permission,
+      bool commit_file,
+      bool enable_verity);
+  bool use_compos_;
+  ArtdInjector* injector_;
+  std::vector<std::unique_ptr<File>> input_files_;
+  std::vector<std::unique_ptr<NewFile>> output_files_no_commit_;
+  std::vector<std::unique_ptr<NewFile>> files_to_commit_;
+  std::vector<NewFile*> files_to_enable_verity_;
+  std::vector<std::string> files_to_delete_;
+  std::unique_ptr<FdLogger> fd_logger_{nullptr};
+
+  size_t size_before_bytes_{0};
+  size_t size_after_bytes_{0};
+};
+
 // Opens a file for reading.
 android::base::Result<std::unique_ptr<File>> OpenFileForReading(const std::string& path);
+
+// Opens a directory as a dirfd.
+android::base::Result<android::base::unique_fd> OpenDirectory(const std::string& path);
 
 // Converts FsPermission to Linux access mode for a file.
 mode_t FileFsPermissionToMode(const aidl::com::android::server::art::FsPermission& fs_permission);
@@ -153,6 +267,9 @@ android::base::Result<void> MoveAllOrAbandon(
     const std::vector<std::pair<std::string, std::string>>& files_to_move,
     const std::vector<std::string>& files_to_remove = {});
 
+// Returns the size of the file at the given path, or nullopt if the file does not exist or an error
+// occurs.
+std::optional<int64_t> GetSize(std::string_view path);
 }  // namespace artd
 }  // namespace art
 

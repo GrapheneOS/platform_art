@@ -1,0 +1,6 @@
+LMain;
+LPreInitClass;
+LPreInitClass2;
+HSMain;->main([Ljava/lang/String;)V
+HSLPreInitClass;->assertInterpreted(Z)V
+HSLPreInitClass2;->assertInterpreted(Z)V

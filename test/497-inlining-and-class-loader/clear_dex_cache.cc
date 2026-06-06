@@ -87,7 +87,7 @@ extern "C" JNIEXPORT void JNICALL Java_Main_restoreResolvedMethods(
       method = reinterpret_cast64<ArtMethod*>(long_array->Get(2u * i + 1u));
     }
     mirror::NativeDexCachePair<ArtMethod> pair(method, index);
-    methods->SetNativePair(i, pair);
+    methods->ForceSetNativePair(i, pair);
   }
 }
 

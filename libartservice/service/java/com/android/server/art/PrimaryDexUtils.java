@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
@@ -27,6 +28,8 @@ import androidx.annotation.RequiresApi;
 
 import com.android.internal.annotations.Immutable;
 import com.android.server.art.model.DetailedDexInfo;
+import com.android.server.art.utils.AidlUtils;
+import com.android.server.art.utils.Utils;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.AndroidPackageSplit;
 import com.android.server.pm.pkg.PackageState;
@@ -44,7 +47,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-/** @hide */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class PrimaryDexUtils {
     public static final String PROFILE_PRIMARY = "primary";
@@ -298,13 +301,14 @@ public class PrimaryDexUtils {
         if (Utils.isEmpty(sharedLibraries)) {
             return null;
         }
-        return sharedLibraries.stream()
-                .filter(library -> !library.isNative())
-                .map(library
-                        -> encodeClassLoader(SHARED_LIBRARY_LOADER_TYPE, library.getAllCodePaths(),
-                                null /* parentContext */,
-                                encodeSharedLibraries(library.getDependencies())))
-                .collect(Collectors.joining("#", "{", "}"));
+        String result = sharedLibraries.stream()
+                                .filter(library -> !library.isNative())
+                                .map(library
+                                        -> encodeClassLoader(SHARED_LIBRARY_LOADER_TYPE,
+                                                library.getAllCodePaths(), null /* parentContext */,
+                                                encodeSharedLibraries(library.getDependencies())))
+                                .collect(Collectors.joining("#"));
+        return result.isEmpty() ? null : "{" + result + "}";
     }
 
     public static boolean isIsolatedSplitLoading(@NonNull AndroidPackage pkg) {

@@ -32,6 +32,7 @@
 #include "driver/compiler_options.h"
 #include "handle_scope-inl.h"
 #include "mirror/class_loader.h"
+#include "noop_compiler_callbacks.h"
 #include "runtime.h"
 #include "scoped_thread_state_change-inl.h"
 #include "thread.h"
@@ -42,20 +43,13 @@
 namespace art {
 namespace verifier {
 
-class VerifierDepsCompilerCallbacks : public CompilerCallbacks {
+class VerifierDepsCompilerCallbacks : public NoopCompilerCallbacks {
  public:
-  VerifierDepsCompilerCallbacks()
-      : CompilerCallbacks(CompilerCallbacks::CallbackMode::kCompileApp),
-        deps_(nullptr) {}
+  VerifierDepsCompilerCallbacks() : deps_(nullptr) {}
 
   ClassLinker* CreateAotClassLinker(InternTable* intern_table) override {
     return new AotClassLinker(intern_table);
   }
-
-  void AddUncompilableMethod([[maybe_unused]] MethodReference ref) override {}
-  void AddUncompilableClass([[maybe_unused]] ClassReference ref) override {}
-  void ClassRejected([[maybe_unused]] ClassReference ref) override {}
-  bool IsUncompilableMethod([[maybe_unused]] MethodReference ref) override { return false; }
 
   verifier::VerifierDeps* GetVerifierDeps() const override { return deps_; }
   void SetVerifierDeps(verifier::VerifierDeps* deps) override { deps_ = deps; }
@@ -338,6 +332,8 @@ class VerifierDepsTest : public CommonCompilerDriverTest {
                                                             new_class_loader,
                                                             second_dex_files);
   }
+
+  void TestSortExtraStrings();
 
   std::unique_ptr<verifier::VerifierDeps> verifier_deps_;
   std::vector<const DexFile*> dex_files_;
@@ -631,6 +627,72 @@ TEST_F(VerifierDepsTest, MultiDexVerification) {
   std::vector<uint8_t> buffer;
   verifier_deps_->Encode(dex_files_, &buffer);
   ASSERT_FALSE(buffer.empty());
+}
+
+void VerifierDepsTest::TestSortExtraStrings() {
+  ScopedObjectAccess soa(Thread::Current());
+  LoadDexFile(soa, "VerifierDeps");
+  ASSERT_EQ(1u, verifier_deps_->dex_deps_.size());
+  VerifierDeps::DexFileDeps* dex_deps = verifier_deps_->dex_deps_.begin()->second.get();
+  ASSERT_EQ(primary_dex_file_->NumClassDefs(), dex_deps->assignable_types_.size());
+  ASSERT_GE(primary_dex_file_->NumClassDefs(), 1u);
+  const std::set<VerifierDeps::TypeAssignability>* class_assignable_types =
+      &dex_deps->assignable_types_[0];
+  const dex::ClassDef& class_def = primary_dex_file_->GetClassDef(0);
+  const char* descriptor = primary_dex_file_->GetTypeDescriptor(class_def.class_idx_);
+  size_t num_string_ids = primary_dex_file_->NumStringIds();
+  const dex::StringId* descriptor_id = primary_dex_file_->FindStringId(descriptor);
+  ASSERT_TRUE(descriptor_id != nullptr);
+  dex::StringIndex descriptor_index = primary_dex_file_->GetIndexForStringId(*descriptor_id);
+
+  StackHandleScope<1> hs(soa.Self());
+  Handle<mirror::ClassLoader> class_loader_handle(
+      hs.NewHandle(soa.Decode<mirror::ClassLoader>(class_loader_)));
+  ArenaPool* arena_pool = Runtime::Current()->GetArenaPool();
+  RegTypeCache reg_types(
+      soa.Self(), class_linker_, arena_pool, class_loader_handle, primary_dex_file_);
+  const RegType& existing_type = reg_types.FromDescriptor(descriptor);
+  // Create types with descriptors that do not have strings in the dex file.
+  const RegType& extra_type_aaa = reg_types.FromDescriptor("LAAAExtraStringDescriptor;");
+  const RegType& extra_type_mmm = reg_types.FromDescriptor("LMMMExtraStringDescriptor;");
+  const RegType& extra_type_zzz = reg_types.FromDescriptor("LZZZExtraStringDescriptor;");
+  // Add dependencies with `extra_type_zzz`, `extra_type_aaa` and `extra_type_mmm` (in this order).
+  VerifierDeps::MaybeRecordAssignability(
+      verifier_deps_.get(), *primary_dex_file_, class_def, existing_type, extra_type_zzz);
+  VerifierDeps::MaybeRecordAssignability(
+      verifier_deps_.get(), *primary_dex_file_, class_def, extra_type_zzz, extra_type_aaa);
+  VerifierDeps::MaybeRecordAssignability(
+      verifier_deps_.get(), *primary_dex_file_, class_def, extra_type_aaa, extra_type_mmm);
+
+  ASSERT_EQ(3u, dex_deps->strings_.size());
+  ASSERT_EQ(dex_deps->strings_[0], extra_type_zzz.GetDescriptor());
+  ASSERT_EQ(dex_deps->strings_[1], extra_type_aaa.GetDescriptor());
+  ASSERT_EQ(dex_deps->strings_[2], extra_type_mmm.GetDescriptor());
+  ASSERT_EQ(3u, class_assignable_types->size());
+  ASSERT_TRUE(class_assignable_types->contains(
+      {descriptor_index, dex::StringIndex(num_string_ids)}));
+  ASSERT_TRUE(class_assignable_types->contains(
+      {dex::StringIndex(num_string_ids), dex::StringIndex(num_string_ids + 1u)}));
+  ASSERT_TRUE(class_assignable_types->contains(
+      {dex::StringIndex(num_string_ids + 1u), dex::StringIndex(num_string_ids + 2u)}));
+
+  verifier_deps_->SortExtraStrings();
+
+  ASSERT_EQ(3u, dex_deps->strings_.size());
+  ASSERT_EQ(dex_deps->strings_[0], extra_type_aaa.GetDescriptor());
+  ASSERT_EQ(dex_deps->strings_[1], extra_type_mmm.GetDescriptor());
+  ASSERT_EQ(dex_deps->strings_[2], extra_type_zzz.GetDescriptor());
+  ASSERT_EQ(3u, class_assignable_types->size());
+  ASSERT_TRUE(class_assignable_types->contains(
+      {descriptor_index, dex::StringIndex(num_string_ids + 2u)}));
+  ASSERT_TRUE(class_assignable_types->contains(
+      {dex::StringIndex(num_string_ids + 2u), dex::StringIndex(num_string_ids)}));
+  ASSERT_TRUE(class_assignable_types->contains(
+      {dex::StringIndex(num_string_ids), dex::StringIndex(num_string_ids + 1u)}));
+}
+
+TEST_F(VerifierDepsTest, SortExtraStrings) {
+  TestSortExtraStrings();
 }
 
 }  // namespace verifier

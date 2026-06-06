@@ -64,13 +64,6 @@ class MANAGED Field : public AccessibleObject {
     return (GetAccessFlags() & kAccVolatile) != 0;
   }
 
-  // Returns true if this field's value can change only once.
-  bool IsMonotonic() REQUIRES_SHARED(Locks::mutator_lock_);
-
-  // Write-protected are static final fields whose value can be changed. There are only 3 of them.
-  // See https://docs.oracle.com/javase/specs/jls/se24/html/jls-17.html#jls-17.5.4.
-  bool IsWriteProtected() REQUIRES_SHARED(Locks::mutator_lock_);
-
   ALWAYS_INLINE Primitive::Type GetTypeAsPrimitiveType() REQUIRES_SHARED(Locks::mutator_lock_);
 
   ObjPtr<mirror::Class> GetType() REQUIRES_SHARED(Locks::mutator_lock_);
@@ -82,6 +75,7 @@ class MANAGED Field : public AccessibleObject {
   ArtField* GetArtField() REQUIRES_SHARED(Locks::mutator_lock_);
 
   static ObjPtr<mirror::Field> CreateFromArtField(Thread* self,
+                                                  Handle<mirror::Class> declaring_class,
                                                   ArtField* field,
                                                   bool force_resolve)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);

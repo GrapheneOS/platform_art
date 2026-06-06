@@ -57,7 +57,7 @@ Result<int> ParseSecurityPatchStr(const std::string& security_patch_str) {
 
 bool ShouldDisablePartialCompilation(const std::string& security_patch_str) {
   Result<int> security_patch_value = ParseSecurityPatchStr(security_patch_str);
-  if (!security_patch_value.ok()) {
+  if (!security_patch_value.has_value()) {
     LOG(ERROR) << security_patch_value.error();
     return false;
   }

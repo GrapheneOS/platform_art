@@ -93,6 +93,11 @@ void ThrowClassCastException(const char* msg)
 EXPORT void ThrowClassFormatError(ObjPtr<mirror::Class> referrer, const char* fmt, ...)
     __attribute__((__format__(__printf__, 2, 3))) REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
+// IdentityException
+
+void ThrowIdentityException(ObjPtr<mirror::Class> klass)
+    REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
+
 // IllegalAccessError
 
 EXPORT void ThrowIllegalAccessErrorClass(ObjPtr<mirror::Class> referrer,

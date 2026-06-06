@@ -17,6 +17,7 @@
 #ifndef ART_OPENJDKJVMTI_EVENTS_INL_H_
 #define ART_OPENJDKJVMTI_EVENTS_INL_H_
 
+#include <optional>
 #include <array>
 #include <type_traits>
 #include <tuple>
@@ -34,6 +35,36 @@
 #include "art_jvmti.h"
 
 namespace openjdkjvmti {
+
+template <ArtJvmtiEvent kEvent>
+class ScopedDispatchState {
+ public:
+  ALWAYS_INLINE
+  explicit ScopedDispatchState(art::Thread* thread) : thread_(thread) {
+    if constexpr (kEvent == ArtJvmtiEvent::kFieldAccess ||
+                  kEvent == ArtJvmtiEvent::kFieldModification) {
+      stsc_.emplace(thread_, art::ThreadState::kRunnable);
+    } else {
+      stsc_.emplace(thread_, art::ThreadState::kNative);
+    }
+  }
+
+  ALWAYS_INLINE
+  ~ScopedDispatchState() {}
+
+  ALWAYS_INLINE
+  void TransitionToNativeForDispatch() {
+    if constexpr (kEvent == ArtJvmtiEvent::kFieldAccess ||
+                  kEvent == ArtJvmtiEvent::kFieldModification) {
+      stsc_.reset();
+      stsc_.emplace(thread_, art::ThreadState::kNative);
+    }
+  }
+
+ private:
+  art::Thread* thread_;
+  std::optional<art::ScopedThreadStateChange> stsc_;
+};
 
 static inline ArtJvmtiEvent GetArtJvmtiEvent(ArtJvmTiEnv* env, jvmtiEvent e) {
   if (UNLIKELY(e == JVMTI_EVENT_CLASS_FILE_LOAD_HOOK)) {
@@ -203,6 +234,70 @@ inline std::vector<impl::EventHandlerFunc<kEvent>> EventHandler::CollectEvents(a
   return handlers;
 }
 
+template <>
+inline std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldAccess>>
+EventHandler::CollectEvents<ArtJvmtiEvent::kFieldAccess>(
+    art::Thread* thread,
+    [[maybe_unused]] JNIEnv* jnienv,
+    [[maybe_unused]] jthread jni_thread,
+    [[maybe_unused]] jmethodID method,
+    [[maybe_unused]] jlocation location,
+    jclass field_klass,
+    [[maybe_unused]] jobject object,
+    jfieldID field) const {
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
+  }
+
+  art::ReaderMutexLock mu(thread, envs_lock_);
+  std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldAccess>> handlers;
+  for (ArtJvmTiEnv* env : envs) {
+    if (ShouldDispatchOnThread<ArtJvmtiEvent::kFieldAccess>(env, thread)) {
+      art::ReaderMutexLock lk(self, env->event_info_mutex_);
+      if (env->access_watched_fields.find(art_field) != env->access_watched_fields.end()) {
+        handlers.push_back(impl::EventHandlerFunc<ArtJvmtiEvent::kFieldAccess>(env));
+      }
+    }
+  }
+  return handlers;
+}
+
+template <>
+inline std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldModification>>
+EventHandler::CollectEvents<ArtJvmtiEvent::kFieldModification>(
+    art::Thread* thread,
+    [[maybe_unused]] JNIEnv* jnienv,
+    [[maybe_unused]] jthread jni_thread,
+    [[maybe_unused]] jmethodID method,
+    [[maybe_unused]] jlocation location,
+    jclass field_klass,
+    [[maybe_unused]] jobject object,
+    jfieldID field,
+    [[maybe_unused]] char type_char,
+    [[maybe_unused]] jvalue val) const {
+  art::Thread* self = art::Thread::Current();
+  art::ArtField* art_field = nullptr;
+  {
+    art::ScopedObjectAccess soa(self);
+    art_field = art::jni::DecodeArtField(field, soa.Decode<art::mirror::Class>(field_klass)).second;
+  }
+
+  art::ReaderMutexLock mu(thread, envs_lock_);
+  std::vector<impl::EventHandlerFunc<ArtJvmtiEvent::kFieldModification>> handlers;
+  for (ArtJvmTiEnv* env : envs) {
+    if (ShouldDispatchOnThread<ArtJvmtiEvent::kFieldModification>(env, thread)) {
+      art::ReaderMutexLock lk(self, env->event_info_mutex_);
+      if (env->modify_watched_fields.find(art_field) != env->modify_watched_fields.end()) {
+        handlers.push_back(impl::EventHandlerFunc<ArtJvmtiEvent::kFieldModification>(env));
+      }
+    }
+  }
+  return handlers;
+}
+
 // C++ does not allow partial template function specialization. The dispatch for our separated
 // ClassFileLoadHook event types is the same, so use this helper for code deduplication.
 template <ArtJvmtiEvent kEvent>
@@ -216,13 +311,13 @@ inline void EventHandler::DispatchClassFileLoadHookEvent(art::Thread* thread,
                                                          const unsigned char* class_data,
                                                          jint* new_class_data_len,
                                                          unsigned char** new_class_data) const {
-  art::ScopedThreadStateChange stsc(thread, art::ThreadState::kNative);
   static_assert(kEvent == ArtJvmtiEvent::kClassFileLoadHookRetransformable ||
                 kEvent == ArtJvmtiEvent::kClassFileLoadHookNonRetransformable ||
                 kEvent == ArtJvmtiEvent::kStructuralDexFileLoadHook, "Unsupported event");
   DCHECK(*new_class_data == nullptr);
   jint current_len = class_data_len;
   unsigned char* current_class_data = const_cast<unsigned char*>(class_data);
+  art::ScopedThreadStateChange stsc(thread, art::ThreadState::kNative);
   std::vector<impl::EventHandlerFunc<kEvent>> handlers =
       CollectEvents<kEvent>(thread,
                             jnienv,
@@ -271,28 +366,28 @@ inline void EventHandler::DispatchClassFileLoadHookEvent(art::Thread* thread,
 // exactly the argument types of the corresponding Jvmti kEvent function pointer.
 
 template <ArtJvmtiEvent kEvent, typename ...Args>
-inline void EventHandler::DispatchEvent(art::Thread* thread, Args... args) const {
-  art::ScopedThreadStateChange stsc(thread, art::ThreadState::kNative);
-  static_assert(!std::is_same<JNIEnv*,
-                              typename std::decay_t<
-                                  std::tuple_element_t<0, std::tuple<Args..., nullptr_t>>>>::value,
-                "Should be calling DispatchEvent with explicit JNIEnv* argument!");
-  DCHECK(thread == nullptr || !thread->IsExceptionPending());
+inline void EventHandler::DispatchEventInternal(art::Thread* thread, Args... args) const {
+  ScopedDispatchState<kEvent> state(thread);
   std::vector<impl::EventHandlerFunc<kEvent>> events = CollectEvents<kEvent>(thread, args...);
+  state.TransitionToNativeForDispatch();
   for (auto event : events) {
     ExecuteCallback<kEvent>(event, args...);
   }
 }
 
 template <ArtJvmtiEvent kEvent, typename ...Args>
+inline void EventHandler::DispatchEvent(art::Thread* thread, Args... args) const {
+  static_assert(!std::is_same<JNIEnv*,
+                              typename std::decay_t<
+                                  std::tuple_element_t<0, std::tuple<Args..., nullptr_t>>>>::value,
+                "Should be calling DispatchEvent with explicit JNIEnv* argument!");
+  DCHECK(thread == nullptr || !thread->IsExceptionPending());
+  DispatchEventInternal<kEvent>(thread, args...);
+}
+
+template <ArtJvmtiEvent kEvent, typename ...Args>
 inline void EventHandler::DispatchEvent(art::Thread* thread, JNIEnv* jnienv, Args... args) const {
-  art::ScopedThreadStateChange stsc(thread, art::ThreadState::kNative);
-  std::vector<impl::EventHandlerFunc<kEvent>> events = CollectEvents<kEvent>(thread,
-                                                                             jnienv,
-                                                                             args...);
-  for (auto event : events) {
-    ExecuteCallback<kEvent>(event, jnienv, args...);
-  }
+  DispatchEventInternal<kEvent>(thread, jnienv, args...);
 }
 
 template <ArtJvmtiEvent kEvent, typename ...Args>
@@ -388,45 +483,6 @@ inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFramePop>(
       ShouldDispatchOnThread<ArtJvmtiEvent::kFramePop>(env, thread);
 }
 
-// Need to give custom specializations for FieldAccess and FieldModification since they need to
-// filter out which particular fields agents want to get notified on.
-// TODO The spec allows us to do shortcuts like only allow one agent to ever set these watches. This
-// could make the system more performant.
-template <>
-inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldModification>(
-    ArtJvmTiEnv* env,
-    art::Thread* thread,
-    [[maybe_unused]] JNIEnv* jnienv,
-    [[maybe_unused]] jthread jni_thread,
-    [[maybe_unused]] jmethodID method,
-    [[maybe_unused]] jlocation location,
-    [[maybe_unused]] jclass field_klass,
-    [[maybe_unused]] jobject object,
-    jfieldID field,
-    [[maybe_unused]] char type_char,
-    [[maybe_unused]] jvalue val) const {
-  art::ReaderMutexLock lk(art::Thread::Current(), env->event_info_mutex_);
-  return ShouldDispatchOnThread<ArtJvmtiEvent::kFieldModification>(env, thread) &&
-      env->modify_watched_fields.find(
-          art::jni::DecodeArtField(field)) != env->modify_watched_fields.end();
-}
-
-template <>
-inline bool EventHandler::ShouldDispatch<ArtJvmtiEvent::kFieldAccess>(
-    ArtJvmTiEnv* env,
-    art::Thread* thread,
-    [[maybe_unused]] JNIEnv* jnienv,
-    [[maybe_unused]] jthread jni_thread,
-    [[maybe_unused]] jmethodID method,
-    [[maybe_unused]] jlocation location,
-    [[maybe_unused]] jclass field_klass,
-    [[maybe_unused]] jobject object,
-    jfieldID field) const {
-  art::ReaderMutexLock lk(art::Thread::Current(), env->event_info_mutex_);
-  return ShouldDispatchOnThread<ArtJvmtiEvent::kFieldAccess>(env, thread) &&
-      env->access_watched_fields.find(
-          art::jni::DecodeArtField(field)) != env->access_watched_fields.end();
-}
 
 // Need to give custom specializations for FramePop since it needs to filter out which particular
 // agents get the event. This specialization gets an extra argument so we can determine which (if
@@ -486,7 +542,6 @@ inline void EventHandler::DispatchClassLoadOrPrepareEvent(art::Thread* thread,
                                                                              jnienv,
                                                                              jni_thread,
                                                                              klass);
-
   for (auto event : events) {
     ExecuteCallback<kEvent>(event, jnienv, jni_thread, klass);
   }
@@ -633,6 +688,8 @@ template <ArtJvmtiEvent kEvent, typename... Args>
 inline bool EventHandler::ShouldDispatch(ArtJvmTiEnv* env,
                                          art::Thread* thread,
                                          [[maybe_unused]] Args... args) const {
+  static_assert(kEvent != ArtJvmtiEvent::kFieldAccess, "Use specialized CollectEvents");
+  static_assert(kEvent != ArtJvmtiEvent::kFieldModification, "Use specialized CollectEvents");
   static_assert(std::is_same<typename impl::EventFnType<kEvent>::type,
                              void(*)(jvmtiEnv*, Args...)>::value,
                 "Unexpected different type of shouldDispatch");

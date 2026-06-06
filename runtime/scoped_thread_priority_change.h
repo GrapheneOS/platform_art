@@ -46,7 +46,8 @@ class ScopedPriorityChange {
  public:
   // Constructor by itself does nothing, allowing the actual priority change to be inside a
   // conditional or nested scope.
-  explicit ScopedPriorityChange(Thread* self) : self_(self), priority_changed_(false) {}
+  [[nodiscard]] explicit ScopedPriorityChange(Thread* self)
+      : self_(self), priority_changed_(false) {}
 
   // Effectively calls reset(). We must hold the mutator lock unless this is immediately preceded
   // by a reset().
@@ -74,7 +75,7 @@ class ScopedPriorityChange {
   void ResetInternal();
 
   Thread* self_;
-  bool priority_changed_;
+  bool priority_changed_;  // Can't use Thread::niceness_before_boost_ in nested case.
 };
 
 }  // namespace art

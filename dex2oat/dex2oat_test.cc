@@ -35,7 +35,6 @@
 #include "base/mutex-inl.h"
 #include "base/utils.h"
 #include "base/zip_archive.h"
-#include "com_android_art_rw_flags.h"
 #include "common_runtime_test.h"
 #include "dex/art_dex_file_loader.h"
 #include "dex/base64_test_util.h"
@@ -165,12 +164,12 @@ class Dex2oatTest : public Dex2oatEnvironmentTest {
     Result<int> status =
         GenerateOdexForTestWithStatus(dex_locations, odex_location, filter, extra_args, use_fd);
 
-    bool success = status.ok() && status.value() == 0;
+    bool success = status.has_value() && status.value() == 0;
     if (expect_status != Status::kFailCompile) {
       if (!success) {
         return AssertionFailure() << "Failed to compile odex ("
-                                  << (status.ok() ? StringPrintf("status=%d", status.value()) :
-                                                    status.error().message())
+                                  << (status.has_value() ? StringPrintf("status=%d", status.value())
+                                                         : status.error().message())
                                   << "): " << output_;
       }
 
@@ -633,7 +632,7 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     ArtDexFileLoader dex_file_loader(location);
     ASSERT_TRUE(dex_file_loader.Open(
-        /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
+        location, /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
     EXPECT_EQ(dex_files.size(), 1U);
     std::unique_ptr<const DexFile>& dex_file = dex_files[0];
 
@@ -739,7 +738,7 @@ class Dex2oatLayoutTest : public Dex2oatTest {
                        /*use_fd=*/false,
                        /*num_profile_classes=*/1);
     CheckValidity();
-    CheckResult(dex_location, odex_location, app_image_file);
+    CheckResult(dex_location, odex_location, app_image_file, app_image);
     CheckCompilerFilter(dex_location, odex_location, CompilerFilter::Filter::kSpeedProfile);
 
     if (app_image) {
@@ -803,7 +802,8 @@ class Dex2oatLayoutTest : public Dex2oatTest {
 
   void CheckResult(const std::string& dex_location,
                    const std::string& odex_location,
-                   const std::string& app_image_file_name) {
+                   const std::string& app_image_file_name,
+                   std::optional<bool> expected_requires_image = std::nullopt) {
     // Host/target independent checks.
     std::string error_msg;
     std::unique_ptr<OatFile> odex_file(OatFile::Open(/*zip_fd=*/-1,
@@ -819,7 +819,7 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     ArtDexFileLoader dex_file_loader(location);
     ASSERT_TRUE(dex_file_loader.Open(
-        /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
+        location, /*verify=*/true, /*verify_checksum=*/true, &error_msg, &dex_files));
     EXPECT_EQ(dex_files.size(), 1U);
     std::unique_ptr<const DexFile>& old_dex_file = dex_files[0];
 
@@ -840,6 +840,9 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     }
 
     EXPECT_EQ(odex_file->GetCompilerFilter(), CompilerFilter::kSpeedProfile);
+    if (expected_requires_image.has_value()) {
+      EXPECT_EQ(odex_file->GetOatHeader().RequiresImage(), *expected_requires_image);
+    }
 
     if (!app_image_file_name.empty()) {
       // Go peek at the image header to make sure it was large enough to contain the class.
@@ -902,6 +905,25 @@ TEST_F(Dex2oatLayoutTest, TestLayoutAppImageMissingBootImage) {
 
   CheckFilter(CompilerFilter::kSpeedProfile, odex_file->GetCompilerFilter());
   ASSERT_FALSE(odex_file->GetOatHeader().RequiresImage());
+}
+
+TEST_F(Dex2oatLayoutTest, TestLayoutAppImageOptional) {
+  std::string dex_location = GetScratchDir() + "/DexNoOat.jar";
+  std::string odex_location = GetOdexDir() + "/DexOdexNoOat.odex";
+  std::string app_image_file = GetOdexDir() + "/DexOdexNoOat.art";
+  Copy(GetDexSrc2(), dex_location);
+
+  CompileProfileOdex(dex_location,
+                     odex_location,
+                     app_image_file,
+                     /*use_fd=*/false,
+                     /*num_profile_classes=*/1,
+                     /*extra_args=*/{"--app-image-optional"},
+                     /*expect_status=*/Status::kSuccess);
+
+  CheckValidity();
+  CheckResult(dex_location, odex_location, app_image_file, /*expected_requires_image=*/false);
+  CheckCompilerFilter(dex_location, odex_location, CompilerFilter::Filter::kSpeedProfile);
 }
 
 TEST_F(Dex2oatLayoutTest, TestLayoutMultipleProfiles) {
@@ -1570,7 +1592,7 @@ TEST_F(Dex2oatTest, CompactDexInZip) {
   // Create the dex file directly.
   ScratchFile invalid_dex;
   {
-    ASSERT_GE(invalid_dex.GetFile()->WriteFully(&header, sizeof(header)), 0);
+    ASSERT_TRUE(invalid_dex.GetFile()->WriteFully(&header, sizeof(header)));
     ASSERT_EQ(invalid_dex.GetFile()->Flush(), 0);
   }
 
@@ -1733,7 +1755,7 @@ TEST_F(Dex2oatTest, DexFileFd) {
       ZipArchive::OpenFromFd(zip_file->Release(), zip_location.c_str(), &error_msg));
   ASSERT_TRUE(zip_archive != nullptr);
 
-  std::string entry_name = DexFileLoader::GetMultiDexClassesDexName(0);
+  std::string entry_name = DexFileLoader::GetMultiDexZipEntryName(0);
   std::unique_ptr<ZipEntry> entry(zip_archive->Find(entry_name.c_str(), &error_msg));
   ASSERT_TRUE(entry != nullptr);
 
@@ -2143,13 +2165,8 @@ TEST_F(Dex2oatTest, AssumedValuesPropagateToOatHeader) {
                                                    dex_location,
                                                    &error_msg));
   ASSERT_TRUE(odex_file != nullptr);
-  // The assumed SDK_INT arg should only propagate when the feature flag is enabled.
-  if (com::android::art::rw::flags::assume_value_sdk_int()) {
-    ASSERT_TRUE(odex_file->GetOatHeader().HasAssumeValueSdkInt());
-    EXPECT_EQ(odex_file->GetOatHeader().GetAssumeValueSdkInt(), 77);
-  } else {
-    ASSERT_FALSE(odex_file->GetOatHeader().HasAssumeValueSdkInt());
-  }
+  ASSERT_TRUE(odex_file->GetOatHeader().HasAssumeValueSdkInt());
+  EXPECT_EQ(odex_file->GetOatHeader().GetAssumeValueSdkInt(), 77);
 }
 
 }  // namespace art

@@ -16,12 +16,13 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.job.JobParameters;
 
 import com.android.server.art.BackgroundDexoptJobService;
 
-/** @hide */
+@Hide
 public interface ArtServiceJobInterface {
     boolean onStartJob(
             @NonNull BackgroundDexoptJobService jobService, @NonNull JobParameters params);

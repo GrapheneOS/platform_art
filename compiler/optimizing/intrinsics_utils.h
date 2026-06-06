@@ -79,12 +79,17 @@ class IntrinsicSlowPath : public TSlowPathCode {
     Location out = invoke_->GetLocations()->Out();
     if (out.IsValid()) {
       DCHECK(out.IsRegisterKind());  // TODO: Replace this when we support output in memory.
+      DCHECK(!out.IsVecRegister());  // We have no ABI that returns values in vector registers.
       // We want to double-check that we don't overwrite a live register with the return
       // value.
       // Note: For the possible kNoOutputOverlap case we can't simply remove the OUT register
       // from the GetLiveRegisters() - theoretically it might be needed after the return from
       // the slow path.
-      DCHECK(!invoke_->GetLocations()->GetLiveRegisters()->OverlapsRegisters(out));
+      if (kIsDebugBuild) {
+        uint32_t live_registers =
+            invoke_->GetLocations()->GetLiveRegisters()->GetRegisterSet(out.GetRegisterType());
+        CHECK_EQ(live_registers & out.GetRegisterSet(), 0u);
+      }
       codegen->MoveFromReturnRegister(out, invoke_->GetType());
     }
 
@@ -169,7 +174,6 @@ static inline bool IsUnsafeGetReference(HInvoke* invoke) {
 static inline bool IsUnsafeCASReference(HInvoke* invoke) {
   switch (invoke->GetIntrinsic()) {
     case Intrinsics::kUnsafeCASObject:
-    case Intrinsics::kJdkUnsafeCASObject:
     case Intrinsics::kJdkUnsafeCompareAndSetReference:
       return true;
     default:
@@ -220,7 +224,7 @@ static inline ArtField* GetImageVarHandleField(HInvoke* invoke)
   DCHECK(field->IsStatic());
   DCHECK(field->IsFinal());
   DCHECK(var_handle_instruction->InputAt(0)->AsLoadClass()->IsInImage());
-  ObjPtr<mirror::Object> var_handle = field->GetObject(field->GetDeclaringClass());
+  ObjPtr<mirror::Object> var_handle = field->GetObject(field->GetDeclaringClassDeprecated());
   DCHECK(var_handle->GetClass() ==
          (GetExpectedVarHandleCoordinatesCount(invoke) == 0u
              ? GetClassRoot<mirror::StaticFieldVarHandle>()

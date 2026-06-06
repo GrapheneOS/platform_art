@@ -291,15 +291,15 @@ static art::ObjPtr<art::mirror::Object> CreateAdbConnectionThread(art::Thread* s
   }
   art::ArtField* system_thread_group_field =
       art::WellKnownClasses::java_lang_ThreadGroup_systemThreadGroup;
-  DCHECK(system_thread_group_field->GetDeclaringClass()->IsInitialized());
+  DCHECK(art::WellKnownClasses::java_lang_ThreadGroup->IsInitialized());
   // Avoid using `ArtField::GetObject` as it requires linking against `libdexfile` for
   // `operator<<(std::ostream&, Primitive::Type)`.
   art::Handle<art::mirror::Object> system_thread_group = hs.NewHandle(
-      system_thread_group_field->GetDeclaringClass()->GetFieldObject<art::mirror::Object>(
+      art::WellKnownClasses::java_lang_ThreadGroup->GetFieldObject<art::mirror::Object>(
           system_thread_group_field->GetOffset()));
   return art::WellKnownClasses::java_lang_Thread_init
       ->NewObject<'L', 'L', 'I', 'Z'>(
-          hs, self, system_thread_group, thr_name, /*niceness=*/0, /*daemon=*/true)
+          hs, self, system_thread_group, thr_name, art::kNormThreadPriority, /*daemon=*/true)
       .Get();
 }
 
@@ -964,7 +964,7 @@ void AdbConnectionState::AttachJdwpAgent(art::Thread* self) {
   std::string args = MakeAgentArg();
   VLOG(jdwp) << "Attaching JDWP agent with args '" << args << "'";
 
-  runtime->AttachAgent(/* env= */ nullptr,
+  runtime->AttachAgent(self->GetJniEnv(),
                        args,
                        /* class_loader= */ nullptr);
   if (self->IsExceptionPending()) {

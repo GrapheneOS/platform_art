@@ -1136,6 +1136,11 @@ TWO_ARG_DOWNCALL art_quick_handle_fill_data, \
 DEFINE_FUNCTION art_quick_lock_object
     testq %rdi, %rdi                      // Null check object.
     jz   art_quick_lock_object_no_inline
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    movl MIRROR_OBJECT_CLASS_OFFSET(%rdi), %ecx
+    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%rcx)
+    jnz art_quick_lock_object_no_inline
+#endif // VALUE_CLASSES_ARE_ENABLED
     LOCK_OBJECT_FAST_PATH rdi, ecx, art_quick_lock_object_no_inline
 END_FUNCTION art_quick_lock_object
 
@@ -1159,7 +1164,12 @@ END_FUNCTION art_quick_lock_object_no_inline
      */
 DEFINE_FUNCTION art_quick_unlock_object
     testq %rdi, %rdi                      // Null check object.
-    jz   art_quick_lock_object_no_inline
+    jz   art_quick_unlock_object_no_inline
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    movl MIRROR_OBJECT_CLASS_OFFSET(%rdi), %ecx
+    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%rcx)
+    jnz art_quick_unlock_object_no_inline
+#endif // VALUE_CLASSES_ARE_ENABLED
     UNLOCK_OBJECT_FAST_PATH rdi, ecx, /*saved_rax*/ none, art_quick_unlock_object_no_inline
 END_FUNCTION art_quick_unlock_object
 
@@ -1596,6 +1606,9 @@ DEFINE_FUNCTION art_quick_generic_jni_trampoline
     addq LITERAL(-1), (%rsp)  // Remove the GenericJNI tag.
     movq (%rsp), %rsp
     call art_deliver_pending_exception
+.hidden art_quick_generic_jni_trampoline_end
+.global art_quick_generic_jni_trampoline_end
+art_quick_generic_jni_trampoline_end:
 END_FUNCTION art_quick_generic_jni_trampoline
 
 DEFINE_FUNCTION art_deliver_pending_exception
@@ -1652,8 +1665,7 @@ DEFINE_FUNCTION art_quick_string_compareto
     /* Build pointers to the start of string data */
     leal MIRROR_STRING_VALUE_OFFSET(%edi), %edi
     leal MIRROR_STRING_VALUE_OFFSET(%esi), %esi
-#if (STRING_COMPRESSION_FEATURE)
-    /* Differ cases */
+    /* Check for compressed strings */
     shrl    LITERAL(1), %r8d
     jnc     .Lstring_compareto_this_is_compressed
     shrl    LITERAL(1), %r9d
@@ -1708,7 +1720,6 @@ DEFINE_FUNCTION art_quick_string_compareto
     movzbl  -1(%edi), %eax        // get last compared char from this string (8-bit)
     movzbl  -1(%esi), %ecx        // get last compared char from comp string (8-bit)
     jmp     .Lstring_compareto_count_difference
-#endif // STRING_COMPRESSION_FEATURE
 .Lstring_compareto_both_not_compressed:
     /* Calculate min length and count diff */
     movl    %r8d, %ecx

@@ -46,6 +46,7 @@ extern "C" void android_set_application_target_sdk_version(uint32_t version);
 #include "gc/heap.h"
 #include "gc/space/dlmalloc_space.h"
 #include "gc/space/image_space.h"
+#include "gc/space/large_object_space.h"
 #include "gc/task_processor.h"
 #include "intern_table.h"
 #include "jit/jit.h"
@@ -117,12 +118,17 @@ static jobject VMRuntime_newNonMovableArray(JNIEnv* env, jobject, jclass javaEle
   if (UNLIKELY(array_class == nullptr)) {
     return nullptr;
   }
-  gc::AllocatorType allocator = runtime->GetHeap()->GetCurrentNonMovingAllocator();
-  ObjPtr<mirror::Array> result = mirror::Array::Alloc(soa.Self(),
-                                                      array_class,
-                                                      length,
-                                                      array_class->GetComponentSizeShift(),
-                                                      allocator);
+  gc::Heap* heap = runtime->GetHeap();
+  gc::AllocatorType allocator = heap->GetCurrentNonMovingAllocator();
+  ObjPtr<mirror::Array> result = mirror::Array::Alloc(
+      soa.Self(), array_class, length, array_class->GetComponentSizeShift(), allocator);
+  gc::space::LargeObjectSpace* los = heap->GetLargeObjectsSpace();
+  if (los != nullptr && los->Contains(result.Ptr())) {
+    // We cannot easily avoid this by leaving these in the NonMovable space.
+    // Empirically it is important to unmap these promptly once collected. (b/360363656)
+    heap->AddStrayNonMovableObject(result.Ptr());
+  }
+  // TODO (b/365184044) This fails to sample small objects in JHP?
   return soa.AddLocalReference<jobject>(result);
 }
 
@@ -169,10 +175,11 @@ static jlong VMRuntime_addressOf(JNIEnv* env, jobject, jobject javaArray) {
     ThrowIllegalArgumentException("not a primitive array");
     return 0;
   }
-  if (Runtime::Current()->GetHeap()->IsMovableObject(array)) {
+  if (!Runtime::Current()->GetHeap()->IsNonMovable(array)) {
     ThrowRuntimeException("Trying to get address of movable array object");
     return 0;
   }
+  DCHECK(!Runtime::Current()->GetHeap()->ObjectMayMove(array));
   return reinterpret_cast<uintptr_t>(array->GetRawData(array->GetClass()->GetComponentSize(), 0));
 }
 
@@ -368,7 +375,50 @@ static void VMRuntime_runHeapTasks(JNIEnv* env, jobject) {
   Runtime::Current()->GetHeap()->GetTaskProcessor()->RunAllTasks(Thread::ForEnv(env));
 }
 
-static void VMRuntime_preloadDexCaches([[maybe_unused]] JNIEnv* env, jobject) {}
+static void VMRuntime_preloadDexCaches([[maybe_unused]] JNIEnv* env, jobject) {
+  Runtime* runtime = Runtime::Current();
+
+  // Only preload classes in this hook on platforms newer than Android 17.
+  if (!IsSdkVersionSetAndMoreThan(runtime->GetSdkVersion(), SdkVersion::kC)) {
+    return;
+  }
+
+  // Only initialize classes for the primary zygote, as other zygotes will already have these
+  // classes in the shared memory after the fork.
+  if (!runtime->IsPrimaryZygote()) {
+    return;
+  }
+
+  // Initialize all classes in the boot image that are not already initialized, except for
+  // the ones in the preloaded-classes-denylist.
+  for (auto image_space : runtime->GetHeap()->GetBootImageSpaces()) {
+    const ImageHeader& image_header = image_space->GetImageHeader();
+    const ImageSection& class_table_section = image_header.GetClassTableSection();
+    const bool added_class_table = class_table_section.Size() > 0u;
+    if (added_class_table) {
+      size_t read_count = 0;
+      ClassTable::ClassSet classes =
+          ClassTable::ClassSet(image_space->Begin() + class_table_section.Offset(),
+                               /*make copy*/ false,
+                               &read_count);
+      for (const ClassTable::TableSlot& root : classes) {
+        ScopedObjectAccess soa(env);
+        ObjPtr<mirror::Class> klass(root.Read());
+        if (!klass->IsVisiblyInitialized() && !klass->IsInBootImageAndNotInPreloadedClasses()) {
+          LOG(DEBUG) << "Class " << klass->PrettyDescriptor() << " can be initialized";
+          StackHandleScope<1> handle_scope(Thread::ForEnv(env));
+          if (!runtime->GetClassLinker()->EnsureInitialized(
+            Thread::ForEnv(env), handle_scope.NewHandle<mirror::Class>(klass), true, true)) {
+            LOG(DEBUG) << "Class " << klass->PrettyDescriptor() << " can not be initialized";
+            Thread::ForEnv(env)->ClearException();
+          } else {
+            LOG(DEBUG) << "Class " << klass->PrettyDescriptor() << " is initialized";
+          }
+        }
+      }
+    }
+  }
+}
 
 /*
  * This is called by the framework after it loads a code path on behalf of the app.
@@ -554,6 +604,16 @@ static jboolean VMRuntime_isArtTestRwFlagEnabled([[maybe_unused]] JNIEnv* env,
   return is_test_rw_flag_enabled();
 }
 
+static jboolean VMRuntime_isReadOnlyDynamicCodeLoadThrowExceptionEnabled([[maybe_unused]] JNIEnv* env,
+                                                 [[maybe_unused]] jclass klass) {
+  return is_read_only_dynamic_code_load_throw_exception_enabled();
+}
+
+static jboolean VMRuntime_isReadOnlyDynamicCodeLoadWwLogEnabled([[maybe_unused]] JNIEnv* env,
+                                                 [[maybe_unused]] jclass klass) {
+  return is_read_only_dynamic_code_load_ww_log_enabled();
+}
+
 static JNINativeMethod gMethods[] = {
     FAST_NATIVE_METHOD(VMRuntime, addressOf, "(Ljava/lang/Object;)J"),
     NATIVE_METHOD(VMRuntime, bootClassPath, "()Ljava/lang/String;"),
@@ -609,6 +669,8 @@ static JNINativeMethod gMethods[] = {
         VMRuntime, getBaseApkOptimizationInfo, "()Ldalvik/system/DexFile$OptimizationInfo;"),
     NATIVE_METHOD(VMRuntime, getFullGcCount, "()J"),
     NATIVE_METHOD(VMRuntime, isArtTestRwFlagEnabled, "()Z"),
+    NATIVE_METHOD(VMRuntime, isReadOnlyDynamicCodeLoadThrowExceptionEnabled, "()Z"),
+    NATIVE_METHOD(VMRuntime, isReadOnlyDynamicCodeLoadWwLogEnabled, "()Z"),
 };
 
 void register_dalvik_system_VMRuntime(JNIEnv* env) {

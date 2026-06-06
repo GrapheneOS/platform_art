@@ -22,12 +22,12 @@
 #include "base/atomic.h"
 #include "base/locks.h"
 #include "base/macros.h"
+#include "base/offsets.h"
 #include "garbage_collector.h"
 #include "gc/accounting/heap_bitmap.h"
 #include "gc_root.h"
 #include "immune_spaces.h"
 #include "mirror/object_reference.h"
-#include "offsets.h"
 
 namespace art HIDDEN {
 
@@ -234,6 +234,7 @@ class SemiSpace : public GarbageCollector {
 
  private:
   class BitmapSetSlowPathVisitor;
+  class ImmuneObjectVisitor;
   class MarkObjectVisitor;
   class VerifyNoFromSpaceReferencesVisitor;
   DISALLOW_IMPLICIT_CONSTRUCTORS(SemiSpace);

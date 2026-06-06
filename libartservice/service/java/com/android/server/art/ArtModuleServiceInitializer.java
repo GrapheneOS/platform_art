@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -30,8 +31,6 @@ import java.util.Objects;
 
 /**
  * Class for performing registration for the ART mainline module.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -60,7 +59,7 @@ public class ArtModuleServiceInitializer {
         }
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static ArtModuleServiceManager getArtModuleServiceManager() {
         synchronized (sLock) {

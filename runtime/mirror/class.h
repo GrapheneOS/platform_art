@@ -17,6 +17,7 @@
 #ifndef ART_RUNTIME_MIRROR_CLASS_H_
 #define ART_RUNTIME_MIRROR_CLASS_H_
 
+#include <atomic>
 #include <string_view>
 
 #include "base/bit_utils.h"
@@ -80,6 +81,8 @@ template <typename T> struct alignas(8) DexCachePair;
 
 // C++ mirror of java.lang.Class
 class EXPORT MANAGED Class final : public Object {
+  // Most member functions are not declared const, even if they logically are const, since they
+  // require Java object accesses, and read barriers may modify the object.
  public:
   MIRROR_CLASS("Ljava/lang/Class;");
 
@@ -301,6 +304,9 @@ class EXPORT MANAGED Class final : public Object {
   ALWAYS_INLINE void SetHasDuplicateMethods() REQUIRES_SHARED(Locks::mutator_lock_);
   ALWAYS_INLINE bool HasDuplicateMethods() REQUIRES_SHARED(Locks::mutator_lock_);
 
+  ALWAYS_INLINE void SetHasFieldIdOrMethodId() REQUIRES_SHARED(Locks::mutator_lock_);
+  ALWAYS_INLINE bool HasFieldIdOrMethodId() REQUIRES_SHARED(Locks::mutator_lock_);
+
   ALWAYS_INLINE void SetFinalizable() REQUIRES_SHARED(Locks::mutator_lock_) {
     uint32_t flags = GetField32(OFFSET_OF_OBJECT_MEMBER(Class, access_flags_));
     SetAccessFlagsDuringLinking(flags | kAccClassIsFinalizable);
@@ -341,7 +347,16 @@ class EXPORT MANAGED Class final : public Object {
   }
 
   ALWAYS_INLINE void SetRecordClass() REQUIRES_SHARED(Locks::mutator_lock_) {
-    AddRemoveClassFlags(kClassFlagRecord, kClassFlagNormal);
+    AddRemoveClassFlags(kClassFlagRecord);
+  }
+
+  template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
+  ALWAYS_INLINE bool IsValueClass() REQUIRES_SHARED(Locks::mutator_lock_) {
+    return (GetClassFlags<kVerifyFlags>() & kClassFlagValue) != 0;
+  }
+
+  ALWAYS_INLINE void SetValueClass() REQUIRES_SHARED(Locks::mutator_lock_) {
+    AddRemoveClassFlags(kClassFlagValue);
   }
 
   // Returns true if the class is abstract.
@@ -520,6 +535,11 @@ class EXPORT MANAGED Class final : public Object {
            ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
   ObjPtr<Class> GetComponentType() REQUIRES_SHARED(Locks::mutator_lock_);
 
+  template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
+           ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
+  std::pair<ObjPtr<Class>, size_t> GetInnermostComponentTypeAndArrayDim()
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
   void SetComponentType(ObjPtr<Class> new_component_type) REQUIRES_SHARED(Locks::mutator_lock_);
 
   size_t GetComponentSize() REQUIRES_SHARED(Locks::mutator_lock_);
@@ -604,7 +624,7 @@ class EXPORT MANAGED Class final : public Object {
   // The size of java.lang.Class.class.
   static uint32_t ClassClassSize(PointerSize pointer_size) {
     // The number of vtable entries in java.lang.Class.
-    uint32_t vtable_entries = Object::kVTableLength + 83;
+    uint32_t vtable_entries = Object::kVTableLength + 85;
     return ComputeClassSize(true, vtable_entries, 0, 0, 4, 1, 0, 0, pointer_size);
   }
 
@@ -627,7 +647,7 @@ class EXPORT MANAGED Class final : public Object {
     return OFFSET_OF_OBJECT_MEMBER(Class, object_size_alloc_fast_path_);
   }
   static constexpr MemberOffset ClinitThreadIdOffset() {
-    return OFFSET_OF_OBJECT_MEMBER(Class, clinit_thread_id_);
+    return OFFSET_OF_OBJECT_MEMBER(Class, clinit_thread_id_or_hash_);
   }
 
   ALWAYS_INLINE void SetObjectSize(uint32_t new_object_size) REQUIRES_SHARED(Locks::mutator_lock_);
@@ -656,6 +676,7 @@ class EXPORT MANAGED Class final : public Object {
   template<typename T>
   ALWAYS_INLINE static bool IsDiscoverable(bool public_only,
                                            const hiddenapi::AccessContext& access_context,
+                                           Handle<mirror::Class> declaring_class,
                                            T* member)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -1108,9 +1129,6 @@ class EXPORT MANAGED Class final : public Object {
   }
 
   void SetNumReferenceStaticFields(uint32_t new_num) REQUIRES_SHARED(Locks::mutator_lock_) {
-    if (new_num > 0) {
-      AddRemoveClassFlags(kClassFlagHasStaticRefs);
-    }
     // Not called within a transaction.
     SetField32<false>(NumReferenceStaticFieldsOffset(), new_num);
   }
@@ -1125,22 +1143,24 @@ class EXPORT MANAGED Class final : public Object {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Find a static or instance field using the JLS resolution order
-  ArtField* FindField(ObjPtr<mirror::DexCache> dex_cache, uint32_t field_idx)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindField(ObjPtr<mirror::DexCache> dex_cache,
+                                                        uint32_t field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given instance field in this class or a superclass.
-  ArtField* FindInstanceField(std::string_view name, std::string_view type)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindInstanceField(std::string_view name,
+                                                                std::string_view type)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given instance field in this class or a superclass, only searches classes that
   // have the same dex cache.
-  ArtField* FindInstanceField(ObjPtr<DexCache> dex_cache, uint32_t dex_field_idx)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindInstanceField(ObjPtr<DexCache> dex_cache,
+                                                                uint32_t dex_field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   ArtField* FindDeclaredField(ObjPtr<DexCache> dex_cache, uint32_t dex_field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  template <bool kOnlyLookAtIndex = false>
   ArtField* FindDeclaredField(uint32_t dex_field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -1154,12 +1174,14 @@ class EXPORT MANAGED Class final : public Object {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given static field in this class or a superclass.
-  ArtField* FindStaticField(std::string_view name, std::string_view type)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindStaticField(std::string_view name,
+                                                              std::string_view type)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Finds the given static field in this class or superclass, only searches classes that
   // have the same dex cache.
-  ArtField* FindStaticField(ObjPtr<DexCache> dex_cache, uint32_t dex_field_idx)
+  std::pair<ObjPtr<mirror::Class>, ArtField*> FindStaticField(ObjPtr<DexCache> dex_cache,
+                                                              uint32_t dex_field_idx)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   ArtField* FindDeclaredStaticField(std::string_view name, std::string_view type)
@@ -1173,11 +1195,7 @@ class EXPORT MANAGED Class final : public Object {
                                                                bool force_resolve)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-
-  pid_t GetClinitThreadId() REQUIRES_SHARED(Locks::mutator_lock_) {
-    DCHECK(IsIdxLoaded() || IsErroneous()) << PrettyClass();
-    return GetField32(OFFSET_OF_OBJECT_MEMBER(Class, clinit_thread_id_));
-  }
+  pid_t GetClinitThreadId() REQUIRES_SHARED(Locks::mutator_lock_);
 
   void SetClinitThreadId(pid_t new_clinit_thread_id) REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -1215,11 +1233,12 @@ class EXPORT MANAGED Class final : public Object {
 
   // Visit native roots visits roots which are keyed off the native pointers such as ArtFields and
   // ArtMethods.
-  template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
-           bool kVisitProxyMethod = true,
-           class Visitor>
+  template <bool kVisitDeclaringClass,
+            ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
+            bool kVisitProxyMethod = true,
+            class Visitor>
   void VisitNativeRoots(Visitor& visitor, PointerSize pointer_size)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit obsolete dex caches possibly stored in ext_data_
   template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
@@ -1259,6 +1278,9 @@ class EXPORT MANAGED Class final : public Object {
   // backed by a `DexFile` - it must not be primitive, array or proxy class.
   std::string_view GetDescriptorView() REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // Get the descriptor of a primitive class as `std::string_view`.
+  std::string_view GetPrimitiveDescriptorView() REQUIRES_SHARED(Locks::mutator_lock_);
+
   // Get the descriptor of the class. In a few cases a std::string is required, rather than
   // always create one the storage argument is populated and its internal c_str() returned. We do
   // this to avoid memory allocation in the common case.
@@ -1267,7 +1289,16 @@ class EXPORT MANAGED Class final : public Object {
   bool DescriptorEquals(ObjPtr<mirror::Class> match) REQUIRES_SHARED(Locks::mutator_lock_);
   bool DescriptorEquals(std::string_view match) REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // Look up cached descriptor hash, or recompute if that hasn't yet been initialized.
+  // May update the cache, but that is not guaranteed.
   uint32_t DescriptorHash() REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Should be called by initializing thread once other initialization is completed, since it may
+  // reuse initialization state. Unconditionally clears the initializing thread id.
+  void CacheDescriptorHash(uint32_t hash) REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Same as above, but computes the hash itself.
+  void CacheDescriptorHash() REQUIRES_SHARED(Locks::mutator_lock_);
 
   const dex::ClassDef* GetClassDef() REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -1408,6 +1439,15 @@ class EXPORT MANAGED Class final : public Object {
 
   size_t GetProxyThrowsIndex(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // Ensure the class does not store the thread id of the initializing thread, so that its
+  // contents are deterministic, and we can safely write it out.
+  // Used e.g. to ensure determinism when writing an image. `class_for_descr` is used only to
+  // compute the class descriptor, since `this` may not be in the Java heap, and
+  // ComputeClassDescriptor() assumes that.
+  void FixThreadId(Class* class_for_descr) REQUIRES_SHARED(Locks::mutator_lock_);
+
+  void ClearThreadId() REQUIRES_SHARED(Locks::mutator_lock_);
+
  private:
   template <typename SignatureType>
   static ArtMethod* FindInterfaceMethodWithSignature(ObjPtr<Class> klass,
@@ -1458,15 +1498,20 @@ class EXPORT MANAGED Class final : public Object {
   void VisitStaticFieldsReferences(const Visitor& visitor) HOT_ATTR;
 
   template <bool kVisitNativeRoots,
+            bool kVisitInstanceFieldsRefs,
+            bool kVisitDeclaringClass,
             VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
             typename Visitor>
   void VisitReferences(ObjPtr<Class> klass, const Visitor& visitor)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Helper to set the status without any validity cheks.
   void SetStatusInternal(ClassStatus new_status)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);
+
+  // Compute the descriptor hash without relying on the cached value.
+  uint32_t ComputeDescriptorHash() REQUIRES_SHARED(Locks::mutator_lock_);
 
   // 'Class' Object Fields
   // Order governed by java field ordering. See art::ClassLinker::LinkFieldsHelper::LinkFields.
@@ -1557,8 +1602,22 @@ class EXPORT MANAGED Class final : public Object {
   // See also object_size_.
   uint32_t class_size_;
 
-  // Tid used to check for recursive <clinit> invocation.
-  pid_t clinit_thread_id_;
+  // The number of high bits in a tid that are guaranteed to be zero. This should be at most
+  // 32 - ceil(log2(PID_MAX_LIMIT)), where PID_MAX_LIMIT is defined as in the kernel's thread.h.
+  // This is a slightly dubious assumption, already made by some other packages.
+  // We're careful about CHECK()ing this.
+  static constexpr uint32_t kTidExtraBits = 10;
+  static constexpr uint32_t kTidUnusedBitsMask = ~((1 << (32 - kTidExtraBits)) - 1);
+
+  // Tid used to check for recursive <clinit> invocation during initialization, and briefly for
+  // circular class hierarchy check in DefineClass.  When not used to store the tid, it may be
+  // used to contain the bitwise complement of the class descriptor hash, provided the high
+  // kTidExtraBits of the hash are not all one.  Thus the high bits can be used to distinguish the
+  // two cases.  We store the complement of the hash code, instead of the hash code itself, since
+  // Java String's hashCode(), which is replicated here, has high zero bits for very short
+  // strings.  The thread id is typically accessed while holding the monitor on the class.  The
+  // hash code is accessed without synchronization.
+  std::atomic<uint32_t> clinit_thread_id_or_hash_;
   static_assert(sizeof(pid_t) == sizeof(int32_t), "java.lang.Class.clinitThreadId size check");
 
   // ClassDef index in dex file, -1 if no class definition such as an array.

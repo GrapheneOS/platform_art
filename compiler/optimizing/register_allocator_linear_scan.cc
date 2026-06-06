@@ -39,9 +39,6 @@ static constexpr size_t kDefaultNumberOfSpillSlots = 4;
 // allocate SRegister.
 static int GetHighForLowRegister(int reg) { return reg + 1; }
 static bool IsLowRegister(int reg) { return (reg & 1) == 0; }
-static bool IsLowOfUnalignedPairInterval(LiveInterval* low) {
-  return GetHighForLowRegister(low->GetRegister()) != low->GetHighInterval()->GetRegister();
-}
 
 class RegisterAllocatorLinearScan::SpillSlotData {
  public:
@@ -147,74 +144,88 @@ class RegisterAllocatorLinearScan::SpillSlotData {
 
 class RegisterAllocatorLinearScan::LinearScan {
  public:
-  LinearScan(RegisterAllocatorLinearScan* register_allocator, RegisterType register_type)
-      : LinearScan(register_allocator,
-                   register_type,
-                   register_allocator->codegen_,
-                   register_allocator->allocator_) {}
+  struct CoreRegisterTag {};
+  struct FpRegisterTag {};
+  struct VectorRegisterTag {};
+
+  LinearScan(RegisterAllocatorLinearScan* register_allocator, CoreRegisterTag /*tag*/)
+      : codegen_(register_allocator->codegen_),
+        number_of_registers_(codegen_->GetNumberOfCoreRegisters()),
+        register_type_(PhysicalRegisterType::kCoreRegister),
+        registers_blocked_for_call_(
+            register_allocator->registers_blocked_for_call_.GetCoreRegisterSet()),
+        available_registers_(register_allocator->available_registers_.GetCoreRegisterSet()),
+        spill_slots_(&register_allocator->int_spill_slots_),
+        wide_spill_slots_(&register_allocator->long_spill_slots_),
+        unhandled_(TakeUnhandledIntervals(&register_allocator->unhandled_core_intervals_)),
+        handled_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        active_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        inactive_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        instructions_from_positions_(register_allocator->liveness_.GetInstructionsFromPositions()),
+        registers_array_(register_allocator->allocator_->AllocArray<size_t>(
+            number_of_registers_, kArenaAllocRegisterAllocator)),
+        safepoints_(register_allocator->safepoints_) {
+    Init(register_allocator, register_allocator->physical_core_register_intervals_);
+  }
+
+  LinearScan(RegisterAllocatorLinearScan* register_allocator, FpRegisterTag /*tag*/)
+      : codegen_(register_allocator->codegen_),
+        number_of_registers_(codegen_->GetNumberOfFloatingPointRegisters()),
+        register_type_(PhysicalRegisterType::kFpuRegister),
+        registers_blocked_for_call_(
+            register_allocator->registers_blocked_for_call_.GetFpuRegisterSet()),
+        available_registers_(register_allocator->available_registers_.GetFpuRegisterSet()),
+        spill_slots_(&register_allocator->float_spill_slots_),
+        wide_spill_slots_(&register_allocator->double_spill_slots_),
+        unhandled_(TakeUnhandledIntervals(&register_allocator->unhandled_fp_intervals_)),
+        handled_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        active_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        inactive_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        instructions_from_positions_(register_allocator->liveness_.GetInstructionsFromPositions()),
+        registers_array_(register_allocator->allocator_->AllocArray<size_t>(
+            number_of_registers_, kArenaAllocRegisterAllocator)),
+        safepoints_(register_allocator->safepoints_) {
+    Init(register_allocator, register_allocator->physical_fp_register_intervals_);
+  }
+
+  LinearScan(RegisterAllocatorLinearScan* register_allocator, VectorRegisterTag /*tag*/)
+      : codegen_(register_allocator->codegen_),
+        number_of_registers_(codegen_->GetNumberOfVectorRegisters()),
+        register_type_(PhysicalRegisterType::kVectorRegister),
+        registers_blocked_for_call_(
+            register_allocator->registers_blocked_for_call_.GetVecRegisterSet()),
+        available_registers_(register_allocator->available_registers_.GetVecRegisterSet()),
+        spill_slots_(nullptr),  // Unused, all vector intervals have type `kFloat64`.
+        wide_spill_slots_(&register_allocator->vector_spill_slots_),
+        unhandled_(TakeUnhandledIntervals(&register_allocator->unhandled_vector_intervals_)),
+        handled_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        active_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        inactive_(register_allocator->allocator_->Adapter(kArenaAllocRegisterAllocator)),
+        instructions_from_positions_(register_allocator->liveness_.GetInstructionsFromPositions()),
+        registers_array_(register_allocator->allocator_->AllocArray<size_t>(
+            number_of_registers_, kArenaAllocRegisterAllocator)),
+        safepoints_(register_allocator->safepoints_) {
+    Init(register_allocator, register_allocator->physical_vector_register_intervals_);
+  }
 
   void Run();
 
  private:
-  LinearScan(RegisterAllocatorLinearScan* register_allocator,
-             RegisterType register_type,
-             CodeGenerator* codegen,
-             ScopedArenaAllocator* allocator);
-
-  static size_t GetNumberOfRegisters(CodeGenerator* codegen, RegisterType register_type) {
-    return register_type == RegisterType::kCoreRegister
-        ? codegen->GetNumberOfCoreRegisters()
-        : codegen->GetNumberOfFloatingPointRegisters();
-  }
-
-  static size_t GetRegistersBlockedForCall(
-      RegisterAllocatorLinearScan* register_allocator, RegisterType register_type) {
-    return register_type == RegisterType::kCoreRegister
-        ? register_allocator->core_registers_blocked_for_call_
-        : register_allocator->fp_registers_blocked_for_call_;
-  }
-
-  static uint32_t GetBlockedRegisters(CodeGenerator* codegen, RegisterType register_type) {
-    return register_type == RegisterType::kCoreRegister
-        ? codegen->GetBlockedCoreRegisters()
-        : codegen->GetBlockedFloatingPointRegisters();
-  }
-
-  static ScopedArenaVector<SpillSlotData>* GetSpillSlots(
-      RegisterAllocatorLinearScan* register_allocator, RegisterType register_type) {
-    return register_type == RegisterType::kCoreRegister
-        ? &register_allocator->int_spill_slots_
-        : &register_allocator->float_spill_slots_;
-  }
-
-  static ScopedArenaVector<SpillSlotData>* GetWideSpillSlots(
-      RegisterAllocatorLinearScan* register_allocator, RegisterType register_type) {
-    return register_type == RegisterType::kCoreRegister
-        ? &register_allocator->long_spill_slots_
-        : &register_allocator->double_spill_slots_;
-  }
+  void Init(RegisterAllocatorLinearScan* register_allocator,
+            const ScopedArenaVector<LiveInterval*>& physical_register_intervals);
 
   static ScopedArenaVector<LiveInterval*> TakeUnhandledIntervals(
-      RegisterAllocatorLinearScan* register_allocator, RegisterType register_type) {
-    ScopedArenaVector<LiveInterval*>* source = register_type == RegisterType::kCoreRegister
-        ? &register_allocator->unhandled_core_intervals_
-        : &register_allocator->unhandled_fp_intervals_;
+      ScopedArenaVector<LiveInterval*>* source) {
     ScopedArenaVector<LiveInterval*> result(source->get_allocator());
     result.swap(*source);
     return result;
-  }
-
-  static ScopedArenaVector<LiveInterval*>* GetPhysicalRegisterIntervals(
-      RegisterAllocatorLinearScan* register_allocator, RegisterType register_type) {
-    return register_type == RegisterType::kCoreRegister
-        ? &register_allocator->physical_core_register_intervals_
-        : &register_allocator->physical_fp_register_intervals_;
   }
 
   ALWAYS_INLINE ScopedArenaVector<SpillSlotData>* GetSpillSlotsForType(DataType::Type type) {
     switch (type) {
       case DataType::Type::kFloat64:
       case DataType::Type::kInt64:
+        DCHECK(wide_spill_slots_ != nullptr);
         return wide_spill_slots_;
       case DataType::Type::kUint32:
       case DataType::Type::kUint64:
@@ -230,15 +241,23 @@ class RegisterAllocatorLinearScan::LinearScan {
       case DataType::Type::kInt8:
       case DataType::Type::kBool:
       case DataType::Type::kInt16:
+        DCHECK(spill_slots_ != nullptr);
         return spill_slots_;
     }
   }
 
   bool TryUsingSpillSlotHint(LiveInterval* interval);
-  bool TryAllocateFreeReg(LiveInterval* interval);
-  bool AllocateBlockedReg(LiveInterval* interval);
-  int FindAvailableRegisterPair(ArrayRef<size_t> next_use, size_t starting_at) const;
-  int FindAvailableRegister(ArrayRef<size_t> next_use, LiveInterval* current) const;
+  bool TryAllocateFreeReg(LiveInterval* interval, uint32_t available_registers);
+
+  // Try to allocate a blocked register. Returns true on success, false otherwise.
+  // The second returned value indicates registers freed to accommodate the allocation;
+  // in some cases, registers can be freed even if the function reports failure.
+  std::pair<bool, uint32_t> AllocateBlockedReg(LiveInterval* interval);
+
+  int FindAvailableRegisterPair(
+      uint32_t available_registers, ArrayRef<size_t> next_use, size_t starting_at) const;
+  int FindAvailableRegister(
+      uint32_t available_registers, ArrayRef<size_t> next_use, LiveInterval* current) const;
 
   // Allocate a spill slot for the given interval. Should be called in linear
   // order of interval starting positions.
@@ -248,10 +267,10 @@ class RegisterAllocatorLinearScan::LinearScan {
   void DumpAllIntervals(std::ostream& stream) const;
 
   // Try splitting an active non-pair or unaligned pair interval at the given `position`.
-  // Returns whether it was successful at finding such an interval.
-  bool TrySplitNonPairOrUnalignedPairIntervalAt(size_t position,
-                                                size_t first_register_use,
-                                                ArrayRef<size_t> next_use);
+  // Returns the registers that were freed, `kNoRegisters` on failure.
+  uint32_t TrySplitNonPairOrUnalignedPairIntervalAt(size_t position,
+                                                    size_t first_register_use,
+                                                    ArrayRef<size_t> next_use);
 
   LiveInterval* SplitBetween(LiveInterval* interval, size_t from, size_t to) const {
     return RegisterAllocator::SplitBetween(interval, from, to, instructions_from_positions_);
@@ -259,7 +278,7 @@ class RegisterAllocatorLinearScan::LinearScan {
 
   bool IsBlocked(int reg) const {
     DCHECK_LT(static_cast<size_t>(reg), number_of_registers_);
-    return (blocked_registers_ & (1u << reg)) != 0u;
+    return (available_registers_ & (1u << reg)) == 0u;
   }
 
   bool IsCallerSaveRegister(int reg) const {
@@ -272,13 +291,25 @@ class RegisterAllocatorLinearScan::LinearScan {
   }
 
   uint32_t GetRegisterMask(LiveInterval* interval) {
-    return interval->HasRegister()
-        ? RegisterAllocator::GetSingleRegisterMask(interval, register_type_)
+    return interval->HasRegisters()
+        ? RegisterAllocator::GetNormalRegisterMask(interval, register_type_)
         : RegisterAllocator::GetBlockedRegistersMask(interval,
                                                      instructions_from_positions_,
-                                                     number_of_registers_,
+                                                     available_registers_,
                                                      registers_blocked_for_call_);
   }
+
+  // Returns the first register hint that is at least free before the value
+  // contained in `free_until`. If none is found, returns `kNoRegister`.
+  int FindFirstRegisterHint(
+      LiveInterval* interval, uint32_t available_registers, ArrayRef<size_t> free_until) const;
+
+  // If there is enough at the definition site to find a register (for example
+  // it uses the same input as the first input), returns the register as a hint.
+  // Returns `kNoRegister` otherwise.
+  int FindHintAtDefinition(LiveInterval* interval) const;
+
+  static constexpr int kNoRegister = -1;
 
   CodeGenerator* const codegen_;
 
@@ -286,13 +317,13 @@ class RegisterAllocatorLinearScan::LinearScan {
   size_t number_of_registers_;
 
   // The register type processed by this `LinearScan` object.
-  const RegisterType register_type_;
+  const PhysicalRegisterType register_type_;
 
   // Mask of registers blocked for a call.
   const uint32_t registers_blocked_for_call_;
 
-  // Blocked registers, as decided by the code generator.
-  const uint32_t blocked_registers_;
+  // All available registers, as decided by the code generator.
+  const uint32_t available_registers_;
 
   // Spill slots for normal and wide intervals, pointing to appropriately typed slots
   // in the `RegisterAllocatorLinearScan`.
@@ -329,17 +360,20 @@ RegisterAllocatorLinearScan::RegisterAllocatorLinearScan(ScopedArenaAllocator* a
       : RegisterAllocator(allocator, codegen, liveness),
         unhandled_core_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         unhandled_fp_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
+        unhandled_vector_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         physical_core_register_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         physical_fp_register_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
+        physical_vector_register_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         block_registers_for_call_interval_(
-            LiveInterval::MakeFixedInterval(allocator, kNoRegister, DataType::Type::kVoid)),
+            LiveInterval::MakeFixedInterval(allocator, kNoRegisters, DataType::Type::kVoid)),
         block_registers_special_interval_(
-            LiveInterval::MakeFixedInterval(allocator, kNoRegister, DataType::Type::kVoid)),
+            LiveInterval::MakeFixedInterval(allocator, kNoRegisters, DataType::Type::kVoid)),
         temp_intervals_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         int_spill_slots_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         long_spill_slots_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         float_spill_slots_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         double_spill_slots_(allocator->Adapter(kArenaAllocRegisterAllocator)),
+        vector_spill_slots_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         catch_phi_spill_slots_(0),
         safepoints_(allocator->Adapter(kArenaAllocRegisterAllocator)),
         reserved_out_slots_(0) {
@@ -351,6 +385,7 @@ RegisterAllocatorLinearScan::RegisterAllocatorLinearScan(ScopedArenaAllocator* a
 
   physical_core_register_intervals_.resize(codegen->GetNumberOfCoreRegisters(), nullptr);
   physical_fp_register_intervals_.resize(codegen->GetNumberOfFloatingPointRegisters(), nullptr);
+  physical_vector_register_intervals_.resize(codegen->GetNumberOfVectorRegisters(), nullptr);
 }
 
 RegisterAllocatorLinearScan::~RegisterAllocatorLinearScan() {}
@@ -368,8 +403,8 @@ void RegisterAllocatorLinearScan::AllocateRegisters() {
                ArrayRef<LiveInterval* const>(temp_intervals_));
 
   if (kIsDebugBuild) {
-    ValidateInternal(RegisterType::kCoreRegister, /*log_fatal_on_failure=*/ true);
-    ValidateInternal(RegisterType::kFpRegister, /*log_fatal_on_failure=*/ true);
+    ValidateInternal(PhysicalRegisterType::kCoreRegister, /*log_fatal_on_failure=*/ true);
+    ValidateInternal(PhysicalRegisterType::kFpuRegister, /*log_fatal_on_failure=*/ true);
     // Check that the linear order is still correct with regards to lifetime positions.
     // Since only parallel moves have been inserted during the register allocation,
     // these checks are mostly for making sure these moves have been added correctly.
@@ -393,40 +428,60 @@ void RegisterAllocatorLinearScan::AllocateRegisters() {
 }
 
 bool RegisterAllocatorLinearScan::Validate(bool log_fatal_on_failure) {
-  return ValidateInternal(RegisterType::kCoreRegister, log_fatal_on_failure) &&
-         ValidateInternal(RegisterType::kFpRegister, log_fatal_on_failure);
+  return ValidateInternal(PhysicalRegisterType::kCoreRegister, log_fatal_on_failure) &&
+         ValidateInternal(PhysicalRegisterType::kFpuRegister, log_fatal_on_failure);
 }
 
-void RegisterAllocatorLinearScan::BlockRegister(Location location,
+inline ScopedArenaVector<LiveInterval*>* RegisterAllocatorLinearScan::GetPhysicalRegisterIntervals(
+    PhysicalRegisterType register_type) {
+  switch (register_type) {
+    case PhysicalRegisterType::kCoreRegister:
+      return &physical_core_register_intervals_;
+    case PhysicalRegisterType::kFpuRegister:
+      return &physical_fp_register_intervals_;
+    case PhysicalRegisterType::kVectorRegister:
+      return &physical_vector_register_intervals_;
+  }
+}
+
+void RegisterAllocatorLinearScan::BlockRegister(PhysicalRegisterType register_type,
+                                                int reg,
                                                 size_t position,
                                                 bool will_call) {
-  DCHECK(location.IsRegister() || location.IsFpuRegister());
-  int reg = location.reg();
+  // Ensure that an explicit input/output/temporary register is marked as being allocated.
+  codegen_->AddAllocatedRegister(register_type, reg);
   if (will_call) {
-    uint32_t registers_blocked_for_call =
-        location.IsRegister() ? core_registers_blocked_for_call_ : fp_registers_blocked_for_call_;
+    uint32_t registers_blocked_for_call = registers_blocked_for_call_.GetRegisterSet(register_type);
     if ((registers_blocked_for_call & (1u << reg)) != 0u) {
       // Register is already marked as blocked by the `block_registers_for_call_interval_`.
       return;
     }
   }
-  DCHECK(location.IsRegister() || location.IsFpuRegister());
-  LiveInterval* interval = location.IsRegister()
-      ? physical_core_register_intervals_[reg]
-      : physical_fp_register_intervals_[reg];
-  DataType::Type type = location.IsRegister()
-      ? DataType::Type::kInt32
-      : DataType::Type::kFloat32;
+  ArrayRef<LiveInterval*> physical_register_intervals(*GetPhysicalRegisterIntervals(register_type));
+  LiveInterval* interval = physical_register_intervals[reg];
   if (interval == nullptr) {
-    interval = LiveInterval::MakeFixedInterval(allocator_, reg, type);
-    if (location.IsRegister()) {
-      physical_core_register_intervals_[reg] = interval;
-    } else {
-      physical_fp_register_intervals_[reg] = interval;
-    }
+    DataType::Type type = (register_type == PhysicalRegisterType::kCoreRegister)
+        ? DataType::Type::kInt32
+        : (register_type == PhysicalRegisterType::kFpuRegister) ? DataType::Type::kFloat32
+                                                                : DataType::Type::kFloat64;
+    interval = LiveInterval::MakeFixedInterval(allocator_, 1u << reg, type);
+    physical_register_intervals[reg] = interval;
   }
-  DCHECK(interval->GetRegister() == reg);
+  DCHECK_EQ(interval->GetRegisters(), 1u << reg);
   interval->AddRange(position, position + kLivenessPositionsToBlock);
+}
+
+inline void RegisterAllocatorLinearScan::BlockRegisters(Location location,
+                                                        size_t position,
+                                                        bool will_call) {
+  DCHECK(location.IsRegisterKind());
+  PhysicalRegisterType register_type = location.GetRegisterType();
+  if (location.IsRegister()) {
+    BlockRegister(register_type, location.reg(), position, will_call);
+  } else {
+    BlockRegister(register_type, location.low(), position, will_call);
+    BlockRegister(register_type, location.high(), position, will_call);
+  }
 }
 
 void RegisterAllocatorLinearScan::AllocateRegistersInternal() {
@@ -460,34 +515,20 @@ void RegisterAllocatorLinearScan::AllocateRegistersInternal() {
   reserved_out_slots_ += static_cast<size_t>(pointer_size) / kVRegSize;
 
   // Most methods have some core register intervals, so run the core register pass unconditionally.
-  LinearScan(this, RegisterType::kCoreRegister).Run();
+  LinearScan(this, LinearScan::CoreRegisterTag()).Run();
   // Most methods do not have any FP register intervals, so try to avoid the overhead
   // of constructing the `LinearScan` object for the FP registers pass.
   if (!unhandled_fp_intervals_.empty()) {
-    LinearScan(this, RegisterType::kFpRegister).Run();
+    LinearScan(this, LinearScan::FpRegisterTag()).Run();
+  }
+  if (!unhandled_vector_intervals_.empty()) {
+    LinearScan(this, LinearScan::VectorRegisterTag()).Run();
   }
 }
 
-RegisterAllocatorLinearScan::LinearScan::LinearScan(
+void RegisterAllocatorLinearScan::LinearScan::Init(
     RegisterAllocatorLinearScan* register_allocator,
-    RegisterType register_type,
-    CodeGenerator* codegen,
-    ScopedArenaAllocator* allocator)
-    : codegen_(codegen),
-      number_of_registers_(GetNumberOfRegisters(codegen, register_type)),
-      register_type_(register_type),
-      registers_blocked_for_call_(GetRegistersBlockedForCall(register_allocator, register_type)),
-      blocked_registers_(GetBlockedRegisters(codegen, register_type)),
-      spill_slots_(GetSpillSlots(register_allocator, register_type)),
-      wide_spill_slots_(GetWideSpillSlots(register_allocator, register_type)),
-      unhandled_(TakeUnhandledIntervals(register_allocator, register_type)),
-      handled_(allocator->Adapter(kArenaAllocRegisterAllocator)),
-      active_(allocator->Adapter(kArenaAllocRegisterAllocator)),
-      inactive_(allocator->Adapter(kArenaAllocRegisterAllocator)),
-      instructions_from_positions_(register_allocator->liveness_.GetInstructionsFromPositions()),
-      registers_array_(
-          allocator->AllocArray<size_t>(number_of_registers_, kArenaAllocRegisterAllocator)),
-      safepoints_(register_allocator->safepoints_) {
+    const ScopedArenaVector<LiveInterval*>& physical_register_intervals) {
   // Add intervals representing groups of physical registers blocked for calls,
   // catch blocks and irreducible loop headers.
   LiveInterval* block_registers_intervals[] = {
@@ -500,7 +541,7 @@ RegisterAllocatorLinearScan::LinearScan::LinearScan(
       inactive_.push_back(block_registers_interval);
     }
   }
-  for (LiveInterval* fixed : *GetPhysicalRegisterIntervals(register_allocator, register_type)) {
+  for (LiveInterval* fixed : physical_register_intervals) {
     if (fixed != nullptr) {
       // Fixed interval is added to inactive_ instead of unhandled_.
       // It's also the only type of inactive interval whose start position
@@ -556,9 +597,7 @@ void RegisterAllocatorLinearScan::ProcessInstruction(HInstruction* instruction) 
 
   DCHECK(unhandled.empty() || current->StartsBeforeOrAt(unhandled.back()));
 
-  if (codegen_->NeedsTwoRegisters(current->GetType())) {
-    current->AddHighInterval();
-  }
+  DCHECK_EQ(codegen_->NeedsTwoRegisters(current->GetType()), current->IsPair());
 
   current->ResetSearchCache();
   CheckForFixedOutput(instruction, will_call);
@@ -570,6 +609,7 @@ void RegisterAllocatorLinearScan::ProcessInstruction(HInstruction* instruction) 
   // If needed, add interval to the list of unhandled intervals.
   if (current->HasSpillSlot() || instruction->IsConstant()) {
     // Split just before first register use.
+    DCHECK(!current->RequiresRegisterForDefinitionAt(current->GetStart()));
     size_t first_register_use = current->FirstRegisterUse();
     if (first_register_use != kNoLifetime) {
       LiveInterval* split = SplitBetween(current,
@@ -598,32 +638,33 @@ void RegisterAllocatorLinearScan::CheckForTempLiveIntervals(HInstruction* instru
   // Create synthesized intervals for temporaries.
   for (size_t i = 0; i < locations->GetTempCount(); ++i) {
     Location temp = locations->GetTemp(i);
-    if (temp.IsRegister() || temp.IsFpuRegister()) {
-      BlockRegister(temp, position, will_call);
-      // Ensure that an explicit temporary register is marked as being allocated.
-      codegen_->AddAllocatedRegister(temp);
+    if (temp.IsRegister()) {
+      BlockRegister(temp.GetRegisterType(), temp.reg(), position, will_call);
     } else {
       DCHECK(temp.IsUnallocated());
       switch (temp.GetPolicy()) {
-        case Location::kRequiresRegister: {
-          LiveInterval* interval =
-              LiveInterval::MakeTempInterval(allocator_, DataType::Type::kInt32, i, position);
+        case Location::kRequiresCoreRegister: {
+          LiveInterval* interval = LiveInterval::MakeTempInterval(
+              allocator_, DataType::Type::kInt32, /*is_pair=*/ false, i, position, instruction);
           temp_intervals_.push_back(interval);
           unhandled_core_intervals_.push_back(interval);
           break;
         }
 
         case Location::kRequiresFpuRegister: {
-          LiveInterval* interval =
-              LiveInterval::MakeTempInterval(allocator_, DataType::Type::kFloat64, i, position);
+          bool is_pair = codegen_->NeedsTwoRegisters(DataType::Type::kFloat64);
+          LiveInterval* interval = LiveInterval::MakeTempInterval(
+              allocator_, DataType::Type::kFloat64, is_pair, i, position, instruction);
           temp_intervals_.push_back(interval);
-          if (codegen_->NeedsTwoRegisters(DataType::Type::kFloat64)) {
-            interval->AddHighTempInterval();
-            LiveInterval* high = interval->GetHighInterval();
-            temp_intervals_.push_back(high);
-            unhandled_fp_intervals_.push_back(high);
-          }
           unhandled_fp_intervals_.push_back(interval);
+          break;
+        }
+
+        case Location::kRequiresVecRegister: {
+          LiveInterval* interval = LiveInterval::MakeTempInterval(
+              allocator_, DataType::Type::kFloat64, /*is_pair=*/ false, i, position, instruction);
+          temp_intervals_.push_back(interval);
+          unhandled_vector_intervals_.push_back(interval);
           break;
         }
 
@@ -646,16 +687,8 @@ void RegisterAllocatorLinearScan::CheckForFixedInputs(HInstruction* instruction,
   size_t position = instruction->GetLifetimePosition();
   for (size_t i = 0; i < locations->GetInputCount(); ++i) {
     Location input = locations->InAt(i);
-    if (input.IsRegister() || input.IsFpuRegister()) {
-      BlockRegister(input, position, will_call);
-      // Ensure that an explicit input register is marked as being allocated.
-      codegen_->AddAllocatedRegister(input);
-    } else if (input.IsPair()) {
-      BlockRegister(input.ToLow(), position, will_call);
-      BlockRegister(input.ToHigh(), position, will_call);
-      // Ensure that an explicit input register pair is marked as being allocated.
-      codegen_->AddAllocatedRegister(input.ToLow());
-      codegen_->AddAllocatedRegister(input.ToHigh());
+    if (input.IsRegisterKind()) {
+      BlockRegisters(input, position, will_call);
     }
   }
 }
@@ -676,41 +709,19 @@ void RegisterAllocatorLinearScan::CheckForFixedOutput(HInstruction* instruction,
     if (output.GetPolicy() == Location::kSameAsFirstInput) {
       DCHECK(locations->OutputCanOverlapWithInputs());
       Location first = locations->InAt(0);
-      if (first.IsRegister() || first.IsFpuRegister()) {
+      if (first.IsRegisterKind()) {
         current->SetFrom(position + kLivenessPositionOfFixedOutput);
-        current->SetRegister(first.reg());
-      } else if (first.IsPair()) {
-        current->SetFrom(position + kLivenessPositionOfFixedOutput);
-        current->SetRegister(first.low());
-        LiveInterval* high = current->GetHighInterval();
-        high->SetRegister(first.high());
-        high->SetFrom(position + kLivenessPositionOfFixedOutput);
+        current->SetRegisters(first.GetRegisterSet());
       }
     } else if (com::android::art::flags::reg_alloc_no_output_overlap() &&
                !locations->OutputCanOverlapWithInputs()) {
       current->SetFrom(position + kLivenessPositionOfNonOverlappingOutput);
-      if (current->HasHighInterval()) {
-        current->GetHighInterval()->SetFrom(position + kLivenessPositionOfNonOverlappingOutput);
-      }
     }
-  } else if (output.IsRegister() || output.IsFpuRegister()) {
+  } else if (output.IsRegisterKind()) {
     // Shift the interval's start by one to account for the blocked register.
     current->SetFrom(position + kLivenessPositionOfFixedOutput);
-    current->SetRegister(output.reg());
-    BlockRegister(output, position, will_call);
-    // Ensure that an explicit output register is marked as being allocated.
-    codegen_->AddAllocatedRegister(output);
-  } else if (output.IsPair()) {
-    current->SetFrom(position + kLivenessPositionOfFixedOutput);
-    current->SetRegister(output.low());
-    LiveInterval* high = current->GetHighInterval();
-    high->SetRegister(output.high());
-    high->SetFrom(position + kLivenessPositionOfFixedOutput);
-    BlockRegister(output.ToLow(), position, will_call);
-    BlockRegister(output.ToHigh(), position, will_call);
-    // Ensure that an explicit output register pair is marked as being allocated.
-    codegen_->AddAllocatedRegister(output.ToLow());
-    codegen_->AddAllocatedRegister(output.ToHigh());
+    current->SetRegisters(output.GetRegisterSet());
+    BlockRegisters(output, position, will_call);
   } else if (output.IsStackSlot() || output.IsDoubleStackSlot()) {
     current->SetSpillSlot(output.GetStackIndex());
   } else {
@@ -753,15 +764,15 @@ inline size_t RegisterAllocatorLinearScan::GetNumberOfSpillSlots() const {
          catch_phi_spill_slots_;
 }
 
-bool RegisterAllocatorLinearScan::ValidateInternal(RegisterType current_register_type,
+bool RegisterAllocatorLinearScan::ValidateInternal(PhysicalRegisterType current_register_type,
                                                    bool log_fatal_on_failure) const {
   auto should_process = [current_register_type](LiveInterval* interval) {
     if (interval == nullptr) {
       return false;
     }
-    RegisterType register_type = DataType::IsFloatingPointType(interval->GetType())
-        ? RegisterType::kFpRegister
-        : RegisterType::kCoreRegister;
+    PhysicalRegisterType register_type = DataType::IsFloatingPointType(interval->GetType())
+        ? PhysicalRegisterType::kFpuRegister
+        : PhysicalRegisterType::kCoreRegister;
     return register_type == current_register_type;
   };
 
@@ -784,7 +795,7 @@ bool RegisterAllocatorLinearScan::ValidateInternal(RegisterType current_register
     }
   }
   const ScopedArenaVector<LiveInterval*>* physical_register_intervals =
-      (current_register_type == RegisterType::kCoreRegister)
+      (current_register_type == PhysicalRegisterType::kCoreRegister)
           ? &physical_core_register_intervals_
           : &physical_fp_register_intervals_;
   for (LiveInterval* fixed : *physical_register_intervals) {
@@ -812,11 +823,16 @@ void RegisterAllocatorLinearScan::LinearScan::DumpInterval(std::ostream& stream,
                                                            LiveInterval* interval) const {
   interval->Dump(stream);
   stream << ": ";
-  if (interval->HasRegister()) {
-    if (interval->IsFloatingPoint()) {
-      codegen_->DumpFloatingPointRegister(stream, interval->GetRegister());
-    } else {
-      codegen_->DumpCoreRegister(stream, interval->GetRegister());
+  if (interval->HasRegisters()) {
+    const char* delim = "";
+    for (uint32_t reg : LowToHighBits(interval->GetRegisters())) {
+      stream << delim;
+      delim = ",";
+      if (interval->IsFloatingPoint()) {
+        codegen_->DumpFloatingPointRegister(stream, reg);
+      } else {
+        codegen_->DumpCoreRegister(stream, reg);
+      }
     }
   } else if (interval->IsFixed()) {
     DCHECK_EQ(interval->GetType(), DataType::Type::kVoid);
@@ -851,6 +867,9 @@ void RegisterAllocatorLinearScan::LinearScan::DumpAllIntervals(std::ostream& str
 
 // By the book implementation of a linear scan register allocator.
 void RegisterAllocatorLinearScan::LinearScan::Run() {
+  uint32_t available_registers = com::android::art::flags::reg_alloc_no_output_overlap()
+      ? available_registers_
+      : 0u;  // Unused.
   uint32_t allocated_registers = 0u;
   size_t last_position = std::numeric_limits<size_t>::max();
   while (!unhandled_.empty()) {
@@ -862,12 +881,6 @@ void RegisterAllocatorLinearScan::LinearScan::Run() {
     DCHECK(!current->IsFixed() && !current->HasSpillSlot());
     // Make sure we are going in the right order.
     DCHECK(unhandled_.empty() || unhandled_.back()->GetStart() >= current->GetStart());
-    // Make sure a low interval is always with a high.
-    DCHECK_IMPLIES(current->IsLowInterval(), unhandled_.back()->IsHighInterval());
-    // Make sure a high interval is always with a low.
-    DCHECK(current->IsLowInterval() ||
-           unhandled_.empty() ||
-           !unhandled_.back()->IsHighInterval());
 
     size_t position = current->GetStart();
     if (position != last_position) {
@@ -877,38 +890,51 @@ void RegisterAllocatorLinearScan::LinearScan::Run() {
 
       // Remove currently active intervals that are dead at this position.
       // Move active intervals that have a lifetime hole at this position to inactive.
-      auto active_kept_end = std::remove_if(
+      // Note: While the intent would be better expressed with `std::remove_if()`, we use
+      // `std::copy_if()` with the opposite condition instead because it has a simpler
+      // implementation and calls the somewhat complicated lambda only once. Simplified
+      // code flow outweighs the benefits of avoiding some unnecessary pointer writes.
+      auto active_kept_end = std::copy_if(
           active_.begin(),
           active_.end(),
-          [this, position](LiveInterval* interval) {
+          active_.begin(),
+          [this, position, &available_registers](LiveInterval* interval) {
             if (interval->IsDeadAt(position)) {
               handled_.push_back(interval);
-              return true;
             } else if (!interval->Covers(position)) {
               inactive_.push_back(interval);
-              return true;
             } else {
-              return false;  // Keep this interval.
+              return true;  // Keep this interval.
             }
+            if (com::android::art::flags::reg_alloc_no_output_overlap()) {
+              available_registers |= GetRegisterMask(interval);
+              DCHECK_EQ(available_registers & ~available_registers_, 0u);
+            }
+            return false;
           });
       active_.erase(active_kept_end, active_.end());
 
       // Remove currently inactive intervals that are dead at this position.
       // Move inactive intervals that cover this position to active.
+      // Note: Using `std::copy_if()` instead of `std::remove_if()` as above.
       auto inactive_to_handle_end = inactive_.begin() + inactive_intervals_to_handle;
-      auto inactive_kept_end = std::remove_if(
+      auto inactive_kept_end = std::copy_if(
           inactive_.begin(),
           inactive_to_handle_end,
-          [this, position](LiveInterval* interval) {
+          inactive_.begin(),
+          [this, position, &available_registers](LiveInterval* interval) {
             DCHECK(interval->GetStart() < position || interval->IsFixed());
             if (interval->IsDeadAt(position)) {
               handled_.push_back(interval);
-              return true;
+              return false;
             } else if (interval->Covers(position)) {
               active_.push_back(interval);
-              return true;
+              if (com::android::art::flags::reg_alloc_no_output_overlap()) {
+                available_registers &= ~GetRegisterMask(interval);
+              }
+              return false;
             } else {
-              return false;  // Keep this interval.
+              return true;  // Keep this interval.
             }
           });
       inactive_.erase(inactive_kept_end, inactive_to_handle_end);
@@ -928,65 +954,76 @@ void RegisterAllocatorLinearScan::LinearScan::Run() {
                           }));
     }
 
-    if (current->IsHighInterval() && !current->GetLowInterval()->HasRegister()) {
-      DCHECK(!current->HasRegister());
-      // Allocating the low part was unsucessful. The splitted interval for the high part
-      // will be handled next (it is in the `unhandled_` list).
-      continue;
-    }
-
     // For a Phi which has all inputs in the same spill slot as its spill slot hint, use that hint.
-    if (com::android::art::flags::reg_alloc_spill_slot_reuse() &&
-        current->HasSpillSlotHint() &&
-        TryUsingSpillSlotHint(current)) {
+    if (current->HasSpillSlotHint() && TryUsingSpillSlotHint(current)) {
       continue;
     }
 
-    // Try to find an available register.
-    bool success = TryAllocateFreeReg(current);
+    // Try to find an available register, or two registers for a pair interval.
+    // Note: We cannot check for available aligned register pairs here (the only pairs
+    // that can be returned by `FindAvailableRegisterPair()`) because the interval can
+    // have an unaligned register pair already set, or provided as a hint.
+    auto has_available_registers = [=]() ALWAYS_INLINE {
+      // Use branch-less expression to clear lowest bit (if any) for pairs.
+      uint32_t adjusted_available_registers =
+          available_registers & (available_registers - (current->IsPair() ? 1u : 0u));
+      return adjusted_available_registers != kNoRegisters;
+    };
+    bool success = false;
+    if (com::android::art::flags::reg_alloc_no_output_overlap() && !has_available_registers()) {
+      // Not enough registers for `TryAllocateFreeReg()` to succeed.
+      DCHECK(!current->HasRegisters());
+      DCHECK(!TryAllocateFreeReg(current, available_registers));
+    } else {
+      success = TryAllocateFreeReg(current, available_registers);
+    }
 
     // If no register could be found, we need to spill.
     if (!success) {
-      success = AllocateBlockedReg(current);
+      uint32_t evicted_registers;
+      std::tie(success, evicted_registers) = AllocateBlockedReg(current);
+      if (com::android::art::flags::reg_alloc_no_output_overlap()) {
+        available_registers |= evicted_registers;
+        DCHECK_EQ(available_registers & ~available_registers_, 0u);
+      }
     }
 
     // If the interval had a register allocated, add it to the list of active intervals.
     if (success) {
-      allocated_registers |= 1u << current->GetRegister();
+      allocated_registers |= current->GetRegisters();
       active_.push_back(current);
-      if (current->HasHighInterval() && !current->GetHighInterval()->HasRegister()) {
-        current->GetHighInterval()->SetRegister(GetHighForLowRegister(current->GetRegister()));
+      if (com::android::art::flags::reg_alloc_no_output_overlap()) {
+        DCHECK_EQ(available_registers & current->GetRegisters(), current->GetRegisters());
+        available_registers &= ~current->GetRegisters();
       }
     }
   }
-  if (register_type_ == RegisterType::kCoreRegister) {
-    codegen_->AddAllocatedCoreRegisters(allocated_registers);
-  } else {
-    codegen_->AddAllocatedFpuRegisters(allocated_registers);
-  }
+  codegen_->AddAllocatedRegisterSet(register_type_, allocated_registers);
 }
 
-static void FreeIfNotCoverAt(LiveInterval* interval, size_t position, ArrayRef<size_t> free_until) {
-  DCHECK(!interval->IsHighInterval());
+static uint32_t FreeIfNotCoverAt(
+    LiveInterval* interval, size_t position, ArrayRef<size_t> free_until) {
   // Note that the same instruction may occur multiple times in the input list,
   // so `free_until` may have changed already.
   // Since `position` is not the current scan position, we need to use CoversSlow.
   if (interval->IsDeadAt(position)) {
     // Set the register to be free. Note that inactive intervals might later
-    // update this.
-    free_until[interval->GetRegister()] = kMaxLifetimePosition;
-    if (interval->HasHighInterval()) {
-      DCHECK(interval->GetHighInterval()->IsDeadAt(position));
-      free_until[interval->GetHighInterval()->GetRegister()] = kMaxLifetimePosition;
-    }
+    // update the corresponding `free_until[.]`.
+    DCHECK_EQ(free_until[interval->GetRegisterOrLowRegister()], kMaxLifetimePosition);
+    DCHECK_IMPLIES(interval->IsPair(),
+                   free_until[interval->GetHighRegister()] == kMaxLifetimePosition);
+    return interval->GetRegisters();
   } else if (!interval->CoversSlow(position)) {
     // The interval becomes inactive at `defined_by`. We make its register
     // available only until the next use strictly after `defined_by`.
-    free_until[interval->GetRegister()] = interval->FirstUseAfter(position);
-    if (interval->HasHighInterval()) {
-      DCHECK(!interval->GetHighInterval()->CoversSlow(position));
-      free_until[interval->GetHighInterval()->GetRegister()] = free_until[interval->GetRegister()];
+    uint32_t reg = interval->GetRegisterOrLowRegister();
+    free_until[reg] = interval->FirstUseAfter(position);
+    if (interval->IsPair()) {
+      free_until[interval->GetHighRegister()] = free_until[reg];
     }
+    return interval->GetRegisters();
+  } else {
+    return 0u;
   }
 }
 
@@ -1005,7 +1042,7 @@ bool RegisterAllocatorLinearScan::LinearScan::TryUsingSpillSlotHint(LiveInterval
     DCHECK_EQ(predecessor->GetNormalSuccessors().size(), 1u);
     LiveInterval* input_li = inputs[input_index]->GetLiveInterval();
     if (input_li->GetSpillSlot() != hint ||
-        input_li->GetSiblingAt(predecessor->GetLifetimeEnd() - 1)->HasRegister()) {
+        input_li->GetSiblingAt(predecessor->GetLifetimeEnd() - 1)->HasRegisters()) {
       return false;
     }
   }
@@ -1032,6 +1069,7 @@ bool RegisterAllocatorLinearScan::LinearScan::TryUsingSpillSlotHint(LiveInterval
     data = new_data;
   }
   current->SetSpillSlot(hint);
+  DCHECK(!current->RequiresRegisterForDefinitionAt(current->GetStart()));
   size_t first_register_use = current->FirstRegisterUse();
   if (first_register_use != kNoLifetime) {
     LiveInterval* split = SplitBetween(current, current->GetStart(), first_register_use - 1);
@@ -1042,20 +1080,180 @@ bool RegisterAllocatorLinearScan::LinearScan::TryUsingSpillSlotHint(LiveInterval
   return true;
 }
 
+static int RegisterOrLowRegister(Location location) {
+  return location.IsRegisterPair() ? location.low() : location.reg();
+}
+
+int RegisterAllocatorLinearScan::LinearScan::FindFirstRegisterHint(
+    LiveInterval* interval, uint32_t available_registers, ArrayRef<size_t> free_until) const {
+  if (interval->IsTemp()) {
+    return kNoRegister;
+  }
+
+  if (interval->GetParent() == interval && interval->GetDefinedBy() != nullptr) {
+    // This is the first interval for the instruction. Try to find
+    // a register based on its definition.
+    DCHECK_EQ(interval->GetDefinedBy()->GetLiveInterval(), interval);
+    int hint = FindHintAtDefinition(interval);
+    if (hint != kNoRegister && (available_registers & (1u << hint)) != 0u) {
+      DCHECK_GT(free_until[hint], interval->GetStart());
+      return hint;
+    }
+  }
+
+  auto is_free_until = [=](int reg, size_t pos) ALWAYS_INLINE {
+    return (available_registers & (1u << reg)) != 0u && free_until[reg] >= pos;
+  };
+  if (interval->IsSplit() &&
+      SsaLivenessAnalysis::IsAtBlockBoundary(
+          interval->GetStart() / kLivenessPositionsPerInstruction, instructions_from_positions_)) {
+    // If the start of this interval is at a block boundary, we look at the
+    // location of the interval in blocks preceding the block this interval
+    // starts at. If one location is a register we return it as a hint. This
+    // will avoid a move between the two blocks.
+    HBasicBlock* block = SsaLivenessAnalysis::GetBlockFromPosition(
+        interval->GetStart() / kLivenessPositionsPerInstruction, instructions_from_positions_);
+    DCHECK(!interval->RequiresRegisterForDefinitionAt(interval->GetStart()));
+    size_t next_register_use = interval->FirstRegisterUse();
+    for (HBasicBlock* predecessor : block->GetPredecessors()) {
+      size_t position = predecessor->GetLifetimeEnd() - 1;
+      // We know positions above GetStart() do not have a location yet.
+      if (position < interval->GetStart()) {
+        LiveInterval* existing = interval->GetParent()->GetSiblingAt(position);
+        if (existing != nullptr &&
+            existing->HasRegisters() &&
+            // It's worth using that register if it is available until the next use.
+            is_free_until(existing->GetRegisterOrLowRegister(), next_register_use)) {
+          return existing->GetRegisterOrLowRegister();
+        }
+      }
+    }
+  }
+
+  size_t start = interval->GetStart();
+  size_t end = interval->GetEnd();
+  for (const UsePosition& use : interval->GetUses()) {
+    size_t use_position = use.GetPosition();
+    if (use_position > end) {
+      break;
+    }
+    if (use_position >= start && !use.IsSynthesized()) {
+      HInstruction* user = use.GetUser();
+      size_t input_index = use.GetInputIndex();
+      if (user->IsPhi()) {
+        // If the phi has a register, try to use the same.
+        DCHECK(interval->SameRegisterKind(*user->GetLiveInterval()));
+        DCHECK_EQ(interval->IsPair(), user->GetLiveInterval()->IsPair());
+        if (user->GetLiveInterval()->HasRegisters()) {
+          int reg = user->GetLiveInterval()->GetRegisterOrLowRegister();
+          if (is_free_until(reg, use_position)) {
+            return reg;
+          }
+        }
+        // If the instruction dies at the phi assignment, we can try having the
+        // same register.
+        if (end == user->GetBlock()->GetPredecessors()[input_index]->GetLifetimeEnd()) {
+          HInputsRef inputs = user->GetInputs();
+          for (size_t i = 0; i < inputs.size(); ++i) {
+            if (i == input_index) {
+              continue;
+            }
+            LiveInterval* sibling = inputs[i]->GetLiveInterval()->GetSiblingAt(
+                user->GetBlock()->GetPredecessors()[i]->GetLifetimeEnd() - 1);
+            DCHECK(sibling != nullptr);
+            DCHECK(interval->SameRegisterKind(*sibling));
+            DCHECK_EQ(interval->IsPair(), sibling->IsPair());
+            if (sibling->HasRegisters()) {
+              int reg = sibling->GetRegisterOrLowRegister();
+              if (is_free_until(reg, use_position)) {
+                return reg;
+              }
+            }
+          }
+        }
+      } else {
+        // If the instruction is expected in a register, try to use it.
+        LocationSummary* locations = user->GetLocations();
+        Location expected = locations->InAt(use.GetInputIndex());
+        // We use the user's lifetime position - 1 (and not `use_position`) because the
+        // register is blocked at the beginning of the user.
+        size_t position = user->GetLifetimePosition() - 1;
+        if (expected.IsRegisterKind()) {
+          DCHECK(interval->SameRegisterKind(expected));
+          int reg = RegisterOrLowRegister(expected);
+          if (is_free_until(reg, position)) {
+            return reg;
+          }
+        }
+      }
+    }
+  }
+
+  return kNoRegister;
+}
+
+int RegisterAllocatorLinearScan::LinearScan::FindHintAtDefinition(LiveInterval* interval) const {
+  HInstruction* defined_by = interval->GetDefinedBy();
+  DCHECK(defined_by != nullptr);
+  if (defined_by->IsPhi()) {
+    // Try to use the same register as one of the inputs.
+    const ArenaVector<HBasicBlock*>& predecessors = defined_by->GetBlock()->GetPredecessors();
+    HInputsRef inputs = defined_by->AsPhi()->GetInputs();
+    for (size_t i = 0; i < inputs.size(); ++i) {
+      size_t end = predecessors[i]->GetLifetimeEnd();
+      LiveInterval* input_interval = inputs[i]->GetLiveInterval()->GetSiblingAt(end - 1);
+      if (input_interval->GetEnd() == end) {
+        // If the input dies at the end of the predecessor, we know its register can
+        // be reused.
+        DCHECK(interval->SameRegisterKind(*input_interval));
+        DCHECK_EQ(interval->IsPair(), input_interval->IsPair());
+        if (input_interval->HasRegisters()) {
+          return input_interval->GetRegisterOrLowRegister();
+        }
+      }
+    }
+  } else {
+    LocationSummary* locations = defined_by->GetLocations();
+    Location out = locations->Out();
+    if (out.IsUnallocated() && out.GetPolicy() == Location::kSameAsFirstInput) {
+      // Try to use the same register as the first input.
+      LiveInterval* input_interval =
+          defined_by->InputAt(0)->GetLiveInterval()->GetSiblingAt(interval->GetStart() - 1);
+      if (input_interval->GetEnd() == interval->GetStart()) {
+        // If the input dies at the start of this instruction, we know its register can
+        // be reused.
+        DCHECK(interval->SameRegisterKind(*input_interval));
+        DCHECK_EQ(interval->IsPair(), input_interval->IsPair());
+        if (input_interval->HasRegisters()) {
+          return input_interval->GetRegisterOrLowRegister();
+        }
+      }
+    }
+  }
+  return kNoRegister;
+}
+
 // Find a free register. If multiple are found, pick the register that
 // is free the longest.
-bool RegisterAllocatorLinearScan::LinearScan::TryAllocateFreeReg(LiveInterval* current) {
+bool RegisterAllocatorLinearScan::LinearScan::TryAllocateFreeReg(LiveInterval* current,
+                                                                 uint32_t available_registers) {
   // First set all registers to be free.
   ArrayRef<size_t> free_until = GetRegistersArray();
   std::fill_n(free_until.begin(), free_until.size(), kMaxLifetimePosition);
 
-  // For each active interval, set its register(s) to not free.
-  for (LiveInterval* interval : active_) {
-    DCHECK(interval->HasRegister() || interval->IsFixed());
-    uint32_t register_mask = GetRegisterMask(interval);
-    DCHECK_NE(register_mask, 0u);
-    for (uint32_t reg : LowToHighBits(register_mask)) {
-      free_until[reg] = 0;
+  if (kIsDebugBuild || !com::android::art::flags::reg_alloc_no_output_overlap()) {
+    uint32_t current_available_registers = available_registers_;
+    // For each active interval, set its register(s) to not free.
+    for (LiveInterval* interval : active_) {
+      DCHECK(interval->HasRegisters() || interval->IsFixed());
+      uint32_t register_mask = GetRegisterMask(interval);
+      DCHECK_NE(register_mask, 0u);
+      current_available_registers &= ~register_mask;
+    }
+    if (com::android::art::flags::reg_alloc_no_output_overlap()) {
+      CHECK_EQ(available_registers, current_available_registers);
+    } else {
+      available_registers = current_available_registers;
     }
   }
 
@@ -1063,8 +1261,9 @@ bool RegisterAllocatorLinearScan::LinearScan::TryAllocateFreeReg(LiveInterval* c
     // An interval that starts an instruction (that is, it is not split), may
     // re-use the registers used by the inputs of that instruciton, based on the
     // location summary.
-    HInstruction* defined_by = current->GetDefinedBy();
-    if (defined_by != nullptr && !current->IsSplit()) {
+    if (!current->IsTemp() && !current->IsSplit()) {
+      HInstruction* defined_by = current->GetDefinedBy();
+      DCHECK(defined_by != nullptr);
       LocationSummary* locations = defined_by->GetLocations();
       if (!locations->OutputCanOverlapWithInputs() && locations->Out().IsUnallocated()) {
         HInputsRef inputs = defined_by->GetInputs();
@@ -1075,14 +1274,14 @@ bool RegisterAllocatorLinearScan::LinearScan::TryAllocateFreeReg(LiveInterval* c
             LiveInterval* interval = inputs[i]->GetLiveInterval()->GetLastSibling();
             // Note that interval may have not been processed yet.
             // TODO: Handle non-split intervals last in the work list.
-            if (interval->HasRegister() && interval->SameRegisterKind(*current)) {
+            if (interval->HasRegisters() && interval->SameRegisterKind(*current)) {
               // The input must be live until the end of `defined_by`, to comply to
               // the linear scan algorithm. So we use `defined_by`'s end lifetime
               // position to check whether the input is dead or is inactive after
               // `defined_by`.
               DCHECK(interval->CoversSlow(defined_by->GetLifetimePosition()));
               size_t position = defined_by->GetLifetimePosition() + kLivenessPositionOfNormalUse;
-              FreeIfNotCoverAt(interval, position, free_until);
+              available_registers |= FreeIfNotCoverAt(interval, position, free_until);
             }
           }
         }
@@ -1104,15 +1303,10 @@ bool RegisterAllocatorLinearScan::LinearScan::TryAllocateFreeReg(LiveInterval* c
       continue;
     }
 
-    DCHECK(inactive->HasRegister() || inactive->IsFixed());
+    DCHECK(inactive->HasRegisters() || inactive->IsFixed());
     uint32_t register_mask = GetRegisterMask(inactive);
     DCHECK_NE(register_mask, 0u);
-    for (uint32_t reg : LowToHighBits(register_mask)) {
-      if (free_until[reg] == 0) {
-        // Already used by some active interval. Clear the register bit.
-        register_mask &= ~(1u << reg);
-      }
-    }
+    register_mask &= available_registers;
     if (register_mask != 0u) {
       size_t next_intersection = inactive->FirstIntersectionWith(current);
       if (next_intersection != kNoLifetime) {
@@ -1123,69 +1317,59 @@ bool RegisterAllocatorLinearScan::LinearScan::TryAllocateFreeReg(LiveInterval* c
     }
   }
 
-  int reg = kNoRegister;
-  if (current->HasRegister()) {
+  if (current->HasRegisters()) {
     // Some instructions have a fixed register output.
-    reg = current->GetRegister();
-    if (free_until[reg] == 0) {
-      DCHECK(current->IsHighInterval());
-      // AllocateBlockedReg will spill the holder of the register.
-      return false;
-    }
+    DCHECK_EQ(available_registers & current->GetRegisters(), current->GetRegisters());
   } else {
-    DCHECK(!current->IsHighInterval());
-    int hint = current->FindFirstRegisterHint(free_until, instructions_from_positions_);
-    if ((hint != kNoRegister)
+    int hint = FindFirstRegisterHint(current, available_registers, free_until);
+    if ((hint != kNoRegister) &&
         // For simplicity, if the hint we are getting for a pair cannot be used,
         // we are just going to allocate a new pair.
-        && !(current->IsLowInterval() && IsBlocked(GetHighForLowRegister(hint)))) {
+        !(current->IsPair() && (available_registers & (1u << GetHighForLowRegister(hint))) == 0u)) {
       DCHECK(!IsBlocked(hint));
-      reg = hint;
-    } else if (current->IsLowInterval()) {
-      reg = FindAvailableRegisterPair(free_until, current->GetStart());
+    } else if (current->IsPair()) {
+      hint = FindAvailableRegisterPair(available_registers, free_until, current->GetStart());
     } else {
-      reg = FindAvailableRegister(free_until, current);
+      hint = FindAvailableRegister(available_registers, free_until, current);
     }
-  }
-
-  DCHECK_NE(reg, kNoRegister);
-  // If we could not find a register, we need to spill.
-  if (free_until[reg] == 0) {
-    return false;
-  }
-
-  if (current->IsLowInterval()) {
-    // If the high register of this interval is not available, we need to spill.
-    int high_reg = current->GetHighInterval()->GetRegister();
-    if (high_reg == kNoRegister) {
-      high_reg = GetHighForLowRegister(reg);
-    }
-    if (free_until[high_reg] == 0) {
+    // If we could not find a register (or pair), we need to spill.
+    if (hint == kNoRegister) {
       return false;
     }
+    DCHECK_EQ(GetHighForLowRegister(hint), hint + 1);
+    uint32_t regs = (current->IsPair() ? 3u : 1u) << hint;
+    DCHECK_EQ(available_registers & regs, regs);
+    current->SetRegisters(regs);
   }
 
-  current->SetRegister(reg);
-  if (!current->IsDeadAt(free_until[reg])) {
+  DCHECK_NE(current->GetRegisters(), kNoRegisters);
+  size_t free_end = free_until[current->GetRegisterOrLowRegister()];
+  if (current->IsPair()) {
+    free_end = std::min(free_end, free_until[current->GetHighRegister()]);
+  }
+  if (!current->IsDeadAt(free_end)) {
     // If the register is only available for a subset of live ranges
     // covered by `current`, split `current` before the position where
     // the register is not available anymore.
-    LiveInterval* split = SplitBetween(current, current->GetStart(), free_until[reg]);
+    LiveInterval* split = SplitBetween(current, current->GetStart(), free_end);
     DCHECK(split != nullptr);
     AddSorted(&unhandled_, split);
   }
   return true;
 }
 
-int RegisterAllocatorLinearScan::LinearScan::FindAvailableRegisterPair(ArrayRef<size_t> next_use,
-                                                                       size_t starting_at) const {
+int RegisterAllocatorLinearScan::LinearScan::FindAvailableRegisterPair(
+    uint32_t available_registers, ArrayRef<size_t> next_use, size_t starting_at) const {
+  // Extract low registers of available pairs.
+  available_registers = (available_registers & (available_registers >> 1)) & 0x55555555u;
+
   int reg = kNoRegister;
   // Pick the register pair that is used the last.
-  for (size_t i : Range(number_of_registers_)) {
-    if (IsBlocked(i)) continue;
-    if (!IsLowRegister(i)) continue;
+  for (size_t i : LowToHighBits(available_registers)) {
+    DCHECK(IsLowRegister(i));
+    DCHECK(!IsBlocked(i));
     int high_register = GetHighForLowRegister(i);
-    if (IsBlocked(high_register)) continue;
+    DCHECK(!IsBlocked(high_register));
     int existing_high_register = GetHighForLowRegister(reg);
     if ((reg == kNoRegister) || (next_use[i] >= next_use[reg]
                         && next_use[high_register] >= next_use[existing_high_register])) {
@@ -1203,18 +1387,15 @@ int RegisterAllocatorLinearScan::LinearScan::FindAvailableRegisterPair(ArrayRef<
   return reg;
 }
 
-int RegisterAllocatorLinearScan::LinearScan::FindAvailableRegister(ArrayRef<size_t> next_use,
-                                                                   LiveInterval* current) const {
+int RegisterAllocatorLinearScan::LinearScan::FindAvailableRegister(
+    uint32_t available_registers, ArrayRef<size_t> next_use, LiveInterval* current) const {
   // We special case intervals that do not span a safepoint to try to find a caller-save
   // register if one is available. We iterate from 0 to the number of registers,
   // so if there are caller-save registers available at the end, we continue the iteration.
   bool prefers_caller_save_checked = false;
   int reg = kNoRegister;
-  for (size_t i : Range(number_of_registers_)) {
-    if (IsBlocked(i)) {
-      // Register cannot be used. Continue.
-      continue;
-    }
+  for (size_t i : LowToHighBits(available_registers)) {
+    DCHECK(!IsBlocked(i));
 
     // Best case: we found a register fully available.
     if (next_use[i] == kMaxLifetimePosition) {
@@ -1253,70 +1434,48 @@ int RegisterAllocatorLinearScan::LinearScan::FindAvailableRegister(ArrayRef<size
   return reg;
 }
 
-// Remove interval and its other half if any. Return iterator to the following element.
-static ArenaVector<LiveInterval*>::iterator RemoveIntervalAndPotentialOtherHalf(
-    ScopedArenaVector<LiveInterval*>* intervals, ScopedArenaVector<LiveInterval*>::iterator pos) {
-  DCHECK(intervals->begin() <= pos && pos < intervals->end());
-  LiveInterval* interval = *pos;
-  if (interval->IsLowInterval()) {
-    DCHECK(pos + 1 < intervals->end());
-    DCHECK_EQ(*(pos + 1), interval->GetHighInterval());
-    return intervals->erase(pos, pos + 2);
-  } else if (interval->IsHighInterval()) {
-    DCHECK(intervals->begin() < pos);
-    DCHECK_EQ(*(pos - 1), interval->GetLowInterval());
-    return intervals->erase(pos - 1, pos + 1);
-  } else {
-    return intervals->erase(pos);
-  }
-}
-
-bool RegisterAllocatorLinearScan::LinearScan::TrySplitNonPairOrUnalignedPairIntervalAt(
+uint32_t RegisterAllocatorLinearScan::LinearScan::TrySplitNonPairOrUnalignedPairIntervalAt(
     size_t position, size_t first_register_use, ArrayRef<size_t> next_use) {
   for (auto it = active_.begin(), end = active_.end(); it != end; ++it) {
     LiveInterval* active = *it;
     // Special fixed intervals that represent multiple registers do not report having a register.
     if (active->IsFixed()) continue;
-    DCHECK(active->HasRegister());
-    if (active->IsHighInterval()) continue;
-    if (first_register_use > next_use[active->GetRegister()]) continue;
+    DCHECK(active->HasRegisters());
+    if (first_register_use > next_use[active->GetRegisterOrLowRegister()]) continue;
 
     // Split the first interval found that is either:
     // 1) A non-pair interval.
     // 2) A pair interval whose high is not low + 1.
     // 3) A pair interval whose low is not even.
-    if (!active->IsLowInterval() ||
-        IsLowOfUnalignedPairInterval(active) ||
-        !IsLowRegister(active->GetRegister())) {
+    if (!active->IsPair() ||
+        active->GetHighRegister() != active->GetRegisterOrLowRegister() + 1u ||
+        !IsLowRegister(active->GetRegisterOrLowRegister())) {
+      uint32_t evicted_registers = active->GetRegisters();
+      DCHECK_NE(evicted_registers, kNoRegisters);
       LiveInterval* split = Split(active, position);
       if (split != active) {
         handled_.push_back(active);
       }
-      RemoveIntervalAndPotentialOtherHalf(&active_, it);
+      active_.erase(it);
       AddSorted(&unhandled_, split);
-      return true;
+      return evicted_registers;
     }
   }
-  return false;
+  return kNoRegisters;
 }
 
 // Find the register that is used the last, and spill the interval
 // that holds it. If the first use of `current` is after that register
 // we spill `current` instead.
-bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* current) {
-  size_t first_register_use = current->FirstRegisterUse();
-  if (current->HasRegister()) {
-    DCHECK(current->IsHighInterval());
-    // The low interval has allocated the register for the high interval. In
-    // case the low interval had to split both intervals, we may end up in a
-    // situation where the high interval does not have a register use anymore.
-    // We must still proceed in order to split currently active and inactive
-    // uses of the high interval's register, and put the high interval in the
-    // active set.
-    DCHECK_IMPLIES(first_register_use == kNoLifetime, current->GetNextSibling() != nullptr);
-  } else if (first_register_use == kNoLifetime) {
+std::pair<bool, uint32_t> RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(
+    LiveInterval* current) {
+  size_t first_register_use =
+      (current->IsTemp() || current->RequiresRegisterForDefinitionAt(current->GetStart()))
+          ? current->GetStart()
+          : current->FirstRegisterUse();
+  if (first_register_use == kNoLifetime) {
     AllocateSpillSlotFor(current);
-    return false;
+    return {false, 0u};
   }
 
   // First set all registers as not being used.
@@ -1326,24 +1485,23 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
   // For each active interval, find the next use of its register after the start of `current`.
   size_t start = current->GetStart();
   for (LiveInterval* active : active_) {
+    uint32_t register_mask = GetRegisterMask(active);
+    DCHECK_NE(register_mask, 0u);
     size_t use = start;
-    if (active->HasRegister()) {
-      size_t reg = active->GetRegister();
-      bool has_use_after = true;
-      if (!active->IsFixed() && !active->IsTemp()) {
+    if (active->HasRegisters()) {
+      if (!active->IsFixed() &&
+          !active->IsTemp() &&
+          !active->RequiresRegisterForDefinitionAt(use)) {
         use = active->FirstRegisterUseAfter(use);
-        has_use_after = use != kNoLifetime;
-      }
-      if (has_use_after) {
-        next_use[reg] = use;
+        if (use == kNoLifetime) {
+          continue;
+        }
       }
     } else {
       DCHECK(active->IsFixed());
-      uint32_t register_mask = GetRegisterMask(active);
-      DCHECK_NE(register_mask, 0u);
-      for (uint32_t reg : LowToHighBits(register_mask)) {
-        next_use[reg] = use;
-      }
+    }
+    for (uint32_t reg : LowToHighBits(register_mask)) {
+      next_use[reg] = use;
     }
   }
 
@@ -1360,58 +1518,52 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
       DCHECK_EQ(inactive->FirstIntersectionWith(current), kNoLifetime);
       continue;
     }
-    DCHECK(inactive->HasRegister() || inactive->IsFixed());
+    DCHECK(inactive->HasRegisters() || inactive->IsFixed());
     size_t next_intersection = inactive->FirstIntersectionWith(current);
     if (next_intersection != kNoLifetime) {
-      if (inactive->IsFixed()) {
-        uint32_t register_mask = GetRegisterMask(inactive);
-        DCHECK_NE(register_mask, 0u);
-        for (uint32_t reg : LowToHighBits(register_mask)) {
-          next_use[reg] = std::min(next_intersection, next_use[reg]);
+      size_t use = next_intersection;
+      if (!inactive->IsFixed()) {
+        use = inactive->FirstUseAfter(start);
+        if (use == kNoLifetime) {
+          continue;
         }
-      } else {
-        size_t use = inactive->FirstUseAfter(start);
-        if (use != kNoLifetime) {
-          next_use[inactive->GetRegister()] = std::min(use, next_use[inactive->GetRegister()]);
-        }
+      }
+      uint32_t register_mask = GetRegisterMask(inactive);
+      DCHECK_NE(register_mask, 0u);
+      for (uint32_t reg : LowToHighBits(register_mask)) {
+        next_use[reg] = std::min(use, next_use[reg]);
       }
     }
   }
 
   int reg = kNoRegister;
   bool should_spill = false;
-  if (current->HasRegister()) {
-    DCHECK(current->IsHighInterval());
-    reg = current->GetRegister();
-    // When allocating the low part, we made sure the high register was available.
-    DCHECK_LT(first_register_use, next_use[reg]);
-  } else if (current->IsLowInterval()) {
-    reg = FindAvailableRegisterPair(next_use, first_register_use);
+  if (current->IsPair()) {
+    reg = FindAvailableRegisterPair(available_registers_, next_use, first_register_use);
+    DCHECK_NE(reg, kNoRegister);
     // We should spill if both registers are not available.
-    should_spill = (first_register_use >= next_use[reg])
-      || (first_register_use >= next_use[GetHighForLowRegister(reg)]);
+    should_spill = (first_register_use >= next_use[reg]) ||
+                   (first_register_use >= next_use[GetHighForLowRegister(reg)]);
   } else {
-    DCHECK(!current->IsHighInterval());
-    reg = FindAvailableRegister(next_use, current);
+    reg = FindAvailableRegister(available_registers_, next_use, current);
+    DCHECK_NE(reg, kNoRegister);
     should_spill = (first_register_use >= next_use[reg]);
   }
 
-  DCHECK_NE(reg, kNoRegister);
   if (should_spill) {
-    DCHECK(!current->IsHighInterval());
     bool is_allocation_at_use_site = (start >= (first_register_use - 1));
     if (is_allocation_at_use_site) {
-      if (!current->IsLowInterval()) {
+      if (!current->IsPair()) {
         DumpInterval(std::cerr, current);
         DumpAllIntervals(std::cerr);
         // This situation has the potential to infinite loop, so we make it a non-debug CHECK.
         HInstruction* at =
             instructions_from_positions_[first_register_use / kLivenessPositionsPerInstruction];
         CHECK(false) << "There is not enough registers available for "
-          << current->GetParent()->GetDefinedBy()->DebugName() << " "
-          << current->GetParent()->GetDefinedBy()->GetId()
-          << " at " << first_register_use - 1 << " "
-          << (at == nullptr ? "" : at->DebugName());
+            << current->GetDefinedBy()->DebugName() << " "
+            << current->GetDefinedBy()->GetId()
+            << " at " << first_register_use - 1 << " "
+            << (at == nullptr ? "" : at->DebugName());
       }
 
       // If we're allocating a register for `current` because the instruction at
@@ -1419,12 +1571,11 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
       // non-pair intervals or unaligned pair intervals blocking the allocation.
       // We split the first interval found, and put ourselves first in the
       // `unhandled_` list.
-      bool success = TrySplitNonPairOrUnalignedPairIntervalAt(start, first_register_use, next_use);
-      DCHECK(success);
-      LiveInterval* existing = unhandled_.back();
-      DCHECK(existing->IsHighInterval());
-      DCHECK_EQ(existing->GetLowInterval(), current);
+      uint32_t evicted_registers =
+          TrySplitNonPairOrUnalignedPairIntervalAt(start, first_register_use, next_use);
+      DCHECK_NE(evicted_registers, kNoRegisters);
       unhandled_.push_back(current);
+      return {false, evicted_registers};
     } else {
       // If the first use of that instruction is after the last use of the found
       // register, we split this interval just before its first register use.
@@ -1432,23 +1583,27 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
       LiveInterval* split = SplitBetween(current, start, first_register_use - 1);
       DCHECK(current != split);
       AddSorted(&unhandled_, split);
+      return {false, 0u};
     }
-    return false;
   } else {
-    // Use this register and spill the active and inactives interval that
-    // have that register.
-    current->SetRegister(reg);
+    // Use this register and spill the active and inactive intervals that have that register.
+    DCHECK_EQ(GetHighForLowRegister(reg), reg + 1);
+    uint32_t regs = (current->IsPair() ? 3u : 1u) << reg;
+    current->SetRegisters(regs);
+    uint32_t evicted_registers = 0u;
+    static constexpr size_t kNothingToRemove = std::numeric_limits<size_t>::max();
+    size_t active_to_remove_for_pair = kNothingToRemove;
 
     for (auto it = active_.begin(), end = active_.end(); it != end; ++it) {
       LiveInterval* active = *it;
-      DCHECK_IMPLIES(active->IsFixed(), (GetRegisterMask(active) & (1u << reg)) == 0u);
-      if (active->GetRegister() == reg) {
+      DCHECK_IMPLIES(active->IsFixed(), (GetRegisterMask(active) & regs) == 0u);
+      if ((active->GetRegisters() & regs) != 0u) {
         DCHECK(!active->IsFixed());
+        evicted_registers |= active->GetRegisters();
         LiveInterval* split = Split(active, start);
         if (split != active) {
           handled_.push_back(active);
         }
-        RemoveIntervalAndPotentialOtherHalf(&active_, it);
         if (com::android::art::flags::reg_alloc_no_output_overlap() &&
             start % kLivenessPositionsPerInstruction == kLivenessPositionOfNonOverlappingOutput) {
           // If we're splitting an active interval in the middle of instruction for non-overlapping
@@ -1461,8 +1616,9 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
           // involved. For single-register intervals, the `split` would be spilled later anyway.
           DCHECK(split != active);
           DCHECK_EQ(start, split->GetStart());
-          AllocateSpillSlotFor(split->IsHighInterval() ? split->GetLowInterval() : split);
+          AllocateSpillSlotFor(split);
           handled_.push_back(split);
+          DCHECK(!split->RequiresRegisterForDefinitionAt(start));
           size_t register_use = split->FirstRegisterUseAfter(start);
           if (register_use != kNoLifetime) {
             LiveInterval* second_split = SplitBetween(split, start, register_use - 1);
@@ -1473,16 +1629,31 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
         } else {
           AddSorted(&unhandled_, split);
         }
-        break;
+        if ((regs & ~evicted_registers) != 0u) {
+          // Delay removal of the `active` interval until we evict the other half or
+          // process all active intervals (if the other half was not currently used).
+          DCHECK(current->IsPair());
+          DCHECK_EQ(active_to_remove_for_pair, kNothingToRemove);
+          active_to_remove_for_pair = std::distance(active_.begin(), it);
+        } else {
+          DCHECK_IMPLIES(
+              active_to_remove_for_pair != kNothingToRemove,
+              active_to_remove_for_pair < static_cast<size_t>(std::distance(active_.begin(), it)));
+          active_.erase(it);
+          break;
+        }
       }
+    }
+    if (active_to_remove_for_pair != kNothingToRemove) {
+      active_.erase(active_.begin() + active_to_remove_for_pair);
     }
 
     // NOTE: Retrieve end() on each iteration because we're removing elements in the loop body.
     for (auto it = inactive_.begin(); it != inactive_.end(); ) {
       LiveInterval* inactive = *it;
       bool erased = false;
-      if ((inactive->HasRegister() || inactive->IsFixed()) &&
-          (GetRegisterMask(inactive) & (1u << reg)) != 0u) {
+      if ((inactive->HasRegisters() || inactive->IsFixed()) &&
+          (GetRegisterMask(inactive) & regs) != 0u) {
         if (!inactive->IsFixed() && !current->IsSplit()) {
           // Neither current nor inactive are fixed.
           // Thanks to SSA, a non-split interval starting in a hole of an
@@ -1502,7 +1673,7 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
               LiveInterval* split = Split(inactive, start);
               // If it's inactive, it must start before the current interval.
               DCHECK_NE(split, inactive);
-              it = RemoveIntervalAndPotentialOtherHalf(&inactive_, it);
+              it = inactive_.erase(it);
               erased = true;
               handled_.push_back(inactive);
               AddSorted(&unhandled_, split);
@@ -1517,7 +1688,7 @@ bool RegisterAllocatorLinearScan::LinearScan::AllocateBlockedReg(LiveInterval* c
       }
     }
 
-    return true;
+    return {true, evicted_registers};
   }
 }
 
@@ -1528,31 +1699,16 @@ void RegisterAllocatorLinearScan::AddSorted(ScopedArenaVector<LiveInterval*>* ar
   for (size_t i = array->size(); i > 0; --i) {
     LiveInterval* current = (*array)[i - 1u];
     // High intervals must be processed right after their low equivalent.
-    if (current->StartsAfter(interval) && !current->IsHighInterval()) {
+    if (current->StartsAfter(interval)) {
       insert_at = i;
       break;
     }
   }
 
-  // Insert the high interval before the low, to ensure the low is processed before.
-  auto insert_pos = array->begin() + insert_at;
-  if (interval->HasHighInterval()) {
-    array->insert(insert_pos, { interval->GetHighInterval(), interval });
-  } else if (interval->HasLowInterval()) {
-    array->insert(insert_pos, { interval, interval->GetLowInterval() });
-  } else {
-    array->insert(insert_pos, interval);
-  }
+  array->insert(array->begin() + insert_at, interval);
 }
 
 void RegisterAllocatorLinearScan::LinearScan::AllocateSpillSlotFor(LiveInterval* interval) {
-  if (interval->IsHighInterval()) {
-    // The low interval already took care of allocating the spill slot.
-    DCHECK(!interval->GetLowInterval()->HasRegister());
-    DCHECK(interval->GetLowInterval()->GetParent()->HasSpillSlot());
-    return;
-  }
-
   LiveInterval* parent = interval->GetParent();
 
   // An instruction gets a spill slot for its entire lifetime. If the parent
@@ -1587,27 +1743,25 @@ void RegisterAllocatorLinearScan::LinearScan::AllocateSpillSlotFor(LiveInterval*
   size_t slot = 0;
   bool used_hint = false;
 
-  if (com::android::art::flags::reg_alloc_spill_slot_reuse()) {
-    LiveInterval* hint_phi_interval = parent->GetHintPhiInterval();
-    // If the immediate hint Phi does not have a spill hint, we could try to follow the
-    // hint Phi chain to a Phi that does. However, we would need to make sure we don't go
-    // over a Phi loop forever. And we would need to investigate if the additional spill
-    // slot sharing we can find this way is worth the increase in compilation time.
-    if (hint_phi_interval != nullptr && hint_phi_interval->HasSpillSlotOrHint()) {
-      size_t hint = hint_phi_interval->GetSpillSlotHint();
-      DCHECK_LE(hint + number_of_spill_slots_needed, spill_slots->size());
-      ArrayRef<SpillSlotData> range =
-          ArrayRef<SpillSlotData>(*spill_slots).SubArray(hint, number_of_spill_slots_needed);
-      if (std::all_of(range.begin(),
-                      range.end(),
-                      [=](SpillSlotData& data) { return data.CanUseFor(parent, start, end); })) {
-        // Update slots and use the hint.
-        for (SpillSlotData& data : range) {
-          data.UseFor(interval, end);
-        }
-        used_hint = true;
-        slot = hint;
+  LiveInterval* hint_phi_interval = parent->GetHintPhiInterval();
+  // If the immediate hint Phi does not have a spill hint, we could try to follow the
+  // hint Phi chain to a Phi that does. However, we would need to make sure we don't go
+  // over a Phi loop forever. And we would need to investigate if the additional spill
+  // slot sharing we can find this way is worth the increase in compilation time.
+  if (hint_phi_interval != nullptr && hint_phi_interval->HasSpillSlotOrHint()) {
+    size_t hint = hint_phi_interval->GetSpillSlotHint();
+    DCHECK_LE(hint + number_of_spill_slots_needed, spill_slots->size());
+    ArrayRef<SpillSlotData> range =
+        ArrayRef<SpillSlotData>(*spill_slots).SubArray(hint, number_of_spill_slots_needed);
+    if (std::all_of(range.begin(),
+                    range.end(),
+                    [=](SpillSlotData& data) { return data.CanUseFor(parent, start, end); })) {
+      // Update slots and use the hint.
+      for (SpillSlotData& data : range) {
+        data.UseFor(interval, end);
       }
+      used_hint = true;
+      slot = hint;
     }
   }
 
@@ -1647,12 +1801,9 @@ void RegisterAllocatorLinearScan::LinearScan::AllocateSpillSlotFor(LiveInterval*
   // that is when we know the number of spill slots for each type.
   parent->SetSpillSlot(slot);
 
-  if (com::android::art::flags::reg_alloc_spill_slot_reuse()) {
-    LiveInterval* hint_phi_interval = parent->GetHintPhiInterval();
-    while (hint_phi_interval != nullptr && !hint_phi_interval->HasSpillSlotOrHint()) {
-      hint_phi_interval->SetSpillSlotHint(slot);
-      hint_phi_interval = hint_phi_interval->GetHintPhiInterval();
-    }
+  while (hint_phi_interval != nullptr && !hint_phi_interval->HasSpillSlotOrHint()) {
+    hint_phi_interval->SetSpillSlotHint(slot);
+    hint_phi_interval = hint_phi_interval->GetHintPhiInterval();
   }
 }
 

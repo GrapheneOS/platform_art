@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 
@@ -23,15 +24,15 @@ import com.android.internal.annotations.Immutable;
 
 import com.google.auto.value.AutoValue;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
 @AutoValue
 public abstract class DeleteResult {
-    /** @hide */
+
+    @Hide
     protected DeleteResult() {}
 
-    /** @hide */
+    @Hide
     public static @NonNull DeleteResult create(long freedBytes) {
         return new AutoValue_DeleteResult(freedBytes);
     }

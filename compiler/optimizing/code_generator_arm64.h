@@ -17,6 +17,7 @@
 #ifndef ART_COMPILER_OPTIMIZING_CODE_GENERATOR_ARM64_H_
 #define ART_COMPILER_OPTIMIZING_CODE_GENERATOR_ARM64_H_
 
+#include "base/arena_containers.h"
 #include "base/bit_field.h"
 #include "base/macros.h"
 #include "class_root.h"
@@ -114,7 +115,7 @@ const vixl::aarch64::CPURegList runtime_reserved_core_registers =
 // thunks we generate. For these and similar cases, we want to reserve a specific
 // register that's neither callee-save nor an argument register. We choose x15.
 inline Location FixedTempLocation() {
-  return Location::RegisterLocation(vixl::aarch64::x15.GetCode());
+  return Location::CoreRegister(vixl::aarch64::x15.GetCode());
 }
 
 // Callee-save registers AAPCS64, without x19 (Thread Register) (nor
@@ -133,6 +134,7 @@ Location ARM64ReturnLocation(DataType::Type return_type);
 vixl::aarch64::Condition ARM64PCondition(HVecPredToBoolean::PCondKind cond);
 
 #define UNIMPLEMENTED_INTRINSIC_LIST_ARM64(V) \
+  V(ClassIsAssignableFrom)                    \
   V(MathSignumFloat)                          \
   V(MathSignumDouble)                         \
   V(MathCopySignFloat)                        \
@@ -156,8 +158,6 @@ vixl::aarch64::Condition ARM64PCondition(HVecPredToBoolean::PCondKind cond);
   V(StringBuilderAppendDouble)                \
   V(StringBuilderLength)                      \
   V(StringBuilderToString)                    \
-  V(SystemArrayCopyByte)                      \
-  V(SystemArrayCopyInt)                       \
   V(UnsafeArrayBaseOffset)                    \
   /* 1.8 */                                   \
   V(MethodHandleInvoke)                       \
@@ -256,6 +256,21 @@ class InvokeRuntimeCallingConvention : public CallingConvention<vixl::aarch64::R
 
  private:
   DISALLOW_COPY_AND_ASSIGN(InvokeRuntimeCallingConvention);
+};
+
+class CheckCastStubCallingConvention {
+ public:
+  CheckCastStubCallingConvention() {}
+
+  static vixl::aarch64::Register GetObjectRegister() {
+    return vixl::aarch64::x0;
+  }
+  static vixl::aarch64::Register GetTempRegister() {
+    return vixl::aarch64::x1;
+  }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(CheckCastStubCallingConvention);
 };
 
 class InvokeDexCallingConvention : public CallingConvention<vixl::aarch64::Register,
@@ -689,6 +704,8 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   bool SupportsPredicatedSIMD() const override { return ShouldUseSVE(); }
 
+  bool ShouldUseLSE() const;
+
   size_t GetSlowPathFPWidth() const override {
     return GetGraph()->HasSIMD()
         ? GetSIMDRegisterWidth()
@@ -735,8 +752,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   // Register allocation.
 
-  void SetupBlockedRegisters();
-
   size_t SaveCoreRegister(size_t stack_index, uint32_t reg_id) override;
   size_t RestoreCoreRegister(size_t stack_index, uint32_t reg_id) override;
   size_t SaveFloatingPointRegister(size_t stack_index, uint32_t reg_id) override;
@@ -750,7 +765,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
   // can easily be mapped via to or from their type and index or code.
   static const int kNumberOfAllocatableRegisters = vixl::aarch64::kNumberOfRegisters - 1;
   static const int kNumberOfAllocatableFPRegisters = vixl::aarch64::kNumberOfVRegisters;
-  static constexpr int kNumberOfAllocatableRegisterPairs = 0;
 
   void DumpCoreRegister(std::ostream& stream, int reg) const override;
   void DumpFloatingPointRegister(std::ostream& stream, int reg) const override;
@@ -821,8 +835,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   ParallelMoveResolverARM64* GetMoveResolver() override { return &move_resolver_; }
 
-  bool NeedsTwoRegisters([[maybe_unused]] DataType::Type type) const override { return false; }
-
   // Check if the desired_string_load_kind is supported. If it is, return it,
   // otherwise return a fall-back kind that should be used instead.
   HLoadString::LoadKind GetSupportedLoadStringKind(
@@ -844,6 +856,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
       HInvokeStaticOrDirect* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
   void GenerateVirtualCall(
       HInvokeVirtual* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
+  void GenerateInvokeInterfaceCall(HInvokeInterface* invoke, bool branch_with_link);
 
   void MoveFromReturnRegister(Location trg, DataType::Type type) override;
 
@@ -913,6 +926,14 @@ class CodeGeneratorARM64 : public CodeGenerator {
                                                 dex::StringIndex string_index,
                                                 vixl::aarch64::Label* adrp_label = nullptr);
 
+  // Add a new app image string patch for an instruction and return the label
+  // to be bound before the instruction. The instruction will be either the
+  // ADRP (pass `adrp_label = null`) or the LDR (pass `adrp_label` pointing
+  // to the associated ADRP patch label).
+  vixl::aarch64::Label* NewAppImageStringPatch(const DexFile& dex_file,
+                                               dex::StringIndex string_index,
+                                               vixl::aarch64::Label* adrp_label = nullptr);
+
   // Add a new .bss entry string patch for an instruction and return the label
   // to be bound before the instruction. The instruction will be either the
   // ADRP (pass `adrp_label = null`) or the ADD (pass `adrp_label` pointing
@@ -941,6 +962,10 @@ class CodeGeneratorARM64 : public CodeGenerator {
   // Emit the CBNZ instruction for baker read barrier and record
   // the associated patch for AOT or slow path for JIT.
   void EmitBakerReadBarrierCbnz(uint32_t custom_data);
+
+  // Emit the BL instruction for the check cast stub branch and record the associated patch
+  // for AOT. `class_reg` contains the class register to be used in the stub.
+  void EmitCheckCastStubBranch(HCheckCast* instruction, uint32_t class_reg);
 
   vixl::aarch64::Literal<uint32_t>* DeduplicateBootImageAddressLiteral(uint64_t address) {
     return jit_patches_.DeduplicateBootImageAddressLiteral(address);
@@ -1125,10 +1150,16 @@ class CodeGeneratorARM64 : public CodeGenerator {
   void MaybeGenerateInlineCacheCheck(HInstruction* instruction, vixl::aarch64::Register klass);
   void MaybeIncrementHotness(HSuspendCheck* suspend_check, bool is_frame_entry);
   void MaybeRecordTraceEvent(bool is_method_entry);
+  void MaybeRecordUprobeEvent();
 
   bool CanUseImplicitSuspendCheck() const;
 
+  bool IsIntrinsicCallFree(HInvoke* invoke) const override;
+
  private:
+  static RegisterSet ComputeCalleeSaves();
+  static RegisterSet ComputeBlockedRegisters(HGraph* graph);
+
   // Encoding of thunk type and data for link-time generated thunks for Baker read barriers.
 
   enum class BakerReadBarrierKind : uint8_t {
@@ -1153,6 +1184,14 @@ class CodeGeneratorARM64 : public CodeGenerator {
       BitField<uint32_t,
                kBitsForBakerReadBarrierKind + kBakerReadBarrierBitsForRegister,
                kBakerReadBarrierBitsForRegister>;
+
+  static constexpr size_t kBitsForCheckCastTypeCheckKind =
+      MinimumBitsToStore(static_cast<size_t>(TypeCheckKind::kLast));
+  // 5 bits to encode any of the 32 ARM64 registers.
+  static constexpr size_t kBitsForCheckCastRegister = 5;
+  using CheckCastTypeCheckKindField = BitField<TypeCheckKind, 0, kBitsForCheckCastTypeCheckKind>;
+  using CheckCastRegisterField =
+      BitField<uint32_t, kBitsForCheckCastTypeCheckKind, kBitsForCheckCastRegister>;
 
   static void CheckValidReg(uint32_t reg) {
     DCHECK(reg < vixl::aarch64::lr.GetCode() &&
@@ -1195,6 +1234,10 @@ class CodeGeneratorARM64 : public CodeGenerator {
                                     uint32_t encoded_data,
                                     /*out*/ std::string* debug_name);
 
+  void CompileCheckCastStub(Arm64Assembler& assembler,
+                            uint32_t encoded_data,
+                            /*out*/ std::string* debug_name);
+
   // The PcRelativePatchInfo is used for PC-relative addressing of methods/strings/types,
   // whether through .data.img.rel.ro, .bss, or directly in the boot image.
   struct PcRelativePatchInfo : PatchInfo<vixl::aarch64::Label> {
@@ -1207,6 +1250,12 @@ class CodeGeneratorARM64 : public CodeGenerator {
   struct BakerReadBarrierPatchInfo {
     explicit BakerReadBarrierPatchInfo(uint32_t data) : label(), custom_data(data) { }
 
+    vixl::aarch64::Label label;
+    uint32_t custom_data;
+  };
+
+  struct CheckCastStubPatchInfo {
+    explicit CheckCastStubPatchInfo(uint32_t data) : label(), custom_data(data) {}
     vixl::aarch64::Label label;
     uint32_t custom_data;
   };
@@ -1259,6 +1308,8 @@ class CodeGeneratorARM64 : public CodeGenerator {
   ArenaDeque<PcRelativePatchInfo> package_type_bss_entry_patches_;
   // PC-relative String patch info for kBootImageLinkTimePcRelative.
   ArenaDeque<PcRelativePatchInfo> boot_image_string_patches_;
+  // PC-relative String patch info for kAppImageRelRo.
+  ArenaDeque<PcRelativePatchInfo> app_image_string_patches_;
   // PC-relative String patch info for kBssEntry.
   ArenaDeque<PcRelativePatchInfo> string_bss_entry_patches_;
   // PC-relative MethodType patch info for kBssEntry.
@@ -1272,6 +1323,8 @@ class CodeGeneratorARM64 : public CodeGenerator {
   ArenaDeque<PatchInfo<vixl::aarch64::Label>> call_entrypoint_patches_;
   // Baker read barrier patch info.
   ArenaDeque<BakerReadBarrierPatchInfo> baker_read_barrier_patches_;
+  // Check cast stub patch info.
+  ArenaDeque<CheckCastStubPatchInfo> check_cast_stub_patches_;
 
   JitPatchesARM64 jit_patches_;
 

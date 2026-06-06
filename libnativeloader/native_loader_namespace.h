@@ -42,7 +42,6 @@ struct NativeLoaderNamespace {
                                               const std::string& search_paths,
                                               const std::string& permitted_paths,
                                               const NativeLoaderNamespace* parent, bool is_shared,
-                                              bool is_exempt_list_enabled,
                                               bool also_used_as_anonymous);
 
   NativeLoaderNamespace(NativeLoaderNamespace&&) = default;
@@ -60,6 +59,14 @@ struct NativeLoaderNamespace {
   Result<void> Link(const NativeLoaderNamespace* target, const std::string& shared_libs) const;
 
   Result<void*> Load(const char* lib_name) const;
+
+  void* GetTrampoline(void* handle,
+                      const char* name,
+                      const char* shorty,
+                      uint32_t len,
+                      JNICallType jni_call_type) const;
+
+  void* GetGenericTrampoline(void* handle, const char* name, const char* signature) const;
 
   static Result<NativeLoaderNamespace> GetExportedNamespace(const std::string& name,
                                                             bool is_bridged);

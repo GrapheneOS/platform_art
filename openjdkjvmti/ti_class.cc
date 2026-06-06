@@ -113,8 +113,9 @@ static std::unique_ptr<const art::DexFile> MakeSingleDexFile(art::Thread* self,
   }
   uint32_t checksum = reinterpret_cast<const art::DexFile::Header*>(map.Begin())->checksum_;
   std::string map_name = map.GetName();
-  art::ArtDexFileLoader dex_file_loader(std::move(map), map_name);
-  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(checksum,
+  art::ArtDexFileLoader dex_file_loader(std::move(map));
+  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(map_name,
+                                                                    checksum,
                                                                     /*verify=*/true,
                                                                     /*verify_checksum=*/true,
                                                                     &error_msg));
@@ -477,12 +478,11 @@ struct ClassCallback : public art::ClassLoadCallback {
                       art::MemberOffset field_offset,
                       [[maybe_unused]] bool is_static) const
           REQUIRES_SHARED(art::Locks::mutator_lock_) {
-        art::mirror::HeapReference<art::mirror::Object>* trg =
-          src->GetFieldObjectReferenceAddr(field_offset);
-        if (trg->AsMirrorPtr() == input_) {
+        if (src->GetFieldObject<art::mirror::Object>(field_offset) == input_) {
           DCHECK_NE(field_offset.Uint32Value(), 0u);  // This shouldn't be the class field of
                                                       // an object.
-          trg->Assign(output_);
+          // Conservatively use volatile store.
+          src->SetFieldObjectVolatile</*kTransactionActive=*/ false>(field_offset, output_);
         }
       }
 
@@ -548,7 +548,8 @@ jvmtiError ClassUtil::GetClassFields(jvmtiEnv* env,
                                      jint* field_count_ptr,
                                      jfieldID** fields_ptr) {
   art::ScopedObjectAccess soa(art::Thread::Current());
-  art::ObjPtr<art::mirror::Class> klass = soa.Decode<art::mirror::Class>(jklass);
+  art::StackHandleScope<1> hs(soa.Self());
+  art::Handle<art::mirror::Class> klass(hs.NewHandle(soa.Decode<art::mirror::Class>(jklass)));
   if (klass == nullptr) {
     return ERR(INVALID_CLASS);
   }
@@ -576,11 +577,13 @@ jvmtiError ClassUtil::GetClassFields(jvmtiEnv* env,
 
   size_t array_idx = 0;
   for (art::ArtField& field : fields) {
-    field_array[array_idx] = art::jni::EncodeArtField(&field);
-    ++array_idx;
+    if (field.IsValid()) {
+      field_array[array_idx] = art::jni::EncodeArtField(klass.Get(), &field);
+      ++array_idx;
+    }
   }
 
-  *field_count_ptr = static_cast<jint>(array_size);
+  *field_count_ptr = static_cast<jint>(array_idx);
   *fields_ptr = field_array;
 
   return ERR(NONE);

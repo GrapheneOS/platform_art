@@ -39,6 +39,7 @@ java_test_host {
     test_suites: [
         "general-tests",
         "cts",
+        "dts",
     ],
 }
 
@@ -56,6 +57,7 @@ java_test_host {
     test_config: "odsign-e2e-tests-full.xml",
     test_suites: [
         "general-tests",
+        "dts",
     ],
 }
 

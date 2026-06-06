@@ -35,6 +35,7 @@
 #include "stack.h"
 #include "thread-inl.h"
 #include "thread.h"
+#include "trace.h"
 #include "unstarted_runtime.h"
 
 namespace art HIDDEN {
@@ -268,8 +269,7 @@ static inline JValue Execute(
     if (kIsDebugBuild) {
       // TODO(b/346542404): Check this precondition prorperly, and shouldn't emit method enter event
       // when unparking a virtual thread.
-      bool is_virtual = kIsVirtualThreadEnabled &&
-                        self->AreVirtualThreadFlagsEnabled(VirtualThreadFlag::kIsVirtual);
+      bool is_virtual = kIsVirtualThreadEnabled && self->IsVirtualThreadMounted();
       if (!is_virtual) {
         CHECK_EQ(shadow_frame.GetDexPC(), 0u);
       }
@@ -294,7 +294,7 @@ static inline JValue Execute(
           // It's ok to access the code item here since JIT code will have been touched by the
           // interpreter and compiler already.
           uint16_t arg_offset = accessor.RegistersSize() - accessor.InsSize();
-          ArtInterpreterToCompiledCodeBridge(self, nullptr, &shadow_frame, arg_offset, &result);
+          ArtInterpreterToCompiledCodeBridge(self, &shadow_frame, arg_offset, &result);
           // Push the shadow frame back as the caller will expect it.
           self->PushShadowFrame(&shadow_frame);
 
@@ -303,6 +303,7 @@ static inline JValue Execute(
       }
     }
 
+    TraceLowOverhead::RecordTraceEventIfNeeded(self, method, /*is_entry=*/true);
     instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
     if (UNLIKELY(instrumentation->HasMethodEntryListeners() || shadow_frame.GetForcePopFrame())) {
       instrumentation->MethodEnterEvent(self, method);
@@ -322,6 +323,8 @@ static inline JValue Execute(
         instrumentation->MethodUnwindEvent(self,
                                            method,
                                            0);
+        // We notified method has exited so don't call trace listeners anymore.
+        shadow_frame.SetSkipTraceMethodExitEvent(true);
         JValue ret = JValue();
         if (UNLIKELY(shadow_frame.GetForcePopFrame())) {
           DCHECK(Runtime::Current()->AreNonStandardExitsEnabled());
@@ -338,7 +341,7 @@ static inline JValue Execute(
 
   ArtMethod* method = shadow_frame.GetMethod();
 
-  DCheckStaticState(self, method);
+  DCheckStaticState(self, method->GetDeclaringClass(), method);
 
   // Lock counting is a special version of accessibility checks, and for simplicity and
   // reduction of template parameters, we gate it behind access-checks mode.
@@ -393,46 +396,47 @@ void EnterInterpreterFromInvoke(Thread* self,
   ShadowFrameAllocaUniquePtr shadow_frame_unique_ptr =
       CREATE_SHADOW_FRAME(num_regs, method, /* dex pc */ 0);
   ShadowFrame* shadow_frame = shadow_frame_unique_ptr.get();
-  if (kIsVirtualThreadEnabled &&
-      self->AreVirtualThreadFlagsEnabled(VirtualThreadFlag::kIsVirtual |
-                                         VirtualThreadFlag::kUnparking)) {
-    interpreter::FillVirtualThreadFrame(self, shadow_frame);
-  }
-
-  size_t cur_reg = num_regs - num_ins;
-  if (!method->IsStatic()) {
-    CHECK(receiver != nullptr);
-    shadow_frame->SetVRegReference(cur_reg, receiver);
-    ++cur_reg;
-  }
   uint32_t shorty_len = 0;
   const char* shorty = method->GetShorty(&shorty_len);
-  for (size_t shorty_pos = 0, arg_pos = 0; cur_reg < num_regs; ++shorty_pos, ++arg_pos, cur_reg++) {
-    DCHECK_LT(shorty_pos + 1, shorty_len);
-    switch (shorty[shorty_pos + 1]) {
-      case 'L': {
-        ObjPtr<mirror::Object> o =
-            reinterpret_cast<StackReference<mirror::Object>*>(&args[arg_pos])->AsMirrorPtr();
-        shadow_frame->SetVRegReference(cur_reg, o);
-        break;
+  if (kIsVirtualThreadEnabled && UNLIKELY(self->IsVirtualThreadUnparking())) {
+    interpreter::FillVirtualThreadFrame(self, shadow_frame);
+  } else {
+    size_t cur_reg = num_regs - num_ins;
+    if (!method->IsStatic()) {
+      CHECK(receiver != nullptr);
+      shadow_frame->SetVRegReference(cur_reg, receiver);
+      ++cur_reg;
+    }
+    for (size_t shorty_pos = 0, arg_pos = 0; cur_reg < num_regs;
+         ++shorty_pos, ++arg_pos, cur_reg++) {
+      DCHECK_LT(shorty_pos + 1, shorty_len);
+      switch (shorty[shorty_pos + 1]) {
+        case 'L': {
+          ObjPtr<mirror::Object> o =
+              reinterpret_cast<StackReference<mirror::Object>*>(&args[arg_pos])->AsMirrorPtr();
+          shadow_frame->SetVRegReference(cur_reg, o);
+          break;
+        }
+        case 'J':
+        case 'D': {
+          uint64_t wide_value = (static_cast<uint64_t>(args[arg_pos + 1]) << 32) | args[arg_pos];
+          shadow_frame->SetVRegLong(cur_reg, wide_value);
+          cur_reg++;
+          arg_pos++;
+          break;
+        }
+        default:
+          shadow_frame->SetVReg(cur_reg, args[arg_pos]);
+          break;
       }
-      case 'J': case 'D': {
-        uint64_t wide_value = (static_cast<uint64_t>(args[arg_pos + 1]) << 32) | args[arg_pos];
-        shadow_frame->SetVRegLong(cur_reg, wide_value);
-        cur_reg++;
-        arg_pos++;
-        break;
-      }
-      default:
-        shadow_frame->SetVReg(cur_reg, args[arg_pos]);
-        break;
     }
   }
+
   self->EndAssertNoThreadSuspension(old_cause);
   if (!EnsureInitialized(self, shadow_frame)) {
     return;
   }
-  self->PushShadowFrame(shadow_frame);
+  ScopedShadowFrame pusher(self, shadow_frame);
   if (LIKELY(!method->IsNative())) {
     JValue r = Execute(self, accessor, *shadow_frame, JValue(), stay_in_interpreter);
     if (result != nullptr) {
@@ -450,7 +454,6 @@ void EnterInterpreterFromInvoke(Thread* self,
       InterpreterJni(self, method, shorty, receiver, args, result);
     }
   }
-  self->PopShadowFrame();
 }
 
 static int16_t GetReceiverRegisterForStringInit(const Instruction* instr) {
@@ -482,16 +485,21 @@ void EnterInterpreterFromDeoptimize(Thread* self,
     uint32_t new_dex_pc = dex_pc;
     if (UNLIKELY(self->IsExceptionPending())) {
       DCHECK(self->GetException() != Thread::GetDeoptimizationException());
-      // If we deoptimize from the QuickExceptionHandler, we already reported the exception throw
-      // event to the instrumentation. Skip throw listeners for the first frame. The deopt check
-      // should happen after the throw listener is called as throw listener can trigger a
-      // deoptimization.
-      new_dex_pc = MoveToExceptionHandler(self,
-                                          *shadow_frame,
-                                          /* skip_listeners= */ false,
-                                          /* skip_throw_listener= */ frame_cnt == 0) ?
-                       shadow_frame->GetDexPC() :
-                       dex::kDexNoIndex;
+      if (shadow_frame->GetForcePopFrame()) {
+        // Just continue with next instruction which will pop the frame.
+        new_dex_pc = shadow_frame->GetDexPC();
+      } else {
+        // If we deoptimize from the QuickExceptionHandler, we already reported the exception throw
+        // event to the instrumentation. Skip throw listeners for the first frame. The deopt check
+        // should happen after the throw listener is called as throw listener can trigger a
+        // deoptimization.
+        new_dex_pc = MoveToExceptionHandler(self,
+                                            *shadow_frame,
+                                            /* skip_listeners= */ false,
+                                            /* skip_throw_listener= */ frame_cnt == 0) ?
+            shadow_frame->GetDexPC() :
+            dex::kDexNoIndex;
+      }
     } else if (!from_code) {
       // Deoptimization is not called from code directly.
       const Instruction* instr = &accessor.InstructionAt(dex_pc);
@@ -585,10 +593,6 @@ JValue EnterInterpreterFromEntryPoint(Thread* self, const CodeItemDataAccessor& 
     return JValue();
   }
 
-  jit::Jit* jit = Runtime::Current()->GetJit();
-  if (jit != nullptr) {
-    jit->NotifyCompiledCodeToInterpreterTransition(self, shadow_frame->GetMethod());
-  }
   return Execute(self, accessor, *shadow_frame, JValue());
 }
 
@@ -603,7 +607,7 @@ void ArtInterpreterToInterpreterBridge(Thread* self,
     return;
   }
 
-  self->PushShadowFrame(shadow_frame);
+  ScopedShadowFrame pusher(self, shadow_frame);
 
   if (LIKELY(!shadow_frame->GetMethod()->IsNative())) {
     result->SetJ(Execute(self, accessor, *shadow_frame, JValue()).GetJ());
@@ -616,8 +620,6 @@ void ArtInterpreterToInterpreterBridge(Thread* self,
     uint32_t* args = shadow_frame->GetVRegArgs(is_static ? 0 : 1);
     UnstartedRuntime::Jni(self, shadow_frame->GetMethod(), receiver.Ptr(), args, result);
   }
-
-  self->PopShadowFrame();
 }
 
 void CheckInterpreterAsmConstants() {

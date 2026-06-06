@@ -32,16 +32,6 @@ extern "C" JNIEXPORT jint JNICALL Java_Main_getNativePriority(JNIEnv* env,
   return Thread::ForEnv(env)->GetNativePriority();
 }
 
-
-extern "C" JNIEXPORT jint JNICALL Java_Main_haveNicenessApis([[maybe_unused]] JNIEnv* env,
-                                                             [[maybe_unused]] jclass clazz) {
-  if (com::android::libcore::niceness_apis()) {
-    return JNI_TRUE;
-  } else {
-    return JNI_FALSE;
-  }
-}
-
 extern "C" JNIEXPORT jboolean JNICALL Java_Main_supportsThreadPriorities(
     [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jclass clazz) {
   int my_niceness = getpriority(PRIO_PROCESS, 0 /* self */);
@@ -79,7 +69,6 @@ extern "C" JNIEXPORT jstring JNICALL Java_Main_getPriorityInfo(JNIEnv* env,
     result << p << ": " << Thread::PriorityToNiceness(p);
   }
   result << ";\nSetpriority effects: ";
-  int32_t me = static_cast<int32_t>(::art::GetTid());
   int my_niceness = getpriority(PRIO_PROCESS, 0 /* self */);
   for (int p = -20; p <= 19; p += 3) {
     if (p != -20) {

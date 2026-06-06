@@ -153,7 +153,7 @@ TEST_F(ArtDisassemblerTest, LoadStoreUnsignedOffsetVisit) {
   COMPARE(ldr(x0, MemOperand(x18, 8)), "ldr x0, \\[x18, #8\\]$");
   // Test that we do append the function name if the instruction is a load from the address
   // stored in the TR register.
-  COMPARE(ldr(x0, MemOperand(x19, 8)), "ldr x0, \\[tr, #8\\] ; thin_lock_thread_id");
+  COMPARE(ldr(x0, MemOperand(x19, 8)), "ldr x0, \\[tr, #8\\] ; thread_id");
 }
 
 TEST_F(ArtDisassemblerTest, UnconditionalBranchNoAppendVisit) {

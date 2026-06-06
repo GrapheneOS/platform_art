@@ -98,7 +98,7 @@ Result<std::vector<std::string>> ReadConfig(
     return ErrnoError() << "Failed to read " << configFile;
   }
   Result<std::vector<std::string>> result = ParseConfig(file_content, filter_fn);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     return Errorf("Cannot parse {}: {}", configFile, result.error().message());
   }
   return result;
@@ -137,7 +137,7 @@ void ReadExtensionLibraries(const char* dirname, std::vector<std::string>* sonam
                     company_name);
               }
             });
-        if (ret.ok()) {
+        if (ret.has_value()) {
           sonames->insert(sonames->end(), ret->begin(), ret->end());
         } else {
           LOG_ALWAYS_FATAL("Error reading extension library list: %s",
@@ -158,7 +158,7 @@ static std::string InitDefaultPublicLibraries(bool for_preload) {
           return true;
         }
       });
-  if (!sonames.ok()) {
+  if (!sonames.has_value()) {
     LOG_ALWAYS_FATAL("%s", sonames.error().message().c_str());
     return "";
   }
@@ -187,7 +187,7 @@ static std::string InitDefaultPublicLibraries(bool for_preload) {
 static std::string InitVendorPublicLibraries() {
   // This file is optional, quietly ignore if the file does not exist.
   Result<std::vector<std::string>> sonames = ReadConfig(kVendorPublicLibrariesFile, always_true);
-  if (!sonames.ok()) {
+  if (!sonames.has_value()) {
     ALOGI("InitVendorPublicLibraries skipped: %s", sonames.error().message().c_str());
     return "";
   }
@@ -251,7 +251,7 @@ static std::string InitLlndkLibrariesVendor() {
     config_file = kLlndkLibrariesNoVndkFile;
   }
   Result<std::vector<std::string>> sonames = ReadConfig(config_file, always_true);
-  if (!sonames.ok()) {
+  if (!sonames.has_value()) {
     LOG_ALWAYS_FATAL("%s", sonames.error().message().c_str());
     return "";
   }
@@ -273,7 +273,7 @@ static std::string InitLlndkLibrariesProduct() {
     config_file = kLlndkLibrariesNoVndkFile;
   }
   Result<std::vector<std::string>> sonames = ReadConfig(config_file, always_true);
-  if (!sonames.ok()) {
+  if (!sonames.has_value()) {
     LOG_ALWAYS_FATAL("%s", sonames.error().message().c_str());
     return "";
   }
@@ -291,7 +291,7 @@ static std::string InitVndkspLibrariesVendor() {
   std::string config_file = kVndkLibrariesFile;
   InsertVndkVersionStr(&config_file, false);
   Result<std::vector<std::string>> sonames = ReadConfig(config_file, always_true);
-  if (!sonames.ok()) {
+  if (!sonames.has_value()) {
     LOG_ALWAYS_FATAL("%s", sonames.error().message().c_str());
     return "";
   }
@@ -308,7 +308,7 @@ static std::string InitVndkspLibrariesProduct() {
   std::string config_file = kVndkLibrariesFile;
   InsertVndkVersionStr(&config_file, true);
   Result<std::vector<std::string>> sonames = ReadConfig(config_file, always_true);
-  if (!sonames.ok()) {
+  if (!sonames.has_value()) {
     LOG_ALWAYS_FATAL("%s", sonames.error().message().c_str());
     return "";
   }
@@ -325,7 +325,7 @@ static std::map<std::string, std::string> InitApexLibraries(const std::string& t
     return {};
   }
   Result<std::map<std::string, std::string>> config = ParseApexLibrariesConfig(file_content, tag);
-  if (!config.ok()) {
+  if (!config.has_value()) {
     LOG_ALWAYS_FATAL("%s: %s", kApexLibrariesConfigFile, config.error().message().c_str());
     return {};
   }
@@ -356,7 +356,7 @@ Result<ApexLibrariesConfigLine> ParseApexLibrariesConfigLine(const std::string& 
   if (tokens.size() != 3) {
     return Errorf("Malformed line \"{}\"", line);
   }
-  if (tokens[0] != "jni" && tokens[0] != "public") {
+  if (tokens[0] != "jni" && tokens[0] != "public" && tokens[0] != "vendor_public") {
     return Errorf("Invalid tag \"{}\"", line);
   }
   if (!std::regex_match(tokens[1], kApexNamespaceRegex)) {
@@ -423,6 +423,12 @@ const std::string& apex_jni_libraries(const std::string& apex_ns_name) {
 const std::map<std::string, std::string>& apex_public_libraries() {
   static std::map<std::string, std::string> public_libraries = InitApexLibraries("public");
   return public_libraries;
+}
+
+const std::map<std::string, std::string>& vendor_apex_public_libraries() {
+  static std::map<std::string, std::string> vendor_public_libraries =
+      InitApexLibraries("vendor_public");
+  return vendor_public_libraries;
 }
 
 bool is_product_treblelized() {
@@ -501,7 +507,7 @@ Result<std::vector<std::string>> ParseConfig(
 #endif
 
     Result<bool> ret = filter_fn(entry);
-    if (!ret.ok()) {
+    if (!ret.has_value()) {
       return ret.error();
     }
     if (*ret) {
@@ -524,6 +530,9 @@ Result<std::vector<std::string>> ParseConfig(
 // If <tag> is "jni", <library list> is the list of JNI libraries exposed by <apex namespace>.
 // If <tag> is "public", <library list> is the list of public libraries exposed by <apex namespace>.
 // Public libraries are the libs listed in /system/etc/public.libraries.txt.
+// If <tag> is "vendor_public", <library list> is the list of vendor public libraries exposed by
+// <apex namespace>. Vendor public libraries are the libs listed in
+// /vendor/etc/public.libraries.txt.
 Result<std::map<std::string, std::string>> ParseApexLibrariesConfig(const std::string& file_content, const std::string& tag) {
   std::map<std::string, std::string> entries;
   std::vector<std::string> lines = base::Split(file_content, "\n");
@@ -533,7 +542,7 @@ Result<std::map<std::string, std::string>> ParseApexLibrariesConfig(const std::s
       continue;
     }
     Result<ApexLibrariesConfigLine> config_line = ParseApexLibrariesConfigLine(trimmed_line);
-    if (!config_line.ok()) {
+    if (!config_line.has_value()) {
       return config_line.error();
     }
     if (config_line->tag != tag) {

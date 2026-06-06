@@ -150,7 +150,7 @@ class EmitAdrCode {
 static RegisterSet OneRegInReferenceOutSaveEverythingCallerSaves() {
   InvokeRuntimeCallingConventionARMVIXL calling_convention;
   RegisterSet caller_saves = RegisterSet::Empty();
-  caller_saves.Add(LocationFrom(calling_convention.GetRegisterAt(0)));
+  caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(0).GetCode());
   // TODO: Add GetReturnLocation() to the calling convention so that we can DCHECK()
   // that the kPrimNot result register is the same as the first argument register.
   return caller_saves;
@@ -304,8 +304,8 @@ void SlowPathCodeARMVIXL::SaveLiveRegisters(CodeGenerator* codegen, LocationSumm
   size_t stack_offset = codegen->GetFirstRegisterSlotInSlowPath();
   size_t orig_offset = stack_offset;
 
-  const uint32_t core_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ true);
-  for (uint32_t i : LowToHighBits(core_spills)) {
+  const RegisterSet spills = codegen->GetSlowPathSpills(locations);
+  for (uint32_t i : LowToHighBits(spills.GetCoreRegisterSet())) {
     // If the register holds an object, update the stack mask.
     if (locations->RegisterContainsObject(i)) {
       locations->SetStackBit(stack_offset / kVRegSize);
@@ -317,9 +317,9 @@ void SlowPathCodeARMVIXL::SaveLiveRegisters(CodeGenerator* codegen, LocationSumm
   }
 
   CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
-  arm_codegen->GetAssembler()->StoreRegisterList(core_spills, orig_offset);
+  arm_codegen->GetAssembler()->StoreRegisterList(spills.GetCoreRegisterSet(), orig_offset);
 
-  uint32_t fp_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ false);
+  uint32_t fp_spills = spills.GetFpuRegisterSet();
   orig_offset = stack_offset;
   for (uint32_t i : LowToHighBits(fp_spills)) {
     DCHECK_LT(i, kMaximumNumberOfExpectedRegisters);
@@ -342,8 +342,8 @@ void SlowPathCodeARMVIXL::RestoreLiveRegisters(CodeGenerator* codegen, LocationS
   size_t stack_offset = codegen->GetFirstRegisterSlotInSlowPath();
   size_t orig_offset = stack_offset;
 
-  const uint32_t core_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ true);
-  for (uint32_t i : LowToHighBits(core_spills)) {
+  const RegisterSet spills = codegen->GetSlowPathSpills(locations);
+  for (uint32_t i : LowToHighBits(spills.GetCoreRegisterSet())) {
     DCHECK_LT(stack_offset, codegen->GetFrameSize() - codegen->FrameEntrySpillSize());
     DCHECK_LT(i, kMaximumNumberOfExpectedRegisters);
     stack_offset += kArmWordSize;
@@ -351,9 +351,9 @@ void SlowPathCodeARMVIXL::RestoreLiveRegisters(CodeGenerator* codegen, LocationS
 
   // TODO(VIXL): Check the coherency of stack_offset after this with a test.
   CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
-  arm_codegen->GetAssembler()->LoadRegisterList(core_spills, orig_offset);
+  arm_codegen->GetAssembler()->LoadRegisterList(spills.GetCoreRegisterSet(), orig_offset);
 
-  uint32_t fp_spills = codegen->GetSlowPathSpills(locations, /* core_registers= */ false);
+  uint32_t fp_spills = spills.GetFpuRegisterSet();
   while (fp_spills != 0u) {
     uint32_t begin = CTZ(fp_spills);
     uint32_t tmp = fp_spills + (1u << begin);
@@ -405,6 +405,81 @@ class DivZeroCheckSlowPathARMVIXL : public SlowPathCodeARMVIXL {
 
  private:
   DISALLOW_COPY_AND_ASSIGN(DivZeroCheckSlowPathARMVIXL);
+};
+
+class SharedInvokeInterfaceSlowPathARMVIXL : public SlowPathCodeARMVIXL {
+ public:
+  // Since this is a deduplicated slow path, any invoke of the deduplicated ones is fine to pass to
+  // the constructor.
+  explicit SharedInvokeInterfaceSlowPathARMVIXL(HInvokeInterface* invoke)
+      : SlowPathCodeARMVIXL(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    __ Bind(GetEntryLabel());
+    CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
+    HInvokeInterface* invoke = instruction_->AsInvokeInterface();
+    arm_codegen->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/false);
+  }
+
+  static void CheckTempConstraints(HInvokeInterface* invoke) {
+    if (!kIsDebugBuild) {
+      return;
+    }
+
+    // The first temp is the method register.
+    vixl32::Register method_reg = RegisterFrom(invoke->GetLocations()->GetTemp(0));
+    DCHECK(LocationFrom(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation()))
+        << LocationFrom(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override { return "SharedInvokeInterfaceSlowPathARMVIXL"; }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeInterfaceSlowPathARMVIXL);
+};
+
+class SharedInvokeBssStaticOrDirectSlowPathARMVIXL : public SlowPathCodeARMVIXL {
+ public:
+  explicit SharedInvokeBssStaticOrDirectSlowPathARMVIXL(HInvokeStaticOrDirect* invoke)
+      : SlowPathCodeARMVIXL(invoke) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
+    __ Bind(GetEntryLabel());
+
+    HInvokeStaticOrDirect* invoke = instruction_->AsInvokeStaticOrDirect();
+    Location method_loc = InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation();
+    arm_codegen->LoadMethod(invoke->GetMethodLoadKind(), method_loc, invoke);
+
+    MemberOffset offset = ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArmPointerSize);
+    // Use r4 as a temp register for the shared slow path
+    vixl32::Register jump_reg = r4;
+    UseScratchRegisterScope temps(arm_codegen->GetVIXLAssembler());
+    temps.Exclude(jump_reg);
+    arm_codegen->GetAssembler()->LoadFromOffset(
+        kLoadWord, jump_reg, RegisterFrom(method_loc), offset.Int32Value());
+    __ Bx(jump_reg);
+  }
+
+  static void CheckTempConstraints(HInvokeStaticOrDirect* invoke) {
+    if (!kIsDebugBuild) {
+      return;
+    }
+    vixl32::Register method_reg = RegisterFrom(invoke->GetLocations()->GetTemp(0));
+    DCHECK(LocationFrom(method_reg)
+               .Equals(InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation()))
+        << LocationFrom(method_reg) << " vs "
+        << InvokeDexCallingConventionVisitorARMVIXL().GetMethodLocation();
+  }
+
+  const char* GetDescription() const override {
+    return "SharedInvokeBssStaticOrDirectSlowPathARMVIXL";
+  }
+
+ private:
+  DISALLOW_COPY_AND_ASSIGN(SharedInvokeBssStaticOrDirectSlowPathARMVIXL);
 };
 
 class SuspendCheckSlowPathARMVIXL : public SlowPathCodeARMVIXL {
@@ -531,7 +606,8 @@ class LoadClassSlowPathARMVIXL : public SlowPathCodeARMVIXL {
 
     // Move the class to the desired location.
     if (out.IsValid()) {
-      DCHECK(out.IsRegister() && !locations->GetLiveRegisters()->ContainsCoreRegister(out.reg()));
+      DCHECK(out.IsCoreRegister());
+      DCHECK(!locations->GetLiveRegisters()->ContainsCoreRegister(out.reg()));
       arm_codegen->Move32(locations->Out(), LocationFrom(r0));
     }
     RestoreLiveRegisters(codegen, locations);
@@ -638,6 +714,8 @@ class DeoptimizationSlowPathARMVIXL : public SlowPathCodeARMVIXL {
   explicit DeoptimizationSlowPathARMVIXL(HDeoptimize* instruction)
       : SlowPathCodeARMVIXL(instruction) {}
 
+  // NB: Any changes to this method must also be reflected in
+  // EmitsSameNativeCodeAsSlowPathForInstruction.
   void EmitNativeCode(CodeGenerator* codegen) override {
     CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
     __ Bind(GetEntryLabel());
@@ -649,6 +727,11 @@ class DeoptimizationSlowPathARMVIXL : public SlowPathCodeARMVIXL {
 
     arm_codegen->InvokeRuntime(kQuickDeoptimize, instruction_, this);
     CheckEntrypointTypes<kQuickDeoptimize, void, DeoptimizationKind>();
+  }
+
+  bool EmitsSameNativeCodeAsSlowPathForInstruction(const HInstruction* instruction,
+                                                   const CodeGenerator* codegen) const override {
+    return IsDeoptWithSameKindAndSlowPathSavedRegisters(instruction, instruction_, codegen);
   }
 
   const char* GetDescription() const override { return "DeoptimizationSlowPathARMVIXL"; }
@@ -817,7 +900,7 @@ class ReadBarrierForHeapReferenceSlowPathARMVIXL : public SlowPathCodeARMVIXL {
         // Though UnsafeGet's offset location is a register pair, we only pass the low
         // part (high part is irrelevant for 32-bit addresses) to the slow path.
         // For VarHandle intrinsics, the index is always just a register.
-        DCHECK(index_.IsRegister());
+        DCHECK(index_.IsCoreRegister());
         index = index_;
       }
     }
@@ -990,6 +1073,70 @@ class CompileOptimizedSlowPathARMVIXL : public SlowPathCodeARMVIXL {
   vixl32::Register profiling_info_;
 
   DISALLOW_COPY_AND_ASSIGN(CompileOptimizedSlowPathARMVIXL);
+};
+
+class ConstantTableARMVIXL : public SlowPathCodeARMVIXL {
+ public:
+  ConstantTableARMVIXL(HInstruction* instruction,
+                       DataType::Type data_type,
+                       ArrayRef<const uint8_t> data)
+      : SlowPathCodeARMVIXL(instruction), data_type_(data_type), data_(data) {}
+
+  void EmitNativeCode(CodeGenerator* codegen) override {
+    CodeGeneratorARMVIXL* arm_codegen = down_cast<CodeGeneratorARMVIXL*>(codegen);
+    size_t entry_size = DataType::Size(data_type_);
+    DCHECK(IsPowerOfTwo(entry_size));
+
+    // Padding before the table can be up to 2B for 4B entries and up to 6B for 8B entries.
+    // The actual size is known only after we construct the `EmissionCheckScope`.
+    size_t max_padding = (entry_size >= 4u) ? entry_size - 2u : 0u;
+    size_t table_size = RoundUp(data_.size(), /* code alignment */ 2u);
+    EmissionCheckScope guard(arm_codegen->GetVIXLAssembler(), max_padding + table_size);
+
+    // Align data, bind the data start and emit the data.
+    vixl::CodeBuffer* buffer = arm_codegen->GetVIXLAssembler()->GetBuffer();
+    size_t padding = RoundUp(buffer->GetSizeInBytes(), entry_size) - buffer->GetSizeInBytes();
+    DCHECK_LE(padding, max_padding);
+    buffer->EmitZeroedBytes(padding);
+    __ Bind(GetEntryLabel());
+    buffer->EmitZeroedBytes(table_size);
+    uint8_t* dest = buffer->GetOffsetAddress<uint8_t*>(GetEntryLabel()->GetLocation());
+    memcpy(dest, data_.data(), data_.size());
+
+    // Update constants in MOVW/MOVT.
+    uint32_t* p_movw = buffer->GetOffsetAddress<uint32_t*>(movw_label_.GetLocation());
+    DCHECK_EQ(*p_movw & 0x70ff040f, 0u);  // Immediate is zero.
+    uint32_t* p_movt = buffer->GetOffsetAddress<uint32_t*>(movt_label_.GetLocation());
+    DCHECK_EQ(*p_movt & 0x70ff040f, 0u);  // Immediate is zero.
+    int32_t offset =
+        GetEntryLabel()->GetLocation() - (add_pc_label_.GetLocation() + /* PC adjustment */ 4u);
+    DCHECK_GE(offset, 0);
+    auto encode_imm_for_movwt = [](int32_t imm) {
+      DCHECK_EQ(imm & 0xffff, imm);
+      uint32_t imm4 = (imm >> 12) & 0xfu;
+      uint32_t i = (imm >> 11) & 1u;
+      uint32_t imm3 = (imm >> 8) & 7u;
+      uint32_t imm8 = imm & 0xffu;
+      return imm4 | (i << 10) | (imm3 << 28) | (imm8 << 16);
+    };
+    *p_movw |= encode_imm_for_movwt(offset & 0xffff);
+    *p_movt |= encode_imm_for_movwt(offset >> 16);
+  }
+
+  vixl32::Label* GetMovwLabel() { return &movw_label_; }
+  vixl32::Label* GetMovtLabel() { return &movt_label_; }
+  vixl32::Label* GetAddPcLabel() { return &add_pc_label_; }
+
+  const char* GetDescription() const override {
+    return "ConstantTableARMVIXL";
+  }
+
+ private:
+  const DataType::Type data_type_;
+  const ArrayRef<const uint8_t> data_;
+  vixl32::Label movw_label_;
+  vixl32::Label movt_label_;
+  vixl32::Label add_pc_label_;
 };
 
 inline vixl32::Condition ARMCondition(IfCondition cond) {
@@ -1485,7 +1632,7 @@ static std::pair<vixl32::Condition, vixl32::Condition> GenerateLongTest(
   Location left = locations->InAt(0);
   Location right = locations->InAt(1);
 
-  DCHECK(right.IsRegisterPair());
+  DCHECK(right.IsCoreRegisterPair());
 
   switch (cond) {
     case kCondEQ:
@@ -1626,7 +1773,7 @@ static void GenerateEqualLong(HCondition* cond, CodeGeneratorARMVIXL* codegen) {
     temp = temps.Acquire();
     __ Sub(temp, left_high, right_high);
   } else {
-    DCHECK(right.IsRegisterPair());
+    DCHECK(right.IsCoreRegisterPair());
     temp = temps.Acquire();
     __ Sub(temp, left_high, HighRegisterFrom(right));
     __ Sub(out, left_low, LowRegisterFrom(right));
@@ -1830,14 +1977,14 @@ static Location Arm8BitEncodableConstantOrRegister(HInstruction* constant) {
     return Location::ConstantLocation(constant);
   }
 
-  return Location::RequiresRegister();
+  return Location::RequiresCoreRegister();
 }
 
 static bool CanGenerateConditionalMove(const Location& out, const Location& src) {
   // Since IT blocks longer than a 16-bit instruction are deprecated by ARMv8,
   // we check that we are not dealing with floating-point output (there is no
   // 16-bit VMOV encoding).
-  if (!out.IsRegister() && !out.IsRegisterPair()) {
+  if (!out.IsCoreRegister() && !out.IsCoreRegisterPair()) {
     return false;
   }
 
@@ -1849,12 +1996,12 @@ static bool CanGenerateConditionalMove(const Location& out, const Location& src)
       return false;
     }
 
-    if (out.IsRegister()) {
+    if (out.IsCoreRegister()) {
       if (!RegisterFrom(out).IsLow()) {
         return false;
       }
     } else {
-      DCHECK(out.IsRegisterPair());
+      DCHECK(out.IsCoreRegisterPair());
 
       if (!HighRegisterFrom(out).IsLow()) {
         return false;
@@ -1918,9 +2065,8 @@ CodeGeneratorARMVIXL::CodeGeneratorARMVIXL(HGraph* graph,
     : CodeGenerator(graph,
                     kNumberOfCoreRegisters,
                     kNumberOfSRegisters,
-                    kNumberOfRegisterPairs,
-                    kCoreCalleeSaves.GetList(),
-                    ComputeSRegisterListMask(kFpuCalleeSaves),
+                    /*number_of_vector_registers=*/ 0u,
+                    ComputeCalleeSaves(),
                     compiler_options,
                     stats,
                     ArrayRef<const bool>(detail::kIsIntrinsicUnimplemented)),
@@ -1939,6 +2085,7 @@ CodeGeneratorARMVIXL::CodeGeneratorARMVIXL(HGraph* graph,
       public_type_bss_entry_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       package_type_bss_entry_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       boot_image_string_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
+      app_image_string_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       string_bss_entry_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       boot_image_other_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       call_entrypoint_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
@@ -1951,9 +2098,13 @@ CodeGeneratorARMVIXL::CodeGeneratorARMVIXL(HGraph* graph,
                          graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       jit_baker_read_barrier_slow_paths_(std::less<uint32_t>(),
                                          graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)) {
-  SetupBlockedRegisters();
+  // 64-bit types require register pairs.
+  data_types_requiring_register_pair_ =
+      (1u << enum_cast<>(DataType::Type::kFloat64)) | (1u << enum_cast<>(DataType::Type::kInt64));
+
+  blocked_registers_ = ComputeBlockedRegisters(graph);
   // Always save the LR register to mimic Quick.
-  AddAllocatedRegister(Location::RegisterLocation(LR));
+  AddAllocatedCoreRegister(LR);
   // Give D30 and D31 as scratch register to VIXL. The register allocator only works on
   // S0-S31, which alias to D0-D15.
   GetVIXLAssembler()->GetScratchVRegisterList()->Combine(d31);
@@ -2107,8 +2258,16 @@ void CodeGeneratorARMVIXL::Finalize() {
   }
 }
 
-inline void CodeGeneratorARMVIXL::SetupBlockedRegisters() {
-  blocked_core_registers_ =
+inline RegisterSet CodeGeneratorARMVIXL::ComputeCalleeSaves() {
+  RegisterSet callee_saves = RegisterSet::Empty();
+  callee_saves.AddCoreRegisterSet(kCoreCalleeSaves.GetList());
+  callee_saves.AddFpuRegisterSet(ComputeSRegisterListMask(kFpuCalleeSaves));
+  return callee_saves;
+}
+
+inline RegisterSet CodeGeneratorARMVIXL::ComputeBlockedRegisters(HGraph* graph) {
+  RegisterSet blocked_registers = RegisterSet::Empty();
+  blocked_registers.AddCoreRegisterSet(
       // Stack register, LR and PC are always reserved.
       (1u << SP) | (1u << LR) | (1u << PC) |
       // Reserve marking register.
@@ -2119,15 +2278,15 @@ inline void CodeGeneratorARMVIXL::SetupBlockedRegisters() {
       // Reserve thread register.
       (1u << TR) |
       // Reserve temp register.
-      (1u << IP);
-  DCHECK_EQ(blocked_fpu_registers_, 0u);
+      (1u << IP));
 
-  if (GetGraph()->IsDebuggable()) {
+  if (graph->IsDebuggable()) {
     // Stubs do not save callee-save floating point registers. If the graph
     // is debuggable, we need to deal with these registers differently. For
     // now, just block them.
-    blocked_fpu_registers_ = ComputeSRegisterListMask(kFpuCalleeSaves);
+    blocked_registers.AddFpuRegisterSet(ComputeSRegisterListMask(kFpuCalleeSaves));
   }
+  return blocked_registers;
 }
 
 InstructionCodeGeneratorARMVIXL::InstructionCodeGeneratorARMVIXL(HGraph* graph,
@@ -2137,22 +2296,20 @@ InstructionCodeGeneratorARMVIXL::InstructionCodeGeneratorARMVIXL(HGraph* graph,
         codegen_(codegen) {}
 
 void CodeGeneratorARMVIXL::ComputeSpillMask() {
-  core_spill_mask_ = allocated_registers_.GetCoreRegisters() & core_callee_save_mask_;
-  DCHECK_NE(core_spill_mask_ & (1u << kLrCode), 0u)
+  CodeGenerator::ComputeSpillMask();
+  DCHECK_NE(GetCoreSpillMask() & (1u << kLrCode), 0u)
       << "At least the return address register must be saved";
   // 16-bit PUSH/POP (T1) can save/restore just the LR/PC.
   DCHECK(GetVIXLAssembler()->IsUsingT32());
-  fpu_spill_mask_ = allocated_registers_.GetFloatingPointRegisters() & fpu_callee_save_mask_;
   // We use vpush and vpop for saving and restoring floating point registers, which take
   // a SRegister and the number of registers to save/restore after that SRegister. We
-  // therefore update the `fpu_spill_mask_` to also contain those registers not allocated,
-  // but in the range.
-  if (fpu_spill_mask_ != 0) {
-    uint32_t least_significant_bit = LeastSignificantBit(fpu_spill_mask_);
-    uint32_t most_significant_bit = MostSignificantBit(fpu_spill_mask_);
-    for (uint32_t i = least_significant_bit + 1 ; i < most_significant_bit; ++i) {
-      fpu_spill_mask_ |= (1 << i);
-    }
+  // therefore update the spilled FP register set to also contain those registers not
+  // allocated, but in the range.
+  if (GetFpuSpillMask() != 0u) {
+    uint32_t least_significant_bit = LeastSignificantBit(GetFpuSpillMask());
+    uint32_t most_significant_bit = MostSignificantBit(GetFpuSpillMask());
+    spilled_registers_.AddFpuRegisterSet(
+        (1u << most_significant_bit) - (1u << least_significant_bit));
   }
 }
 
@@ -2162,7 +2319,7 @@ void LocationsBuilderARMVIXL::VisitMethodExitHook(HMethodExitHook* method_hook) 
   locations->SetInAt(0, parameter_visitor_.GetReturnLocation(method_hook->InputAt(0)->GetType()));
   // We need three temporary registers, two to load the timestamp counter (64-bit value) and one to
   // compute the address to store the timestamp counter.
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void InstructionCodeGeneratorARMVIXL::GenerateMethodEntryExitHook(HInstruction* instruction) {
@@ -2204,8 +2361,10 @@ void InstructionCodeGeneratorARMVIXL::GenerateMethodEntryExitHook(HInstruction* 
       Thread::TraceBufferCurrPtrOffset<kArmPointerSize>().Int32Value();
   vixl32::Register curr_entry = value;
   vixl32::Register init_entry = addr;
+  int slots_required =
+      instruction->IsMethodEntryHook() ? kNumEntriesForWallClockEntry : kNumEntriesForWallClockExit;
   __ Ldr(curr_entry, MemOperand(tr, trace_buffer_curr_entry_offset));
-  __ Subs(curr_entry, curr_entry, static_cast<uint32_t>(kNumEntriesForWallClock * sizeof(void*)));
+  __ Subs(curr_entry, curr_entry, static_cast<uint32_t>(slots_required * sizeof(void*)));
   __ Ldr(init_entry, MemOperand(tr, Thread::TraceBufferPtrOffset<kArmPointerSize>().SizeValue()));
   __ Cmp(curr_entry, init_entry);
   __ B(lt, slow_path->GetEntryLabel());
@@ -2213,17 +2372,11 @@ void InstructionCodeGeneratorARMVIXL::GenerateMethodEntryExitHook(HInstruction* 
   // Update the index in the `Thread`.
   __ Str(curr_entry, MemOperand(tr, trace_buffer_curr_entry_offset));
 
-  // Record method pointer and trace action.
-  __ Ldr(tmp, MemOperand(sp, 0));
-  // Use last two bits to encode trace method action. For MethodEntry it is 0
-  // so no need to set the bits since they are 0 already.
-  if (instruction->IsMethodExitHook()) {
-    DCHECK_GE(ArtMethod::Alignment(kRuntimePointerSize), static_cast<size_t>(4));
-    static_assert(enum_cast<int32_t>(TraceAction::kTraceMethodEnter) == 0);
-    static_assert(enum_cast<int32_t>(TraceAction::kTraceMethodExit) == 1);
-    __ Orr(tmp, tmp, Operand(enum_cast<int32_t>(TraceAction::kTraceMethodExit)));
+  // Record method pointer for method entry events.
+  if (instruction->IsMethodEntryHook()) {
+    __ Ldr(tmp, MemOperand(sp, 0));
+    __ Str(tmp, MemOperand(curr_entry, kMethodOffsetInBytesEntry));
   }
-  __ Str(tmp, MemOperand(curr_entry, kMethodOffsetInBytes));
 
   vixl32::Register tmp1 = init_entry;
   // See Architecture Reference Manual ARMv7-A and ARMv7-R edition section B4.1.34.
@@ -2232,9 +2385,22 @@ void InstructionCodeGeneratorARMVIXL::GenerateMethodEntryExitHook(HInstruction* 
           /* coproc= */ 15,
           /* opc1= */ 1,
           /* crm= */ 14);
-  static_assert(kHighTimestampOffsetInBytes ==
-                kTimestampOffsetInBytes + static_cast<uint32_t>(kRuntimePointerSize));
-  __ Strd(tmp, tmp1, MemOperand(curr_entry, kTimestampOffsetInBytes));
+  // We encode the trace action in the two lsb bits. So left shift the 64-bit timestamp by 2.
+  __ Lsl(tmp1, tmp1, 2);
+  __ Orr(tmp1, tmp1, Operand(tmp, ShiftType::LSL, 30));
+  __ Lsl(tmp, tmp, 2);
+  if (instruction->IsMethodEntryHook()) {
+    static_assert(kHighTimestampOffsetInBytesEntry ==
+                  kTimestampOffsetInBytesEntry + static_cast<uint32_t>(kRuntimePointerSize));
+    static_assert(enum_cast<int32_t>(TraceAction::kTraceMethodEnter) == 0);
+    __ Strd(tmp, tmp1, MemOperand(curr_entry, kTimestampOffsetInBytesEntry));
+  } else {
+    static_assert(kHighTimestampOffsetInBytesExit ==
+                  kTimestampOffsetInBytesExit + static_cast<uint32_t>(kRuntimePointerSize));
+    static_assert(enum_cast<int32_t>(TraceAction::kTraceMethodExit) == 1);
+    __ Orr(tmp, tmp, Operand(enum_cast<int32_t>(TraceAction::kTraceMethodExit)));
+    __ Strd(tmp, tmp1, MemOperand(curr_entry, kTimestampOffsetInBytesExit));
+  }
   __ Bind(slow_path->GetExitLabel());
 }
 
@@ -2249,7 +2415,7 @@ void LocationsBuilderARMVIXL::VisitMethodEntryHook(HMethodEntryHook* method_hook
       LocationSummary::Create(allocator_, method_hook, LocationSummary::kCallOnSlowPath);
   // We need three temporary registers, two to load the timestamp counter (64-bit value) and one to
   // compute the address to store the timestamp counter.
-  locations->AddRegisterTemps(3);
+  locations->AddCoreRegisterTemps(3);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitMethodEntryHook(HMethodEntryHook* instruction) {
@@ -2405,7 +2571,7 @@ void CodeGeneratorARMVIXL::GenerateFrameEntry() {
   uint32_t frame_size = GetFrameSize();
   uint32_t core_spills_offset = frame_size - GetCoreSpillSize();
   uint32_t fp_spills_offset = frame_size - FrameEntrySpillSize();
-  if ((fpu_spill_mask_ == 0u || IsPowerOfTwo(fpu_spill_mask_)) &&
+  if ((GetFpuSpillMask() == 0u || IsPowerOfTwo(GetFpuSpillMask())) &&
       core_spills_offset <= 3u * kArmWordSize) {
     // Do a single PUSH for core registers including the method and up to two
     // filler registers. Then store the single FP spill if any.
@@ -2414,37 +2580,38 @@ void CodeGeneratorARMVIXL::GenerateFrameEntry() {
     // aligned 16-byte chunk where we're already writing anyway.)
     DCHECK_EQ(kMethodRegister.GetCode(), 0u);
     uint32_t extra_regs = MaxInt<uint32_t>(core_spills_offset / kArmWordSize);
-    DCHECK_LT(MostSignificantBit(extra_regs), LeastSignificantBit(core_spill_mask_));
-    __ Push(RegisterList(core_spill_mask_ | extra_regs));
+    DCHECK_LT(MostSignificantBit(extra_regs), LeastSignificantBit(GetCoreSpillMask()));
+    __ Push(RegisterList(GetCoreSpillMask() | extra_regs));
     GetAssembler()->cfi().AdjustCFAOffset(frame_size);
     GetAssembler()->cfi().RelOffsetForMany(DWARFReg(kMethodRegister),
                                            core_spills_offset,
-                                           core_spill_mask_,
+                                           GetCoreSpillMask(),
                                            kArmWordSize);
-    if (fpu_spill_mask_ != 0u) {
-      DCHECK(IsPowerOfTwo(fpu_spill_mask_));
-      vixl::aarch32::SRegister sreg(LeastSignificantBit(fpu_spill_mask_));
+    if (GetFpuSpillMask() != 0u) {
+      DCHECK(IsPowerOfTwo(GetFpuSpillMask()));
+      vixl::aarch32::SRegister sreg(LeastSignificantBit(GetFpuSpillMask()));
       GetAssembler()->StoreSToOffset(sreg, sp, fp_spills_offset);
       GetAssembler()->cfi().RelOffset(DWARFReg(sreg), /*offset=*/ fp_spills_offset);
     }
   } else {
-    __ Push(RegisterList(core_spill_mask_));
-    GetAssembler()->cfi().AdjustCFAOffset(kArmWordSize * POPCOUNT(core_spill_mask_));
+    __ Push(RegisterList(GetCoreSpillMask()));
+    GetAssembler()->cfi().AdjustCFAOffset(kArmWordSize * POPCOUNT(GetCoreSpillMask()));
     GetAssembler()->cfi().RelOffsetForMany(DWARFReg(kMethodRegister),
                                            /*offset=*/ 0,
-                                           core_spill_mask_,
+                                           GetCoreSpillMask(),
                                            kArmWordSize);
-    if (fpu_spill_mask_ != 0) {
-      uint32_t first = LeastSignificantBit(fpu_spill_mask_);
+    if (GetFpuSpillMask() != 0) {
+      uint32_t first = LeastSignificantBit(GetFpuSpillMask());
 
       // Check that list is contiguous.
-      DCHECK_EQ(fpu_spill_mask_ >> CTZ(fpu_spill_mask_), ~0u >> (32 - POPCOUNT(fpu_spill_mask_)));
+      DCHECK_EQ(GetFpuSpillMask() >> CTZ(GetFpuSpillMask()),
+                ~0u >> (32 - POPCOUNT(GetFpuSpillMask())));
 
-      __ Vpush(SRegisterList(vixl32::SRegister(first), POPCOUNT(fpu_spill_mask_)));
-      GetAssembler()->cfi().AdjustCFAOffset(kArmWordSize * POPCOUNT(fpu_spill_mask_));
+      __ Vpush(SRegisterList(vixl32::SRegister(first), POPCOUNT(GetFpuSpillMask())));
+      GetAssembler()->cfi().AdjustCFAOffset(kArmWordSize * POPCOUNT(GetFpuSpillMask()));
       GetAssembler()->cfi().RelOffsetForMany(DWARFReg(s0),
                                              /*offset=*/ 0,
-                                             fpu_spill_mask_,
+                                             GetFpuSpillMask(),
                                              kArmWordSize);
     }
 
@@ -2482,21 +2649,21 @@ void CodeGeneratorARMVIXL::GenerateFrameExit() {
   }
 
   // Pop LR into PC to return.
-  DCHECK_NE(core_spill_mask_ & (1 << kLrCode), 0U);
-  uint32_t pop_mask = (core_spill_mask_ & (~(1 << kLrCode))) | 1 << kPcCode;
+  DCHECK_NE(GetCoreSpillMask() & (1 << kLrCode), 0U);
+  uint32_t pop_mask = (GetCoreSpillMask() & (~(1 << kLrCode))) | 1 << kPcCode;
 
   uint32_t frame_size = GetFrameSize();
   uint32_t core_spills_offset = frame_size - GetCoreSpillSize();
   uint32_t fp_spills_offset = frame_size - FrameEntrySpillSize();
-  if ((fpu_spill_mask_ == 0u || IsPowerOfTwo(fpu_spill_mask_)) &&
+  if ((GetFpuSpillMask() == 0u || IsPowerOfTwo(GetFpuSpillMask())) &&
       // r4 is blocked by TestCodeGeneratorARMVIXL used by some tests.
       core_spills_offset <= (IsBlockedCoreRegister(R4) ? 2u : 3u) * kArmWordSize) {
     // Load the FP spill if any and then do a single POP including the method
     // and up to two filler registers. If we have no FP spills, this also has
     // the advantage that we do not need to emit CFI directives.
-    if (fpu_spill_mask_ != 0u) {
-      DCHECK(IsPowerOfTwo(fpu_spill_mask_));
-      vixl::aarch32::SRegister sreg(LeastSignificantBit(fpu_spill_mask_));
+    if (GetFpuSpillMask() != 0u) {
+      DCHECK(IsPowerOfTwo(GetFpuSpillMask()));
+      vixl::aarch32::SRegister sreg(LeastSignificantBit(GetFpuSpillMask()));
       GetAssembler()->cfi().RememberState();
       GetAssembler()->LoadSFromOffset(sreg, sp, fp_spills_offset);
       GetAssembler()->cfi().Restore(DWARFReg(sreg));
@@ -2507,22 +2674,23 @@ void CodeGeneratorARMVIXL::GenerateFrameExit() {
     DCHECK_EQ(extra_regs & kCoreCalleeSaves.GetList(), 0u);
     DCHECK_LT(MostSignificantBit(extra_regs), LeastSignificantBit(pop_mask));
     __ Pop(RegisterList(pop_mask | extra_regs));
-    if (fpu_spill_mask_ != 0u) {
+    if (GetFpuSpillMask() != 0u) {
       GetAssembler()->cfi().RestoreState();
     }
   } else {
     GetAssembler()->cfi().RememberState();
     DecreaseFrame(fp_spills_offset);
-    if (fpu_spill_mask_ != 0) {
-      uint32_t first = LeastSignificantBit(fpu_spill_mask_);
+    if (GetFpuSpillMask() != 0) {
+      uint32_t first = LeastSignificantBit(GetFpuSpillMask());
 
       // Check that list is contiguous.
-      DCHECK_EQ(fpu_spill_mask_ >> CTZ(fpu_spill_mask_), ~0u >> (32 - POPCOUNT(fpu_spill_mask_)));
+      DCHECK_EQ(GetFpuSpillMask() >> CTZ(GetFpuSpillMask()),
+                ~0u >> (32 - POPCOUNT(GetFpuSpillMask())));
 
-      __ Vpop(SRegisterList(vixl32::SRegister(first), POPCOUNT(fpu_spill_mask_)));
+      __ Vpop(SRegisterList(vixl32::SRegister(first), POPCOUNT(GetFpuSpillMask())));
       GetAssembler()->cfi().AdjustCFAOffset(
-          -static_cast<int>(kArmWordSize) * POPCOUNT(fpu_spill_mask_));
-      GetAssembler()->cfi().RestoreMany(DWARFReg(vixl32::SRegister(0)), fpu_spill_mask_);
+          -static_cast<int>(kArmWordSize) * POPCOUNT(GetFpuSpillMask()));
+      GetAssembler()->cfi().RestoreMany(DWARFReg(vixl32::SRegister(0)), GetFpuSpillMask());
     }
     __ Pop(RegisterList(pop_mask));
     GetAssembler()->cfi().RestoreState();
@@ -2695,15 +2863,15 @@ Location CriticalNativeCallingConventionVisitorARMVIXL::GetReturnLocation(DataTy
 
 Location CriticalNativeCallingConventionVisitorARMVIXL::GetMethodLocation() const {
   // Pass the method in the hidden argument R4.
-  return Location::RegisterLocation(R4);
+  return Location::CoreRegister(R4);
 }
 
 void CodeGeneratorARMVIXL::Move32(Location destination, Location source) {
   if (source.Equals(destination)) {
     return;
   }
-  if (destination.IsRegister()) {
-    if (source.IsRegister()) {
+  if (destination.IsCoreRegister()) {
+    if (source.IsCoreRegister()) {
       __ Mov(RegisterFrom(destination), RegisterFrom(source));
     } else if (source.IsFpuRegister()) {
       __ Vmov(RegisterFrom(destination), SRegisterFrom(source));
@@ -2714,7 +2882,7 @@ void CodeGeneratorARMVIXL::Move32(Location destination, Location source) {
                                      source.GetStackIndex());
     }
   } else if (destination.IsFpuRegister()) {
-    if (source.IsRegister()) {
+    if (source.IsCoreRegister()) {
       __ Vmov(SRegisterFrom(destination), RegisterFrom(source));
     } else if (source.IsFpuRegister()) {
       __ Vmov(SRegisterFrom(destination), SRegisterFrom(source));
@@ -2723,7 +2891,7 @@ void CodeGeneratorARMVIXL::Move32(Location destination, Location source) {
     }
   } else {
     DCHECK(destination.IsStackSlot()) << destination;
-    if (source.IsRegister()) {
+    if (source.IsCoreRegister()) {
       GetAssembler()->StoreToOffset(kStoreWord,
                                     RegisterFrom(source),
                                     sp,
@@ -2741,7 +2909,7 @@ void CodeGeneratorARMVIXL::Move32(Location destination, Location source) {
 }
 
 void CodeGeneratorARMVIXL::MoveConstant(Location location, int32_t value) {
-  DCHECK(location.IsRegister());
+  DCHECK(location.IsCoreRegister());
   __ Mov(RegisterFrom(location), value);
 }
 
@@ -2754,9 +2922,9 @@ void CodeGeneratorARMVIXL::MoveLocation(Location dst, Location src, DataType::Ty
 }
 
 void CodeGeneratorARMVIXL::AddLocationAsTemp(Location location, LocationSummary* locations) {
-  if (location.IsRegister()) {
+  if (location.IsCoreRegister()) {
     locations->AddTemp(location);
-  } else if (location.IsRegisterPair()) {
+  } else if (location.IsCoreRegisterPair()) {
     locations->AddTemp(LocationFrom(LowRegisterFrom(location)));
     locations->AddTemp(LocationFrom(HighRegisterFrom(location)));
   } else {
@@ -2928,7 +3096,7 @@ void InstructionCodeGeneratorARMVIXL::GenerateTestAndBranch(HInstruction* instru
     // Condition has been materialized, compare the output to 0.
     if (kIsDebugBuild) {
       Location cond_val = instruction->GetLocations()->InAt(condition_input_index);
-      DCHECK(cond_val.IsRegister());
+      DCHECK(cond_val.IsCoreRegister());
     }
     if (true_target == nullptr) {
       __ CompareAndBranchIfZero(InputRegisterAt(instruction, condition_input_index),
@@ -2988,11 +3156,11 @@ void InstructionCodeGeneratorARMVIXL::GenerateTestAndBranch(HInstruction* instru
 void LocationsBuilderARMVIXL::VisitIf(HIf* if_instr) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, if_instr);
   if (IsBooleanValueOrMaterializedCondition(if_instr->InputAt(0))) {
-    locations->SetInAt(0, Location::RequiresRegister());
+    locations->SetInAt(0, Location::RequiresCoreRegister());
     if (GetGraph()->IsCompilingBaseline() &&
         codegen_->GetCompilerOptions().ProfileBranches() &&
         !Runtime::Current()->IsAotCompiler()) {
-      locations->AddTemp(Location::RequiresRegister());
+      locations->AddTemp(Location::RequiresCoreRegister());
     }
   }
 }
@@ -3042,10 +3210,10 @@ void LocationsBuilderARMVIXL::VisitDeoptimize(HDeoptimize* deoptimize) {
       LocationSummary::Create(allocator_, deoptimize, LocationSummary::kCallOnSlowPath);
   InvokeRuntimeCallingConventionARMVIXL calling_convention;
   RegisterSet caller_saves = RegisterSet::Empty();
-  caller_saves.Add(LocationFrom(calling_convention.GetRegisterAt(0)));
+  caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(0).GetCode());
   locations->SetCustomSlowPathCallerSaves(caller_saves);
   if (IsBooleanValueOrMaterializedCondition(deoptimize->InputAt(0))) {
-    locations->SetInAt(0, Location::RequiresRegister());
+    locations->SetInAt(0, Location::RequiresCoreRegister());
   }
 }
 
@@ -3060,7 +3228,7 @@ void InstructionCodeGeneratorARMVIXL::VisitDeoptimize(HDeoptimize* deoptimize) {
 
 void LocationsBuilderARMVIXL::VisitShouldDeoptimizeFlag(HShouldDeoptimizeFlag* flag) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, flag);
-  locations->SetOut(Location::RequiresRegister());
+  locations->SetOut(Location::RequiresCoreRegister());
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitShouldDeoptimizeFlag(HShouldDeoptimizeFlag* flag) {
@@ -3078,7 +3246,7 @@ void LocationsBuilderARMVIXL::VisitSelect(HSelect* select) {
     locations->SetInAt(0, Location::RequiresFpuRegister());
     locations->SetInAt(1, Location::FpuRegisterOrConstant(select->GetTrueValue()));
   } else {
-    locations->SetInAt(0, Location::RequiresRegister());
+    locations->SetInAt(0, Location::RequiresCoreRegister());
     locations->SetInAt(1, Arm8BitEncodableConstantOrRegister(select->GetTrueValue()));
   }
 
@@ -3093,7 +3261,7 @@ void LocationsBuilderARMVIXL::VisitSelect(HSelect* select) {
       locations->SetInAt(0, Arm8BitEncodableConstantOrRegister(select->GetFalseValue()));
     }
 
-    locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+    locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
   }
 }
 
@@ -3162,17 +3330,17 @@ void InstructionCodeGeneratorARMVIXL::VisitSelect(HSelect* select) {
         cond = GenerateTest(condition->AsCondition(), invert, codegen_);
       }
 
-      const size_t instr_count = out.IsRegisterPair() ? 4 : 2;
+      const size_t instr_count = out.IsCoreRegisterPair() ? 4 : 2;
       // We use the scope because of the IT block that follows.
       ExactAssemblyScope guard(GetVIXLAssembler(),
                                instr_count * vixl32::k16BitT32InstructionSizeInBytes,
                                CodeBufferCheckScope::kExactSize);
 
-      if (out.IsRegister()) {
+      if (out.IsCoreRegister()) {
         __ it(cond.first);
         __ mov(cond.first, RegisterFrom(out), OperandFrom(src, type));
       } else {
-        DCHECK(out.IsRegisterPair());
+        DCHECK(out.IsCoreRegisterPair());
 
         Operand operand_high(0);
         Operand operand_low(0);
@@ -3183,7 +3351,7 @@ void InstructionCodeGeneratorARMVIXL::VisitSelect(HSelect* select) {
           operand_high = High32Bits(value);
           operand_low = Low32Bits(value);
         } else {
-          DCHECK(src.IsRegisterPair());
+          DCHECK(src.IsCoreRegisterPair());
           operand_high = HighRegisterFrom(src);
           operand_low = LowRegisterFrom(src);
         }
@@ -3339,11 +3507,11 @@ void LocationsBuilderARMVIXL::HandleCondition(HCondition* cond) {
     locations->SetInAt(0, Location::RequiresFpuRegister());
     locations->SetInAt(1, ArithmeticZeroOrFpuRegister(cond->InputAt(1)));
   } else {
-    locations->SetInAt(0, Location::RequiresRegister());
+    locations->SetInAt(0, Location::RequiresCoreRegister());
     locations->SetInAt(1, Location::RegisterOrConstant(cond->InputAt(1)));
   }
   if (!cond->IsEmittedAtUseSite()) {
-    locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+    locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
   }
 }
 
@@ -3599,7 +3767,7 @@ void LocationsBuilderARMVIXL::VisitInvokeStaticOrDirect(HInvokeStaticOrDirect* i
     // Use the next argument register, if any, as the target method temp. Otherwise, we'll use LR.
     // We prefer the low register temp that allows shorter encoding than LR.
     Location maybe_temp = calling_convention_visitor.GetNextLocation(DataType::Type::kInt32);
-    if (maybe_temp.IsRegister()) {
+    if (maybe_temp.IsCoreRegister()) {
       invoke->GetLocations()->AddTemp(maybe_temp);
     }
   } else {
@@ -3626,9 +3794,28 @@ void InstructionCodeGeneratorARMVIXL::VisitInvokeStaticOrDirect(HInvokeStaticOrD
     return;
   }
 
-  LocationSummary* locations = invoke->GetLocations();
-  codegen_->GenerateStaticOrDirectCall(
-      invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  if (invoke->NeedsSharedSlowPath()) {
+    DCHECK(invoke->GetCodePtrLocation() == CodePtrLocation::kCallArtMethod)
+        << invoke->GetCodePtrLocation();
+    DCHECK(invoke->GetMethodLoadKind() == MethodLoadKind::kBssEntry ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageRelRo ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kAppImageRelRo ||
+           invoke->GetMethodLoadKind() == MethodLoadKind::kBootImageLinkTimePcRelative)
+        << invoke->GetMethodLoadKind();
+    SharedInvokeBssStaticOrDirectSlowPathARMVIXL* slow_path =
+        codegen_->GetInvokeStaticSlowPath<SharedInvokeBssStaticOrDirectSlowPathARMVIXL>(invoke);
+    SharedInvokeBssStaticOrDirectSlowPathARMVIXL::CheckTempConstraints(invoke);
+    // Ensure the pc position is recorded immediately after the `bl` instruction.
+    ExactAssemblyScope aas(GetVIXLAssembler(),
+                           vixl32::k32BitT32InstructionSizeInBytes,
+                           CodeBufferCheckScope::kExactSize);
+    __ bl(slow_path->GetEntryLabel());
+    codegen_->RecordPcInfo(invoke);
+  } else {
+    LocationSummary* locations = invoke->GetLocations();
+    codegen_->GenerateStaticOrDirectCall(
+        invoke, locations->HasTemps() ? locations->GetTemp(0) : Location::NoLocation());
+  }
 
   codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ 5);
 }
@@ -3696,6 +3883,78 @@ void CodeGeneratorARMVIXL::MaybeGenerateInlineCacheCheck(HInstruction* instructi
   }
 }
 
+void CodeGeneratorARMVIXL::GenerateInvokeInterfaceCall(HInvokeInterface* invoke,
+                                                       bool branch_with_link) {
+  const MethodLoadKind kind = invoke->GetHiddenArgumentLoadKind();
+  const bool is_runtime_call = kind == MethodLoadKind::kRuntimeCall;
+  LocationSummary* locations = invoke->GetLocations();
+  vixl32::Register method_reg = RegisterFrom(invoke->GetLocations()->GetTemp(0));
+  Location hidden_reg = Location::CoreRegister(r12.GetCode());
+  // Set the hidden (in r12) argument.
+  // The VIXL macro assembler may clobber any of the scratch registers that are available to it,
+  // so it checks if the application is using them (by passing them to the macro assembler
+  // methods). The following application of UseScratchRegisterScope corrects VIXL's notion of
+  // what is available, and is the opposite of the standard usage: Instead of requesting a
+  // temporary location, it imposes an external constraint (i.e. a specific register is reserved
+  // for the hidden argument). Note that this works even if VIXL needs a scratch register itself
+  // (to materialize the constant), since the destination register becomes available for such
+  // use internally for the duration of the macro instruction.
+  UseScratchRegisterScope temps(GetVIXLAssembler());
+  temps.Exclude(RegisterFrom(hidden_reg));
+  if (kind == MethodLoadKind::kRecursive) {
+    Location current_method = locations->InAt(invoke->GetNumberOfArguments() - 1);
+    if (current_method.IsStackSlot()) {
+      GetAssembler()->LoadFromOffset(
+          kLoadWord, RegisterFrom(hidden_reg), sp, current_method.GetStackIndex());
+    } else {
+      __ Mov(RegisterFrom(hidden_reg), RegisterFrom(current_method));
+    }
+  } else if (is_runtime_call) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    // This is handled later so that the slow path can share it.
+  } else {
+    LoadMethod(kind, hidden_reg, invoke);
+  }
+
+  GetAssembler()->LoadFromOffset(kLoadWord,
+                                 method_reg,
+                                 method_reg,
+                                 mirror::Class::ImtPtrOffset(kArmPointerSize).Uint32Value());
+
+  uint32_t method_offset =
+      static_cast<uint32_t>(ImTable::OffsetOfElement(invoke->GetImtIndex(), kArmPointerSize));
+  // method_reg = method_reg->GetImtEntryAt(method_offset);
+  GetAssembler()->LoadFromOffset(kLoadWord, method_reg, method_reg, method_offset);
+  uint32_t entry_point =
+      ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArmPointerSize).Int32Value();
+  // jump_reg = method_reg->GetEntryPoint();
+  // Use r4 as a temp register for the shared slow path
+  DCHECK(!kCoreCalleeSaves.Includes(r4));
+  vixl32::Register jump_reg = branch_with_link ? vixl32::Register(lr) : vixl32::Register(r4);
+  GetAssembler()->LoadFromOffset(kLoadWord, jump_reg, method_reg, entry_point);
+
+  if (is_runtime_call) {
+    // We pass the method from the IMT in case of a conflict. This will ensure
+    // we go into the runtime to resolve the actual method.
+    CHECK_NE(method_reg.GetCode(), jump_reg.GetCode());
+    __ Mov(RegisterFrom(hidden_reg), method_reg);
+  }
+
+  if (branch_with_link) {
+    // Ensure the pc position is recorded immediately after the `blx` instruction.
+    // blx in T32 has only 16bit encoding that's why a stricter check for the scope is used.
+    ExactAssemblyScope aas(GetVIXLAssembler(),
+                           vixl32::k16BitT32InstructionSizeInBytes,
+                           CodeBufferCheckScope::kExactSize);
+    // LR();
+    __ blx(jump_reg);
+    RecordPcInfo(invoke);
+  } else {
+    __ Bx(jump_reg);
+  }
+}
+
 void InstructionCodeGeneratorARMVIXL::VisitInvokeInterface(HInvokeInterface* invoke) {
   // TODO: b/18116999, our IMTs can miss an IncompatibleClassChangeError.
   LocationSummary* locations = invoke->GetLocations();
@@ -3721,67 +3980,25 @@ void InstructionCodeGeneratorARMVIXL::VisitInvokeInterface(HInvokeInterface* inv
   // concurrent copying collector keeps the from-space memory
   // intact/accessible until the end of the marking phase (the
   // concurrent copying collector may not in the future).
-  GetAssembler()->MaybeUnpoisonHeapReference(temp);
+  codegen_->GetAssembler()->MaybeUnpoisonHeapReference(temp);
 
   // If we're compiling baseline, update the inline cache.
   codegen_->MaybeGenerateInlineCacheCheck(invoke, temp);
 
-  GetAssembler()->LoadFromOffset(kLoadWord,
-                                 temp,
-                                 temp,
-                                 mirror::Class::ImtPtrOffset(kArmPointerSize).Uint32Value());
-
-  uint32_t method_offset = static_cast<uint32_t>(ImTable::OffsetOfElement(
-      invoke->GetImtIndex(), kArmPointerSize));
-  // temp = temp->GetImtEntryAt(method_offset);
-  GetAssembler()->LoadFromOffset(kLoadWord, temp, temp, method_offset);
-  uint32_t entry_point =
-      ArtMethod::EntryPointFromQuickCompiledCodeOffset(kArmPointerSize).Int32Value();
-  // LR = temp->GetEntryPoint();
-  GetAssembler()->LoadFromOffset(kLoadWord, lr, temp, entry_point);
-
-  {
-    // Set the hidden (in r12) argument. It is done here, right before a BLX to prevent other
-    // instruction from clobbering it as they might use r12 as a scratch register.
-    Location hidden_reg = Location::RegisterLocation(r12.GetCode());
-    // The VIXL macro assembler may clobber any of the scratch registers that are available to it,
-    // so it checks if the application is using them (by passing them to the macro assembler
-    // methods). The following application of UseScratchRegisterScope corrects VIXL's notion of
-    // what is available, and is the opposite of the standard usage: Instead of requesting a
-    // temporary location, it imposes an external constraint (i.e. a specific register is reserved
-    // for the hidden argument). Note that this works even if VIXL needs a scratch register itself
-    // (to materialize the constant), since the destination register becomes available for such use
-    // internally for the duration of the macro instruction.
-    UseScratchRegisterScope temps(GetVIXLAssembler());
-    temps.Exclude(RegisterFrom(hidden_reg));
-    if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRecursive) {
-      Location current_method = locations->InAt(invoke->GetNumberOfArguments() - 1);
-      if (current_method.IsStackSlot()) {
-        GetAssembler()->LoadFromOffset(
-            kLoadWord, RegisterFrom(hidden_reg), sp, current_method.GetStackIndex());
-      } else {
-        __ Mov(RegisterFrom(hidden_reg), RegisterFrom(current_method));
-      }
-    } else if (invoke->GetHiddenArgumentLoadKind() == MethodLoadKind::kRuntimeCall) {
-      // We pass the method from the IMT in case of a conflict. This will ensure
-      // we go into the runtime to resolve the actual method.
-      CHECK_NE(temp.GetCode(), lr.GetCode());
-      __ Mov(RegisterFrom(hidden_reg), temp);
-    } else {
-      codegen_->LoadMethod(invoke->GetHiddenArgumentLoadKind(), hidden_reg, invoke);
-    }
-  }
-  {
-    // Ensure the pc position is recorded immediately after the `blx` instruction.
-    // blx in T32 has only 16bit encoding that's why a stricter check for the scope is used.
+  if (invoke->NeedsSharedSlowPath()) {
+    SharedInvokeInterfaceSlowPathARMVIXL* slow_path =
+        codegen_->GetInvokeInterfaceSlowPath<SharedInvokeInterfaceSlowPathARMVIXL>(invoke);
+    SharedInvokeInterfaceSlowPathARMVIXL::CheckTempConstraints(invoke);
+    // Ensure the pc position is recorded immediately after the `bl` instruction.
     ExactAssemblyScope aas(GetVIXLAssembler(),
-                           vixl32::k16BitT32InstructionSizeInBytes,
+                           vixl32::k32BitT32InstructionSizeInBytes,
                            CodeBufferCheckScope::kExactSize);
-    // LR();
-    __ blx(lr);
+    __ bl(slow_path->GetEntryLabel());
     codegen_->RecordPcInfo(invoke);
-    DCHECK(!codegen_->IsLeafMethod());
+  } else {
+    codegen_->GenerateInvokeInterfaceCall(invoke, /*branch_with_link=*/true);
   }
+  DCHECK(!codegen_->IsLeafMethod());
 
   codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ 8);
 }
@@ -3816,13 +4033,13 @@ void LocationsBuilderARMVIXL::VisitNeg(HNeg* neg) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, neg);
   switch (neg->GetResultType()) {
     case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
     case DataType::Type::kInt64: {
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
       break;
     }
 
@@ -3892,26 +4109,26 @@ void LocationsBuilderARMVIXL::VisitTypeConversion(HTypeConversion* conversion) {
     case DataType::Type::kUint16:
     case DataType::Type::kInt16:
       DCHECK(DataType::IsIntegralType(input_type)) << input_type;
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
 
     case DataType::Type::kInt32:
       switch (input_type) {
         case DataType::Type::kInt64:
           locations->SetInAt(0, Location::Any());
-          locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+          locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
           break;
 
         case DataType::Type::kFloat32:
           locations->SetInAt(0, Location::RequiresFpuRegister());
-          locations->SetOut(Location::RequiresRegister());
+          locations->SetOut(Location::RequiresCoreRegister());
           locations->AddTemp(Location::RequiresFpuRegister());
           break;
 
         case DataType::Type::kFloat64:
           locations->SetInAt(0, Location::RequiresFpuRegister());
-          locations->SetOut(Location::RequiresRegister());
+          locations->SetOut(Location::RequiresCoreRegister());
           locations->AddTemp(Location::RequiresFpuRegister());
           break;
 
@@ -3929,8 +4146,8 @@ void LocationsBuilderARMVIXL::VisitTypeConversion(HTypeConversion* conversion) {
         case DataType::Type::kUint16:
         case DataType::Type::kInt16:
         case DataType::Type::kInt32:
-          locations->SetInAt(0, Location::RequiresRegister());
-          locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+          locations->SetInAt(0, Location::RequiresCoreRegister());
+          locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
           break;
 
         case DataType::Type::kFloat32: {
@@ -3962,7 +4179,7 @@ void LocationsBuilderARMVIXL::VisitTypeConversion(HTypeConversion* conversion) {
         case DataType::Type::kUint16:
         case DataType::Type::kInt16:
         case DataType::Type::kInt32:
-          locations->SetInAt(0, Location::RequiresRegister());
+          locations->SetInAt(0, Location::RequiresCoreRegister());
           locations->SetOut(Location::RequiresFpuRegister());
           break;
 
@@ -3993,12 +4210,12 @@ void LocationsBuilderARMVIXL::VisitTypeConversion(HTypeConversion* conversion) {
         case DataType::Type::kUint16:
         case DataType::Type::kInt16:
         case DataType::Type::kInt32:
-          locations->SetInAt(0, Location::RequiresRegister());
+          locations->SetInAt(0, Location::RequiresCoreRegister());
           locations->SetOut(Location::RequiresFpuRegister());
           break;
 
         case DataType::Type::kInt64:
-          locations->SetInAt(0, Location::RequiresRegister());
+          locations->SetInAt(0, Location::RequiresCoreRegister());
           locations->SetOut(Location::RequiresFpuRegister());
           locations->AddTemp(Location::RequiresFpuRegister());
           locations->AddTemp(Location::RequiresFpuRegister());
@@ -4102,8 +4319,8 @@ void InstructionCodeGeneratorARMVIXL::VisitTypeConversion(HTypeConversion* conve
     case DataType::Type::kInt32:
       switch (input_type) {
         case DataType::Type::kInt64:
-          DCHECK(out.IsRegister());
-          if (in.IsRegisterPair()) {
+          DCHECK(out.IsCoreRegister());
+          if (in.IsCoreRegisterPair()) {
             __ Mov(OutputRegister(conversion), LowRegisterFrom(in));
           } else if (in.IsDoubleStackSlot()) {
             GetAssembler()->LoadFromOffset(kLoadWord,
@@ -4146,8 +4363,8 @@ void InstructionCodeGeneratorARMVIXL::VisitTypeConversion(HTypeConversion* conve
         case DataType::Type::kUint16:
         case DataType::Type::kInt16:
         case DataType::Type::kInt32:
-          DCHECK(out.IsRegisterPair());
-          DCHECK(in.IsRegister());
+          DCHECK(out.IsCoreRegisterPair());
+          DCHECK(in.IsCoreRegister());
           __ Mov(LowRegisterFrom(out), InputRegisterAt(conversion, 0));
           // Sign extension.
           __ Asr(HighRegisterFrom(out), LowRegisterFrom(out), 31);
@@ -4250,16 +4467,16 @@ void LocationsBuilderARMVIXL::VisitAdd(HAdd* add) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, add);
   switch (add->GetResultType()) {
     case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       locations->SetInAt(1, Location::RegisterOrConstant(add->InputAt(1)));
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
 
     case DataType::Type::kInt64: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       locations->SetInAt(1, ArmEncodableConstantOrRegister(add->InputAt(1), ADD));
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
 
@@ -4293,7 +4510,7 @@ void InstructionCodeGeneratorARMVIXL::VisitAdd(HAdd* add) {
         uint64_t value = static_cast<uint64_t>(Int64FromConstant(second.GetConstant()));
         GenerateAddLongConst(out, first, value);
       } else {
-        DCHECK(second.IsRegisterPair());
+        DCHECK(second.IsCoreRegisterPair());
         __ Adds(LowRegisterFrom(out), LowRegisterFrom(first), LowRegisterFrom(second));
         __ Adc(HighRegisterFrom(out), HighRegisterFrom(first), HighRegisterFrom(second));
       }
@@ -4314,16 +4531,16 @@ void LocationsBuilderARMVIXL::VisitSub(HSub* sub) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, sub);
   switch (sub->GetResultType()) {
     case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       locations->SetInAt(1, Location::RegisterOrConstant(sub->InputAt(1)));
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
 
     case DataType::Type::kInt64: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       locations->SetInAt(1, ArmEncodableConstantOrRegister(sub->InputAt(1), SUB));
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
     case DataType::Type::kFloat32:
@@ -4354,7 +4571,7 @@ void InstructionCodeGeneratorARMVIXL::VisitSub(HSub* sub) {
         uint64_t value = static_cast<uint64_t>(Int64FromConstant(second.GetConstant()));
         GenerateAddLongConst(out, first, -value);
       } else {
-        DCHECK(second.IsRegisterPair());
+        DCHECK(second.IsCoreRegisterPair());
         __ Subs(LowRegisterFrom(out), LowRegisterFrom(first), LowRegisterFrom(second));
         __ Sbc(HighRegisterFrom(out), HighRegisterFrom(first), HighRegisterFrom(second));
       }
@@ -4376,9 +4593,9 @@ void LocationsBuilderARMVIXL::VisitMul(HMul* mul) {
   switch (mul->GetResultType()) {
     case DataType::Type::kInt32:
     case DataType::Type::kInt64:  {
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetInAt(1, Location::RequiresRegister());
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetInAt(1, Location::RequiresCoreRegister());
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
 
@@ -4676,7 +4893,7 @@ void LocationsBuilderARMVIXL::VisitDiv(HDiv* div) {
     case DataType::Type::kInt32: {
       HInstruction* divisor = div->InputAt(1);
       if (divisor->IsConstant()) {
-        locations->SetInAt(0, Location::RequiresRegister());
+        locations->SetInAt(0, Location::RequiresCoreRegister());
         locations->SetInAt(1, Location::ConstantLocation(divisor));
         int32_t value = Int32ConstantFrom(divisor);
         Location::OutputOverlap out_overlaps = Location::kNoOutputOverlap;
@@ -4689,13 +4906,13 @@ void LocationsBuilderARMVIXL::VisitDiv(HDiv* div) {
           // The "out" register is used as a temporary, so it overlaps with the inputs.
           out_overlaps = Location::kOutputOverlap;
         } else {
-          locations->AddRegisterTemps(2);
+          locations->AddCoreRegisterTemps(2);
         }
-        locations->SetOut(Location::RequiresRegister(), out_overlaps);
+        locations->SetOut(Location::RequiresCoreRegister(), out_overlaps);
       } else if (codegen_->GetInstructionSetFeatures().HasDivideInstruction()) {
-        locations->SetInAt(0, Location::RequiresRegister());
-        locations->SetInAt(1, Location::RequiresRegister());
-        locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+        locations->SetInAt(0, Location::RequiresCoreRegister());
+        locations->SetInAt(1, Location::RequiresCoreRegister());
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       } else {
         InvokeRuntimeCallingConventionARMVIXL calling_convention;
         locations->SetInAt(0, LocationFrom(calling_convention.GetRegisterAt(0)));
@@ -4794,7 +5011,7 @@ void LocationsBuilderARMVIXL::VisitRem(HRem* rem) {
     case DataType::Type::kInt32: {
       HInstruction* divisor = rem->InputAt(1);
       if (divisor->IsConstant()) {
-        locations->SetInAt(0, Location::RequiresRegister());
+        locations->SetInAt(0, Location::RequiresCoreRegister());
         locations->SetInAt(1, Location::ConstantLocation(divisor));
         int32_t value = Int32ConstantFrom(divisor);
         Location::OutputOverlap out_overlaps = Location::kNoOutputOverlap;
@@ -4804,14 +5021,14 @@ void LocationsBuilderARMVIXL::VisitRem(HRem* rem) {
           // The "out" register is used as a temporary, so it overlaps with the inputs.
           out_overlaps = Location::kOutputOverlap;
         } else {
-          locations->AddRegisterTemps(2);
+          locations->AddCoreRegisterTemps(2);
         }
-        locations->SetOut(Location::RequiresRegister(), out_overlaps);
+        locations->SetOut(Location::RequiresCoreRegister(), out_overlaps);
       } else if (codegen_->GetInstructionSetFeatures().HasDivideInstruction()) {
-        locations->SetInAt(0, Location::RequiresRegister());
-        locations->SetInAt(1, Location::RequiresRegister());
-        locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
-        locations->AddTemp(Location::RequiresRegister());
+        locations->SetInAt(0, Location::RequiresCoreRegister());
+        locations->SetInAt(1, Location::RequiresCoreRegister());
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
+        locations->AddTemp(Location::RequiresCoreRegister());
       } else {
         InvokeRuntimeCallingConventionARMVIXL calling_convention;
         locations->SetInAt(0, LocationFrom(calling_convention.GetRegisterAt(0)));
@@ -4913,20 +5130,20 @@ static void CreateMinMaxLocations(ArenaAllocator* allocator, HBinaryOperation* m
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator, minmax);
   switch (minmax->GetResultType()) {
     case DataType::Type::kInt32:
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetInAt(1, Location::RequiresRegister());
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetInAt(1, Location::RequiresCoreRegister());
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     case DataType::Type::kInt64:
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetInAt(1, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetInAt(1, Location::RequiresCoreRegister());
       locations->SetOut(Location::SameAsFirstInput());
       break;
     case DataType::Type::kFloat32:
       locations->SetInAt(0, Location::RequiresFpuRegister());
       locations->SetInAt(1, Location::RequiresFpuRegister());
       locations->SetOut(Location::SameAsFirstInput());
-      locations->AddTemp(Location::RequiresRegister());
+      locations->AddTemp(Location::RequiresCoreRegister());
       break;
     case DataType::Type::kFloat64:
       locations->SetInAt(0, Location::RequiresFpuRegister());
@@ -5152,9 +5369,9 @@ void LocationsBuilderARMVIXL::VisitAbs(HAbs* abs) {
   switch (abs->GetResultType()) {
     case DataType::Type::kInt32:
     case DataType::Type::kInt64:
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
-      locations->AddTemp(Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
+      locations->AddTemp(Location::RequiresCoreRegister());
       break;
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64:
@@ -5223,7 +5440,7 @@ void InstructionCodeGeneratorARMVIXL::VisitDivZeroCheck(HDivZeroCheck* instructi
     case DataType::Type::kUint16:
     case DataType::Type::kInt16:
     case DataType::Type::kInt32: {
-      if (value.IsRegister()) {
+      if (value.IsCoreRegister()) {
         __ CompareAndBranchIfZero(InputRegisterAt(instruction, 0), slow_path->GetEntryLabel());
       } else {
         DCHECK(value.IsConstant()) << value;
@@ -5234,7 +5451,7 @@ void InstructionCodeGeneratorARMVIXL::VisitDivZeroCheck(HDivZeroCheck* instructi
       break;
     }
     case DataType::Type::kInt64: {
-      if (value.IsRegisterPair()) {
+      if (value.IsCoreRegisterPair()) {
         UseScratchRegisterScope temps(GetVIXLAssembler());
         vixl32::Register temp = temps.Acquire();
         __ Orrs(temp, LowRegisterFrom(value), HighRegisterFrom(value));
@@ -5380,26 +5597,26 @@ void LocationsBuilderARMVIXL::HandleRotate(HBinaryOperation* rotate) {
   HInstruction* shift = rotate->InputAt(1);
   switch (rotate->GetResultType()) {
     case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       locations->SetInAt(1, Location::RegisterOrConstant(shift));
-      locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       break;
     }
     case DataType::Type::kInt64: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       if (shift->IsConstant()) {
         locations->SetInAt(1, Location::ConstantLocation(shift));
       } else {
-        locations->SetInAt(1, Location::RequiresRegister());
+        locations->SetInAt(1, Location::RequiresCoreRegister());
 
         if (rotate->IsRor()) {
-          locations->AddRegisterTemps(2);
+          locations->AddCoreRegisterTemps(2);
         } else {
           DCHECK(rotate->IsRol());
-          locations->AddRegisterTemps(3);
+          locations->AddCoreRegisterTemps(3);
         }
       }
-      locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
       break;
     }
     default:
@@ -5448,29 +5665,29 @@ void LocationsBuilderARMVIXL::HandleShift(HBinaryOperation* op) {
   HInstruction* shift = op->InputAt(1);
   switch (op->GetResultType()) {
     case DataType::Type::kInt32: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       if (shift->IsConstant()) {
         locations->SetInAt(1, Location::ConstantLocation(shift));
-        locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
       } else {
-        locations->SetInAt(1, Location::RequiresRegister());
+        locations->SetInAt(1, Location::RequiresCoreRegister());
         // Make the output overlap, as it will be used to hold the masked
         // second input.
-        locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
       }
       break;
     }
     case DataType::Type::kInt64: {
-      locations->SetInAt(0, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
       if (shift->IsConstant()) {
         locations->SetInAt(1, Location::ConstantLocation(shift));
         // For simplicity, use kOutputOverlap even though we only require that low registers
         // don't clash with high registers which the register allocator currently guarantees.
-        locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
       } else {
-        locations->SetInAt(1, Location::RequiresRegister());
-        locations->AddTemp(Location::RequiresRegister());
-        locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
+        locations->SetInAt(1, Location::RequiresCoreRegister());
+        locations->AddTemp(Location::RequiresCoreRegister());
+        locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
       }
       break;
     }
@@ -5492,7 +5709,7 @@ void InstructionCodeGeneratorARMVIXL::HandleShift(HBinaryOperation* op) {
     case DataType::Type::kInt32: {
       vixl32::Register out_reg = OutputRegister(op);
       vixl32::Register first_reg = InputRegisterAt(op, 0);
-      if (second.IsRegister()) {
+      if (second.IsCoreRegister()) {
         vixl32::Register second_reg = RegisterFrom(second);
         // ARM doesn't mask the shift count so we need to do it ourselves.
         __ And(out_reg, second_reg, kMaxIntShiftDistance);
@@ -5525,7 +5742,7 @@ void InstructionCodeGeneratorARMVIXL::HandleShift(HBinaryOperation* op) {
       vixl32::Register high = HighRegisterFrom(first);
       vixl32::Register low = LowRegisterFrom(first);
 
-      if (second.IsRegister()) {
+      if (second.IsCoreRegister()) {
         vixl32::Register temp = RegisterFrom(locations->GetTemp(0));
 
         vixl32::Register second_reg = RegisterFrom(second);
@@ -5736,8 +5953,8 @@ void InstructionCodeGeneratorARMVIXL::VisitCurrentMethod(
 
 void LocationsBuilderARMVIXL::VisitNot(HNot* not_) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, not_);
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitNot(HNot* not_) {
@@ -5761,8 +5978,8 @@ void InstructionCodeGeneratorARMVIXL::VisitNot(HNot* not_) {
 
 void LocationsBuilderARMVIXL::VisitBooleanNot(HBooleanNot* bool_not) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, bool_not);
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitBooleanNot(HBooleanNot* bool_not) {
@@ -5781,17 +5998,17 @@ void LocationsBuilderARMVIXL::VisitCompare(HCompare* compare) {
     case DataType::Type::kUint32:
     case DataType::Type::kInt64:
     case DataType::Type::kUint64: {
-      locations->SetInAt(0, Location::RequiresRegister());
-      locations->SetInAt(1, Location::RequiresRegister());
+      locations->SetInAt(0, Location::RequiresCoreRegister());
+      locations->SetInAt(1, Location::RequiresCoreRegister());
       // Output overlaps because it is written before doing the low comparison.
-      locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
+      locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
       break;
     }
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64: {
       locations->SetInAt(0, Location::RequiresFpuRegister());
       locations->SetInAt(1, ArithmeticZeroOrFpuRegister(compare->InputAt(1)));
-      locations->SetOut(Location::RequiresRegister());
+      locations->SetOut(Location::RequiresCoreRegister());
       break;
     }
     default:
@@ -5950,13 +6167,13 @@ void LocationsBuilderARMVIXL::HandleFieldSet(HInstruction* instruction,
   DCHECK(instruction->IsInstanceFieldSet() || instruction->IsStaticFieldSet());
 
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instruction);
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
 
   DataType::Type field_type = field_info.GetFieldType();
   if (DataType::IsFloatingPointType(field_type)) {
     locations->SetInAt(1, Location::RequiresFpuRegister());
   } else {
-    locations->SetInAt(1, Location::RequiresRegister());
+    locations->SetInAt(1, Location::RequiresCoreRegister());
   }
 
   bool is_wide = field_type == DataType::Type::kInt64 || field_type == DataType::Type::kFloat64;
@@ -5971,7 +6188,7 @@ void LocationsBuilderARMVIXL::HandleFieldSet(HInstruction* instruction,
   // Temporary registers for the write barrier.
   // TODO: consider renaming StoreNeedsWriteBarrier to StoreNeedsGCMark.
   if (needs_write_barrier || check_gc_card) {
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
   } else if (generate_volatile) {
     // ARM encoding have some additional constraints for ldrexd/strexd:
     // - registers need to be consecutive
@@ -5979,14 +6196,14 @@ void LocationsBuilderARMVIXL::HandleFieldSet(HInstruction* instruction,
     // We don't test for ARM yet, and the assertion makes sure that we
     // revisit this if we ever enable ARM encoding.
     DCHECK_EQ(InstructionSet::kThumb2, codegen_->GetInstructionSet());
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
     if (field_type == DataType::Type::kFloat64) {
       // For doubles we need two more registers to copy the value.
       locations->AddTemp(LocationFrom(r2));
       locations->AddTemp(LocationFrom(r3));
     }
   } else if (kPoisonHeapReferences && field_type == DataType::Type::kReference) {
-    locations->AddTemp(Location::RequiresRegister());
+    locations->AddTemp(Location::RequiresCoreRegister());
   }
 }
 
@@ -6133,7 +6350,7 @@ void LocationsBuilderARMVIXL::HandleFieldGet(HInstruction* instruction,
     locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
   }
   // Input for object receiver.
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
 
   bool volatile_for_double = field_info.IsVolatile()
       && (field_info.GetFieldType() == DataType::Type::kFloat64)
@@ -6150,7 +6367,7 @@ void LocationsBuilderARMVIXL::HandleFieldGet(HInstruction* instruction,
   if (DataType::IsFloatingPointType(instruction->GetType())) {
     locations->SetOut(Location::RequiresFpuRegister());
   } else {
-    locations->SetOut(Location::RequiresRegister(),
+    locations->SetOut(Location::RequiresCoreRegister(),
                       (overlap ? Location::kOutputOverlap : Location::kNoOutputOverlap));
   }
   if (volatile_for_double) {
@@ -6160,13 +6377,13 @@ void LocationsBuilderARMVIXL::HandleFieldGet(HInstruction* instruction,
     // We don't test for ARM yet, and the assertion makes sure that we
     // revisit this if we ever enable ARM encoding.
     DCHECK_EQ(InstructionSet::kThumb2, codegen_->GetInstructionSet());
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
   } else if (object_field_get_with_read_barrier && kUseBakerReadBarrier) {
     // We need a temporary register for the read barrier load in
     // CodeGeneratorARMVIXL::GenerateFieldLoadWithBakerReadBarrier()
     // only if the offset is too big.
     if (field_info.GetFieldOffset().Uint32Value() >= kReferenceLoadMinFarOffset) {
-      locations->AddTemp(Location::RequiresRegister());
+      locations->AddTemp(Location::RequiresCoreRegister());
     }
   }
 }
@@ -6187,7 +6404,7 @@ Location LocationsBuilderARMVIXL::ArmEncodableConstantOrRegister(HInstruction* c
   if (constant->IsConstant() && CanEncodeConstantAsImmediate(constant->AsConstant(), opcode)) {
     return Location::ConstantLocation(constant);
   }
-  return Location::RequiresRegister();
+  return Location::RequiresCoreRegister();
 }
 
 static bool CanEncode32BitConstantAsImmediate(
@@ -6474,7 +6691,7 @@ void InstructionCodeGeneratorARMVIXL::VisitUnresolvedStaticFieldSet(
 
 void LocationsBuilderARMVIXL::VisitNullCheck(HNullCheck* instruction) {
   LocationSummary* locations = codegen_->CreateThrowingSlowPathLocations(instruction);
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
 }
 
 void CodeGeneratorARMVIXL::GenerateImplicitNullCheck(HNullCheck* instruction) {
@@ -6502,33 +6719,28 @@ void InstructionCodeGeneratorARMVIXL::VisitNullCheck(HNullCheck* instruction) {
   codegen_->GenerateNullCheck(instruction);
 }
 
-void CodeGeneratorARMVIXL::LoadFromShiftedRegOffset(DataType::Type type,
-                                                    Location out_loc,
-                                                    vixl32::Register base,
-                                                    vixl32::Register reg_index,
-                                                    vixl32::Condition cond) {
-  uint32_t shift_count = DataType::SizeShift(type);
-  MemOperand mem_address(base, reg_index, vixl32::LSL, shift_count);
-
+void CodeGeneratorARMVIXL::Load(DataType::Type type,
+                           vixl32::Register dst,
+                           const MemOperand& src,
+                           vixl32::Condition cond) {
   switch (type) {
     case DataType::Type::kBool:
     case DataType::Type::kUint8:
-      __ Ldrb(cond, RegisterFrom(out_loc), mem_address);
+      __ Ldrb(cond, dst, src);
       break;
     case DataType::Type::kInt8:
-      __ Ldrsb(cond, RegisterFrom(out_loc), mem_address);
+      __ Ldrsb(cond, dst, src);
       break;
     case DataType::Type::kUint16:
-      __ Ldrh(cond, RegisterFrom(out_loc), mem_address);
+      __ Ldrh(cond, dst, src);
       break;
     case DataType::Type::kInt16:
-      __ Ldrsh(cond, RegisterFrom(out_loc), mem_address);
+      __ Ldrsh(cond, dst, src);
       break;
     case DataType::Type::kReference:
     case DataType::Type::kInt32:
-      __ Ldr(cond, RegisterFrom(out_loc), mem_address);
+      __ Ldr(cond, dst, src);
       break;
-    // T32 doesn't support LoadFromShiftedRegOffset mem address mode for these types.
     case DataType::Type::kInt64:
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64:
@@ -6538,29 +6750,24 @@ void CodeGeneratorARMVIXL::LoadFromShiftedRegOffset(DataType::Type type,
   }
 }
 
-void CodeGeneratorARMVIXL::StoreToShiftedRegOffset(DataType::Type type,
-                                                   Location loc,
-                                                   vixl32::Register base,
-                                                   vixl32::Register reg_index,
-                                                   vixl32::Condition cond) {
-  uint32_t shift_count = DataType::SizeShift(type);
-  MemOperand mem_address(base, reg_index, vixl32::LSL, shift_count);
-
+void CodeGeneratorARMVIXL::Store(DataType::Type type,
+                                 vixl32::Register src,
+                                 const MemOperand& dst,
+                                 vixl32::Condition cond) {
   switch (type) {
     case DataType::Type::kBool:
     case DataType::Type::kUint8:
     case DataType::Type::kInt8:
-      __ Strb(cond, RegisterFrom(loc), mem_address);
+      __ Strb(cond, src, dst);
       break;
     case DataType::Type::kUint16:
     case DataType::Type::kInt16:
-      __ Strh(cond, RegisterFrom(loc), mem_address);
+      __ Strh(cond, src, dst);
       break;
     case DataType::Type::kReference:
     case DataType::Type::kInt32:
-      __ Str(cond, RegisterFrom(loc), mem_address);
+      __ Str(cond, src, dst);
       break;
-    // T32 doesn't support StoreToShiftedRegOffset mem address mode for these types.
     case DataType::Type::kInt64:
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64:
@@ -6568,6 +6775,24 @@ void CodeGeneratorARMVIXL::StoreToShiftedRegOffset(DataType::Type type,
       LOG(FATAL) << "Unreachable type " << type;
       UNREACHABLE();
   }
+}
+
+void CodeGeneratorARMVIXL::LoadFromShiftedRegOffset(DataType::Type type,
+                                                    Location out_loc,
+                                                    vixl32::Register base,
+                                                    vixl32::Register reg_index,
+                                                    vixl32::Condition cond) {
+  MemOperand mem_operand(base, reg_index, vixl32::LSL, DataType::SizeShift(type));
+  Load(type, RegisterFrom(out_loc), mem_operand, cond);
+}
+
+void CodeGeneratorARMVIXL::StoreToShiftedRegOffset(DataType::Type type,
+                                                   Location loc,
+                                                   vixl32::Register base,
+                                                   vixl32::Register reg_index,
+                                                   vixl32::Condition cond) {
+  MemOperand mem_operand(base, reg_index, vixl32::LSL, DataType::SizeShift(type));
+  Store(type, RegisterFrom(loc), mem_operand, cond);
 }
 
 void LocationsBuilderARMVIXL::VisitArrayGet(HArrayGet* instruction) {
@@ -6581,7 +6806,7 @@ void LocationsBuilderARMVIXL::VisitArrayGet(HArrayGet* instruction) {
   if (object_array_get_with_read_barrier && kUseBakerReadBarrier) {
     locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
   }
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RegisterOrConstant(instruction->InputAt(1)));
   if (DataType::IsFloatingPointType(instruction->GetType())) {
     locations->SetOut(Location::RequiresFpuRegister(), Location::kNoOutputOverlap);
@@ -6590,7 +6815,7 @@ void LocationsBuilderARMVIXL::VisitArrayGet(HArrayGet* instruction) {
     // the load to overwrite the object's location, as we need it to emit the read barrier.
     // Baker read barrier implementation with introspection does not have this restriction.
     bool overlap = object_array_get_with_read_barrier && !kUseBakerReadBarrier;
-    locations->SetOut(Location::RequiresRegister(),
+    locations->SetOut(Location::RequiresCoreRegister(),
                       overlap ? Location::kOutputOverlap : Location::kNoOutputOverlap);
   }
   if (object_array_get_with_read_barrier && kUseBakerReadBarrier) {
@@ -6603,16 +6828,16 @@ void LocationsBuilderARMVIXL::VisitArrayGet(HArrayGet* instruction) {
       uint32_t index = instruction->GetIndex()->AsIntConstant()->GetValue();
       offset += index << DataType::SizeShift(DataType::Type::kReference);
       if (offset >= kReferenceLoadMinFarOffset) {
-        locations->AddTemp(Location::RequiresRegister());
+        locations->AddTemp(Location::RequiresCoreRegister());
       }
     } else {
       // We need a non-scratch temporary for the array data pointer in
       // CodeGeneratorARMVIXL::GenerateArrayLoadWithBakerReadBarrier().
-      locations->AddTemp(Location::RequiresRegister());
+      locations->AddTemp(Location::RequiresCoreRegister());
     }
-  } else if (mirror::kUseStringCompression && instruction->IsStringCharAt()) {
+  } else if (instruction->IsStringCharAt()) {
     // Also need a temporary for String compression feature.
-    locations->AddTemp(Location::RequiresRegister());
+    locations->AddTemp(Location::RequiresCoreRegister());
   }
 }
 
@@ -6624,8 +6849,7 @@ void InstructionCodeGeneratorARMVIXL::VisitArrayGet(HArrayGet* instruction) {
   Location out_loc = locations->Out();
   uint32_t data_offset = CodeGenerator::GetArrayDataOffset(instruction);
   DataType::Type type = instruction->GetType();
-  const bool maybe_compressed_char_at = mirror::kUseStringCompression &&
-                                        instruction->IsStringCharAt();
+  const bool maybe_compressed_char_at = instruction->IsStringCharAt();
   HInstruction* array_instr = instruction->GetArray();
   bool has_intermediate_address = array_instr->IsIntermediateAddress();
 
@@ -6871,19 +7095,19 @@ void LocationsBuilderARMVIXL::VisitArraySet(HArraySet* instruction) {
       instruction,
       needs_type_check ? LocationSummary::kCallOnSlowPath : LocationSummary::kNoCall);
 
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RegisterOrConstant(instruction->InputAt(1)));
   if (DataType::IsFloatingPointType(value_type)) {
     locations->SetInAt(2, Location::RequiresFpuRegister());
   } else {
-    locations->SetInAt(2, Location::RequiresRegister());
+    locations->SetInAt(2, Location::RequiresCoreRegister());
   }
   if (needs_write_barrier || check_gc_card || instruction->NeedsTypeCheck()) {
     // Temporary registers for type checking, write barrier, checking the dirty bit, or register
     // poisoning.
-    locations->AddRegisterTemps(2);
+    locations->AddCoreRegisterTemps(2);
   } else if (kPoisonHeapReferences && value_type == DataType::Type::kReference) {
-    locations->AddTemp(Location::RequiresRegister());
+    locations->AddTemp(Location::RequiresCoreRegister());
   }
 }
 
@@ -6957,7 +7181,7 @@ void InstructionCodeGeneratorARMVIXL::VisitArraySet(HArraySet* instruction) {
           size_t offset = (Int32ConstantFrom(index) << TIMES_4) + data_offset;
           GetAssembler()->StoreToOffset(kStoreWord, value, array, offset);
         } else {
-          DCHECK(index.IsRegister()) << index;
+          DCHECK(index.IsCoreRegister()) << index;
           UseScratchRegisterScope temps(GetVIXLAssembler());
           vixl32::Register temp = temps.Acquire();
           __ Add(temp, array, data_offset);
@@ -7088,7 +7312,7 @@ void InstructionCodeGeneratorARMVIXL::VisitArraySet(HArraySet* instruction) {
           size_t offset = (Int32ConstantFrom(index) << TIMES_4) + data_offset;
           GetAssembler()->StoreToOffset(kStoreWord, source, array, offset);
         } else {
-          DCHECK(index.IsRegister()) << index;
+          DCHECK(index.IsCoreRegister()) << index;
 
           UseScratchRegisterScope temps(GetVIXLAssembler());
           vixl32::Register temp = temps.Acquire();
@@ -7178,8 +7402,8 @@ void InstructionCodeGeneratorARMVIXL::VisitArraySet(HArraySet* instruction) {
 
 void LocationsBuilderARMVIXL::VisitArrayLength(HArrayLength* instruction) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instruction);
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitArrayLength(HArrayLength* instruction) {
@@ -7194,7 +7418,7 @@ void InstructionCodeGeneratorARMVIXL::VisitArrayLength(HArrayLength* instruction
     codegen_->MaybeRecordImplicitNullCheck(instruction);
   }
   // Mask out compression flag from String's array length.
-  if (mirror::kUseStringCompression && instruction->IsStringLength()) {
+  if (instruction->IsStringLength()) {
     __ Lsr(out, out, 1u);
   }
 }
@@ -7202,9 +7426,9 @@ void InstructionCodeGeneratorARMVIXL::VisitArrayLength(HArrayLength* instruction
 void LocationsBuilderARMVIXL::VisitIntermediateAddress(HIntermediateAddress* instruction) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instruction);
 
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, Location::RegisterOrConstant(instruction->GetOffset()));
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitIntermediateAddress(HIntermediateAddress* instruction) {
@@ -7212,7 +7436,7 @@ void InstructionCodeGeneratorARMVIXL::VisitIntermediateAddress(HIntermediateAddr
   vixl32::Register first = InputRegisterAt(instruction, 0);
   Location second = instruction->GetLocations()->InAt(1);
 
-  if (second.IsRegister()) {
+  if (second.IsCoreRegister()) {
     __ Add(out, first, RegisterFrom(second));
   } else {
     __ Add(out, first, Int32ConstantFrom(second));
@@ -7232,15 +7456,15 @@ void InstructionCodeGeneratorARMVIXL::VisitIntermediateAddressIndex(
 void LocationsBuilderARMVIXL::VisitBoundsCheck(HBoundsCheck* instruction) {
   RegisterSet caller_saves = RegisterSet::Empty();
   InvokeRuntimeCallingConventionARMVIXL calling_convention;
-  caller_saves.Add(LocationFrom(calling_convention.GetRegisterAt(0)));
-  caller_saves.Add(LocationFrom(calling_convention.GetRegisterAt(1)));
+  caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(0).GetCode());
+  caller_saves.AddCoreRegister(calling_convention.GetRegisterAt(1).GetCode());
   LocationSummary* locations = codegen_->CreateThrowingSlowPathLocations(instruction, caller_saves);
 
   HInstruction* index = instruction->InputAt(0);
   HInstruction* length = instruction->InputAt(1);
   // If both index and length are constants we can statically check the bounds. But if at least one
   // of them is not encodable ArmEncodableConstantOrRegister will create
-  // Location::RequiresRegister() which is not desired to happen. Instead we create constant
+  // Location::RequiresCoreRegister() which is not desired to happen. Instead we create constant
   // locations.
   bool both_const = index->IsConstant() && length->IsConstant();
   locations->SetInAt(0, both_const
@@ -7420,8 +7644,8 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
   Location source = move->GetSource();
   Location destination = move->GetDestination();
 
-  if (source.IsRegister()) {
-    if (destination.IsRegister()) {
+  if (source.IsCoreRegister()) {
+    if (destination.IsCoreRegister()) {
       __ Mov(RegisterFrom(destination), RegisterFrom(source));
     } else if (destination.IsFpuRegister()) {
       __ Vmov(SRegisterFrom(destination), RegisterFrom(source));
@@ -7433,7 +7657,7 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
                                     destination.GetStackIndex());
     }
   } else if (source.IsStackSlot()) {
-    if (destination.IsRegister()) {
+    if (destination.IsCoreRegister()) {
       GetAssembler()->LoadFromOffset(kLoadWord,
                                      RegisterFrom(destination),
                                      sp,
@@ -7447,7 +7671,7 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
       GetAssembler()->StoreToOffset(kStoreWord, temp, sp, destination.GetStackIndex());
     }
   } else if (source.IsFpuRegister()) {
-    if (destination.IsRegister()) {
+    if (destination.IsCoreRegister()) {
       __ Vmov(RegisterFrom(destination), SRegisterFrom(source));
     } else if (destination.IsFpuRegister()) {
       __ Vmov(SRegisterFrom(destination), SRegisterFrom(source));
@@ -7460,7 +7684,7 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
       vixl32::DRegister temp = temps.AcquireD();
       GetAssembler()->LoadDFromOffset(temp, sp, source.GetStackIndex());
       GetAssembler()->StoreDToOffset(temp, sp, destination.GetStackIndex());
-    } else if (destination.IsRegisterPair()) {
+    } else if (destination.IsCoreRegisterPair()) {
       DCHECK(ExpectedPairLayout(destination));
       GetAssembler()->LoadFromOffset(
           kLoadWordPair, LowRegisterFrom(destination), sp, source.GetStackIndex());
@@ -7468,8 +7692,8 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
       DCHECK(destination.IsFpuRegisterPair()) << destination;
       GetAssembler()->LoadDFromOffset(DRegisterFrom(destination), sp, source.GetStackIndex());
     }
-  } else if (source.IsRegisterPair()) {
-    if (destination.IsRegisterPair()) {
+  } else if (source.IsCoreRegisterPair()) {
+    if (destination.IsCoreRegisterPair()) {
       __ Mov(LowRegisterFrom(destination), LowRegisterFrom(source));
       __ Mov(HighRegisterFrom(destination), HighRegisterFrom(source));
     } else if (destination.IsFpuRegisterPair()) {
@@ -7483,7 +7707,7 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
                                     destination.GetStackIndex());
     }
   } else if (source.IsFpuRegisterPair()) {
-    if (destination.IsRegisterPair()) {
+    if (destination.IsCoreRegisterPair()) {
       __ Vmov(LowRegisterFrom(destination), HighRegisterFrom(destination), DRegisterFrom(source));
     } else if (destination.IsFpuRegisterPair()) {
       __ Vmov(DRegisterFrom(destination), DRegisterFrom(source));
@@ -7496,7 +7720,7 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
     HConstant* constant = source.GetConstant();
     if (constant->IsIntConstant() || constant->IsNullConstant()) {
       int32_t value = CodeGenerator::GetInt32ValueOf(constant);
-      if (destination.IsRegister()) {
+      if (destination.IsCoreRegister()) {
         __ Mov(RegisterFrom(destination), value);
       } else {
         DCHECK(destination.IsStackSlot());
@@ -7506,7 +7730,7 @@ void ParallelMoveResolverARMVIXL::EmitMove(size_t index) {
       }
     } else if (constant->IsLongConstant()) {
       int64_t value = Int64ConstantFrom(source);
-      if (destination.IsRegisterPair()) {
+      if (destination.IsCoreRegisterPair()) {
         __ Mov(LowRegisterFrom(destination), Low32Bits(value));
         __ Mov(HighRegisterFrom(destination), High32Bits(value));
       } else {
@@ -7580,16 +7804,16 @@ void ParallelMoveResolverARMVIXL::EmitSwap(size_t index) {
   Location destination = move->GetDestination();
   UseScratchRegisterScope temps(GetAssembler()->GetVIXLAssembler());
 
-  if (source.IsRegister() && destination.IsRegister()) {
+  if (source.IsCoreRegister() && destination.IsCoreRegister()) {
     vixl32::Register temp = temps.Acquire();
     DCHECK(!RegisterFrom(source).Is(temp));
     DCHECK(!RegisterFrom(destination).Is(temp));
     __ Mov(temp, RegisterFrom(destination));
     __ Mov(RegisterFrom(destination), RegisterFrom(source));
     __ Mov(RegisterFrom(source), temp);
-  } else if (source.IsRegister() && destination.IsStackSlot()) {
+  } else if (source.IsCoreRegister() && destination.IsStackSlot()) {
     Exchange(RegisterFrom(source), destination.GetStackIndex());
-  } else if (source.IsStackSlot() && destination.IsRegister()) {
+  } else if (source.IsStackSlot() && destination.IsCoreRegister()) {
     Exchange(RegisterFrom(destination), source.GetStackIndex());
   } else if (source.IsStackSlot() && destination.IsStackSlot()) {
     Exchange(source.GetStackIndex(), destination.GetStackIndex());
@@ -7598,16 +7822,16 @@ void ParallelMoveResolverARMVIXL::EmitSwap(size_t index) {
     __ Vmov(temp, SRegisterFrom(source));
     __ Vmov(SRegisterFrom(source), SRegisterFrom(destination));
     __ Vmov(SRegisterFrom(destination), temp);
-  } else if (source.IsRegisterPair() && destination.IsRegisterPair()) {
+  } else if (source.IsCoreRegisterPair() && destination.IsCoreRegisterPair()) {
     vixl32::DRegister temp = temps.AcquireD();
     __ Vmov(temp, LowRegisterFrom(source), HighRegisterFrom(source));
     __ Mov(LowRegisterFrom(source), LowRegisterFrom(destination));
     __ Mov(HighRegisterFrom(source), HighRegisterFrom(destination));
     __ Vmov(LowRegisterFrom(destination), HighRegisterFrom(destination), temp);
-  } else if (source.IsRegisterPair() || destination.IsRegisterPair()) {
-    vixl32::Register low_reg = LowRegisterFrom(source.IsRegisterPair() ? source : destination);
-    int mem = source.IsRegisterPair() ? destination.GetStackIndex() : source.GetStackIndex();
-    DCHECK(ExpectedPairLayout(source.IsRegisterPair() ? source : destination));
+  } else if (source.IsCoreRegisterPair() || destination.IsCoreRegisterPair()) {
+    vixl32::Register low_reg = LowRegisterFrom(source.IsCoreRegisterPair() ? source : destination);
+    int mem = source.IsCoreRegisterPair() ? destination.GetStackIndex() : source.GetStackIndex();
+    DCHECK(ExpectedPairLayout(source.IsCoreRegisterPair() ? source : destination));
     vixl32::DRegister temp = temps.AcquireD();
     __ Vmov(temp, low_reg, vixl32::Register(low_reg.GetCode() + 1));
     GetAssembler()->LoadFromOffset(kLoadWordPair, low_reg, sp, mem);
@@ -7712,9 +7936,9 @@ void LocationsBuilderARMVIXL::VisitLoadClass(HLoadClass* cls) {
   }
 
   if (load_kind == HLoadClass::LoadKind::kReferrersClass) {
-    locations->SetInAt(0, Location::RequiresRegister());
+    locations->SetInAt(0, Location::RequiresCoreRegister());
   }
-  locations->SetOut(Location::RequiresRegister());
+  locations->SetOut(Location::RequiresCoreRegister());
   if (load_kind == HLoadClass::LoadKind::kBssEntry ||
       load_kind == HLoadClass::LoadKind::kBssEntryPublic ||
       load_kind == HLoadClass::LoadKind::kBssEntryPackage) {
@@ -7776,7 +8000,7 @@ void InstructionCodeGeneratorARMVIXL::VisitLoadClass(HLoadClass* cls) NO_THREAD_
       break;
     }
     case HLoadClass::LoadKind::kAppImageRelRo: {
-      DCHECK(codegen_->GetCompilerOptions().IsAppImage());
+      DCHECK(codegen_->GetCompilerOptions().IsRequiredAppImage());
       DCHECK_EQ(read_barrier_option, kWithoutReadBarrier);
       CodeGeneratorARMVIXL::PcRelativePatchInfo* labels =
           codegen_->NewAppImageTypePatch(cls->GetDexFile(), cls->GetTypeIndex());
@@ -7855,7 +8079,7 @@ void InstructionCodeGeneratorARMVIXL::VisitLoadMethodType(HLoadMethodType* load)
 void LocationsBuilderARMVIXL::VisitClinitCheck(HClinitCheck* check) {
   LocationSummary* locations =
       LocationSummary::Create(allocator_, check, LocationSummary::kCallOnSlowPath);
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   if (check->HasUses()) {
     locations->SetOut(Location::SameAsFirstInput());
   }
@@ -7947,6 +8171,7 @@ HLoadString::LoadKind CodeGeneratorARMVIXL::GetSupportedLoadStringKind(
   switch (desired_string_load_kind) {
     case HLoadString::LoadKind::kBootImageLinkTimePcRelative:
     case HLoadString::LoadKind::kBootImageRelRo:
+    case HLoadString::LoadKind::kAppImageRelRo:
     case HLoadString::LoadKind::kBssEntry:
       DCHECK(!GetCompilerOptions().IsJitCompiler());
       break;
@@ -7967,7 +8192,7 @@ void LocationsBuilderARMVIXL::VisitLoadString(HLoadString* load) {
   if (load_kind == HLoadString::LoadKind::kRuntimeCall) {
     locations->SetOut(LocationFrom(r0));
   } else {
-    locations->SetOut(Location::RequiresRegister());
+    locations->SetOut(Location::RequiresCoreRegister());
     if (load_kind == HLoadString::LoadKind::kBssEntry) {
       if (codegen_->EmitNonBakerReadBarrier()) {
         // For non-Baker read barrier we have a temp-clobbering call.
@@ -8000,6 +8225,14 @@ void InstructionCodeGeneratorARMVIXL::VisitLoadString(HLoadString* load) NO_THRE
       DCHECK(!codegen_->GetCompilerOptions().IsBootImage());
       uint32_t boot_image_offset = CodeGenerator::GetBootImageOffset(load);
       codegen_->LoadBootImageRelRoEntry(out, boot_image_offset);
+      return;
+    }
+    case HLoadString::LoadKind::kAppImageRelRo: {
+      DCHECK(codegen_->GetCompilerOptions().IsRequiredAppImage());
+      CodeGeneratorARMVIXL::PcRelativePatchInfo* labels =
+          codegen_->NewAppImageStringPatch(load->GetDexFile(), load->GetStringIndex());
+      codegen_->EmitMovwMovtPlaceholder(labels, out);
+      __ Ldr(out, MemOperand(out, /*offset=*/ 0));
       return;
     }
     case HLoadString::LoadKind::kBssEntry: {
@@ -8050,7 +8283,7 @@ static int32_t GetExceptionTlsOffset() {
 
 void LocationsBuilderARMVIXL::VisitLoadException(HLoadException* load) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, load);
-  locations->SetOut(Location::RequiresRegister());
+  locations->SetOut(Location::RequiresCoreRegister());
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitLoadException(HLoadException* load) {
@@ -8135,18 +8368,18 @@ void LocationsBuilderARMVIXL::VisitInstanceOf(HInstanceOf* instruction) {
   if (baker_read_barrier_slow_path) {
     locations->SetCustomSlowPathCallerSaves(RegisterSet::Empty());  // No caller-save registers.
   }
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   if (type_check_kind == TypeCheckKind::kBitstringCheck) {
     locations->SetInAt(1, Location::ConstantLocation(instruction->InputAt(1)));
     locations->SetInAt(2, Location::ConstantLocation(instruction->InputAt(2)));
     locations->SetInAt(3, Location::ConstantLocation(instruction->InputAt(3)));
   } else {
-    locations->SetInAt(1, Location::RequiresRegister());
+    locations->SetInAt(1, Location::RequiresCoreRegister());
   }
   // The "out" register is used as a temporary, so it overlaps with the inputs.
   // Note that TypeCheckSlowPathARM uses this register too.
-  locations->SetOut(Location::RequiresRegister(), Location::kOutputOverlap);
-  locations->AddRegisterTemps(
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kOutputOverlap);
+  locations->AddCoreRegisterTemps(
       NumberOfInstanceOfTemps(codegen_->EmitReadBarrier(), type_check_kind));
 }
 
@@ -8477,15 +8710,15 @@ void LocationsBuilderARMVIXL::VisitCheckCast(HCheckCast* instruction) {
   TypeCheckKind type_check_kind = instruction->GetTypeCheckKind();
   LocationSummary::CallKind call_kind = codegen_->GetCheckCastCallKind(instruction);
   LocationSummary* locations = LocationSummary::Create(allocator_, instruction, call_kind);
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   if (type_check_kind == TypeCheckKind::kBitstringCheck) {
     locations->SetInAt(1, Location::ConstantLocation(instruction->InputAt(1)));
     locations->SetInAt(2, Location::ConstantLocation(instruction->InputAt(2)));
     locations->SetInAt(3, Location::ConstantLocation(instruction->InputAt(3)));
   } else {
-    locations->SetInAt(1, Location::RequiresRegister());
+    locations->SetInAt(1, Location::RequiresCoreRegister());
   }
-  locations->AddRegisterTemps(
+  locations->AddCoreRegisterTemps(
       NumberOfCheckCastTemps(codegen_->EmitReadBarrier(), type_check_kind));
 }
 
@@ -8737,9 +8970,9 @@ void LocationsBuilderARMVIXL::HandleBitwiseOperation(HBinaryOperation* instructi
   DCHECK(instruction->GetResultType() == DataType::Type::kInt32
          || instruction->GetResultType() == DataType::Type::kInt64);
   // Note: GVN reorders commutative operations to have the constant on the right hand side.
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   locations->SetInAt(1, ArmEncodableConstantOrRegister(instruction->InputAt(1), opcode));
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitAnd(HAnd* instruction) {
@@ -8759,9 +8992,9 @@ void LocationsBuilderARMVIXL::VisitBitwiseNegatedRight(HBitwiseNegatedRight* ins
   DCHECK(instruction->GetResultType() == DataType::Type::kInt32
          || instruction->GetResultType() == DataType::Type::kInt64);
 
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetInAt(1, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetInAt(1, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitBitwiseNegatedRight(HBitwiseNegatedRight* instruction) {
@@ -8826,9 +9059,9 @@ void LocationsBuilderARMVIXL::VisitDataProcWithShifterOp(
   const bool overlap = instruction->GetType() == DataType::Type::kInt64 &&
                        HDataProcWithShifterOp::IsExtensionOp(instruction->GetOpKind());
 
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetInAt(1, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister(),
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetInAt(1, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(),
                     overlap ? Location::kOutputOverlap : Location::kNoOutputOverlap);
 }
 
@@ -9065,7 +9298,7 @@ void InstructionCodeGeneratorARMVIXL::GenerateReferenceLoadOneRegister(
   vixl32::Register out_reg = RegisterFrom(out);
   if (read_barrier_option == kWithReadBarrier) {
     DCHECK(codegen_->EmitReadBarrier());
-    DCHECK(maybe_temp.IsRegister()) << maybe_temp;
+    DCHECK(maybe_temp.IsCoreRegister()) << maybe_temp;
     if (kUseBakerReadBarrier) {
       // Load with fast path based Baker's read barrier.
       // /* HeapReference<Object> */ out = *(out + offset)
@@ -9101,7 +9334,7 @@ void InstructionCodeGeneratorARMVIXL::GenerateReferenceLoadTwoRegisters(
   if (read_barrier_option == kWithReadBarrier) {
     DCHECK(codegen_->EmitReadBarrier());
     if (kUseBakerReadBarrier) {
-      DCHECK(maybe_temp.IsRegister()) << maybe_temp;
+      DCHECK(maybe_temp.IsCoreRegister()) << maybe_temp;
       // Load with fast path based Baker's read barrier.
       // /* HeapReference<Object> */ out = *(obj + offset)
       codegen_->GenerateFieldLoadWithBakerReadBarrier(
@@ -9510,7 +9743,7 @@ void CodeGeneratorARMVIXL::LoadMethod(MethodLoadKind load_kind, Location temp, H
       break;
     }
     case MethodLoadKind::kAppImageRelRo: {
-      DCHECK(GetCompilerOptions().IsAppImage());
+      DCHECK(GetCompilerOptions().IsRequiredAppImage());
       PcRelativePatchInfo* labels = NewAppImageMethodPatch(invoke->GetResolvedMethodReference());
       vixl32::Register temp_reg = RegisterFrom(temp);
       EmitMovwMovtPlaceholder(labels, temp_reg);
@@ -9570,7 +9803,7 @@ void CodeGeneratorARMVIXL::GenerateStaticOrDirectCall(
         DCHECK_EQ(invoke->GetCodePtrLocation(), CodePtrLocation::kCallCriticalNative);
         // Use LR for both the target method and then the code pointer. The code shall be two
         // bytes longer because we'll have to use 32-bit instead of 16-bit encoding for one LDR.
-        callee_method = Location::RegisterLocation(lr.GetCode());
+        callee_method = Location::CoreRegister(lr.GetCode());
       }
       LoadMethod(invoke->GetMethodLoadKind(), callee_method, invoke);
       break;
@@ -9761,6 +9994,11 @@ CodeGeneratorARMVIXL::PcRelativePatchInfo* CodeGeneratorARMVIXL::NewBootImageStr
   return NewPcRelativePatch(&dex_file, string_index.index_, &boot_image_string_patches_);
 }
 
+CodeGeneratorARMVIXL::PcRelativePatchInfo* CodeGeneratorARMVIXL::NewAppImageStringPatch(
+    const DexFile& dex_file, dex::StringIndex string_index) {
+  return NewPcRelativePatch(&dex_file, string_index.index_, &app_image_string_patches_);
+}
+
 CodeGeneratorARMVIXL::PcRelativePatchInfo* CodeGeneratorARMVIXL::NewStringBssEntryPatch(
     const DexFile& dex_file, dex::StringIndex string_index) {
   return NewPcRelativePatch(&dex_file, string_index.index_, &string_bss_entry_patches_);
@@ -9926,6 +10164,7 @@ void CodeGeneratorARMVIXL::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* l
       /* MOVW+MOVT for each entry */ 2u * public_type_bss_entry_patches_.size() +
       /* MOVW+MOVT for each entry */ 2u * package_type_bss_entry_patches_.size() +
       /* MOVW+MOVT for each entry */ 2u * boot_image_string_patches_.size() +
+      /* MOVW+MOVT for each entry */ 2u * app_image_string_patches_.size() +
       /* MOVW+MOVT for each entry */ 2u * string_bss_entry_patches_.size() +
       /* MOVW+MOVT for each entry */ 2u * boot_image_other_patches_.size() +
       call_entrypoint_patches_.size() +
@@ -9943,8 +10182,9 @@ void CodeGeneratorARMVIXL::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* l
     DCHECK(boot_image_type_patches_.empty());
     DCHECK(boot_image_string_patches_.empty());
   }
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_method_patches_.empty());
-  DCHECK_IMPLIES(!GetCompilerOptions().IsAppImage(), app_image_type_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_method_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_type_patches_.empty());
+  DCHECK_IMPLIES(!GetCompilerOptions().IsRequiredAppImage(), app_image_string_patches_.empty());
   if (GetCompilerOptions().IsBootImage()) {
     EmitPcRelativeLinkerPatches<NoDexFileAdapter<linker::LinkerPatch::IntrinsicReferencePatch>>(
         boot_image_other_patches_, linker_patches);
@@ -9955,6 +10195,8 @@ void CodeGeneratorARMVIXL::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* l
         app_image_method_patches_, linker_patches);
     EmitPcRelativeLinkerPatches<linker::LinkerPatch::TypeAppImageRelRoPatch>(
         app_image_type_patches_, linker_patches);
+    EmitPcRelativeLinkerPatches<linker::LinkerPatch::StringAppImageRelRoPatch>(
+        app_image_string_patches_, linker_patches);
   }
   EmitPcRelativeLinkerPatches<linker::LinkerPatch::MethodBssEntryPatch>(
       method_bss_entry_patches_, linker_patches);
@@ -10038,10 +10280,10 @@ VIXLUInt32Literal* CodeGeneratorARMVIXL::DeduplicateUint32Literal(
 void LocationsBuilderARMVIXL::VisitMultiplyAccumulate(HMultiplyAccumulate* instr) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instr);
   locations->SetInAt(HMultiplyAccumulate::kInputAccumulatorIndex,
-                     Location::RequiresRegister());
-  locations->SetInAt(HMultiplyAccumulate::kInputMulLeftIndex, Location::RequiresRegister());
-  locations->SetInAt(HMultiplyAccumulate::kInputMulRightIndex, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister(), Location::kNoOutputOverlap);
+                     Location::RequiresCoreRegister());
+  locations->SetInAt(HMultiplyAccumulate::kInputMulLeftIndex, Location::RequiresCoreRegister());
+  locations->SetInAt(HMultiplyAccumulate::kInputMulRightIndex, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitMultiplyAccumulate(HMultiplyAccumulate* instr) {
@@ -10073,12 +10315,12 @@ void InstructionCodeGeneratorARMVIXL::VisitBoundType([[maybe_unused]] HBoundType
 // Simple implementation of packed switch - generate cascaded compare/jumps.
 void LocationsBuilderARMVIXL::VisitPackedSwitch(HPackedSwitch* switch_instr) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, switch_instr);
-  locations->SetInAt(0, Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
   if (switch_instr->GetNumEntries() > kPackedSwitchCompareJumpThreshold &&
       codegen_->GetAssembler()->GetVIXLAssembler()->IsUsingT32()) {
-    locations->AddTemp(Location::RequiresRegister());  // We need a temp for the table base.
+    locations->AddTemp(Location::RequiresCoreRegister());  // We need a temp for the table base.
     if (switch_instr->GetStartValue() != 0) {
-      locations->AddTemp(Location::RequiresRegister());  // We need a temp for the bias.
+      locations->AddTemp(Location::RequiresCoreRegister());  // We need a temp for the bias.
     }
   }
 }
@@ -10164,6 +10406,56 @@ void InstructionCodeGeneratorARMVIXL::VisitPackedSwitch(HPackedSwitch* switch_in
   }
 }
 
+void LocationsBuilderARMVIXL::VisitLoadConstantTableEntry(HLoadConstantTableEntry* load) {
+  LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, load);
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  if (DataType::IsFloatingPointType(load->GetType())) {
+    locations->SetOut(Location::RequiresFpuRegister(), Location::kNoOutputOverlap);
+  } else {
+    locations->SetOut(Location::RequiresCoreRegister(), Location::kNoOutputOverlap);
+  }
+}
+
+void InstructionCodeGeneratorARMVIXL::VisitLoadConstantTableEntry(HLoadConstantTableEntry* load) {
+  vixl32::Register index = InputRegisterAt(load, 0);
+  Location out_loc = load->GetLocations()->Out();
+
+  ConstantTableARMVIXL* data = new (codegen_->GetScopedAllocator()) ConstantTableARMVIXL(
+      load, load->GetType(), load->GetData());
+  codegen_->AddSlowPath(data);
+
+  UseScratchRegisterScope temps(GetVIXLAssembler());
+  vixl32::Register temp = temps.Acquire();
+
+  {
+    ExactAssemblyScope guard(
+        codegen_->GetVIXLAssembler(),
+        vixl32::k16BitT32InstructionSizeInBytes + 2 * vixl32::k32BitT32InstructionSizeInBytes,
+        CodeBufferCheckScope::kExactSize);
+    __ bind(data->GetMovwLabel());
+    __ movw(temp, /* operand= */ 0u);
+    __ bind(data->GetMovtLabel());
+    __ movt(temp, /* operand= */ 0u);
+    __ bind(data->GetAddPcLabel());
+    __ add(temp, temp, pc);
+  }
+
+  if (out_loc.IsCoreRegister()) {
+    MemOperand source(temp, index, LSL, DataType::SizeShift(load->GetType()));
+    codegen_->Load(load->GetType(), RegisterFrom(out_loc), source);
+  } else {
+    __ Add(temp, temp, Operand(index, LSL, DataType::SizeShift(load->GetType())));
+    if (load->GetType() == DataType::Type::kInt64) {
+      __ Ldrd(LowRegisterFrom(out_loc), HighRegisterFrom(out_loc), MemOperand(temp));
+    } else if (load->GetType() == DataType::Type::kFloat32) {
+      __ Vldr(SRegisterFrom(out_loc), MemOperand(temp));
+    } else {
+      DCHECK_EQ(load->GetType(), DataType::Type::kFloat64);
+      __ Vldr(DRegisterFrom(out_loc), MemOperand(temp));
+    }
+  }
+}
+
 // Copy the result of a call into the given target.
 void CodeGeneratorARMVIXL::MoveFromReturnRegister(Location trg, DataType::Type type) {
   if (!trg.IsValid()) {
@@ -10186,8 +10478,8 @@ void CodeGeneratorARMVIXL::MoveFromReturnRegister(Location trg, DataType::Type t
 
 void LocationsBuilderARMVIXL::VisitClassTableGet(HClassTableGet* instruction) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instruction);
-  locations->SetInAt(0, Location::RequiresRegister());
-  locations->SetOut(Location::RequiresRegister());
+  locations->SetInAt(0, Location::RequiresCoreRegister());
+  locations->SetOut(Location::RequiresCoreRegister());
 }
 
 void InstructionCodeGeneratorARMVIXL::VisitClassTableGet(HClassTableGet* instruction) {
@@ -10483,6 +10775,10 @@ void CodeGeneratorARMVIXL::CompileBakerReadBarrierThunk(ArmVIXLAssembler& assemb
 }
 
 #undef __
+
+bool CodeGeneratorARMVIXL::IsIntrinsicCallFree(HInvoke* invoke) const {
+  return IsIntrinsicCallFree<IntrinsicLocationsBuilderARMVIXL>(invoke, this);
+}
 
 }  // namespace arm
 }  // namespace art

@@ -23,6 +23,7 @@
 #include "base/bit_utils.h"
 #include "base/locks.h"
 #include "base/macros.h"
+#include "com_android_art_flags.h"
 #include "dex/dex_file.h"
 #include "dex/dex_file_types.h"
 #include "gc_root.h"  // Note: must not use -inl here to avoid circular dependency.
@@ -128,17 +129,21 @@ template <typename T, size_t size> class NativeDexCachePairArray {
     return pair.GetObjectForIndex(index);
   }
 
-  void Set(uint32_t index, T* value) {
+  bool TrySet(uint32_t index, T* value) {
     NativeDexCachePair<T> pair(value, index);
-    SetNativePair(entries_, SlotIndex(index), pair);
+    return TrySetNativePair(entries_, SlotIndex(index), pair);
   }
 
   NativeDexCachePair<T> GetNativePair(uint32_t index) REQUIRES_SHARED(Locks::mutator_lock_) {
     return GetNativePair(entries_, SlotIndex(index));
   }
 
-  void SetNativePair(uint32_t index, NativeDexCachePair<T> value) {
-    SetNativePair(entries_, SlotIndex(index), value);
+  bool TrySetNativePair(uint32_t index, NativeDexCachePair<T> value) {
+    return TrySetNativePair(entries_, SlotIndex(index), value);
+  }
+
+  void ForceSetNativePair(uint32_t index, NativeDexCachePair<T> value) {
+    ForceSetNativePair(entries_, SlotIndex(index), value);
   }
 
  private:
@@ -148,12 +153,20 @@ template <typename T, size_t size> class NativeDexCachePairArray {
     return NativeDexCachePair<T>(reinterpret_cast<T*>(value.val), value.key);
   }
 
-  void SetNativePair(std::atomic<NativeDexCachePair<T>>* pair_array,
-                     size_t idx,
-                     NativeDexCachePair<T> pair) {
+  bool TrySetNativePair(std::atomic<NativeDexCachePair<T>>* pair_array,
+                        size_t idx,
+                        NativeDexCachePair<T> pair) {
     auto* array = reinterpret_cast<AtomicPair<uintptr_t>*>(pair_array);
     AtomicPair<uintptr_t> v(pair.index, reinterpret_cast<size_t>(pair.object));
-    AtomicPairStoreRelease(&array[idx], v);
+    return AtomicPairTryStoreRelease(&array[idx], v);
+  }
+
+  void ForceSetNativePair(std::atomic<NativeDexCachePair<T>>* pair_array,
+                          size_t idx,
+                          NativeDexCachePair<T> pair) {
+    auto* array = reinterpret_cast<AtomicPair<uintptr_t>*>(pair_array);
+    AtomicPair<uintptr_t> v(pair.index, reinterpret_cast<size_t>(pair.object));
+    AtomicPairForceStoreRelease(&array[idx], v);
   }
 
   uint32_t SlotIndex(uint32_t index) {
@@ -178,6 +191,11 @@ template <typename T, size_t size> class DexCachePairArray {
     SetPair(index, DexCachePair<T>(value, index));
   }
 
+  bool TrySet(uint32_t index, T* value) REQUIRES_SHARED(Locks::mutator_lock_) {
+    Set(index, value);
+    return true;
+  }
+
   DexCachePair<T> GetPair(uint32_t index) {
     return entries_[SlotIndex(index)].load(std::memory_order_acquire);
   }
@@ -188,8 +206,12 @@ template <typename T, size_t size> class DexCachePairArray {
 
   void Clear(uint32_t index) {
     uint32_t slot = SlotIndex(index);
-    // This is racy but should only be called from the transactional interpreter.
-    if (entries_[slot].load(std::memory_order_relaxed).index == index) {
+    // The index comparison is racy but should only be called from the transactional interpreter.
+    // For the weak `const-string` interns feature, we clear the entry unconditionally.
+    // Evicted entries can be re-resolved if needed, even though this can result in OOME
+    // for a weakly interned `String` that's been collected in the meantime.
+    if (com::android::art::flags::weak_const_string() ||
+        entries_[slot].load(std::memory_order_relaxed).index == index) {
       DexCachePair<T> cleared(nullptr, DexCachePair<T>::InvalidIndexForSlot(slot));
       entries_[slot].store(cleared, std::memory_order_relaxed);
     }
@@ -274,7 +296,7 @@ class MANAGED DexCache final : public Object {
                 "String dex cache size is not a power of 2.");
 
   // Size of field dex cache. Needs to be a power of 2 for entrypoint assumptions to hold.
-  static constexpr size_t kDexCacheFieldCacheSize = 1024;
+  static constexpr size_t kDexCacheFieldCacheSize = 2;
   static_assert(IsPowerOfTwo(kDexCacheFieldCacheSize),
                 "Field dex cache size is not a power of 2.");
 
@@ -323,6 +345,8 @@ class MANAGED DexCache final : public Object {
   // the string isn't kept live.
   void ClearString(dex::StringIndex string_idx) REQUIRES_SHARED(Locks::mutator_lock_);
 
+  void ClearAllStrings() REQUIRES_SHARED(Locks::mutator_lock_);
+
   Class* GetResolvedType(dex::TypeIndex type_idx) REQUIRES_SHARED(Locks::mutator_lock_);
 
   void SetResolvedType(dex::TypeIndex type_idx, ObjPtr<Class> resolved)
@@ -334,12 +358,6 @@ class MANAGED DexCache final : public Object {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   ALWAYS_INLINE void SetResolvedMethod(uint32_t method_idx, ArtMethod* resolved)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
-  ALWAYS_INLINE ArtField* GetResolvedField(uint32_t idx)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
-  ALWAYS_INLINE void SetResolvedField(uint32_t idx, ArtField* field)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   MethodType* GetResolvedMethodType(dex::ProtoIndex proto_idx) REQUIRES_SHARED(Locks::mutator_lock_);
@@ -361,12 +379,16 @@ class MANAGED DexCache final : public Object {
   ObjPtr<CallSite> SetResolvedCallSite(uint32_t call_site_idx, ObjPtr<CallSite> resolved)
       REQUIRES_SHARED(Locks::mutator_lock_) WARN_UNUSED;
 
+  static constexpr MemberOffset DexFileOffset() {
+    return MemberOffset(OFFSET_OF_OBJECT_MEMBER(DexCache, dex_file_));
+  }
+
   const DexFile* GetDexFile() ALWAYS_INLINE REQUIRES_SHARED(Locks::mutator_lock_) {
-    return GetFieldPtr<const DexFile*>(OFFSET_OF_OBJECT_MEMBER(DexCache, dex_file_));
+    return GetFieldPtr<const DexFile*>(DexFileOffset());
   }
 
   void SetDexFile(const DexFile* dex_file) REQUIRES_SHARED(Locks::mutator_lock_) {
-    SetFieldPtr<false>(OFFSET_OF_OBJECT_MEMBER(DexCache, dex_file_), dex_file);
+    SetFieldPtr<false>(DexFileOffset(), dex_file);
   }
 
   EXPORT void SetLocation(ObjPtr<String> location) REQUIRES_SHARED(Locks::mutator_lock_);
@@ -480,10 +502,10 @@ class MANAGED DexCache final : public Object {
           array->Set(index, resolved); \
         } else { \
           pairs = Allocate ##getter_setter(); \
-          pairs->Set(index, resolved); \
+          pairs->TrySet(index, resolved); \
         } \
       } else { \
-        pairs->Set(index, resolved); \
+        pairs->TrySet(index, resolved); \
       } \
     } \
   } \
@@ -500,17 +522,6 @@ class MANAGED DexCache final : public Object {
                GcRoot<CallSite>,
                NumCallSiteIds,
                LinearAllocKind::kGCRootArray)
-
-  DEFINE_DUAL_CACHE(resolved_fields_,
-                    NativeDexCachePair,
-                    ResolvedFields,
-                    ArtField,
-                    kDexCacheFieldCacheSize,
-                    LinearAllocKind::kNoGCRoots,
-                    NativeArray<ArtField>,
-                    ArtField*,
-                    NumFieldIds,
-                    LinearAllocKind::kNoGCRoots)
 
   DEFINE_DUAL_CACHE(resolved_method_types_,
                     DexCachePair,
@@ -580,10 +591,7 @@ class MANAGED DexCache final : public Object {
   HeapReference<String> location_;
 
   uint64_t dex_file_;                     // const DexFile*
-                                          //
   uint64_t resolved_call_sites_;          // Array of call sites
-  uint64_t resolved_fields_;              // NativeDexCacheArray holding ArtField's
-  uint64_t resolved_fields_array_;        // Array of ArtField's.
   uint64_t resolved_method_types_;        // DexCacheArray holding mirror::MethodType's
   uint64_t resolved_method_types_array_;  // Array of mirror::MethodType's
   uint64_t resolved_methods_;             // NativeDexCacheArray holding ArtMethod's

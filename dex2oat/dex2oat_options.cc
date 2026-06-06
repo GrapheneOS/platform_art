@@ -187,6 +187,11 @@ static void AddImageMappings(Builder& builder) {
           .WithType<int>()
           .WithHelp("Specify a file descriptor for app image. Only used if a profile is passed in.")
           .IntoKey(M::AppImageFileFd)
+      .Define({"--app-image-optional", "--app-image-required"})
+          .WithValues({true, false})
+          .WithHelp("Specifies if the generated app image is optional and can be skipped at\n"
+                    "runtime. Only used when generating app images.")
+          .IntoKey(M::AppImageOptional)
       .Define({"--multi-image", "--single-image"})
           .WithValues({true, false})
           .WithHelp("Specifies if separate oat and image files should be generated for each dex\n"

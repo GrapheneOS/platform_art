@@ -88,7 +88,10 @@ CommonRuntimeTestImpl::~CommonRuntimeTestImpl() {
 
 void CommonRuntimeTestImpl::SetUp() {
   CommonArtTestImpl::SetUp();
+  CreateRuntime();
+}
 
+void CommonRuntimeTestImpl::CreateRuntime() {
   std::string min_heap_string(StringPrintf("-Xms%zdm", gc::Heap::kDefaultInitialSize / MB));
   std::string max_heap_string(StringPrintf("-Xmx%zdm", gc::Heap::kDefaultMaximumSize / MB));
 
@@ -556,7 +559,8 @@ void CommonRuntimeTestImpl::VisitDexes(ArrayRef<const std::string> dexes,
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     std::string error_msg;
     ArtDexFileLoader dex_file_loader(dex);
-    CHECK(dex_file_loader.Open(/*verify*/ true,
+    CHECK(dex_file_loader.Open(dex,
+                               /*verify*/ true,
                                /*verify_checksum*/ false,
                                &error_msg,
                                &dex_files))

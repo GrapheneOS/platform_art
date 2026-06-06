@@ -16,11 +16,10 @@
 
 #include "large_object_space.h"
 
+#include <android-base/logging.h>
 #include <sys/mman.h>
 
 #include <memory>
-
-#include <android-base/logging.h>
 
 #include "base/macros.h"
 #include "base/memory_tool.h"
@@ -29,7 +28,7 @@
 #include "base/stl_util.h"
 #include "gc/accounting/heap_bitmap-inl.h"
 #include "gc/accounting/space_bitmap-inl.h"
-#include "gc/heap.h"
+#include "gc/heap-inl.h"
 #include "mirror/object-readbarrier-inl.h"
 #include "oat/image.h"
 #include "scoped_thread_state_change-inl.h"
@@ -77,9 +76,13 @@ class MemoryToolLargeObjectMapSpace final : public LargeObjectMapSpace {
     return LargeObjectMapSpace::IsZygoteLargeObject(self, ObjectWithRedzone(obj));
   }
 
-  size_t Free(Thread* self, mirror::Object* obj) override {
+  size_t Free(Thread* self, mirror::Object* obj) override REQUIRES_SHARED(Locks::mutator_lock_) {
     mirror::Object* object_with_rdz = ObjectWithRedzone(obj);
     MEMORY_TOOL_MAKE_UNDEFINED(object_with_rdz, AllocationSize(obj, nullptr));
+    // The Free call below will try to remove the object with redzone from the stray nonmovable
+    // objects list. That will silently fail, since registered it without the redzone. Explicitly
+    // unregister the without-redzone version.
+    Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(obj);
     return LargeObjectMapSpace::Free(self, object_with_rdz);
   }
 
@@ -197,10 +200,10 @@ size_t LargeObjectMapSpace::Free(Thread* self, mirror::Object* ptr) {
   MutexLock mu(self, lock_);
   auto it = large_objects_.find(ptr);
   if (UNLIKELY(it == large_objects_.end())) {
-    ScopedObjectAccess soa(self);
     Runtime::Current()->GetHeap()->DumpSpaces(LOG_STREAM(FATAL_WITHOUT_ABORT));
     LOG(FATAL) << "Attempted to free large object " << ptr << " which was not live";
   }
+  Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(ptr);
   const size_t map_size = it->second.mem_map.BaseSize();
   DCHECK_GE(num_bytes_allocated_, map_size);
   size_t allocation_size = map_size;
@@ -364,19 +367,35 @@ inline bool FreeListSpace::SortByPrevFree::operator()(const AllocationInfo* a,
   return reinterpret_cast<uintptr_t>(a) < reinterpret_cast<uintptr_t>(b);
 }
 
-FreeListSpace* FreeListSpace::Create(const std::string& name, size_t size) {
+FreeListSpace* FreeListSpace::Create(const std::string& name, size_t size, uint8_t* hint_addr) {
   CHECK_ALIGNED_PARAM(size, ObjectAlignment());
   DCHECK_LE(gPageSize, ObjectAlignment())
       << "MapAnonymousAligned() should be used if the large-object alignment is larger than the "
          "runtime page size";
-  std::string error_msg;
-  MemMap mem_map = MemMap::MapAnonymous(name.c_str(),
-                                        size,
-                                        PROT_READ | PROT_WRITE,
-                                        /*low_4gb=*/true,
-                                        &error_msg);
-  CHECK(mem_map.IsValid()) << "Failed to allocate large object space mem map: " << error_msg;
-  return new FreeListSpace(name, std::move(mem_map), mem_map.Begin(), mem_map.End());
+  constexpr size_t kMinHeapSize = 2 * MB;
+  // Keep trying to map smaller size, in case we don't succeed due to fragmentation.
+  while (size > kMinHeapSize) {
+    // We don't pass error_msg string to ensure that we retain errno originating out
+    // of mmap(), if it fails.
+    MemMap mem_map = MemMap::MapAnonymous(name.c_str(),
+                                          hint_addr,
+                                          size,
+                                          PROT_READ | PROT_WRITE,
+                                          /*low_4gb=*/true,
+                                          /*reuse=*/false,
+                                          /*reservation=*/nullptr,
+                                          /*error_msg=*/nullptr);
+    if (mem_map.IsValid()) {
+      return new FreeListSpace(name, std::move(mem_map), mem_map.Begin(), mem_map.End());
+    }
+    if (hint_addr == nullptr) {
+      CHECK_EQ(errno, ENOMEM) << "mmap failed for large object space: " << strerror(errno);
+      size = RoundUp(size >> 1, gPageSize);
+    }
+    hint_addr = nullptr;
+  }
+  LOG(WARNING) << "Failed to allocate large object space mem map: " << strerror(errno);
+  return nullptr;
 }
 
 FreeListSpace::FreeListSpace(const std::string& name,
@@ -403,7 +422,9 @@ FreeListSpace::FreeListSpace(const std::string& name,
 void FreeListSpace::ClampGrowthLimit(size_t new_capacity) {
   MutexLock mu(Thread::Current(), lock_);
   new_capacity = RoundUp(new_capacity, ObjectAlignment());
-  CHECK_LE(new_capacity, Size());
+  if (new_capacity >= Size()) {
+    return;
+  }
   size_t diff = Size() - new_capacity;
   // If we don't have enough free-bytes at the end to clamp, then do the best
   // that we can.
@@ -464,6 +485,8 @@ size_t FreeListSpace::Free(Thread* self, mirror::Object* obj) {
   const size_t allocation_size = info->ByteSize();
   DCHECK_GT(allocation_size, 0U);
   DCHECK_ALIGNED_PARAM(allocation_size, ObjectAlignment());
+
+  Runtime::Current()->GetHeap()->RemoveStrayNonMovableObject(obj);
 
   // madvise the pages without lock
   madvise(obj, allocation_size, MADV_DONTNEED);

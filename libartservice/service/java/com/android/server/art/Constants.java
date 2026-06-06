@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.res.Resources;
@@ -28,6 +29,7 @@ import androidx.annotation.RequiresApi;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.server.art.utils.AsLog;
 
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
@@ -39,14 +41,15 @@ import java.util.Set;
 
 /**
  * A mockable wrapper class for device-specific constants.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class Constants {
     private Constants() {}
 
-    @GuardedBy("Constants.class") private static Set<String> sWebviewPackageNamesCache;
+    @GuardedBy("Constants.class") private static volatile Set<String> sWebviewPackageNamesCache;
+    @GuardedBy("Constants.class")
+    private static volatile Set<String> sPreRebootDexoptSyncForcedPackagesCache;
 
     /** Returns the ABI that the device prefers. */
     @NonNull
@@ -121,5 +124,24 @@ public class Constants {
             }
         }
         return Collections.unmodifiableSet(packageNames);
+    }
+
+    public static Set<String> getPreRebootDexoptSyncForcedPackages() {
+        if (sPreRebootDexoptSyncForcedPackagesCache == null) {
+            synchronized (Constants.class) {
+                if (sPreRebootDexoptSyncForcedPackagesCache == null) {
+                    Resources resources = Resources.getSystem();
+                    int id = resources.getIdentifier(
+                            "config_pr_dexopt_sync_forced_packages", "array", "android");
+                    if (id == 0) {
+                        sPreRebootDexoptSyncForcedPackagesCache = Collections.emptySet();
+                    } else {
+                        sPreRebootDexoptSyncForcedPackagesCache =
+                                Set.of(resources.getStringArray(id));
+                    }
+                }
+            }
+        }
+        return sPreRebootDexoptSyncForcedPackagesCache;
     }
 }

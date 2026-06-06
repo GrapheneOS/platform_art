@@ -16,6 +16,7 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.app.job.JobParameters;
 import android.app.job.JobService;
@@ -35,9 +36,8 @@ import java.util.Arrays;
  *
  * This class is for all ART Service jobs, not only the background dexopt job but also the
  * Pre-reboot Dexopt job. We cannot change its name because its hardcoded on the platform side.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class BackgroundDexoptJobService extends JobService {
     @Override

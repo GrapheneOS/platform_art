@@ -29,7 +29,7 @@ class VerificationResults;
 class QuickCompilerCallbacks final : public CompilerCallbacks {
  public:
   explicit QuickCompilerCallbacks(CompilerCallbacks::CallbackMode mode)
-      : CompilerCallbacks(mode), dex_files_(nullptr) {}
+      : CompilerCallbacks(mode) {}
 
   ~QuickCompilerCallbacks() { }
 
@@ -64,23 +64,17 @@ class QuickCompilerCallbacks final : public CompilerCallbacks {
 
   void UpdateClassState(ClassReference ref, ClassStatus state) override;
 
-  bool CanUseOatStatusForVerification(mirror::Class* klass) override
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
-  void SetDexFiles(const std::vector<const DexFile*>* dex_files) {
-    dex_files_ = dex_files;
-  }
-
-  bool ShouldEnableProfileCode() override { return should_enable_profile_code_; }
+  bool ShouldEnableProfileCode() const override { return should_enable_profile_code_; }
 
   void SetShouldEnableProfileCode(bool flag) { should_enable_profile_code_ = flag; }
+
+  bool SkipProfileCodeCheck() const override { return false; }
 
  private:
   VerificationResults* verification_results_ = nullptr;
   bool does_class_unloading_ = false;
   CompilerDriver* compiler_driver_ = nullptr;
   std::unique_ptr<verifier::VerifierDeps> verifier_deps_;
-  const std::vector<const DexFile*>* dex_files_;
   bool should_enable_profile_code_ = false;
 };
 

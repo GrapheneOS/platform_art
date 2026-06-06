@@ -128,8 +128,10 @@ def get_eval_text(expression, variables, pos):
 def evaluate_line(checker_line, variables):
   assert checker_line.is_eval_content_statement()
   # Required for eval.
+  isIsa = lambda isa: variables["ISA"] == isa
   hasIsaFeature = lambda feature: variables["ISA_FEATURES"].get(feature, False)
   readBarrierType = lambda barrier_type: variables["READ_BARRIER_TYPE"] == barrier_type
+  hasFlag = lambda flag: flag in variables["ENABLED_FLAGS"]
   eval_string = "".join(get_eval_text(expr,
                                       variables,
                                       checker_line) for expr in checker_line.expressions)

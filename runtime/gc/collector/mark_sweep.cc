@@ -31,6 +31,7 @@
 #include "base/systrace.h"
 #include "base/time_utils.h"
 #include "base/timing_logger.h"
+#include "com_android_art_flags.h"
 #include "gc/accounting/card_table-inl.h"
 #include "gc/accounting/heap_bitmap-inl.h"
 #include "gc/accounting/mod_union_table.h"
@@ -194,7 +195,15 @@ void MarkSweep::PausePhase() {
   // weak before we sweep them. Since this new system weak may not be marked, the GC may
   // incorrectly sweep it. This also fixes a race where interning may attempt to return a strong
   // reference to a string that is about to be swept.
-  Runtime::Current()->DisallowNewSystemWeaks();
+  Runtime* runtime = Runtime::Current();
+  runtime->DisallowNewSystemWeaks();
+  if (com::android::art::flags::weak_const_string()) {
+    // When we end the pause, weak reference access shall be disabled until we sweep weaks.
+    // Since we shall not be marking anymore, we cannot allow retrieving intern references
+    // from the interpreter cache as those strings could be sweeped. Attempts to retrieve
+    // them from the `InternTable` shall block until we enable weak reference access again.
+    runtime->GetThreadList()->ClearInterpreterCaches();
+  }
   // Enable the reference processing slow path, needs to be done with mutators paused since there
   // is no lock in the GetReferent fast path.
   ReferenceProcessor* rp = GetHeap()->GetReferenceProcessor();

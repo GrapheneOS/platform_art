@@ -29,13 +29,13 @@
 #include "base/gc_visited_arena_pool.h"
 #include "base/macros.h"
 #include "base/mutex.h"
+#include "base/offsets.h"
 #include "garbage_collector.h"
 #include "gc/accounting/atomic_stack.h"
 #include "gc/accounting/bitmap-inl.h"
 #include "gc/accounting/heap_bitmap.h"
 #include "gc_root.h"
 #include "immune_spaces.h"
-#include "offsets.h"
 #include "scoped_thread_priority_change.h"
 
 namespace art HIDDEN {
@@ -187,11 +187,6 @@ class MarkCompact final : public GarbageCollector {
   mirror::Object* IsMarked(mirror::Object* obj) override
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
 
-  mirror::Object* GetFromSpaceAddrFromBarrier(mirror::Object* old_ref) const {
-    CHECK(compacting_);
-    return GetFromAddrAllSpaces(old_ref);
-  }
-
   // Called from Heap::PostForkChildAction() for non-zygote processes and from
   // PrepareForCompaction() for zygote processes. Returns true if uffd was
   // created or was already done.
@@ -209,6 +204,22 @@ class MarkCompact final : public GarbageCollector {
   // other data structures as the moving space gets completely evicted into new
   // zygote-space.
   void ResetGenerationalState();
+
+  // See comment for the following Getters and Setters below at the declaration
+  // of 'moving_space_pages_info_'.
+  uint32_t GetPreCompactMovingSpaceOffsets(size_t idx) const {
+    return moving_space_pages_info_[idx];
+  }
+  void SetPreCompactMovingSpaceOffsets(size_t idx, uint32_t val) {
+    moving_space_pages_info_[idx] = val;
+  }
+  uint32_t GetBlackAllocPagesFirstChunkSize(size_t idx) const {
+    return moving_space_pages_info_[idx];
+  }
+  void SetBlackAllocPagesFirstChunkSize(size_t idx, uint32_t val) {
+    moving_space_pages_info_[idx] = val;
+  }
+  uint32_t* GetMovingSpacePagesLiveBytesArr() { return moving_space_pages_info_; }
 
   // In copy-mode of userfaultfd, we don't need to reach a 'processed' state as
   // it's given that processing thread also copies the page, thereby mapping it.
@@ -244,6 +255,8 @@ class MarkCompact final : public GarbageCollector {
   static constexpr uint32_t kBitsPerVectorWord = kBitsPerIntPtrT;
   static constexpr uint32_t kOffsetChunkSize = kBitsPerVectorWord * kAlignment;
   static_assert(kOffsetChunkSize < kMinPageSize);
+
+  class RefFieldsVisitor;
   // Bitmap with bits corresponding to every live word set. For an object
   // which is 4 words in size will have the corresponding 4 bits set. This is
   // required for efficient computation of new-address (post-compaction) from
@@ -328,6 +341,12 @@ class MarkCompact final : public GarbageCollector {
     return old_ref;
   }
 
+  template <class T>
+  T* FromSpaceBarrier(T* old_ref) const {
+    CHECK(compacting_);
+    return reinterpret_cast<T*>(GetFromAddrAllSpaces(old_ref));
+  }
+
   template <typename T>
   inline T* GetToSpaceAddr(T* addr) const {
     DCHECK(from_space_map_.HasAddress(addr));
@@ -404,7 +423,7 @@ class MarkCompact final : public GarbageCollector {
 
   // Perform one last round of marking, identifying roots from dirty cards
   // during a stop-the-world (STW) pause.
-  void MarkingPause() REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_);
+  void MarkingPause() REQUIRES(!Locks::mutator_lock_, !Locks::heap_bitmap_lock_);
   // Perform stop-the-world pause prior to concurrent compaction.
   // Updates GC-roots and protects heap so that during the concurrent
   // compaction phase we can receive faults and compact the corresponding pages
@@ -520,7 +539,7 @@ class MarkCompact final : public GarbageCollector {
       REQUIRES(Locks::heap_bitmap_lock_);
   // Scan (only) immune spaces looking for references into the garbage collected
   // spaces.
-  void UpdateAndMarkModUnion() REQUIRES_SHARED(Locks::mutator_lock_)
+  NO_INLINE void UpdateAndMarkModUnion() REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
   // Scan mod-union and card tables, covering all the spaces, to identify dirty objects.
   // These are in 'minimum age' cards, which is 'kCardAged' in case of concurrent (second round)
@@ -533,16 +552,24 @@ class MarkCompact final : public GarbageCollector {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
   // Go through all the objects in the mark-stack until it's empty.
-  void ProcessMarkStack() override REQUIRES_SHARED(Locks::mutator_lock_)
+  NO_INLINE void ProcessMarkStack() override REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
   void ExpandMarkStack() REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
 
+  // Try re-loading class from 'obj' in case it shows up (See b/373609505)
+  mirror::Class* ReloadScanObjClass(mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_)
+      REQUIRES(Locks::heap_bitmap_lock_);
   // Scan object for references. If kUpdateLivewords is true then set bits in
   // the live-words bitmap and add size to chunk-info.
   template <bool kUpdateLiveWords>
-  void ScanObject(mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(Locks::heap_bitmap_lock_);
+  ALWAYS_INLINE void ScanObject(mirror::Object* obj, const RefFieldsVisitor& visitor)
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_);
+
+  NO_INLINE void ColdScanObject(mirror::Object* obj, const RefFieldsVisitor& visitor)
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_) {
+    return ScanObject</*kUpdateLiveWords=*/true>(obj, visitor);
+  }
   // Push objects to the mark-stack right after successfully marking objects.
   void PushOnMarkStack(mirror::Object* obj)
       REQUIRES_SHARED(Locks::mutator_lock_)
@@ -551,29 +578,26 @@ class MarkCompact final : public GarbageCollector {
   // Update the live-words bitmap as well as add the object size to the
   // chunk-info vector. Both are required for computation of post-compact addresses.
   // Also updates freed_objects_ counter.
-  void UpdateLivenessInfo(mirror::Object* obj, size_t obj_size)
+  SINGLE_CALLER void UpdateLivenessInfo(mirror::Object* obj, size_t obj_size)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   void ProcessReferences(Thread* self)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::heap_bitmap_lock_);
 
-  void MarkObjectNonNull(mirror::Object* obj,
-                         mirror::Object* holder = nullptr,
-                         MemberOffset offset = MemberOffset(0))
-      REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(Locks::heap_bitmap_lock_);
+  ALWAYS_INLINE void MarkObjectNonNull(mirror::Object* obj,
+                                       mirror::Object* holder = nullptr,
+                                       MemberOffset offset = MemberOffset(0))
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_);
 
-  void MarkObject(mirror::Object* obj, mirror::Object* holder, MemberOffset offset)
-      REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(Locks::heap_bitmap_lock_);
+  ALWAYS_INLINE void MarkObject(mirror::Object* obj, mirror::Object* holder, MemberOffset offset)
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_);
 
   template <bool kParallel>
-  bool MarkObjectNonNullNoPush(mirror::Object* obj,
-                               mirror::Object* holder = nullptr,
-                               MemberOffset offset = MemberOffset(0))
-      REQUIRES(Locks::heap_bitmap_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  ALWAYS_INLINE bool MarkObjectNonNullNoPush(mirror::Object* obj,
+                                             mirror::Object* holder = nullptr,
+                                             MemberOffset offset = MemberOffset(0))
+      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
 
   void Sweep(bool swap_bitmaps) REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
@@ -700,11 +724,12 @@ class MarkCompact final : public GarbageCollector {
   void SetBitForMidToOldPromotion(uint8_t* obj);
   // Scan old-gen for young GCs by looking for cards that are at least 'aged' in
   // the card-table corresponding to moving and non-moving spaces.
-  void ScanOldGenObjects() REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
-  // Return free pages from 'from-space' that can be used to copy objects into
-  // and then passed onto userfaultfd ioctls. Return nullptr if no page is
-  // available. Size must be a multiple of page-size.
-  uint8_t* GetFreePagesForMapping(size_t size, bool atomic);
+  NO_INLINE void ScanOldGenObjects() REQUIRES(Locks::heap_bitmap_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+  // Return free pages from 'from-space' to be reused. Returns nullptr if 'size'
+  // worth of contiguous pages are not available. 'size' must be a multiple of
+  // page-size.
+  uint8_t* GetRecyclablePages(size_t size, bool atomic);
 
   // Verify that cards corresponding to objects containing references to
   // young-gen are dirty.
@@ -721,9 +746,6 @@ class MarkCompact final : public GarbageCollector {
 
   // Like ProcessMarkStack(), but ignores null entries.
   void ProcessMarkStackNonNull() REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(Locks::heap_bitmap_lock_);
-  // Process one object popped out of mark_stack. Expects obj to be non-null.
-  void ProcessMarkObject(mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::heap_bitmap_lock_);
   // Called to assess if it's safe to use MOVE ioctl, both from kernel bug-fixes
   // as well as seccomp filter point of view.
@@ -911,20 +933,23 @@ class MarkCompact final : public GarbageCollector {
 
   // Mark bits for non-moving space
   accounting::ContinuousSpaceBitmap* non_moving_space_bitmap_;
+  // Mark bits for large-object space
+  accounting::LargeObjectBitmap* large_object_space_bitmap_;
   // Array of moving-space's pages' compaction status, which is stored in the
   // least-significant byte. kProcessed entries also contain the from-space
   // offset of the page which contains the compacted contents of the ith
   // to-space page.
   Atomic<uint32_t>* moving_pages_status_;
-  // For pages before black allocations, pre_compact_offset_moving_space_[i]
-  // holds offset within the space from where the objects need to be copied in
-  // the ith post-compact page.
-  // Otherwise, black_alloc_pages_first_chunk_size_[i] holds the size of first
-  // non-empty chunk in the ith black-allocations page.
-  union {
-    uint32_t* pre_compact_offset_moving_space_;
-    uint32_t* black_alloc_pages_first_chunk_size_;
-  };
+  // For pages before black allocations, moving_space_pages_info_[i] holds
+  // offset within the space from where the objects need to be copied in the ith
+  // post-compact page.
+  // Otherwise, moving_space_pages_info_[i] holds the size of first non-empty
+  // chunk in the ith black-allocations page.
+  // This array is live during compaction and gets initialized in
+  // PrepareFroCompaction(). Prior to that we may use the array in the full-heap
+  // GC case in PrepareForCompaction() for temporarily storing live-bytes of
+  // every moving space page.
+  uint32_t* moving_space_pages_info_;
   // first_objs_moving_space_[i] is the pre-compact address of the object which
   // would overlap with the starting boundary of the ith post-compact page.
   ObjReference* first_objs_moving_space_;
@@ -1043,10 +1068,6 @@ class MarkCompact final : public GarbageCollector {
   // TODO: Must be replaced with an efficient mechanism eventually. Or ensure
   // that double updation doesn't happen in the first place.
   std::unique_ptr<std::unordered_set<void*>> updated_roots_ GUARDED_BY(lock_);
-  // TODO: Remove once an efficient mechanism to deal with double root updation
-  // is incorporated.
-  void* stack_high_addr_;
-  void* stack_low_addr_;
   // Following values for logging purposes
   void* prev_post_compact_end_;
   void* prev_black_dense_end_;
@@ -1064,7 +1085,6 @@ class MarkCompact final : public GarbageCollector {
   class CheckpointMarkThreadRoots;
   template <size_t kBufferSize>
   class ThreadRootsVisitor;
-  class RefFieldsVisitor;
   template <bool kCheckBegin, bool kCheckEnd, bool kDirtyOldToMid = false>
   class RefsUpdateVisitor;
   class ArenaPoolPageUpdater;

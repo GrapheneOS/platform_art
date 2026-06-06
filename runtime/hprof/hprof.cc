@@ -37,6 +37,7 @@
 
 #include <android-base/logging.h>
 #include <android-base/stringprintf.h>
+#include <utils/SystemClock.h>
 
 #include "art_field-inl.h"
 #include "art_method-inl.h"
@@ -83,6 +84,8 @@ static constexpr size_t kMaxBytesPerSegment = 4096;
 // The static field-name for the synthetic object generated to account for class static overhead.
 static constexpr const char* kClassOverheadName = "$classOverhead";
 
+
+// LINT.IfChange(hprof-tags)
 enum HprofTag {
   HPROF_TAG_STRING = 0x01,
   HPROF_TAG_LOAD_CLASS = 0x02,
@@ -98,7 +101,12 @@ enum HprofTag {
   HPROF_TAG_HEAP_DUMP_END = 0x2C,
   HPROF_TAG_CPU_SAMPLES = 0x0D,
   HPROF_TAG_CONTROL_SETTINGS = 0x0E,
+
+  // Android-specific tags.
+  // Current time, based on CLOCK_MONOTONIC.
+  HPROF_TAG_ART_CLOCK_MONOTONIC = 0xA0,
 };
+// LINT.ThenChange(//depot/google3/art/tools/ahat/src/main/com/android/ahat/heapdump/Parser.java:hprof-tags)
 
 // Values for the first byte of HEAP_DUMP and HEAP_DUMP_SEGMENT records:
 enum HprofHeapTag {
@@ -520,7 +528,12 @@ class Hprof : public SingleRootVisitor {
     output_->StartNewRecord(HPROF_TAG_HEAP_DUMP_SEGMENT, kHprofTime);
 
     simple_roots_.clear();
-    runtime->VisitRoots(this);
+    {
+      // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+      // hold it when called. But here heap bitmaps are not accessed by the visitor.
+      FakeMutexLock mu(*Locks::heap_bitmap_lock_);
+      runtime->VisitRoots(this);
+    }
     runtime->VisitImageRoots(this);
     auto dump_object = [this](mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_) {
       DCHECK(obj != nullptr);
@@ -674,6 +687,9 @@ class Hprof : public SingleRootVisitor {
     __ AddU4(static_cast<uint32_t>(nowMs >> 32));
     // U4: low word of the 64-bit time.
     __ AddU4(static_cast<uint32_t>(nowMs & 0xFFFFFFFF));
+
+    output_->StartNewRecord(HPROF_TAG_ART_CLOCK_MONOTONIC, kHprofTime);
+    __ AddU8(NanoTime());
   }
 
   void WriteStackTraces() REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -1122,12 +1138,9 @@ void Hprof::DumpHeapObject(mirror::Object* obj) {
       heap_type = HPROF_HEAP_IMAGE;
       VisitRoot(obj, RootInfo(kRootVMInternal));
     }
-  } else {
-    const auto* los = heap->GetLargeObjectsSpace();
-    if (los->Contains(obj) && los->IsZygoteLargeObject(Thread::Current(), obj)) {
-      heap_type = HPROF_HEAP_ZYGOTE;
-      VisitRoot(obj, RootInfo(kRootVMInternal));
-    }
+  } else if (heap->IsZygoteLargeObject(obj)) {
+    heap_type = HPROF_HEAP_ZYGOTE;
+    VisitRoot(obj, RootInfo(kRootVMInternal));
   }
   CheckHeapSegmentConstraints();
 
@@ -1410,7 +1423,7 @@ void Hprof::DumpHeapClass(mirror::Class* klass) {
   }
   for (uint32_t i = 0; i < klass->NumFields(); ++i) {
     ArtField* f = klass->GetField(i);
-    if (f->IsStatic()) {
+    if (!f->IsValid() || f->IsStatic()) {
       continue;
     }
     __ AddStringId(LookupStringId(f->GetName()));
@@ -1500,7 +1513,7 @@ void Hprof::DumpHeapInstanceObject(mirror::Object* obj,
   do {
     for (size_t i = 0; i < klass->NumFields(); ++i) {
       ArtField* f = klass->GetField(i);
-      if (f->IsStatic()) {
+      if (!f->IsValid() || f->IsStatic()) {
         continue;
       }
       size_t size;
@@ -1519,8 +1532,7 @@ void Hprof::DumpHeapInstanceObject(mirror::Object* obj,
         __ AddU2(f->GetShort(obj));
         break;
       case hprof_basic_int:
-        if (mirror::kUseStringCompression &&
-            klass->IsStringClass() &&
+        if (klass->IsStringClass() &&
             f->GetOffset().SizeValue() == mirror::String::CountOffset().SizeValue()) {
           // Store the string length instead of the raw count field with compression flag.
           __ AddU4(obj->AsString()->GetLength());

@@ -400,6 +400,12 @@ ArmBaseRelativePatcher::ThunkKey ArmBaseRelativePatcher::GetBakerThunkKey(
                   patch.GetBakerCustomValue2());
 }
 
+ArmBaseRelativePatcher::ThunkKey ArmBaseRelativePatcher::GetCheckCastStubKey(
+    const LinkerPatch& patch) {
+  DCHECK_EQ(patch.GetType(), LinkerPatch::Type::kCheckCastStub);
+  return ThunkKey(ThunkType::kInterfaceCheck, patch.GetCheckCastStubClassRegister());
+}
+
 void ArmBaseRelativePatcher::ProcessPatches(const CompiledMethod* compiled_method,
                                             uint32_t code_offset) {
   for (const LinkerPatch& patch : compiled_method->GetPatches()) {
@@ -423,6 +429,9 @@ void ArmBaseRelativePatcher::ProcessPatches(const CompiledMethod* compiled_metho
       simple_thunk_patch = true;
     } else if (patch.GetType() == LinkerPatch::Type::kBakerReadBarrierBranch) {
       key = GetBakerThunkKey(patch);
+      simple_thunk_patch = true;
+    } else if (patch.GetType() == LinkerPatch::Type::kCheckCastStub) {
+      key = GetCheckCastStubKey(patch);
       simple_thunk_patch = true;
     }
     if (simple_thunk_patch) {

@@ -29,10 +29,12 @@
 #include "base/histogram.h"
 #include "base/macros.h"
 #include "base/mutex.h"
+#include "base/offsets.h"
 #include "base/os.h"
 #include "base/runtime_debug.h"
 #include "base/safe_map.h"
 #include "base/time_utils.h"
+#include "base/utils.h"
 #include "gc/collector/gc_type.h"
 #include "gc/collector/iteration.h"
 #include "gc/collector/mark_compact.h"
@@ -43,7 +45,6 @@
 #include "gc/space/zygote_space.h"
 #include "handle.h"
 #include "obj_ptr.h"
-#include "offsets.h"
 #include "process_state.h"
 #include "read_barrier_config.h"
 #include "runtime_globals.h"
@@ -150,8 +151,8 @@ class Heap {
   static constexpr size_t kDefaultTLABSize = 32 * KB;
   static constexpr double kDefaultTargetUtilization = 0.6;
 
+  static constexpr double kDefaultMemoryGcCostFactor = 1.0;
   static constexpr bool kDefaultEnableTimeBasedGcTrigger = false;
-  static constexpr size_t kDefaultMemoryGcCostFactor = 32 * MB;
 
   static constexpr double kDefaultHeapGrowthMultiplier = 2.0;
   // Primitive arrays larger than this size are put in the large object space.
@@ -197,6 +198,11 @@ class Heap {
     return gPageSize;
   }
 
+  // Computes the time_based_gc_threshold_factor used internally for time
+  // based GC triggering based on the user provided memory_gc_cost_factor
+  // tuning knob setting.
+  static size_t ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor);
+
   // Whether the transition-GC heap threshold condition applies or not for non-low memory devices.
   // Stressing GC will bypass the heap threshold condition.
   DECLARE_RUNTIME_DEBUG_FLAG(kStressCollectorTransition);
@@ -210,7 +216,7 @@ class Heap {
        size_t max_free,
        double target_utilization,
        bool enable_time_based_gc_trigger,
-       size_t memory_gc_cost_factor,
+       double memory_gc_cost_factor,
        double foreground_heap_growth_multiplier,
        size_t stop_for_native_allocs,
        size_t capacity,
@@ -242,6 +248,7 @@ class Heap {
        bool verify_pre_sweeping_rosalloc,
        bool verify_post_gc_rosalloc,
        bool gc_stress_mode,
+       bool continuous_gc_mode,
        bool measure_gc_performance,
        bool use_homogeneous_space_compaction,
        bool use_generational_gc,
@@ -258,7 +265,7 @@ class Heap {
                               size_t num_bytes,
                               const PreFenceVisitor& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!*gc_complete_lock_,
+      REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
                !*backtrace_lock_,
                !process_state_update_lock_,
@@ -276,16 +283,28 @@ class Heap {
                                         size_t num_bytes,
                                         const PreFenceVisitor& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!*gc_complete_lock_,
+      REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
                !*backtrace_lock_,
+               !stray_objects_lock_,
                !process_state_update_lock_,
                !Roles::uninterruptible_) {
+    bool checked_large_object = kIsDebugBuild && ShouldAllocLargeObject(klass, num_bytes);
+
     mirror::Object* obj = AllocObjectWithAllocator<kInstrumented>(self,
                                                                   klass,
                                                                   num_bytes,
                                                                   GetCurrentNonMovingAllocator(),
                                                                   pre_fence_visitor);
+    space::LargeObjectSpace* los = GetLargeObjectsSpace();
+    if (los != nullptr && los->Contains(obj)) {
+      // We cannot easily avoid this by leaving these in the NonMovable space.
+      // Empirically it is important to unmap these promptly once collected. (b/360363656)
+      DCHECK(checked_large_object);
+      AddStrayNonMovableObject(obj);
+    } else {
+      DCHECK(!checked_large_object || los == nullptr);
+    }
     ReportAllocationForJavaHeapProf(obj, num_bytes);
     return obj;
   }
@@ -297,11 +316,16 @@ class Heap {
                                                          AllocatorType allocator,
                                                          const PreFenceVisitor& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!*gc_complete_lock_,
+      REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
                !*backtrace_lock_,
                !process_state_update_lock_,
                !Roles::uninterruptible_);
+
+  bool IsZygoteLargeObject(mirror::Object* obj) const {
+    auto* los = GetLargeObjectsSpace();
+    return los != nullptr && los->Contains(obj) && los->IsZygoteLargeObject(Thread::Current(), obj);
+  }
 
   AllocatorType GetCurrentAllocator() const {
     return current_allocator_;
@@ -320,13 +344,13 @@ class Heap {
   template <typename Visitor>
   ALWAYS_INLINE void VisitObjects(Visitor&& visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!Locks::heap_bitmap_lock_, !*gc_complete_lock_);
+      REQUIRES(!Locks::heap_bitmap_lock_, !gc_complete_lock_);
   template <typename Visitor>
   ALWAYS_INLINE void VisitObjectsPaused(Visitor&& visitor)
-      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !gc_complete_lock_);
 
   void VisitReflectiveTargets(ReflectiveValueVisitor* visitor)
-      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !gc_complete_lock_);
 
   void CheckPreconditionsForAllocObject(ObjPtr<mirror::Class> c, size_t byte_count)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -334,14 +358,14 @@ class Heap {
   // Inform the garbage collector of a non-malloc allocated native memory that might become
   // reclaimable in the future as a result of Java garbage collection.
   void RegisterNativeAllocation(JNIEnv* env, size_t bytes)
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
   void RegisterNativeFree(JNIEnv* env, size_t bytes);
 
   // Notify the garbage collector of malloc allocations that might be reclaimable
   // as a result of Java garbage collection. Each such call represents approximately
   // kNotifyNativeInterval such allocations.
   void NotifyNativeAllocations(JNIEnv* env)
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
 
   uint32_t GetNotifyNativeInterval() {
     return kNotifyNativeInterval;
@@ -354,7 +378,7 @@ class Heap {
   // Change the collector to be one of the possible options (MS, CMS, SS). Only safe when no
   // concurrent accesses to the heap are possible.
   void ChangeCollector(CollectorType collector_type)
-      REQUIRES(Locks::mutator_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !gc_complete_lock_);
 
   // The given reference is believed to be to an object in the Java heap, check the soundness of it.
   // TODO: NO_THREAD_SAFETY_ANALYSIS since we call this everywhere and it is impossible to find a
@@ -365,7 +389,7 @@ class Heap {
   void VerifyHeap() REQUIRES(!Locks::heap_bitmap_lock_);
   // Returns how many failures occured.
   size_t VerifyHeapReferences(bool verify_referents = true)
-      REQUIRES(Locks::mutator_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !gc_complete_lock_);
   bool VerifyMissingCardMarks()
       REQUIRES(Locks::heap_bitmap_lock_, Locks::mutator_lock_);
 
@@ -387,12 +411,33 @@ class Heap {
                           bool sorted = false)
       REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_);
 
-  // Returns true if there is any chance that the object (obj) will move.
-  bool IsMovableObject(ObjPtr<mirror::Object> obj) const REQUIRES_SHARED(Locks::mutator_lock_);
+  // Approximates whether the object in question was explicitly requested to be nonmovable.
+  // May rarely err on the side of claiming immovability for objects that were allocated movable,
+  // but will not be moved.
+  // Returns true if and only if one of the following is true:
+  // 1) The object was allocated as nonmovable, whether or not it has been redirected to
+  //    ZygoteSpace or LargeObjectsSpace.
+  // 2) All objects are being allocated in a non-movable space.
+  // 3) The CC collector decided to spuriously allocate in non-moving space because it ran
+  //    out of memory at an inopportune time.
+  // This is used primarily to determine Object.clone() behavior, where (2)
+  // doesn't matter. (3) is unfortunate, but we can live with it.
+  // SHOULD NOT BE CALLED ON CLASS OBJECTS.
+  bool IsNonMovable(ObjPtr<mirror::Object> obj) const REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // The negation of the above, but resolves ambiguous cases in the direction of assuming
+  // movability. Used for partial error checking where an object must be movable.
+  EXPORT bool PossiblyAllocatedMovable(ObjPtr<mirror::Object> obj) const
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Returns true if there is any chance that the object (obj) will move. Returns false for image
+  // and zygote space, since we don't actually move objects in those spaces. Unlike the preceding
+  // function, the result here depends on whether the object was moved to zygote or image space.
+  bool ObjectMayMove(ObjPtr<mirror::Object> obj) const REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Enables us to compacting GC until objects are released.
-  EXPORT void IncrementDisableMovingGC(Thread* self) REQUIRES(!*gc_complete_lock_);
-  EXPORT void DecrementDisableMovingGC(Thread* self) REQUIRES(!*gc_complete_lock_);
+  EXPORT void IncrementDisableMovingGC(Thread* self) REQUIRES(!gc_complete_lock_);
+  EXPORT void DecrementDisableMovingGC(Thread* self) REQUIRES(!gc_complete_lock_);
 
   // Temporarily disable thread flip for JNI critical calls.
   void IncrementDisableThreadFlip(Thread* self) REQUIRES(!*thread_flip_lock_);
@@ -412,25 +457,27 @@ class Heap {
   // Initiates an explicit garbage collection. Guarantees that a GC started after this call has
   // completed.
   EXPORT void CollectGarbage(bool clear_soft_references, GcCause cause = kGcCauseExplicit)
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
 
   // Does a concurrent GC, provided the GC numbered requested_gc_num has not already been
   // completed. Should only be called by the GC daemon thread through runtime.
   void ConcurrentGC(Thread* self, GcCause cause, bool force_full, uint32_t requested_gc_num)
-      REQUIRES(!Locks::runtime_shutdown_lock_, !*gc_complete_lock_,
-               !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!Locks::runtime_shutdown_lock_,
+               !gc_complete_lock_,
+               !*pending_task_lock_,
+               !process_state_update_lock_);
 
   // Implements VMDebug.countInstancesOfClass and JDWP VM_InstanceCount.
   // The boolean decides whether to use IsAssignableFrom or == when comparing classes.
   void CountInstances(const std::vector<Handle<mirror::Class>>& classes,
                       bool use_is_assignable_from,
                       uint64_t* counts)
-      REQUIRES(!Locks::heap_bitmap_lock_, !*gc_complete_lock_)
+      REQUIRES(!Locks::heap_bitmap_lock_, !gc_complete_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Removes the growth limit on the alloc space so it may grow to its maximum capacity. Used to
   // implement dalvik.system.VMRuntime.clearGrowthLimit.
-  void ClearGrowthLimit() REQUIRES(!*gc_complete_lock_);
+  void ClearGrowthLimit() REQUIRES(!gc_complete_lock_);
 
   // Make the current growth limit the new maximum capacity, unmaps pages at the end of spaces
   // which will never be used. Used to implement dalvik.system.VMRuntime.clampGrowthLimit.
@@ -491,11 +538,11 @@ class Heap {
   // heuristic, since a new GC may have started by the time we return. However, if we hold the
   // mutator lock, even in shared mode, a new GC can't get very far, so long as we keep it.
   EXPORT collector::GcType WaitForGcToComplete(GcCause cause, Thread* self)
-      REQUIRES(!*gc_complete_lock_);
+      REQUIRES(!gc_complete_lock_);
 
   // Update the heap's process state to a new value, may cause compaction to occur.
   void UpdateProcessState(ProcessState old_process_state, ProcessState new_process_state)
-      REQUIRES(!*pending_task_lock_, !*gc_complete_lock_, !process_state_update_lock_);
+      REQUIRES(!*pending_task_lock_, !gc_complete_lock_, !process_state_update_lock_);
 
   bool HaveContinuousSpaces() const NO_THREAD_SAFETY_ANALYSIS {
     // No lock since vector empty is thread safe.
@@ -569,9 +616,8 @@ class Heap {
     return num_bytes_allocated_.load(std::memory_order_relaxed);
   }
 
-  // Returns bytes_allocated before adding 'bytes' to it.
   size_t AddBytesAllocated(size_t bytes) {
-    return num_bytes_allocated_.fetch_add(bytes, std::memory_order_relaxed);
+    return num_bytes_allocated_.fetch_add(bytes, std::memory_order_relaxed) + bytes;
   }
 
   bool GetUseGenerational() const { return use_generational_gc_; }
@@ -653,14 +699,14 @@ class Heap {
   std::string DumpSpaceNameFromAddress(const void* addr) const
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  void DumpForSigQuit(std::ostream& os) REQUIRES(!*gc_complete_lock_);
+  void DumpForSigQuit(std::ostream& os) REQUIRES(!gc_complete_lock_);
 
   // Do a pending collector transition.
   void DoPendingCollectorTransition()
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
 
   // Deflate monitors, ... and trim the spaces.
-  EXPORT void Trim(Thread* self) REQUIRES(!*gc_complete_lock_);
+  EXPORT void Trim(Thread* self) REQUIRES(!gc_complete_lock_);
 
   void RevokeThreadLocalBuffers(Thread* thread);
   void RevokeRosAllocThreadLocalBuffers(Thread* thread);
@@ -686,7 +732,7 @@ class Heap {
     return allocation_stack_.get();
   }
 
-  void PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS;
+  void PreZygoteFork();
 
   // Mark and empty stack.
   EXPORT void FlushAllocStack() REQUIRES_SHARED(Locks::mutator_lock_)
@@ -714,6 +760,18 @@ class Heap {
   void UnBindBitmaps()
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
+
+  bool ObjectIsInAllocSpace(const mirror::Object* ref) const REQUIRES_SHARED(Locks::mutator_lock_) {
+    DCHECK_EQ(alloc_spaces_.back(), nullptr) << alloc_spaces_.back()->GetName();
+    for (auto it = alloc_spaces_.begin(); *it != nullptr; it++) {
+      if ((*it)->Contains(ref)) {
+        return true;
+      }
+    }
+    // TODO: optimize to see if we can avoid the null check for los
+    auto* los = GetLargeObjectsSpace();
+    return los != nullptr && los->Contains(ref);
+  }
 
   // Returns the boot image spaces. There may be multiple boot image spaces.
   const std::vector<space::ImageSpace*>& GetBootImageSpaces() const {
@@ -781,9 +839,8 @@ class Heap {
   EXPORT std::string DumpSpaces() const REQUIRES_SHARED(Locks::mutator_lock_);
 
   // GC performance measuring
-  void DumpGcPerformanceInfo(std::ostream& os)
-      REQUIRES(!*gc_complete_lock_);
-  void ResetGcPerformanceInfo() REQUIRES(!*gc_complete_lock_);
+  void DumpGcPerformanceInfo(std::ostream& os) REQUIRES(!gc_complete_lock_);
+  void ResetGcPerformanceInfo() REQUIRES(!gc_complete_lock_);
 
   // Thread pool. Create either the given number of threads, or as per the
   // values of conc_gc_threads_ and parallel_gc_threads_.
@@ -801,6 +858,7 @@ class Heap {
   }
   accounting::ModUnionTable* FindModUnionTableFromSpace(space::Space* space);
   void AddModUnionTable(accounting::ModUnionTable* mod_union_table);
+  bool RemoveModUnionTableForSpace(space::Space* space);
 
   accounting::RememberedSet* FindRememberedSetFromSpace(space::Space* space);
   void AddRememberedSet(accounting::RememberedSet* remembered_set);
@@ -872,7 +930,7 @@ class Heap {
     return false;
   }
 
-  bool IsMovingGCDisabled(Thread* self) REQUIRES(!*gc_complete_lock_) {
+  bool IsMovingGCDisabled(Thread* self) REQUIRES(!gc_complete_lock_) {
     MutexLock mu(self, *gc_complete_lock_);
     return disable_moving_gc_count_ > 0;
   }
@@ -908,8 +966,8 @@ class Heap {
   uint64_t GetGcTime() const;
   uint64_t GetBlockingGcCount() const;
   uint64_t GetBlockingGcTime() const;
-  void DumpGcCountRateHistogram(std::ostream& os) const REQUIRES(!*gc_complete_lock_);
-  void DumpBlockingGcCountRateHistogram(std::ostream& os) const REQUIRES(!*gc_complete_lock_);
+  void DumpGcCountRateHistogram(std::ostream& os) const REQUIRES(!gc_complete_lock_);
+  void DumpBlockingGcCountRateHistogram(std::ostream& os) const REQUIRES(!gc_complete_lock_);
   uint64_t GetTotalTimeWaitingForGC() const {
     return total_wait_time_;
   }
@@ -964,12 +1022,12 @@ class Heap {
   void BroadcastForNewAllocationRecords() const
       REQUIRES(!Locks::alloc_tracker_lock_);
 
-  void DisableGCForShutdown() REQUIRES(!*gc_complete_lock_);
-  bool IsGCDisabledForShutdown() const REQUIRES(!*gc_complete_lock_);
+  void DisableGCForShutdown() REQUIRES(!gc_complete_lock_);
+  bool IsGCDisabledForShutdown() const REQUIRES(!gc_complete_lock_);
 
   // Create a new alloc space and compact default alloc space to it.
   EXPORT HomogeneousSpaceCompactResult PerformHomogeneousSpaceCompact()
-      REQUIRES(!*gc_complete_lock_, !process_state_update_lock_, !pending_task_lock_);
+      REQUIRES(!gc_complete_lock_, !process_state_update_lock_, !pending_task_lock_);
   EXPORT bool SupportHomogeneousSpaceCompactAndCollectorTransitions() const;
 
   // Install an allocation listener.
@@ -984,15 +1042,18 @@ class Heap {
   GcPauseListener* GetGcPauseListener() {
     return gc_pause_listener_.load(std::memory_order_acquire);
   }
+
+  bool InContinuousGCMode() const { return continuous_gc_mode_; }
   // Remove a gc pause listener. Note: the listener must not be deleted, as for performance
   // reasons, we assume it stays valid when we read it (so that we don't require a lock).
   EXPORT void RemoveGcPauseListener();
 
   EXPORT const Verification* GetVerification() const;
 
-  void PostForkChildAction(Thread* self) REQUIRES(!*gc_complete_lock_);
+  void PostForkChildAction(Thread* self) REQUIRES(!gc_complete_lock_);
 
   EXPORT void TraceHeapSize(size_t heap_size);
+  EXPORT bool TraceEnabled();
 
   bool AddHeapTask(gc::HeapTask* task);
 
@@ -1015,6 +1076,18 @@ class Heap {
     return size < pud_size ? pmd_size : pud_size;
   }
 
+  // Add a reference to the set of preexisting zygote and LOS nonmovable objects.
+  void AddStrayNonMovableObject(mirror::Object* obj) REQUIRES(!stray_objects_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
+  // Remove a reference from the set of preexisting zygote and LOS nonmovable objects.  Do nothing
+  // if it was not present. The argument should no longer be accessible to the mutator or
+  // subsequent GCs.
+  void RemoveStrayNonMovableObject(mirror::Object* obj) REQUIRES(!stray_objects_lock_);
+
+  bool ShouldAllocLargeObject(ObjPtr<mirror::Class> c, size_t byte_count) const
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
  private:
   class ConcurrentGCTask;
   class CollectorTransitionTask;
@@ -1031,10 +1104,10 @@ class Heap {
 
   void LogGC(GcCause gc_cause, collector::GarbageCollector* collector);
   void StartGC(Thread* self, GcCause cause, CollectorType collector_type)
-      REQUIRES(!*gc_complete_lock_);
+      REQUIRES(!gc_complete_lock_);
   void StartGCRunnable(Thread* self, GcCause cause, CollectorType collector_type)
-      REQUIRES(!*gc_complete_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
-  void FinishGC(Thread* self, collector::GcType gc_type) REQUIRES(!*gc_complete_lock_);
+      REQUIRES(!gc_complete_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
+  void FinishGC(Thread* self, collector::GcType gc_type) REQUIRES(!gc_complete_lock_);
 
   double CalculateGcWeightedAllocatedBytes(uint64_t gc_last_process_cpu_time_ns,
                                            uint64_t current_process_cpu_time) const;
@@ -1050,14 +1123,6 @@ class Heap {
   bool SupportHSpaceCompaction() const {
     // Returns true if we can do hspace compaction
     return main_space_backup_ != nullptr;
-  }
-
-  // Size_t saturating arithmetic
-  static ALWAYS_INLINE size_t UnsignedDifference(size_t x, size_t y) {
-    return x > y ? x - y : 0;
-  }
-  static ALWAYS_INLINE size_t UnsignedSum(size_t x, size_t y) {
-    return x + y >= x ? x + y : std::numeric_limits<size_t>::max();
   }
 
   static ALWAYS_INLINE bool AllocatorHasAllocationStack(AllocatorType allocator_type) {
@@ -1076,15 +1141,15 @@ class Heap {
         collector_type == kCollectorTypeCMCBackground ||
         collector_type == kCollectorTypeHomogeneousSpaceCompact;
   }
-  bool ShouldAllocLargeObject(ObjPtr<mirror::Class> c, size_t byte_count) const
-      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Checks whether we should garbage collect:
-  enum NeedGc { kNoNeedGc, kNeedGc, kNeedGcThresholdCheck };
+  enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
   ALWAYS_INLINE NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
-  float NativeMemoryOverTarget(size_t current_native_bytes, bool is_gc_concurrent);
+  float NativeMemoryOverTarget(size_t current_native_bytes,
+                               bool is_gc_concurrent,
+                               /*out*/ bool* prefer_full);
   void CheckGCForNative(Thread* self)
-      REQUIRES(!*pending_task_lock_, !*gc_complete_lock_, !process_state_update_lock_);
+      REQUIRES(!*pending_task_lock_, !gc_complete_lock_, !process_state_update_lock_);
 
   accounting::ObjectStack* GetMarkStack() {
     return mark_stack_.get();
@@ -1097,7 +1162,7 @@ class Heap {
                                    size_t byte_count,
                                    const PreFenceVisitor& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_,
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_,
                !*backtrace_lock_, !process_state_update_lock_);
 
   // Handles Allocate()'s slow allocation path with GC involved after an initial allocation
@@ -1112,7 +1177,7 @@ class Heap {
                                                 size_t* usable_size,
                                                 size_t* bytes_tl_bulk_allocated,
                                                 ObjPtr<mirror::Class>* klass)
-      REQUIRES(!Locks::thread_suspend_count_lock_, !*gc_complete_lock_, !*pending_task_lock_)
+      REQUIRES(!Locks::thread_suspend_count_lock_, !gc_complete_lock_, !*pending_task_lock_)
           REQUIRES(Roles::uninterruptible_) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Allocate into a specific space.
@@ -1185,21 +1250,24 @@ class Heap {
                                            GcCause gc_cause,
                                            bool clear_soft_references,
                                            uint32_t requested_gc_num)
-      REQUIRES(!*gc_complete_lock_, !Locks::heap_bitmap_lock_, !Locks::thread_suspend_count_lock_,
-               !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_,
+               !Locks::heap_bitmap_lock_,
+               !Locks::thread_suspend_count_lock_,
+               !*pending_task_lock_,
+               !process_state_update_lock_);
 
   void PreGcVerification(collector::GarbageCollector* gc)
-      REQUIRES(!Locks::mutator_lock_, !*gc_complete_lock_);
+      REQUIRES(!Locks::mutator_lock_, !gc_complete_lock_);
   void PreGcVerificationPaused(collector::GarbageCollector* gc)
-      REQUIRES(Locks::mutator_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !gc_complete_lock_);
   void PrePauseRosAllocVerification(collector::GarbageCollector* gc)
       REQUIRES(Locks::mutator_lock_);
   void PreSweepingGcVerification(collector::GarbageCollector* gc)
-      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !gc_complete_lock_);
   void PostGcVerification(collector::GarbageCollector* gc)
-      REQUIRES(!Locks::mutator_lock_, !*gc_complete_lock_);
+      REQUIRES(!Locks::mutator_lock_, !gc_complete_lock_);
   void PostGcVerificationPaused(collector::GarbageCollector* gc)
-      REQUIRES(Locks::mutator_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !gc_complete_lock_);
 
   // Find a collector based on GC type.
   collector::GarbageCollector* FindCollectorByGcType(collector::GcType gc_type);
@@ -1227,7 +1295,7 @@ class Heap {
   // collector_type_running_ is kCollectorTypeNone.
   void GrowForUtilization(collector::GarbageCollector* collector_ran,
                           size_t bytes_allocated_before_gc = 0)
-      REQUIRES(!process_state_update_lock_, !pending_task_lock_);
+      REQUIRES(!process_state_update_lock_, !pending_task_lock_, !gc_complete_lock_);
 
   size_t GetPercentFree();
 
@@ -1246,14 +1314,14 @@ class Heap {
   // Push an object onto the allocation stack.
   void PushOnAllocationStack(Thread* self, ObjPtr<mirror::Object>* obj)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
   EXPORT void PushOnAllocationStackWithInternalGC(Thread* self, ObjPtr<mirror::Object>* obj)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+      REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
   EXPORT void PushOnThreadLocalAllocationStackWithInternalGC(Thread* thread,
                                                              ObjPtr<mirror::Object>* obj)
       REQUIRES_SHARED(Locks::mutator_lock_)
-          REQUIRES(!*gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
+          REQUIRES(!gc_complete_lock_, !*pending_task_lock_, !process_state_update_lock_);
 
   void ClearPendingTrim(Thread* self) REQUIRES(!*pending_task_lock_);
   void ClearPendingCollectorTransition(Thread* self) REQUIRES(!*pending_task_lock_);
@@ -1268,7 +1336,7 @@ class Heap {
   }
 
   // Trim the managed and native spaces by releasing unused memory back to the OS.
-  void TrimSpaces(Thread* self) REQUIRES(!*gc_complete_lock_);
+  void TrimSpaces(Thread* self) REQUIRES(!gc_complete_lock_);
 
   // Trim 0 pages at the end of reference tables.
   void TrimIndirectReferenceTables(Thread* self);
@@ -1276,16 +1344,16 @@ class Heap {
   template <typename Visitor>
   ALWAYS_INLINE void VisitObjectsInternal(Visitor&& visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(!Locks::heap_bitmap_lock_, !*gc_complete_lock_);
+      REQUIRES(!Locks::heap_bitmap_lock_, !gc_complete_lock_);
   template <typename Visitor>
   ALWAYS_INLINE void VisitObjectsInternalRegionSpace(Visitor&& visitor)
-      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !*gc_complete_lock_);
+      REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_, !gc_complete_lock_);
 
   void UpdateGcCountRateHistograms() REQUIRES(gc_complete_lock_);
 
   // GC stress mode attempts to do one GC per unique backtrace.
   EXPORT void CheckGcStressMode(Thread* self, ObjPtr<mirror::Object>* obj)
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!*gc_complete_lock_,
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!gc_complete_lock_,
                                                      !*pending_task_lock_,
                                                      !*backtrace_lock_,
                                                      !process_state_update_lock_);
@@ -1317,13 +1385,17 @@ class Heap {
                                     size_t new_footprint,
                                     size_t alloc_size);
 
+  // Update 'num_bytes_allocated_' with bytes allocated and report it to atrace.
+  // Return the updated num-bytes-allocated.
+  EXPORT size_t UpdateAndReportBytesAllocated(size_t tl_bytes_allocated);
+
   // Return our best approximation of the number of bytes of native memory that
   // are currently in use, and could possibly be reclaimed as an indirect result
   // of a garbage collection.
   size_t GetNativeBytes();
 
   // Set concurrent_start_bytes_ to a reasonable guess, given target_footprint_ .
-  void SetDefaultConcurrentStartBytes() REQUIRES(!*gc_complete_lock_);
+  void SetDefaultConcurrentStartBytes() REQUIRES(!gc_complete_lock_);
   // This version assumes no concurrent updaters.
   void SetDefaultConcurrentStartBytesLocked();
 
@@ -1343,11 +1415,15 @@ class Heap {
   // All-known discontinuous spaces, where objects may be placed throughout virtual memory.
   std::vector<space::DiscontinuousSpace*> discontinuous_spaces_ GUARDED_BY(Locks::mutator_lock_);
 
-  // All-known alloc spaces, where objects may be or have been allocated.
-  std::vector<space::AllocSpace*> alloc_spaces_;
+  // All-known continuous alloc spaces, where objects may have been allocated.
+  // Using a small array as only 2-3 spaces are expected (adding one extra for
+  // gtests). Discontinuous spaces can also be allocated into, but are accessible
+  // in discontinuous_spaces_. We deliberately create it big enough to have at
+  // least one nullptr so that we can avoid checking for the array's end.
+  std::array<space::ContinuousSpace*, 5> alloc_spaces_{};
 
   // A space where non-movable objects are allocated, when compaction is enabled it contains
-  // Classes, ArtMethods, ArtFields, and non moving objects.
+  // Classes, and non moving objects.
   space::MallocSpace* non_moving_space_;
 
   // Space which we use for the kAllocatorTypeROSAlloc.
@@ -1493,7 +1569,6 @@ class Heap {
   // foreground we set target_footprint_ and concurrent_start_bytes_ to the corresponding value.
   size_t min_foreground_target_footprint_ GUARDED_BY(process_state_update_lock_);
   size_t min_foreground_concurrent_start_bytes_ GUARDED_BY(process_state_update_lock_);
-  size_t min_foreground_time_based_gc_threshold_ GUARDED_BY(process_state_update_lock_);
 
   // When num_bytes_allocated_ exceeds this amount then a concurrent GC should be requested so that
   // it completes ahead of an allocation failing.
@@ -1514,13 +1589,20 @@ class Heap {
   // TLABS in their entirety, even if they have not yet been parceled out.
   Atomic<size_t> num_bytes_allocated_;
 
+  // Heap size last reported via TraceHeapSize() as atrace push notification. Reporting it
+  // everytime is causing excessive number of push notifications (b/162547003).
+  Atomic<size_t> last_reported_heap_size_;
+
   // Number of registered native bytes allocated. Adjusted after each RegisterNativeAllocation and
   // RegisterNativeFree. Used to  help determine when to trigger GC for native allocations. Should
   // not include bytes allocated through the system malloc, since those are implicitly included.
   Atomic<size_t> native_bytes_registered_;
 
   // Approximately the smallest value of GetNativeBytes() we've seen since the last GC.
-  Atomic<size_t> old_native_bytes_allocated_;
+  Atomic<size_t> min_native_bytes_since_last_gc_;
+
+  // Approximately the smallest value of GetNativeBytes() we've seen since the last full GC.
+  Atomic<size_t> min_native_bytes_since_last_full_gc_;
 
   // Total number of native objects of which we were notified since the beginning of time, mod 2^32.
   // Allows us to check for GC only roughly every kNotifyNativeInterval allocations.
@@ -1551,6 +1633,7 @@ class Heap {
   bool verify_pre_sweeping_rosalloc_;
   bool verify_post_gc_rosalloc_;
   const bool gc_stress_mode_;
+  bool continuous_gc_mode_;
 
   // RAII that temporarily disables the rosalloc verification during
   // the zygote fork.
@@ -1624,9 +1707,8 @@ class Heap {
 
   const bool enable_time_based_gc_trigger_;
 
-  // How many bytes of memory we are willing to spend 1% GC cost per second on.
-  // Used for the time based concurrent GC trigger.
-  const size_t memory_gc_cost_factor_;
+  // How much time_based_gc_threshold_ we get for every 1ms CPU spent doing GC.
+  const size_t time_based_gc_threshold_factor_;
 
   // The time*alloc threshold for when to trigger the next concurrent GC when
   // using time based GC triggering.
@@ -1638,10 +1720,57 @@ class Heap {
   // The NanoTime when we started the most recent GC.
   uint64_t last_gc_start_time_ = 0;
 
+  // Helper class for tracking the area under the curve of memory use over
+  // time, used in time based GC triggering.
+  class TimeIntegral {
+   public:
+    TimeIntegral() { Reset(); }
+
+    // Reset the integral value to zero as of now.
+    void Reset();
+
+    // Update the integral for now assuming 'value' is the current value.
+    // Returns the updated integral.
+    ALWAYS_INLINE uint64_t AddSample(uint64_t value);
+
+   private:
+    // The total area integrated so far.
+    Atomic<uint64_t> integral_;
+
+    // The NanoTime when we last updated the integral value.
+    Atomic<uint64_t> time_;
+
+    DISALLOW_COPY_AND_ASSIGN(TimeIntegral);
+  };
+
+  // The total time*alloc used so far since last GC for Java heap and native
+  // heap respectively, in units of ms * KB.
+  TimeIntegral time_based_gc_threshold_progress_;
+  TimeIntegral time_based_gc_threshold_native_progress_;
+
   // The NanoTime of the next scheduled time-based gc threshold check.
   uint64_t next_time_based_gc_threshold_check_ = 0;
 
   size_t bytes_allocated_at_last_gc_threshold_check_ = 0;
+
+  // Records the number of bytes allocated at the time of the last full GC,
+  // used to help decide what type of GC to run next in case of time based GC
+  // triggering.
+  size_t num_bytes_alive_after_full_gc_ = 0;
+
+  // When time based gc triggering is enabled, we'll do a full GC next if
+  // bytes allocated is less than this threshold, otherwise we'll do a young
+  // GC.
+  size_t gc_type_bytes_allocated_threshold_ = 0;
+
+  // The next GC for native should be young if the number of bytes allocated
+  // since the last GC is not less than the number of bytes allocated since
+  // last full GC scaled by this factor. This is set in GrowForUtilization and
+  // used in NativeMemoryOverTarget to decide whether the next GC for native
+  // should be young or full. It is set to 0.0 to indicate the next GC should
+  // be young regardless. Otherwise it is the ratio of how much CPU a young GC
+  // takes to how much CPU a full GC takes.
+  double gc_type_native_bytes_allocated_scale_factor_ = 0.0;
 
   // How much more we grow the heap when we are a foreground app instead of background.
   double foreground_heap_growth_multiplier_;
@@ -1725,8 +1854,11 @@ class Heap {
   // Set in Heap constructor.
   const bool use_generational_gc_;
 
-  // True if the currently running collection has made some thread wait.
+  // The currently running collection has made some thread wait.
   bool running_collection_is_blocking_ GUARDED_BY(gc_complete_lock_);
+  // The current collection prevented mutators from allocating, so that counts
+  // of allocations during the GC will be misleading.
+  bool running_collection_delayed_allocation_ GUARDED_BY(gc_complete_lock_);
   // The number of blocking GC runs.
   uint64_t blocking_gc_count_;
   // The total duration of blocking GC runs.
@@ -1790,6 +1922,19 @@ class Heap {
   Atomic<GcPauseListener*> gc_pause_listener_;
 
   std::unique_ptr<Verification> verification_;
+
+  // Non-class immovable objects allocated in zygote space or LOS instead of the nonmovable object
+  // space.
+  // TODO: Try using HashSet instead of std::set. It now seems to start out small enough.
+  struct CRComparator {
+    bool operator()(mirror::CompressedReference<mirror::Object> x,
+                    mirror::CompressedReference<mirror::Object> y) const {
+      return x.AsVRegValue() < y.AsVRegValue();
+    }
+  };
+  std::set<mirror::CompressedReference<mirror::Object>, CRComparator> stray_non_movable_objects_
+      GUARDED_BY(stray_objects_lock_);
+  mutable Mutex stray_objects_lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
 
   friend class CollectorTransitionTask;
   friend class collector::GarbageCollector;

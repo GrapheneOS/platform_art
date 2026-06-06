@@ -24,10 +24,10 @@ namespace x86 {
 /**
  * Finds instructions that need the constant area base as an input.
  */
-class PCRelativeHandlerVisitor final : public HGraphVisitor {
+class PCRelativeHandlerVisitor final : public CRTPGraphVisitor<PCRelativeHandlerVisitor> {
  public:
   PCRelativeHandlerVisitor(HGraph* graph, CodeGenerator* codegen)
-      : HGraphVisitor(graph),
+      : CRTPGraphVisitor(graph),
         codegen_(down_cast<CodeGeneratorX86*>(codegen)),
         base_(nullptr) {}
 
@@ -41,57 +41,93 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
   }
 
  private:
-  void VisitAdd(HAdd* add) override {
-    BinaryFP(add);
+  // Keep `ForwardVisit()` functions from base class visible except for those we replace below.
+  using CRTPGraphVisitor::ForwardVisit;
+
+  // Forward binary operations that can process FP args to `BinaryFP()`.
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAdd*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitAdd);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSub*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitSub);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMul*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitMul);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDiv*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitDiv);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HEqual*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitEqual);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNotEqual*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitNotEqual);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitLessThan);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitLessThanOrEqual);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThan);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThanOrEqual);
+    return &PCRelativeHandlerVisitor::BinaryFP;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HCompare*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitCompare);
+    return &PCRelativeHandlerVisitor::BinaryFP;
   }
 
-  void VisitSub(HSub* sub) override {
-    BinaryFP(sub);
+  // Forward normal invokes to `HandleInvoke()` (excluding custom and polymorphic).
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeStaticOrDirect*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitInvokeStaticOrDirect);
+    return &PCRelativeHandlerVisitor::HandleInvoke;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeVirtual*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitInvokeVirtual);
+    return &PCRelativeHandlerVisitor::HandleInvoke;
+  }
+  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeInterface*)) {
+    DCHECK(visit == &CRTPGraphVisitor::VisitInvokeInterface);
+    return &PCRelativeHandlerVisitor::HandleInvoke;
   }
 
-  void VisitMul(HMul* mul) override {
-    BinaryFP(mul);
-  }
-
-  void VisitDiv(HDiv* div) override {
-    BinaryFP(div);
-  }
-
-  void VisitCompare(HCompare* compare) override {
-    BinaryFP(compare);
-  }
-
-  void VisitReturn(HReturn* ret) override {
+  void VisitReturn(HReturn* ret) {
     HConstant* value = ret->InputAt(0)->AsConstantOrNull();
     if ((value != nullptr && DataType::IsFloatingPointType(value->GetType()))) {
       ReplaceInput(ret, value, 0, true);
     }
   }
 
-  void VisitInvokeStaticOrDirect(HInvokeStaticOrDirect* invoke) override {
-    HandleInvoke(invoke);
-  }
-
-  void VisitInvokeVirtual(HInvokeVirtual* invoke) override {
-    HandleInvoke(invoke);
-  }
-
-  void VisitInvokeInterface(HInvokeInterface* invoke) override {
-    HandleInvoke(invoke);
-  }
-
-  void VisitLoadClass(HLoadClass* load_class) override {
+  void VisitLoadClass(HLoadClass* load_class) {
     if (load_class->HasPcRelativeLoadKind()) {
       HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(load_class);
-      load_class->AddSpecialInput(method_address);
+      load_class->AddOptionalInput(method_address);
     }
   }
 
-  void VisitLoadString(HLoadString* load_string) override {
+  void VisitLoadString(HLoadString* load_string) {
     if (load_string->HasPcRelativeLoadKind()) {
       HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(load_string);
-      load_string->AddSpecialInput(method_address);
+      load_string->AddOptionalInput(method_address);
     }
+  }
+
+  void VisitLoadConstantTableEntry(HLoadConstantTableEntry* load) {
+    HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(load);
+    load->AddOptionalInput(method_address);
   }
 
   void BinaryFP(HBinaryOperation* bin) {
@@ -101,31 +137,7 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitEqual(HEqual* cond) override {
-    BinaryFP(cond);
-  }
-
-  void VisitNotEqual(HNotEqual* cond) override {
-    BinaryFP(cond);
-  }
-
-  void VisitLessThan(HLessThan* cond) override {
-    BinaryFP(cond);
-  }
-
-  void VisitLessThanOrEqual(HLessThanOrEqual* cond) override {
-    BinaryFP(cond);
-  }
-
-  void VisitGreaterThan(HGreaterThan* cond) override {
-    BinaryFP(cond);
-  }
-
-  void VisitGreaterThanOrEqual(HGreaterThanOrEqual* cond) override {
-    BinaryFP(cond);
-  }
-
-  void VisitNeg(HNeg* neg) override {
+  void VisitNeg(HNeg* neg) {
     if (DataType::IsFloatingPointType(neg->GetType())) {
       // We need to replace the HNeg with a HX86FPNeg in order to address the constant area.
       HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(neg);
@@ -140,23 +152,13 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
     }
   }
 
-  void VisitPackedSwitch(HPackedSwitch* switch_insn) override {
+  void VisitPackedSwitch(HPackedSwitch* switch_insn) {
     if (switch_insn->GetNumEntries() <=
         InstructionCodeGeneratorX86::kPackedSwitchJumpTableThreshold) {
       return;
     }
-    // We need to replace the HPackedSwitch with a HX86PackedSwitch in order to
-    // address the constant area.
     HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(switch_insn);
-    HGraph* graph = GetGraph();
-    HBasicBlock* block = switch_insn->GetBlock();
-    HX86PackedSwitch* x86_switch = new (graph->GetAllocator()) HX86PackedSwitch(
-        switch_insn->GetStartValue(),
-        switch_insn->GetNumEntries(),
-        switch_insn->InputAt(0),
-        method_address,
-        switch_insn->GetDexPc());
-    block->ReplaceAndRemoveInstructionWith(switch_insn, x86_switch);
+    switch_insn->AddOptionalInput(method_address);
   }
 
   HX86ComputeBaseMethodAddress* GetPCRelativeBasePointer(HInstruction* cursor) {
@@ -200,7 +202,7 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
     bool base_added = false;
     if (invoke_static_or_direct != nullptr &&
         invoke_static_or_direct->HasPcRelativeMethodLoadKind() &&
-        !IsCallFreeIntrinsic<IntrinsicLocationsBuilderX86>(invoke, codegen_)) {
+        !(invoke_static_or_direct->IsIntrinsic() && codegen_->IsIntrinsicCallFree(invoke))) {
       HX86ComputeBaseMethodAddress* method_address = GetPCRelativeBasePointer(invoke);
       // Add the extra parameter.
       invoke_static_or_direct->AddSpecialInput(method_address);
@@ -264,6 +266,8 @@ class PCRelativeHandlerVisitor final : public HGraphVisitor {
   // input to the HX86LoadFromConstantTable instructions. Only set for
   // graphs with reducible loops.
   HX86ComputeBaseMethodAddress* base_;
+
+  template <typename T> friend class ::art::CRTPGraphVisitor;
 };
 
 bool PcRelativeFixups::Run() {

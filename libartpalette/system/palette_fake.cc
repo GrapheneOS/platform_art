@@ -19,7 +19,9 @@
 // TODO(b/265435354): Reconstruct if / why this is necessary.
 
 #include <android-base/logging.h>
+#include <math.h>
 #include <stdbool.h>
+#include <unistd.h>
 
 #include <map>
 #include <mutex>
@@ -171,4 +173,31 @@ palette_status_t PaletteDebugStoreGetString([[maybe_unused]] char* result,
                                             [[maybe_unused]] size_t max_size) {
   result[0] = '\0';
   return PALETTE_STATUS_OK;
+}
+
+// Introduced in version 6 API, corresponding to SDK level 38.
+palette_status_t PaletteWaitPrivateWithBlockerHint(uint32_t* uaddr,
+                                                   uint32_t val,
+                                                   const struct timespec* timeout,
+                                                   [[maybe_unused]] _Atomic(pid_t)* blocker_hint) {
+  // This implementation should be good enough to pass our tests, without relying on
+  // Linux-specific APIs. Otherwise it's terrible. Note that this doesn't need a WAKE call,
+  // which could thus be faked as a no-op.
+  double timeout_micros =
+      timeout == nullptr ? INFINITY : 1'000'000.0 * timeout->tv_sec + timeout->tv_nsec / 1000.0;
+  constexpr double kSleepUs = 1000.0;
+  for (double elapsed = 0.0; elapsed < timeout_micros; elapsed += kSleepUs) {
+    std::atomic_ref<uint32_t> uaddr_ref(*uaddr);
+    if (uaddr_ref.load() != val) {
+      if (elapsed == 0.0) {
+        errno = EAGAIN;
+        return PALETTE_STATUS_CHECK_ERRNO;
+      } else {
+        return PALETTE_STATUS_OK;
+      }
+    }
+    usleep(static_cast<useconds_t>(kSleepUs));
+  }
+  errno = ETIMEDOUT;
+  return PALETTE_STATUS_CHECK_ERRNO;
 }

@@ -21,9 +21,11 @@
 
 #include "art_field-inl.h"
 #include "art_method-inl.h"
+#include "base/dchecked_vector.h"
 #include "base/indenter.h"
 #include "base/leb128.h"
 #include "base/mutex-inl.h"
+#include "base/stl_util.h"
 #include "compiler_callbacks.h"
 #include "dex/class_accessor-inl.h"
 #include "dex/dex_file-inl.h"
@@ -73,6 +75,62 @@ void VerifierDeps::MergeWith(std::unique_ptr<VerifierDeps> other,
       my_deps->assignable_types_[i].merge(other_deps.assignable_types_[i]);
     }
     BitVectorOr(my_deps->verified_classes_, other_deps.verified_classes_);
+  }
+}
+
+void VerifierDeps::SortExtraStrings() {
+  for (auto&& entry : dex_deps_) {
+    const DexFile* dex_file = entry.first;
+    DexFileDeps* deps = entry.second.get();
+    std::vector<std::string>* strings = &deps->strings_;
+    if (!std::is_sorted(strings->begin(), strings->end())) {
+      // Prepare a bidirectional map between old extra string indexes and their sorted indexes.
+      // The `index_bimap[i].first` shall be the old index for the new i'th entry.
+      // The `index_bimap[j].second` shall be the new index for the old j'th entry.
+      dchecked_vector<std::pair<size_t, size_t>> index_bimap;
+      index_bimap.reserve(strings->size());
+      for (size_t i : Range(strings->size())) {
+        index_bimap.push_back({i, /* placeholder */ 0});  // Insert old indexes.
+      }
+      std::sort(index_bimap.begin(), index_bimap.end(), [strings](auto&& lhs, auto&& rhs) {
+          return (*strings)[lhs.first] < (*strings)[rhs.first];  // Sort old indexes.
+      });
+      for (size_t i : Range(strings->size())) {
+        index_bimap[index_bimap[i].first].second = i;  // Update new indexes.
+      }
+      // Update type assignability indexes.
+      size_t num_string_ids = dex_file->NumStringIds();
+      for (std::set<TypeAssignability>& class_assignable_types : deps->assignable_types_) {
+        std::set<TypeAssignability> changed;
+        for (auto it = class_assignable_types.begin(); it != class_assignable_types.end(); ) {
+          auto current = it;
+          ++it;  // Move to next element before we may extract the current element.
+          if (current->GetDestination().index_ >= num_string_ids ||
+              current->GetSource().index_ >= num_string_ids) {
+            auto remap_index = [num_string_ids, &index_bimap](dex::StringIndex si) {
+              return si.index_ < num_string_ids
+                  ? si
+                  : dex::StringIndex(num_string_ids +
+                                     index_bimap[si.index_ - num_string_ids].second);
+            };
+            auto node = class_assignable_types.extract(current);
+            TypeAssignability& value = node.value();
+            value = {remap_index(value.GetDestination()), remap_index(value.GetSource())};
+            auto result = changed.insert(std::move(node));
+            DCHECK(result.inserted);
+          }
+        }
+        class_assignable_types.merge(changed);
+        DCHECK(changed.empty());
+      }
+      // Reorder strings.
+      std::vector<std::string> sorted;
+      sorted.reserve(strings->size());
+      for (size_t i : Range(strings->size())) {
+        sorted.push_back(std::move((*strings)[index_bimap[i].first]));
+      }
+      strings->swap(sorted);
+    }
   }
 }
 

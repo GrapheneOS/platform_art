@@ -16,32 +16,15 @@
 
 package com.android.server.art;
 
-import static android.app.ActivityManager.RunningAppProcessInfo;
-
-import static com.android.art.rw.flags.Flags.postUrJob;
-import static com.android.server.art.ArtFileManager.ProfileLists;
-import static com.android.server.art.ArtFileManager.UsableArtifactLists;
-import static com.android.server.art.ArtFileManager.WritableArtifactLists;
-import static com.android.server.art.DexMetadataHelper.DexMetadataInfo;
-import static com.android.server.art.PrimaryDexUtils.DetailedPrimaryDexInfo;
-import static com.android.server.art.PrimaryDexUtils.PrimaryDexInfo;
-import static com.android.server.art.ProfilePath.PrimaryCurProfilePath;
-import static com.android.server.art.ProfilePath.WritableProfilePath;
-import static com.android.server.art.ReasonMapping.BatchDexoptReason;
-import static com.android.server.art.ReasonMapping.BootReason;
-import static com.android.server.art.Utils.Abi;
-import static com.android.server.art.Utils.InitProfileResult;
-import static com.android.server.art.model.ArtFlags.GetStatusFlags;
-import static com.android.server.art.model.ArtFlags.ScheduleStatus;
-import static com.android.server.art.model.Config.Callback;
-import static com.android.server.art.model.DexoptStatus.DexContainerFileDexoptStatus;
-
 import android.annotation.CallbackExecutor;
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
 import android.app.ActivityManager;
+import android.app.ActivityManager.RunningAppProcessInfo;
 import android.app.job.JobInfo;
 import android.apphibernation.AppHibernationManager;
 import android.content.BroadcastReceiver;
@@ -67,21 +50,46 @@ import android.util.Pair;
 
 import androidx.annotation.RequiresApi;
 
+import com.android.art.rw.flags.Flags;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.build.SdkLevel;
 import com.android.server.LocalManagerRegistry;
+import com.android.server.art.ArtFileManager.ProfileLists;
+import com.android.server.art.ArtFileManager.UsableArtifactLists;
+import com.android.server.art.ArtFileManager.WritableArtifactLists;
+import com.android.server.art.DexMetadataHelper.DexMetadataInfo;
+import com.android.server.art.PreRebootDexoptJob.JobSynchronicity;
+import com.android.server.art.PreRebootDexoptJob.StagedFilesAge;
+import com.android.server.art.PrimaryDexUtils.DetailedPrimaryDexInfo;
+import com.android.server.art.PrimaryDexUtils.PrimaryDexInfo;
+import com.android.server.art.ProfilePath.PrimaryCurProfilePath;
+import com.android.server.art.ProfilePath.WritableProfilePath;
+import com.android.server.art.ReasonMapping.BatchDexoptReason;
+import com.android.server.art.ReasonMapping.BootReason;
 import com.android.server.art.model.ArtFlags;
+import com.android.server.art.model.ArtFlags.GetStatusFlags;
+import com.android.server.art.model.ArtFlags.ScheduleStatus;
 import com.android.server.art.model.ArtManagedFileStats;
 import com.android.server.art.model.BatchDexoptParams;
 import com.android.server.art.model.Config;
+import com.android.server.art.model.Config.Callback;
 import com.android.server.art.model.DeleteResult;
 import com.android.server.art.model.DetailedDexInfo;
 import com.android.server.art.model.DexoptParams;
 import com.android.server.art.model.DexoptResult;
 import com.android.server.art.model.DexoptStatus;
+import com.android.server.art.model.DexoptStatus.DexContainerFileDexoptStatus;
 import com.android.server.art.model.OperationProgress;
+import com.android.server.art.model.VerifyDexoptArtifactsResult;
 import com.android.server.art.prereboot.PreRebootStatsReporter;
+import com.android.server.art.utils.AidlUtils;
+import com.android.server.art.utils.ArtdRefCache;
+import com.android.server.art.utils.AsLog;
+import com.android.server.art.utils.Utils;
+import com.android.server.art.utils.Utils.Abi;
+import com.android.server.art.utils.Utils.Clock;
+import com.android.server.art.utils.Utils.InitProfileResult;
 import com.android.server.pm.PackageManagerLocal;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.AndroidPackageSplit;
@@ -99,7 +107,6 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -110,9 +117,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -125,15 +129,13 @@ import java.util.stream.Stream;
  * system_server process, registered in {@link LocalManagerRegistry}. {@link LocalManagerRegistry}
  * specifies that in-process module interfaces should be named with the suffix {@code ManagerLocal}
  * for consistency.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public final class ArtManagerLocal {
     private static final String[] CLASSPATHS_FOR_BOOT_IMAGE_PROFILE = {
             "BOOTCLASSPATH", "SYSTEMSERVERCLASSPATH", "STANDALONE_SYSTEMSERVER_JARS"};
 
-    /** @hide */
+    @Hide
     @VisibleForTesting public static final long DOWNGRADE_THRESHOLD_ABOVE_LOW_BYTES = 500_000_000;
 
     @NonNull private final Injector mInjector;
@@ -172,7 +174,7 @@ public final class ArtManagerLocal {
         mInjector = new Injector(this, context);
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public ArtManagerLocal(@NonNull Injector injector) {
         mInjector = injector;
@@ -285,6 +287,7 @@ public final class ArtManagerLocal {
                         ArtFileManager.Options.builder()
                                 .setForPrimaryDex((flags & ArtFlags.FLAG_FOR_PRIMARY_DEX) != 0)
                                 .setForSecondaryDex((flags & ArtFlags.FLAG_FOR_SECONDARY_DEX) != 0)
+                                .setExcludeObsoleteClcs(true)
                                 .build());
 
         try (var pin = mInjector.createArtdPin()) {
@@ -398,6 +401,29 @@ public final class ArtManagerLocal {
     }
 
     /**
+     * Verifies that the dexopt artifacts for packages with {@link
+     * PackageState#shouldVerifyCompilationArtifacts()} are produced by trusted environments.
+     *
+     * @param snapshot the snapshot from {@link PackageManagerLocal} to operate on
+     * @return the verification result
+     * @throws IllegalStateException if the operation encounters an error that should never happen
+     *         (e.g., an internal logic error), such as if the ART daemon is unreachable.
+     */
+    // TODO(b/419024976): when available: @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN_1)
+    @RequiresApi(Build.VERSION_CODES.CUR_DEVELOPMENT)
+    @FlaggedApi(Flags.FLAG_SECURE_COMPILATION)
+    @NonNull
+    public VerifyDexoptArtifactsResult verifyDexoptArtifacts(
+            @NonNull PackageManagerLocal.FilteredSnapshot snapshot) {
+        mCleanupLock.readLock().lock();
+        try (var pin = mInjector.createArtdPin()) {
+            return mInjector.getDexoptHelper().verifyDexoptArtifacts(snapshot, Runnable::run);
+        } finally {
+            mCleanupLock.readLock().unlock();
+        }
+    }
+
+    /**
      * Resets the dexopt state of the package as if the package is newly installed, but without any
      * compilation. Clears current profiles and reference profiles. External profiles (e.g., cloud
      * profiles and embedded profiles) are kept for future dexopt, but not used this time.
@@ -412,9 +438,8 @@ public final class ArtManagerLocal {
      *
      * One of the use cases of this method is for app developers to get a baseline for measuring
      * performance improvements from compilation.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     public DexoptResult resetDexoptStatus(@NonNull PackageManagerLocal.FilteredSnapshot snapshot,
@@ -482,9 +507,8 @@ public final class ArtManagerLocal {
      *         (e.g., an internal logic error), or the callback set by {@link
      *         #setBatchDexoptStartCallback(Executor, BatchDexoptStartCallback)} provides invalid
      *         params.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     public Map<Integer, DexoptResult> dexoptPackages(
@@ -497,15 +521,15 @@ public final class ArtManagerLocal {
                 progressCallbackExecutor, progressCallbacks, null /* params */);
     }
 
-    /** @hide */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     public BatchDexoptParams getBatchDexoptParams(
             @NonNull PackageManagerLocal.FilteredSnapshot snapshot,
             @NonNull @BatchDexoptReason String reason,
             @NonNull CancellationSignal cancellationSignal) {
-        List<String> defaultPackages =
-                Collections.unmodifiableList(getDefaultPackages(snapshot, reason));
+        List<String> defaultPackages = Collections.unmodifiableList(
+                mInjector.getReasonMapping().getDefaultPackagesForReason(snapshot, reason));
         DexoptParams defaultDexoptParams = new DexoptParams.Builder(reason).build();
         var builder = new BatchDexoptParams.Builder(defaultPackages, defaultDexoptParams);
         Callback<BatchDexoptStartCallback, Void> callback =
@@ -528,7 +552,7 @@ public final class ArtManagerLocal {
         return params;
     }
 
-    /** @hide */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     public Map<Integer, DexoptResult> dexoptPackagesWithParams(
@@ -700,9 +724,8 @@ public final class ArtManagerLocal {
 
     /**
      * Same as above, but also returns a {@link CompletableFuture}.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     public CompletableFuture<BackgroundDexoptJob.Result> startBackgroundDexoptJobAndReturnFuture() {
@@ -711,9 +734,8 @@ public final class ArtManagerLocal {
 
     /**
      * Returns the running background dexopt job, or null of no background dexopt job is running.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @Nullable
     public CompletableFuture<BackgroundDexoptJob.Result> getRunningBackgroundDexoptJob() {
@@ -788,9 +810,8 @@ public final class ArtManagerLocal {
 
     /**
      * Same as above, but outputs in text format.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     public ParcelFileDescriptor dumpAppProfile(
@@ -942,22 +963,82 @@ public final class ArtManagerLocal {
             if ((bootReason.equals(ReasonMapping.REASON_BOOT_AFTER_OTA)
                         || bootReason.equals(ReasonMapping.REASON_BOOT_AFTER_MAINLINE_UPDATE))) {
                 if (SdkLevel.isAtLeastV()) {
-                    // The staged files have to be committed in two phases, one during boot, for
-                    // primary dex files, and another after boot complete, for secondary dex files.
-                    // We need to commit files for primary dex files early because apps will start
-                    // using them as soon as the package manager is initialized. We need to wait
-                    // until boot complete to commit files for secondary dex files because they are
-                    // not decrypted before then.
-                    mShouldCommitPreRebootStagedFiles = true;
-                    mStatsAfterRebootSession =
+                    var statsAfterRebootSession =
                             mInjector.getPreRebootStatsReporter().new AfterRebootSession();
-                    commitPreRebootStagedFiles(snapshot, false /* forSecondary */);
+                    try (var pin = mInjector.createArtdPin()) {
+                        PreRebootStagedFilesStatus status =
+                                mInjector.getArtd().checkPreRebootStagedFilesStatus();
+                        if (status == null) {
+                            // Pre-reboot Dexopt was not enabled or enabled but not started, or
+                            // artifacts were unexpectedly lost for whatever reason.
+                            statsAfterRebootSession.recordArtifactsEndStatus(
+                                    PreRebootStatsReporter.END_STATUS_MISSING, 0 /* ageMillis */);
+                            AsLog.d("commitPreRebootStagedFiles missing staged files");
+                        } else if (!status.isCommittable) {
+                            // The staged files were created for a different platform build or
+                            // APEXes from what the device currently has.
+                            //
+                            // Note that `onBoot` is only called on the first boot and boot after a
+                            // OTA/Mainline update. Therefore, if we get here, it means the device
+                            // has applied some update, but not the update that the staged files
+                            // were created for. An example of such cases is:
+                            // 1. The device installed a Mainline update.
+                            // 2. The device then installed an OTA update that has
+                            //    SWITCH_SLOT_ON_REBOOT=0.
+                            // 3. Pre-reboot Dexopt was run for the OTA update, intentionally
+                            //    ignoring the Mainline update (see
+                            //    `PreRebootDexoptJob.updateOtaSlotLocked`).
+                            // 4. The device rebooted without switching slot, in which case the OTA
+                            //    update wasn't applied but the Mainline update was.
+                            // 5. `onBoot` gets called for the Mainline update, but it finds staged
+                            //    files for the OTA update.
+                            //
+                            // In this case, we shouldn't commit the staged files. Moreover, because
+                            // the artifacts are no longer relevant (in the example above, the
+                            // artifacts are for an old Mainline version), we should clean them up.
+                            statsAfterRebootSession.recordArtifactsEndStatus(
+                                    PreRebootStatsReporter.END_STATUS_OBSOLETE,
+                                    mInjector.getClock().currentTimeMillis()
+                                            - status.createdAtMillis);
+                            AsLog.i("Staged files discarded: " + status.reason);
+                            mInjector.getArtd().cleanUpPreRebootStagedFiles();
+                        } else {
+                            // The staged files have to be committed in two phases, one during boot,
+                            // for primary dex files, and another after boot complete, for secondary
+                            // dex files. We need to commit files for primary dex files early
+                            // because apps will start using them as soon as the package manager is
+                            // initialized. We need to wait until boot complete to commit files for
+                            // secondary dex files because they are not decrypted before then.
+                            statsAfterRebootSession.recordArtifactsEndStatus(
+                                    PreRebootStatsReporter.END_STATUS_COMMITTED,
+                                    mInjector.getClock().currentTimeMillis()
+                                            - status.createdAtMillis);
+                            mShouldCommitPreRebootStagedFiles = true;
+                            // The stats reporting will be deferred to `systemReady`.
+                            mStatsAfterRebootSession = statsAfterRebootSession;
+                            mInjector.getArtd().deletePreRebootStagedMetadata();
+                            commitPreRebootStagedFiles(snapshot, false /* forSecondary */);
+                        }
+                    } catch (ServiceSpecificException e) {
+                        statsAfterRebootSession.recordArtifactsEndStatus(
+                                PreRebootStatsReporter.END_STATUS_ERROR, 0 /* ageMillis */);
+                        AsLog.e("Failed to check Pre-reboot staged files status", e);
+                    } catch (RemoteException e) {
+                        statsAfterRebootSession.recordArtifactsEndStatus(
+                                PreRebootStatsReporter.END_STATUS_ERROR, 0 /* ageMillis */);
+                        Utils.logArtdException(e);
+                    } finally {
+                        if (mStatsAfterRebootSession == null) {
+                            // Report stats right away if not deferred.
+                            statsAfterRebootSession.reportAsync();
+                        }
+                    }
                 }
 
                 synchronized (mShouldRunPostUnattendedRebootJobLock) {
-                    mShouldRunPostUnattendedRebootJob = postUrJob()
-                            && Arrays.stream(SystemProperties.get("sys.boot.reason").split(","))
-                                       .anyMatch(s -> s.equals("unattended"));
+                    mShouldRunPostUnattendedRebootJob =
+                            Arrays.stream(SystemProperties.get("sys.boot.reason").split(","))
+                                    .anyMatch(s -> s.equals("unattended"));
                 }
             }
             dexoptPackages(snapshot, bootReason, new CancellationSignal(), progressCallbackExecutor,
@@ -969,9 +1050,8 @@ public final class ArtManagerLocal {
      * Notifies this class that {@link Context#registerReceiver} is ready for use.
      *
      * Should be used by {@link DexUseManagerLocal} ONLY.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     void systemReady() {
         synchronized (mShouldRunPostUnattendedRebootJobLock) {
@@ -1048,7 +1128,8 @@ public final class ArtManagerLocal {
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     public void onApexStaged(@NonNull String[] stagedApexModuleNames) {
         AsLog.d("onApexStaged");
-        mInjector.getPreRebootDexoptJob().onUpdateReady(null /* otaSlot */);
+        mInjector.getPreRebootDexoptJob().onUpdateReady(
+                null /* otaSlot */, false /* isUpdateEngineReady */, JobSynchronicity.ASYNC);
     }
 
     /**
@@ -1168,8 +1249,8 @@ public final class ArtManagerLocal {
      * This is done in a mark-and-sweep approach.
      *
      * @return The amount of the disk space freed by the cleanup, in bytes.
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public long cleanup(@NonNull PackageManagerLocal.FilteredSnapshot snapshot) {
         mCleanupLock.writeLock().lock();
@@ -1217,9 +1298,25 @@ public final class ArtManagerLocal {
                     runtimeArtifactsToKeep.addAll(artifactLists.runtimeArtifacts());
                 }
             }
+            boolean keepPreRebootStagedFiles = false;
+            if (SdkLevel.isAtLeastV()) {
+                StagedFilesAge stagedFilesAge =
+                        mInjector.getPreRebootDexoptJob().checkStagedFilesAge();
+                if (stagedFilesAge != null && !stagedFilesAge.isExpired()) {
+                    keepPreRebootStagedFiles = true;
+                } else {
+                    var statsAfterRebootSession =
+                            mInjector.getPreRebootStatsReporter().new AfterRebootSession();
+                    statsAfterRebootSession.setExpectFound(false);
+                    statsAfterRebootSession.recordArtifactsEndStatus(
+                            PreRebootStatsReporter.END_STATUS_EXPIRED,
+                            stagedFilesAge != null ? stagedFilesAge.age().toMillis() : 0);
+                    // Usually does nothing, unless there are pending stats to report.
+                    statsAfterRebootSession.reportAsync();
+                }
+            }
             return mInjector.getArtd().cleanup(profilesToKeep, artifactsToKeep, vdexFilesToKeep,
-                    sdmSdcFilesToKeep, runtimeArtifactsToKeep,
-                    SdkLevel.isAtLeastV() && mInjector.getPreRebootDexoptJob().hasStarted());
+                    sdmSdcFilesToKeep, runtimeArtifactsToKeep, keepPreRebootStagedFiles);
         } catch (RemoteException e) {
             Utils.logArtdException(e);
             return 0;
@@ -1288,9 +1385,8 @@ public final class ArtManagerLocal {
      * Forces all running processes of the given package to flush profiles to the disk.
      *
      * @return true on success; false on timeout or artd crash.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public boolean flushProfiles(
             @NonNull PackageManagerLocal.FilteredSnapshot snapshot, @NonNull String packageName) {
@@ -1337,9 +1433,8 @@ public final class ArtManagerLocal {
 
     /**
      * Should be used by {@link BackgroundDexoptJobService} ONLY.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     BackgroundDexoptJob getBackgroundDexoptJob() {
@@ -1348,9 +1443,8 @@ public final class ArtManagerLocal {
 
     /**
      * Should be used by {@link BackgroundDexoptJobService} ONLY.
-     *
-     * @hide
      */
+    @Hide
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     @NonNull
     PreRebootDexoptJob getPreRebootDexoptJob() {
@@ -1366,10 +1460,12 @@ public final class ArtManagerLocal {
             @Nullable @CallbackExecutor Executor progressCallbackExecutor,
             @Nullable Consumer<OperationProgress> progressCallback) {
         if (shouldDowngrade()) {
-            List<String> packages = getDefaultPackages(snapshot, ReasonMapping.REASON_INACTIVE)
-                                            .stream()
-                                            .filter(pkg -> !excludedPackages.contains(pkg))
-                                            .toList();
+            List<String> packages =
+                    mInjector.getReasonMapping()
+                            .getDefaultPackagesForReason(snapshot, ReasonMapping.REASON_INACTIVE)
+                            .stream()
+                            .filter(pkg -> !excludedPackages.contains(pkg))
+                            .toList();
             if (!packages.isEmpty()) {
                 AsLog.i("Storage is low. Downgrading " + packages.size() + " inactive packages");
                 DexoptParams params =
@@ -1436,67 +1532,6 @@ public final class ArtManagerLocal {
                 cancellationSignal, dexoptExecutor, progressCallbackExecutor, progressCallback);
     }
 
-    /** Returns the list of packages to process for the given reason. */
-    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    @NonNull
-    private List<String> getDefaultPackages(@NonNull PackageManagerLocal.FilteredSnapshot snapshot,
-            @NonNull /* @BatchDexoptReason|REASON_INACTIVE */ String reason) {
-        var appHibernationManager = mInjector.getAppHibernationManager();
-
-        // Filter out hibernating packages even if the reason is REASON_INACTIVE. This is because
-        // artifacts for hibernating packages are already deleted.
-        Stream<PackageState> packages = snapshot.getPackageStates().values().stream().filter(
-                pkgState -> Utils.canDexoptPackage(pkgState, appHibernationManager));
-
-        switch (reason) {
-            case ReasonMapping.REASON_BOOT_AFTER_MAINLINE_UPDATE:
-                packages = packages.filter(pkgState
-                        -> mInjector.isSystemUiPackage(pkgState.getPackageName())
-                                || mInjector.isLauncherPackage(pkgState.getPackageName()));
-                break;
-            case ReasonMapping.REASON_INACTIVE:
-                packages = filterAndSortByLastActiveTime(
-                        packages, false /* keepRecent */, false /* descending */);
-                break;
-            case ReasonMapping.REASON_FIRST_BOOT:
-                // Don't filter the default package list and no need to sort
-                // as in some cases the system time can advance during bootup
-                // after package installation and cause filtering to exclude
-                // all packages when pm.dexopt.downgrade_after_inactive_days
-                // is set. See aosp/3237478 for more details.
-                break;
-            default:
-                // Actually, the sorting is only needed for background dexopt, but we do it for all
-                // cases for simplicity.
-                packages = filterAndSortByLastActiveTime(
-                        packages, true /* keepRecent */, true /* descending */);
-        }
-
-        return packages.map(PackageState::getPackageName).toList();
-    }
-
-    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    @NonNull
-    private Stream<PackageState> filterAndSortByLastActiveTime(
-            @NonNull Stream<PackageState> packages, boolean keepRecent, boolean descending) {
-        // "pm.dexopt.downgrade_after_inactive_days" is repurposed to also determine whether to
-        // dexopt a package.
-        long inactiveMs = TimeUnit.DAYS.toMillis(SystemProperties.getInt(
-                "pm.dexopt.downgrade_after_inactive_days", Integer.MAX_VALUE /* def */));
-        long currentTimeMs = mInjector.getCurrentTimeMillis();
-        long thresholdTimeMs = currentTimeMs - inactiveMs;
-        return packages
-                .map(pkgState
-                        -> Pair.create(pkgState,
-                                Utils.getPackageLastActiveTime(pkgState,
-                                        mInjector.getDexUseManager(), mInjector.getUserManager())))
-                .filter(keepRecent ? (pair -> pair.second > thresholdTimeMs)
-                                   : (pair -> pair.second <= thresholdTimeMs))
-                .sorted(descending ? Comparator.comparingLong(pair -> - pair.second)
-                                   : Comparator.comparingLong(pair -> pair.second))
-                .map(pair -> pair.first);
-    }
-
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     @NonNull
     private ParcelFileDescriptor mergeProfilesAndGetFd(@NonNull List<ProfilePath> profiles,
@@ -1545,7 +1580,6 @@ public final class ArtManagerLocal {
         }
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface BatchDexoptStartCallback {
@@ -1577,7 +1611,6 @@ public final class ArtManagerLocal {
                 @NonNull CancellationSignal cancellationSignal);
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface ScheduleBackgroundDexoptJobCallback {
@@ -1605,14 +1638,12 @@ public final class ArtManagerLocal {
         void onOverrideJobInfo(@NonNull JobInfo.Builder builder);
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface DexoptDoneCallback {
         void onDexoptDone(@NonNull DexoptResult result);
     }
 
-    /** @hide */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public interface AdjustCompilerFilterCallback {
@@ -1663,18 +1694,17 @@ public final class ArtManagerLocal {
 
     /**
      * Represents an error that happens when snapshotting profiles.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public static class SnapshotProfileException extends Exception {
-        /** @hide */
+
+        @Hide
         public SnapshotProfileException(@NonNull Throwable cause) {
             super(cause);
         }
 
-        /** @hide */
+        @Hide
         public SnapshotProfileException(@NonNull String message) {
             super(message);
         }
@@ -1682,16 +1712,14 @@ public final class ArtManagerLocal {
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @Nullable private final ArtManagerLocal mArtManagerLocal;
         @Nullable private final Context mContext;
         @Nullable private final PackageManagerLocal mPackageManagerLocal;
         @Nullable private final Config mConfig;
-        @Nullable private final ThreadPoolExecutor mReporterExecutor;
         @Nullable private BackgroundDexoptJob mBgDexoptJob = null;
         @Nullable private PreRebootDexoptJob mPrDexoptJob = null;
 
@@ -1702,7 +1730,6 @@ public final class ArtManagerLocal {
             mContext = null;
             mPackageManagerLocal = null;
             mConfig = null;
-            mReporterExecutor = null;
         }
 
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -1713,10 +1740,6 @@ public final class ArtManagerLocal {
             mPackageManagerLocal = Objects.requireNonNull(
                     LocalManagerRegistry.getManager(PackageManagerLocal.class));
             mConfig = new Config();
-            mReporterExecutor =
-                    new ThreadPoolExecutor(1 /* corePoolSize */, 1 /* maximumPoolSize */,
-                            60 /* keepTimeAlive */, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
-            mReporterExecutor.allowsCoreThreadTimeOut();
 
             // Call the getters for the dependencies that aren't optional, to ensure correct
             // initialization order.
@@ -1725,6 +1748,7 @@ public final class ArtManagerLocal {
             getDexUseManager();
             getStorageManager();
             getActivityManager();
+            getReasonMapping();
             GlobalInjector.getInstance().checkArtModuleServiceManager();
 
             // `PreRebootDexoptJob` does not depend on external dependencies, so unlike the calls
@@ -1764,19 +1788,13 @@ public final class ArtManagerLocal {
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         @NonNull
         public DexoptHelper getDexoptHelper() {
-            return new DexoptHelper(getContext(), getConfig(), getReporterExecutor());
+            return new DexoptHelper(getContext(), getConfig());
         }
 
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         @NonNull
         public Config getConfig() {
             return mConfig;
-        }
-
-        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-        @NonNull
-        public Executor getReporterExecutor() {
-            return mReporterExecutor;
         }
 
         /** Returns the registered {@link AppHibernationManager} instance. */
@@ -1823,18 +1841,8 @@ public final class ArtManagerLocal {
         }
 
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-        public boolean isSystemUiPackage(@NonNull String packageName) {
-            return Utils.isSystemUiPackage(mContext, packageName);
-        }
-
-        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-        public boolean isLauncherPackage(@NonNull String packageName) {
-            return Utils.isLauncherPackage(mContext, packageName);
-        }
-
-        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-        public long getCurrentTimeMillis() {
-            return System.currentTimeMillis();
+        public Clock getClock() {
+            return Clock.DEFAULT;
         }
 
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -1877,6 +1885,11 @@ public final class ArtManagerLocal {
         @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
         public void kill(int pid, int signal) throws ErrnoException {
             Os.kill(pid, signal);
+        }
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        public ReasonMapping getReasonMapping() {
+            return new ReasonMapping(mContext);
         }
     }
 }

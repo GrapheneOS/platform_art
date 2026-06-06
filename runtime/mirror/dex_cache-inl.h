@@ -112,7 +112,7 @@ inline void NativeDexCachePair<T>::Initialize(std::atomic<NativeDexCachePair<T>>
 
   auto* array = reinterpret_cast<AtomicPair<uintptr_t>*>(dex_cache);
   AtomicPair<uintptr_t> v(first_elem.index, reinterpret_cast<size_t>(first_elem.object));
-  AtomicPairStoreRelease(&array[0], v);
+  AtomicPairForceStoreRelease(&array[0], v);
 }
 
 template <typename T>
@@ -239,14 +239,6 @@ inline ObjPtr<CallSite> DexCache::SetResolvedCallSite(uint32_t call_site_idx,
   } else {
     return target->load(std::memory_order_relaxed).Read();
   }
-}
-
-inline ArtField* DexCache::GetResolvedField(uint32_t field_idx) {
-  return GetResolvedFieldsEntry(field_idx);
-}
-
-inline void DexCache::SetResolvedField(uint32_t field_idx, ArtField* field) {
-  SetResolvedFieldsEntry(field_idx, field);
 }
 
 inline ArtMethod* DexCache::GetResolvedMethod(uint32_t method_idx) {

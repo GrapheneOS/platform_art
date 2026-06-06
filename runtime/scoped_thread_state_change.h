@@ -41,7 +41,7 @@ class Object;
 // the unchecked variant doesn't aid annotalysis.
 class ScopedThreadStateChange : public ValueObject {
  public:
-  ALWAYS_INLINE ScopedThreadStateChange(Thread* self, ThreadState new_thread_state)
+  [[nodiscard]] ALWAYS_INLINE ScopedThreadStateChange(Thread* self, ThreadState new_thread_state)
       REQUIRES(!Locks::thread_suspend_count_lock_);
 
   ALWAYS_INLINE ~ScopedThreadStateChange() REQUIRES(!Locks::thread_suspend_count_lock_);
@@ -52,7 +52,7 @@ class ScopedThreadStateChange : public ValueObject {
 
  protected:
   // Constructor used by ScopedJniThreadState for an unattached thread that has access to the VM*.
-  ScopedThreadStateChange() {}
+  [[nodiscard]] ScopedThreadStateChange() {}
 
   Thread* const self_ = nullptr;
   const ThreadState thread_state_ = ThreadState::kTerminated;
@@ -103,10 +103,10 @@ class ScopedObjectAccessAlreadyRunnable : public ValueObject {
   ALWAYS_INLINE bool IsRunnable() const;
 
  protected:
-  ALWAYS_INLINE explicit ScopedObjectAccessAlreadyRunnable(JNIEnv* env)
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedObjectAccessAlreadyRunnable(JNIEnv* env)
       REQUIRES(!Locks::thread_suspend_count_lock_);
 
-  ALWAYS_INLINE explicit ScopedObjectAccessAlreadyRunnable(Thread* self)
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedObjectAccessAlreadyRunnable(Thread* self)
       REQUIRES(!Locks::thread_suspend_count_lock_);
 
   // Used when we want a scoped JNI thread state but have no thread/JNIEnv. Consequently doesn't
@@ -146,10 +146,10 @@ class ScopedObjectAccessAlreadyRunnable : public ValueObject {
 // the mutator_lock_ will be acquired on construction.
 class ScopedObjectAccessUnchecked : public ScopedObjectAccessAlreadyRunnable {
  public:
-  ALWAYS_INLINE explicit ScopedObjectAccessUnchecked(JNIEnv* env)
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedObjectAccessUnchecked(JNIEnv* env)
       REQUIRES(!Locks::thread_suspend_count_lock_);
 
-  ALWAYS_INLINE explicit ScopedObjectAccessUnchecked(Thread* self)
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedObjectAccessUnchecked(Thread* self)
       REQUIRES(!Locks::thread_suspend_count_lock_);
 
   ALWAYS_INLINE ~ScopedObjectAccessUnchecked() REQUIRES(!Locks::thread_suspend_count_lock_) {}
@@ -170,13 +170,11 @@ class ScopedObjectAccessUnchecked : public ScopedObjectAccessAlreadyRunnable {
 // Annotalysis helping variant of the above.
 class ScopedObjectAccess : public ScopedObjectAccessUnchecked {
  public:
-  ALWAYS_INLINE explicit ScopedObjectAccess(JNIEnv* env)
-      REQUIRES(!Locks::thread_suspend_count_lock_)
-      SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedObjectAccess(JNIEnv* env)
+      REQUIRES(!Locks::thread_suspend_count_lock_) SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
 
-  ALWAYS_INLINE explicit ScopedObjectAccess(Thread* self)
-      REQUIRES(!Locks::thread_suspend_count_lock_)
-      SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedObjectAccess(Thread* self)
+      REQUIRES(!Locks::thread_suspend_count_lock_) SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
 
   // Base class will release share of lock. Invoked after this destructor.
   ~ScopedObjectAccess() UNLOCK_FUNCTION(Locks::mutator_lock_) ALWAYS_INLINE;
@@ -195,9 +193,10 @@ class ScopedObjectAccess : public ScopedObjectAccessUnchecked {
 // Annotalysis helper for going to a suspended state from runnable.
 class ScopedThreadSuspension : public ValueObject {
  public:
-  ALWAYS_INLINE explicit ScopedThreadSuspension(Thread* self, ThreadState suspended_state)
+  [[nodiscard]] ALWAYS_INLINE explicit ScopedThreadSuspension(Thread* self,
+                                                              ThreadState suspended_state)
       REQUIRES(!Locks::thread_suspend_count_lock_, !Roles::uninterruptible_)
-      UNLOCK_FUNCTION(Locks::mutator_lock_);
+          UNLOCK_FUNCTION(Locks::mutator_lock_);
 
   ALWAYS_INLINE ~ScopedThreadSuspension() SHARED_LOCK_FUNCTION(Locks::mutator_lock_);
 

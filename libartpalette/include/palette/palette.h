@@ -17,7 +17,9 @@
 #ifndef ART_LIBARTPALETTE_INCLUDE_PALETTE_PALETTE_H_
 #define ART_LIBARTPALETTE_INCLUDE_PALETTE_PALETTE_H_
 
+#include <stdatomic.h>
 #include <sys/cdefs.h>
+#include <unistd.h>
 
 #include "palette_types.h"
 

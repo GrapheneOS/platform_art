@@ -79,6 +79,7 @@
 #include "driver/compiler_driver.h"
 #include "driver/compiler_options.h"
 #include "driver/compiler_options_map-inl.h"
+#include "driver/image_class_map-inl.h"
 #include "gc/space/image_space.h"
 #include "gc/space/space-inl.h"
 #include "gc/verification.h"
@@ -260,7 +261,7 @@ static void SetCpuAffinity(const std::vector<int32_t>& cpu_list) {
       CPU_SET(cpu, &target_cpu_set);
     } else {
       // Argument error is considered fatal, suggests misconfigured system properties.
-      Usage("Invalid cpu \"d\" specified in --cpu-set argument (nprocessors = %d)",
+      Usage("Invalid cpu \"%d\" specified in --cpu-set argument (nprocessors = %d)",
             cpu, cpu_count);
     }
   }
@@ -528,6 +529,7 @@ class Dex2Oat final {
         avoid_storing_invocation_(false),
         swap_fd_(File::kInvalidFd),
         app_image_fd_(File::kInvalidFd),
+        app_image_optional_(false),
         timings_(timings),
         force_determinism_(false),
         check_linkage_conditions_(false),
@@ -650,6 +652,10 @@ class Dex2Oat final {
           ? CompilerOptions::ImageType::kBootImage
           : CompilerOptions::ImageType::kBootImageExtension;
     }
+    if (app_image_optional_ && (IsBootImage() || IsBootImageExtension())) {
+      Usage(
+          "--app-image-optional cannot be used when compiling boot image or boot image extension");
+    }
     if (app_image_fd_ != -1 || !app_image_file_name_.empty()) {
       if (compiler_options_->IsBootImage() || compiler_options_->IsBootImageExtension()) {
         Usage("Can't have both (--image or --image-fd) and (--app-image-fd or --app-image-file)");
@@ -659,7 +665,9 @@ class Dex2Oat final {
                         "image with no classes. Did you forget to add the profile with either "
                         "--profile-file-fd or --profile-file?";
       }
-      compiler_options_->image_type_ = CompilerOptions::ImageType::kAppImage;
+      compiler_options_->image_type_ = app_image_optional_
+                                           ? CompilerOptions::ImageType::kOptionalAppImage
+                                           : CompilerOptions::ImageType::kRequiredAppImage;
     }
 
     if (!image_filenames_.empty() && image_fd_ != -1) {
@@ -850,6 +858,7 @@ class Dex2Oat final {
     switch (compiler_options_->GetInstructionSet()) {
       case InstructionSet::kArm64:
         compiler_options_->implicit_suspend_checks_ = true;
+        compiler_options_->faulting_slow_paths_ = true;
         FALLTHROUGH_INTENDED;
       case InstructionSet::kArm:
       case InstructionSet::kThumb2:
@@ -864,12 +873,6 @@ class Dex2Oat final {
         // Defaults are correct.
         break;
     }
-
-#ifdef ART_USE_RESTRICTED_MODE
-    // TODO(Simulator): support signal handling and implicit checks.
-    compiler_options_->implicit_suspend_checks_ = false;
-    compiler_options_->implicit_null_checks_ = false;
-#endif  // ART_USE_RESTRICTED_MODE
 
     // Done with usage checks, enable watchdog if requested
     if (parser_options->watch_dog_enabled) {
@@ -1106,6 +1109,7 @@ class Dex2Oat final {
     AssignIfExists(args, M::VeryLargeAppThreshold, &very_large_threshold_);
     AssignIfExists(args, M::AppImageFile, &app_image_file_name_);
     AssignIfExists(args, M::AppImageFileFd, &app_image_fd_);
+    AssignIfExists(args, M::AppImageOptional, &app_image_optional_);
     AssignIfExists(args, M::NoInlineFrom, &no_inline_from_string_);
     AssignIfExists(args, M::ClasspathDir, &classpath_dir_);
     AssignIfExists(args, M::DirtyImageObjects, &dirty_image_objects_filenames_);
@@ -1318,6 +1322,7 @@ class Dex2Oat final {
         } else {
           std::string error_msg;
           input_vdex_file_ = VdexFile::Open(input_vdex_fd_,
+                                            /*start=*/0,
                                             s.st_size,
                                             "vdex",
                                             /*low_4gb=*/false,
@@ -1374,7 +1379,7 @@ class Dex2Oat final {
     if (dm_file_ != nullptr) {
       if (input_vdex_file_ == nullptr) {
         std::string error_msg;
-        input_vdex_file_ = VdexFile::OpenFromDm(dm_file_location_, *dm_file_, &error_msg);
+        input_vdex_file_ = VdexFile::OpenFromDm(*dm_file_, dm_file_location_, &error_msg);
         if (input_vdex_file_ != nullptr) {
           VLOG(verifier) << "Doing fast verification with vdex from DexMetadata archive";
         } else {
@@ -1419,18 +1424,55 @@ class Dex2Oat final {
     }
   }
 
-  void LoadImageClassDescriptors() {
+  void LoadImageClasses() {
     if (!IsImage()) {
       return;
     }
-    HashSet<std::string> image_classes;
+    ImageClassMap image_classes;
     if (DoProfileGuidedOptimizations()) {
-      // TODO: The following comment looks outdated or misplaced.
-      // Filter out class path classes since we don't want to include these in the image.
-      image_classes = profile_compilation_info_->GetClassDescriptors(
-          compiler_options_->dex_files_for_oat_file_);
+      const char* unexpected_descriptor = nullptr;
+      for (const DexFile* dex_file : compiler_options_->dex_files_for_oat_file_) {
+        const ArenaSet<dex::TypeIndex>* classes = profile_compilation_info_->GetClasses(*dex_file);
+        if (classes != nullptr) {
+          for (dex::TypeIndex type_index : *classes) {
+            size_t length;
+            const char* raw_descriptor =
+                profile_compilation_info_->GetTypeDescriptor(dex_file, type_index, &length);
+            std::string_view descriptor(raw_descriptor, length);
+            size_t array_dim = descriptor.find_first_not_of('[');
+            if (array_dim == std::string_view::npos) {
+              unexpected_descriptor = raw_descriptor;  // Empty or only `[` characters.
+              continue;
+            }
+            descriptor.remove_prefix(array_dim);
+            if (descriptor.length() == 1u && !IsBootImage()) {
+              // Primitive klass or array in boot image extension or app image.
+              unexpected_descriptor = raw_descriptor;
+              continue;
+            }
+            TypeReference type_ref(dex_file, type_index);
+            if (array_dim != 0u) {
+              const dex::TypeId* type_id = dex_file->FindTypeId(descriptor);
+              if (UNLIKELY(type_id == nullptr)) {
+                unexpected_descriptor = raw_descriptor;  // No type id.
+                continue;
+              }
+              type_ref.index = dex_file->GetIndexForTypeId(*type_id).index_;
+            } else if (UNLIKELY(type_index.index_ >= dex_file->NumTypeIds())) {
+              unexpected_descriptor = raw_descriptor;  // Non-array class in extra descriptors.
+              continue;
+            }
+            image_classes.Add(type_ref, array_dim);
+          }
+        }
+      }
       VLOG(compiler) << "Loaded " << image_classes.size()
-                     << " image class descriptors from profile";
+                     << " image classes (not counting array classes) from profile";
+      if (UNLIKELY(unexpected_descriptor != nullptr)) {
+        // Print only one warning for any number of unexpected descriptors we have encountered.
+        LOG(WARNING) << "Profile contained unexpected descriptors. Last one: "
+                     << unexpected_descriptor;
+      }
     } else if (!com::android::art::flags::ignore_boot_image_extension_class_resolution()
                && (compiler_options_->IsBootImage() || compiler_options_->IsBootImageExtension())) {
       // If we are compiling a boot image but no profile is provided, include all classes in the
@@ -1438,16 +1480,17 @@ class Dex2Oat final {
       // extension classes at startup.
       for (const DexFile* dex_file : compiler_options_->dex_files_for_oat_file_) {
         for (uint32_t i = 0; i < dex_file->NumClassDefs(); i++) {
-          const dex::ClassDef& class_def = dex_file->GetClassDef(i);
-          const char* descriptor = dex_file->GetClassDescriptor(class_def);
-          image_classes.insert(descriptor);
+          TypeReference type_ref(dex_file, dex_file->GetClassDef(i).class_idx_);
+          image_classes.Add(type_ref, /*array_dim=*/ 0u);
         }
       }
     }
     if (VLOG_IS_ON(compiler)) {
-      for (const std::string& s : image_classes) {
-        LOG(INFO) << "Image class " << s;
-      }
+      image_classes.ForEach([](TypeReference type_ref, size_t array_dim) {
+        LOG(INFO) << "Image class "
+            << type_ref.dex_file->GetTypeDescriptorView(type_ref.TypeIndex())
+            << (array_dim != 0u ? " dim=" + std::to_string(array_dim) : "");
+      });
     }
     compiler_options_->image_classes_ = std::move(image_classes);
   }
@@ -1701,7 +1744,7 @@ class Dex2Oat final {
 
     // Now that we have adjusted whether we generate an image, encode it in the
     // key/value store.
-    key_value_store_->Put(OatHeader::kRequiresImage, compiler_options_->IsGeneratingImage());
+    key_value_store_->Put(OatHeader::kRequiresImage, compiler_options_->IsRequiredImage());
 
     // Now that we have finalized key_value_store_, start writing the .rodata section.
     // Among other things, this creates type lookup tables that speed up the compilation.
@@ -1955,7 +1998,7 @@ class Dex2Oat final {
           class_loader_context_->CreateClassLoader(compiler_options_->GetDexFilesForOatFile());
     }
     if (!IsBootImage()) {
-      callbacks_->SetDexFiles(&dex_files);
+      down_cast<AotClassLinker*>(class_linker)->SetDexFiles(&dex_files);
 
       // We need to set this after we create the class loader so that the runtime can access
       // the hidden fields of the well known class loaders.
@@ -1997,6 +2040,7 @@ class Dex2Oat final {
                         timings_,
                         &compiler_options_->image_classes_);
     driver_->CompileAll(class_loader, dex_files, timings_);
+    driver_->PostCompile(dex_files, timings_);
     driver_->FreeThreadPools();
     return class_loader;
   }
@@ -2140,7 +2184,7 @@ class Dex2Oat final {
                                           oat_writer->GetBssSize(),
                                           oat_writer->GetBssMethodsOffset(),
                                           oat_writer->GetBssRootsOffset(),
-                                          oat_writer->GetVdexSize());
+                                          oat_writer->GetBssStringsOffset());
         if (IsImage()) {
           // Update oat layout.
           DCHECK(image_writer_ != nullptr);
@@ -2572,7 +2616,14 @@ class Dex2Oat final {
   }
 
   bool PreparePreloadedClasses() {
-    if (!preloaded_classes_fds_.empty()) {
+    if (preloaded_classes_files_.empty() && preloaded_classes_fds_.empty()) {
+      // We don't have any preloaded-classes files: handle all the classes as no-preload.
+      // TODO(b/383506474): deprecate this behavior and rely only on the profile.
+    } else if (profile_compilation_info_ != nullptr &&
+               profile_compilation_info_->HasNoPreloadSection()) {
+      // If the profile has a "classes-no-preload" section, ignore preloaded-classes files.
+      compiler_options_->ignore_preloaded_classes_ = true;
+    } else if (!preloaded_classes_fds_.empty()) {
       for (int fd : preloaded_classes_fds_) {
         if (!ReadCommentedInputFromFd(fd, nullptr, &compiler_options_->preloaded_classes_)) {
           return false;
@@ -2994,6 +3045,7 @@ class Dex2Oat final {
   size_t very_large_threshold_ = std::numeric_limits<size_t>::max();
   std::string app_image_file_name_;
   int app_image_fd_;
+  bool app_image_optional_;
   std::vector<std::string> profile_files_;
   std::vector<int> profile_file_fds_;
   std::vector<std::string> preloaded_classes_files_;
@@ -3061,7 +3113,7 @@ class ScopedGlobalRef {
 
 static dex2oat::ReturnCode DoCompilation(Dex2Oat& dex2oat) REQUIRES(!Locks::mutator_lock_) {
   Locks::mutator_lock_->AssertNotHeld(Thread::Current());
-  dex2oat.LoadImageClassDescriptors();
+  dex2oat.LoadImageClasses();
   jobject class_loader = dex2oat.Compile();
   // Keep the class loader that was used for compilation live for the rest of the compilation
   // process.

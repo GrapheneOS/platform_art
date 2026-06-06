@@ -50,7 +50,7 @@ class SuperblockClonerTest : public OptimizingUnitTest {
     // Header block.
     auto [phi, induction_inc] = MakeLinearLoopVar(loop_header, loop_body, const_0, const_1);
     std::initializer_list<HInstruction*> common_env{phi, const_128, param_};
-    HInstruction* suspend_check = MakeSuspendCheck(loop_header, common_env);
+    MakeSuspendCheck(loop_header, common_env);
     HInstruction* loop_check = MakeCondition(loop_header, kCondGE, phi, const_128);
     MakeIf(loop_header, loop_check);
 
@@ -61,8 +61,7 @@ class SuperblockClonerTest : public OptimizingUnitTest {
     HInstruction* array_get =
         MakeArrayGet(loop_body, null_check, bounds_check, DataType::Type::kInt32, dex_pc);
     HInstruction* add =  MakeBinOp<HAdd>(loop_body, DataType::Type::kInt32, array_get, const_1);
-    HInstruction* array_set =
-        MakeArraySet(loop_body, null_check, bounds_check, add, DataType::Type::kInt32, dex_pc);
+    MakeArraySet(loop_body, null_check, bounds_check, add, DataType::Type::kInt32, dex_pc);
 
     graph_->SetHasBoundsChecks(true);
   }
@@ -110,7 +109,7 @@ TEST_F(SuperblockClonerTest, CloneBasicBlocks) {
   ArenaBitVector orig_bb_set(
       arena, graph_->GetBlocks().size(), false, kArenaAllocSuperblockCloner);
   HBasicBlockMap bb_map(std::less<HBasicBlock*>(), arena->Adapter(kArenaAllocSuperblockCloner));
-  HInstructionMap hir_map(std::less<HInstruction*>(), arena->Adapter(kArenaAllocSuperblockCloner));
+  HInstructionMap hir_map(arena->Adapter(kArenaAllocSuperblockCloner));
 
   HLoopInformation* loop_info = header->GetLoopInformation();
   orig_bb_set.Union(&loop_info->GetBlockMask());
@@ -245,8 +244,7 @@ TEST_F(SuperblockClonerTest, LoopPeeling) {
 
   HBasicBlockMap bb_map(
       std::less<HBasicBlock*>(), graph_->GetAllocator()->Adapter(kArenaAllocSuperblockCloner));
-  HInstructionMap hir_map(
-      std::less<HInstruction*>(), graph_->GetAllocator()->Adapter(kArenaAllocSuperblockCloner));
+  HInstructionMap hir_map(graph_->GetAllocator()->Adapter(kArenaAllocSuperblockCloner));
 
   HLoopInformation* loop_info = header->GetLoopInformation();
   LoopClonerHelper helper(loop_info, &bb_map, &hir_map, /* induction_range= */ nullptr);
@@ -279,8 +277,7 @@ TEST_F(SuperblockClonerTest, LoopUnrolling) {
 
   HBasicBlockMap bb_map(
       std::less<HBasicBlock*>(), graph_->GetAllocator()->Adapter(kArenaAllocSuperblockCloner));
-  HInstructionMap hir_map(
-      std::less<HInstruction*>(), graph_->GetAllocator()->Adapter(kArenaAllocSuperblockCloner));
+  HInstructionMap hir_map(graph_->GetAllocator()->Adapter(kArenaAllocSuperblockCloner));
 
   HLoopInformation* loop_info = header->GetLoopInformation();
   LoopClonerHelper helper(loop_info, &bb_map, &hir_map, /* induction_range= */ nullptr);
@@ -522,7 +519,7 @@ TEST_F(SuperblockClonerTest, FastCaseCheck) {
   remap_incoming.insert(HEdge(preheader->GetSinglePredecessor(), preheader));
 
   HBasicBlockMap bb_map(std::less<HBasicBlock*>(), arena->Adapter(kArenaAllocSuperblockCloner));
-  HInstructionMap hir_map(std::less<HInstruction*>(), arena->Adapter(kArenaAllocSuperblockCloner));
+  HInstructionMap hir_map(arena->Adapter(kArenaAllocSuperblockCloner));
 
   SuperblockCloner cloner(graph_,
                           &orig_bb_set,
@@ -544,9 +541,6 @@ static HLoopInformation* FindCommonLoopCheck(HLoopInformation* loop1, HLoopInfor
 
 // Tests FindCommonLoop function on a loop nest.
 TEST_F(SuperblockClonerTest, FindCommonLoop) {
-  HBasicBlock* header = nullptr;
-  HBasicBlock* loop_body = nullptr;
-
   HBasicBlock* return_block = InitGraphAndParameters();
 
   // Create the following nested structure of loops

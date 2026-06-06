@@ -101,6 +101,31 @@
   /* @param result  A pointer to an int in which to store the niceness result. */             \
   /* @return PALETTE_STATUS_OK if the call succeeded. */                                      \
   /*         PALETTE_STATUS_INVALID_ARGUMENT if the argument is not a valid Java priority. */ \
-  M(PaletteMapPriority, int32_t managed_priority, /*out*/ int* result)
+  M(PaletteMapPriority, int32_t managed_priority, /*out*/ int* result)                        \
+                                                                                              \
+  /* Introduced in version 6 API, corresponding to SDK level 38. */                           \
+  /* Provides the same semantics as: */                                                       \
+  /* syscall(SYS_futex, uint32_t *uaddr, FUTEX_WAIT_PRIVATE, val, timeout, nullptr, 0) */     \
+  /* It succeeds if the syscall returned zero. Like the underlying futex call, failure */     \
+  /* with EAGAIN indicates val was already not equal to *uaddr, and should usually be */      \
+  /* treated as success. */                                                                   \
+  /* This may additionally cause the thread stored in blocker_hint to be scheduled more */    \
+  /* frequently, e.g. by decreasing its niceness to match that of the invoking thread, */     \
+  /* subject to the following expectations: */                                                \
+  /* - Any such scheduling adjustment should terminate within a short period after the */     \
+  /*   futex is woken. A millisecond or a small fractional multiple of the wait time is */    \
+  /*   considered a short period. */                                                          \
+  /* - Even if blocker_hint->load() changes during the wait, at most one thread may have */   \
+  /*   its scheduling priority elevated at a time. */                                         \
+  /* - No thread is elevated to a real-time priority, or a state in which it can never be */  \
+  /*   preempted by another SCHED_OTHER thread. */                                            \
+  /* - Any priority adjustment will not affect the priority value retrieved by */             \
+  /*   getpriority() or similar APIs. */                                                      \
+  /* If blocker_hint->load() is not a valid thread id, the call will still succeed. */        \
+  M(PaletteWaitPrivateWithBlockerHint,                                                        \
+    uint32_t* uaddr,                                                                          \
+    uint32_t val,                                                                             \
+    const struct timespec* timeout,                                                           \
+    _Atomic(pid_t)* blocker_hint)
 
 #endif  // ART_LIBARTPALETTE_INCLUDE_PALETTE_PALETTE_METHOD_LIST_H_

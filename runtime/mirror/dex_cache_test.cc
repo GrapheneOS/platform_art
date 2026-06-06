@@ -57,7 +57,6 @@ TEST_F(DexCacheTest, Open) {
   EXPECT_EQ(0u, dex_cache->NumStrings());
   EXPECT_EQ(0u, dex_cache->NumResolvedTypes());
   EXPECT_EQ(0u, dex_cache->NumResolvedMethods());
-  EXPECT_EQ(0u, dex_cache->NumResolvedFields());
   EXPECT_EQ(0u, dex_cache->NumResolvedMethodTypes());
 }
 

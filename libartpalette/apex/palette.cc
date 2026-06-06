@@ -267,4 +267,14 @@ palette_status_t PaletteMapPriority(int32_t managed_priority, int* result) {
   return m(managed_priority, result);
 }
 
+// Introduced in version 6 API, corresponding to SDK level 38.
+palette_status_t PaletteWaitPrivateWithBlockerHint(uint32_t* uaddr,
+                                                   uint32_t val,
+                                                   const struct timespec* timeout,
+                                                   std::atomic<pid_t>* blocker_hint) {
+  PaletteWaitPrivateWithBlockerHintMethod m =
+      PaletteLoader::Instance().GetPaletteWaitPrivateWithBlockerHintMethod();
+  return m(uaddr, val, timeout, blocker_hint);
+}
+
 }  // extern "C"

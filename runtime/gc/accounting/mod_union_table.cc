@@ -16,7 +16,9 @@
 
 #include "mod_union_table.h"
 
+#include <algorithm>
 #include <memory>
+#include <ranges>
 
 #include "base/logging.h"  // For VLOG
 #include "base/stl_util.h"
@@ -88,16 +90,15 @@ class ModUnionAddToCardVectorVisitor {
   std::vector<uint8_t*>* const cleared_cards_;
 };
 
+template <typename MarkCondition>
 class ModUnionUpdateObjectReferencesVisitor {
  public:
   ModUnionUpdateObjectReferencesVisitor(MarkObjectVisitor* visitor,
-                                        space::ContinuousSpace* from_space,
-                                        space::ContinuousSpace* immune_space,
+                                        MarkCondition& mark_condition,
                                         bool* contains_reference_to_other_space)
-    : visitor_(visitor),
-      from_space_(from_space),
-      immune_space_(immune_space),
-      contains_reference_to_other_space_(contains_reference_to_other_space) {}
+      : visitor_(visitor),
+        mark_condition_(mark_condition),
+        contains_reference_to_other_space_(contains_reference_to_other_space) {}
 
   // Extra parameters are required since we use this same visitor signature for checking objects.
   void operator()(mirror::Object* obj, MemberOffset offset, [[maybe_unused]] bool is_static) const
@@ -121,7 +122,7 @@ class ModUnionUpdateObjectReferencesVisitor {
       REQUIRES_SHARED(Locks::mutator_lock_) {
     // Only add the reference if it is non null and fits our criteria.
     mirror::Object* ref = obj_ptr->AsMirrorPtr();
-    if (ref != nullptr && !from_space_->HasAddress(ref) && !immune_space_->HasAddress(ref)) {
+    if (ref != nullptr && mark_condition_(ref)) {
       *contains_reference_to_other_space_ = true;
       mirror::Object* new_object = visitor_->MarkObject(ref);
       if (ref != new_object) {
@@ -131,44 +132,28 @@ class ModUnionUpdateObjectReferencesVisitor {
   }
 
   MarkObjectVisitor* const visitor_;
-  // Space which we are scanning
-  space::ContinuousSpace* const from_space_;
-  space::ContinuousSpace* const immune_space_;
+  MarkCondition& mark_condition_;
   // Set if we have any references to another space.
   bool* const contains_reference_to_other_space_;
 };
 
+template <typename MarkCondition>
 class ModUnionScanImageRootVisitor {
  public:
-  // Immune space is any other space which we don't care about references to. Currently this is
-  // the image space in the case of the zygote mod union table.
   ModUnionScanImageRootVisitor(MarkObjectVisitor* visitor,
-                               space::ContinuousSpace* from_space,
-                               space::ContinuousSpace* immune_space,
+                               MarkCondition& mark_condition,
                                bool* contains_reference_to_other_space)
-      : visitor_(visitor),
-        from_space_(from_space),
-        immune_space_(immune_space),
-        contains_reference_to_other_space_(contains_reference_to_other_space) {}
+      : ref_visitor_(visitor, mark_condition, contains_reference_to_other_space) {}
 
   void operator()(mirror::Object* root) const
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(root != nullptr);
-    ModUnionUpdateObjectReferencesVisitor ref_visitor(visitor_,
-                                                      from_space_,
-                                                      immune_space_,
-                                                      contains_reference_to_other_space_);
-    root->VisitReferences(ref_visitor, VoidFunctor());
+    root->VisitReferences(ref_visitor_, VoidFunctor());
   }
 
  private:
-  MarkObjectVisitor* const visitor_;
-  // Space which we are scanning
-  space::ContinuousSpace* const from_space_;
-  space::ContinuousSpace* const immune_space_;
-  // Set if we have any references to another space.
-  bool* const contains_reference_to_other_space_;
+  ModUnionUpdateObjectReferencesVisitor<MarkCondition> ref_visitor_;
 };
 
 void ModUnionTableReferenceCache::ProcessCards() {
@@ -181,28 +166,23 @@ void ModUnionTableReferenceCache::ProcessCards() {
 void ModUnionTableReferenceCache::ClearTable() {
   cleared_cards_.clear();
   references_.clear();
+  skip_cards_.clear();
 }
 
 class AddToReferenceArrayVisitor {
  public:
   AddToReferenceArrayVisitor(ModUnionTableReferenceCache* mod_union_table,
-                             MarkObjectVisitor* visitor,
-                             std::vector<mirror::HeapReference<mirror::Object>*>* references,
-                             bool* has_target_reference)
-      : mod_union_table_(mod_union_table),
-        visitor_(visitor),
-        references_(references),
-        has_target_reference_(has_target_reference) {}
+                             std::vector<mirror::CompressedReference<mirror::Object>>* references)
+      : mod_union_table_(mod_union_table), references_(references) {}
 
   // Extra parameters are required since we use this same visitor signature for checking objects.
   void operator()(mirror::Object* obj, MemberOffset offset, [[maybe_unused]] bool is_static) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
-    mirror::HeapReference<mirror::Object>* ref_ptr = obj->GetFieldObjectReferenceAddr(offset);
-    mirror::Object* ref = ref_ptr->AsMirrorPtr();
+    mirror::Object* ref = obj->GetFieldObject<mirror::Object>(offset);
     // Only add the reference if it is non null and fits our criteria.
     if (ref != nullptr && mod_union_table_->ShouldAddReference(ref)) {
-      // Push the adddress of the reference.
-      references_->push_back(ref_ptr);
+      // Push the reference.
+      references_->push_back(mirror::CompressedReference<mirror::Object>::FromMirrorPtr(ref));
     }
   }
 
@@ -216,50 +196,32 @@ class AddToReferenceArrayVisitor {
   void VisitRoot(mirror::CompressedReference<mirror::Object>* root) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
     if (mod_union_table_->ShouldAddReference(root->AsMirrorPtr())) {
-      *has_target_reference_ = true;
-      // TODO: Add MarkCompressedReference callback here.
-      mirror::Object* old_ref = root->AsMirrorPtr();
-      mirror::Object* new_ref = visitor_->MarkObject(old_ref);
-      if (old_ref != new_ref) {
-        root->Assign(new_ref);
-      }
+      references_->push_back(*root);
     }
   }
 
  private:
   ModUnionTableReferenceCache* const mod_union_table_;
-  MarkObjectVisitor* const visitor_;
-  std::vector<mirror::HeapReference<mirror::Object>*>* const references_;
-  bool* const has_target_reference_;
+  std::vector<mirror::CompressedReference<mirror::Object>>* const references_;
 };
 
 class ModUnionReferenceVisitor {
  public:
   ModUnionReferenceVisitor(ModUnionTableReferenceCache* const mod_union_table,
-                           MarkObjectVisitor* visitor,
-                           std::vector<mirror::HeapReference<mirror::Object>*>* references,
-                           bool* has_target_reference)
-      : mod_union_table_(mod_union_table),
-        visitor_(visitor),
-        references_(references),
-        has_target_reference_(has_target_reference) {}
+                           std::vector<mirror::CompressedReference<mirror::Object>>* references)
+      : mod_union_table_(mod_union_table), references_(references) {}
 
   void operator()(mirror::Object* obj) const
       REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     // We don't have an early exit since we use the visitor pattern, an early
     // exit should significantly speed this up.
-    AddToReferenceArrayVisitor visitor(mod_union_table_,
-                                       visitor_,
-                                       references_,
-                                       has_target_reference_);
+    AddToReferenceArrayVisitor visitor(mod_union_table_, references_);
     obj->VisitReferences(visitor, VoidFunctor());
   }
 
  private:
   ModUnionTableReferenceCache* const mod_union_table_;
-  MarkObjectVisitor* const visitor_;
-  std::vector<mirror::HeapReference<mirror::Object>*>* const references_;
-  bool* const has_target_reference_;
+  std::vector<mirror::CompressedReference<mirror::Object>>* const references_;
 };
 
 class CheckReferenceVisitor {
@@ -342,8 +304,8 @@ void ModUnionTable::FilterCards() {
 void ModUnionTableReferenceCache::Verify() {
   // Start by checking that everything in the mod union table is marked.
   for (const auto& ref_pair : references_) {
-    for (mirror::HeapReference<mirror::Object>* ref : ref_pair.second) {
-      CHECK(heap_->IsLiveObjectLocked(ref->AsMirrorPtr()));
+    for (const mirror::CompressedReference<mirror::Object> ref : ref_pair.second) {
+      CHECK(heap_->IsLiveObjectLocked(ref.AsMirrorPtr()));
     }
   }
 
@@ -354,8 +316,8 @@ void ModUnionTableReferenceCache::Verify() {
     const uint8_t* card = ref_pair.first;
     if (*card == CardTable::kCardClean) {
       std::set<mirror::Object*> reference_set;
-      for (mirror::HeapReference<mirror::Object>* obj_ptr : ref_pair.second) {
-        reference_set.insert(obj_ptr->AsMirrorPtr());
+      for (const mirror::CompressedReference<mirror::Object> obj_ref : ref_pair.second) {
+        reference_set.insert(obj_ref.AsMirrorPtr());
       }
       ModUnionCheckReferences visitor(this, reference_set);
       uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
@@ -367,7 +329,7 @@ void ModUnionTableReferenceCache::Verify() {
 void ModUnionTableReferenceCache::Dump(std::ostream& os) {
   CardTable* card_table = heap_->GetCardTable();
   os << "ModUnionTable cleared cards: [";
-  for (uint8_t* card_addr : cleared_cards_) {
+  for (const uint8_t* card_addr : cleared_cards_) {
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card_addr));
     uintptr_t end = start + CardTable::kCardSize;
     os << reinterpret_cast<void*>(start) << "-" << reinterpret_cast<void*>(end) << ",";
@@ -378,60 +340,133 @@ void ModUnionTableReferenceCache::Dump(std::ostream& os) {
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card_addr));
     uintptr_t end = start + CardTable::kCardSize;
     os << reinterpret_cast<void*>(start) << "-" << reinterpret_cast<void*>(end) << "->{";
-    for (mirror::HeapReference<mirror::Object>* ref : ref_pair.second) {
-      os << reinterpret_cast<const void*>(ref->AsMirrorPtr()) << ",";
+    for (const mirror::CompressedReference<mirror::Object> ref : ref_pair.second) {
+      os << reinterpret_cast<const void*>(ref.AsMirrorPtr()) << ",";
     }
     os << "},";
   }
 }
 
+void ModUnionTableReferenceCache::UpdateCachedReferences(IsMarkedVisitor* visitor) {
+  for (auto it = references_.begin(); it != references_.end();) {
+    auto& refs = it->second;
+    for (auto ref_it = refs.begin(); ref_it != refs.end();) {
+      mirror::Object* old_ref = ref_it->AsMirrorPtr();
+      mirror::Object* new_ref = visitor->IsMarked(old_ref);
+      if (new_ref == nullptr) {
+        ref_it = refs.erase(ref_it);
+      } else {
+        if (old_ref != new_ref) {
+          ref_it->Assign(new_ref);
+        }
+        ++ref_it;
+      }
+    }
+    if (refs.empty()) {
+      it = references_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void ModUnionTableReferenceCache::IdentifyCardsToSkip(
+    std::function<bool(mirror::Object*)> is_interesting_ref) {
+  skip_cards_.clear();
+  for (const auto& pair : references_) {
+    const uint8_t* card = pair.first;
+    const auto& refs = pair.second;
+    bool any_interesting = false;
+    for (const auto& ref : refs) {
+      if (is_interesting_ref(ref.AsMirrorPtr())) {
+        any_interesting = true;
+        break;
+      }
+    }
+    if (!any_interesting) {
+      skip_cards_.push_back(card);
+    }
+  }
+  DCHECK(std::is_sorted(skip_cards_.begin(), skip_cards_.end()));
+}
+
 void ModUnionTableReferenceCache::VisitObjects(ObjectCallback callback, void* arg) {
   CardTable* const card_table = heap_->GetCardTable();
   ContinuousSpaceBitmap* live_bitmap = space_->GetLiveBitmap();
-  // Use an unordered_set for constant time search of card in the second loop.
-  // We don't want to change cleared_cards_ to unordered so that traversals are
-  // sequential in address order.
-  // TODO: Optimize this.
-  std::unordered_set<const uint8_t*> card_lookup_map;
-  for (uint8_t* card : cleared_cards_) {
-    uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
-    uintptr_t end = start + CardTable::kCardSize;
-    live_bitmap->VisitMarkedRange(start,
-                                  end,
-                                  [callback, arg](mirror::Object* obj) {
-      callback(obj, arg);
-    });
-    card_lookup_map.insert(card);
-  }
-  for (const auto& pair : references_) {
-    const uint8_t* card = pair.first;
-    if (card_lookup_map.find(card) != card_lookup_map.end()) {
+  uintptr_t range_start = 0;
+  uintptr_t range_end = 0;
+  auto visit_range = [&]() {
+    if (range_start < range_end) {
+      live_bitmap->VisitMarkedRange(
+          range_start, range_end, [callback, arg](mirror::Object* obj) { callback(obj, arg); });
+    }
+  };
+
+  auto it_cleared = cleared_cards_.begin();
+  auto it_refs = references_.begin();
+  auto it_skip = skip_cards_.begin();
+  // Identify contiguous strides of cards to be visited based on cached and
+  // cleared cards, while avoiding visiting any card twice.
+  while (it_cleared != cleared_cards_.end() || it_refs != references_.end()) {
+    const uint8_t* card;
+    bool in_cleared = false;
+    if (it_cleared != cleared_cards_.end() && it_refs != references_.end()) {
+      if (*it_cleared < it_refs->first) {
+        card = *it_cleared;
+        in_cleared = true;
+        ++it_cleared;
+      } else if (*it_cleared > it_refs->first) {
+        card = it_refs->first;
+        ++it_refs;
+      } else {
+        card = *it_cleared;
+        in_cleared = true;
+        ++it_cleared;
+        ++it_refs;
+      }
+    } else if (it_cleared != cleared_cards_.end()) {
+      card = *it_cleared;
+      in_cleared = true;
+      ++it_cleared;
+    } else {
+      card = it_refs->first;
+      ++it_refs;
+    }
+    // If this card is in skip_cards_ but has not been cleared, which means it
+    // was not dirtied since last call of UpdateAndMarkReferences(), then we
+    // skip visiting the card. This could avoid access to a cold page.
+    while (it_skip != skip_cards_.end() && *it_skip < card) {
+      ++it_skip;
+    }
+    bool in_skip = (it_skip != skip_cards_.end() && *it_skip == card);
+    if (in_skip && !in_cleared) {
       continue;
     }
+
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
     uintptr_t end = start + CardTable::kCardSize;
-    live_bitmap->VisitMarkedRange(start,
-                                  end,
-                                  [callback, arg](mirror::Object* obj) {
-      callback(obj, arg);
-    });
+    if (start == range_end) {
+      range_end = end;
+    } else {
+      visit_range();
+      range_start = start;
+      range_end = end;
+    }
   }
+  visit_range();
+}
+
+void ModUnionTableReferenceCache::InvalidateCache() {
+  auto card_view = references_ | std::views::keys;
+  cleared_cards_.insert_range(card_view);
+  references_.clear();
 }
 
 void ModUnionTableReferenceCache::UpdateAndMarkReferences(MarkObjectVisitor* visitor) {
   CardTable* const card_table = heap_->GetCardTable();
-  std::vector<mirror::HeapReference<mirror::Object>*> cards_references;
-  // If has_target_reference is true then there was a GcRoot compressed reference which wasn't
-  // added. In this case we need to keep the card dirty.
-  // We don't know if the GcRoot addresses will remain constant, for example, classloaders have a
-  // hash set of GcRoot which may be resized or modified.
-  bool has_target_reference;
-  ModUnionReferenceVisitor add_visitor(this, visitor, &cards_references, &has_target_reference);
-  CardSet new_cleared_cards;
-  for (uint8_t* card : cleared_cards_) {
-    // Clear and re-compute alloc space references associated with this card.
-    cards_references.clear();
-    has_target_reference = false;
+  for (const uint8_t* card : cleared_cards_) {
+    std::vector<mirror::CompressedReference<mirror::Object>> cards_references;
+    ModUnionReferenceVisitor add_visitor(this, &cards_references);
     uintptr_t start = reinterpret_cast<uintptr_t>(card_table->AddrFromCard(card));
     uintptr_t end = start + CardTable::kCardSize;
     space::ContinuousSpace* space =
@@ -444,42 +479,31 @@ void ModUnionTableReferenceCache::UpdateAndMarkReferences(MarkObjectVisitor* vis
     if (found == references_.end()) {
       // Don't add card for an empty reference array.
       if (!cards_references.empty()) {
-        references_.Put(card, cards_references);
+        references_.Put(card, std::move(cards_references));
       }
     } else {
       if (cards_references.empty()) {
         references_.erase(found);
       } else {
-        found->second = cards_references;
+        found->second = std::move(cards_references);
       }
-    }
-    if (has_target_reference) {
-      // Keep this card for next time since it contains a GcRoot which matches the
-      // ShouldAddReference criteria. This usually occurs for class loaders.
-      new_cleared_cards.insert(card);
     }
   }
-  cleared_cards_ = std::move(new_cleared_cards);
+  cleared_cards_.clear();
+  // skip-cards info is stale now as cleared_cards_ is cleared.
+  skip_cards_.clear();
   size_t count = 0;
-  for (auto it = references_.begin(); it != references_.end();) {
-    std::vector<mirror::HeapReference<mirror::Object>*>& references = it->second;
-    // Since there is no card mark for setting a reference to null, we check each reference.
-    // If all of the references of a card are null then we can remove that card. This is racy
-    // with the mutators, but handled by rescanning dirty cards.
-    bool all_null = true;
-    for (mirror::HeapReference<mirror::Object>* obj_ptr : references) {
-      if (obj_ptr->AsMirrorPtr() != nullptr) {
-        all_null = false;
-        visitor->MarkHeapReference(obj_ptr, /*do_atomic_update=*/ false);
+  // This is racy with the mutators, but handled by rescanning dirty cards.
+  for (auto& it : references_) {
+    for (auto& ref : it.second) {
+      mirror::Object* old_ref = ref.AsMirrorPtr();
+      DCHECK_NE(old_ref, nullptr);
+      mirror::Object* new_ref = visitor->MarkObject(old_ref);
+      if (old_ref != new_ref) {
+        ref.Assign(new_ref);
       }
     }
-    count += references.size();
-    if (!all_null) {
-      ++it;
-    } else {
-      // All null references, erase the array from the set.
-      it = references_.erase(it);
-    }
+    count += it.second.size();
   }
   if (VLOG_IS_ON(heap)) {
     VLOG(gc) << "Marked " << count << " references in mod union table";
@@ -500,40 +524,33 @@ ModUnionTableCardCache::ModUnionTableCardCache(const std::string& name,
       RoundUp(reinterpret_cast<uintptr_t>(space->Limit()), CardTable::kCardSize)));
 }
 
+template <typename MarkCondition>
 class CardBitVisitor {
  public:
   CardBitVisitor(MarkObjectVisitor* visitor,
-                 space::ContinuousSpace* space,
-                 space::ContinuousSpace* immune_space,
+                 MarkCondition& mark_condition,
+                 ContinuousSpaceBitmap* bitmap,
                  ModUnionTable::CardBitmap* card_bitmap)
-      : visitor_(visitor),
-        space_(space),
-        immune_space_(immune_space),
-        bitmap_(space->GetLiveBitmap()),
-        card_bitmap_(card_bitmap) {
-    DCHECK(immune_space_ != nullptr);
-  }
+      : scan_visitor_(visitor, mark_condition, &reference_to_other_space_),
+        bitmap_(bitmap),
+        card_bitmap_(card_bitmap) {}
 
   void operator()(size_t bit_index) const {
     const uintptr_t start = card_bitmap_->AddrFromBitIndex(bit_index);
-    DCHECK(space_->HasAddress(reinterpret_cast<mirror::Object*>(start)))
-        << start << " " << *space_;
-    bool reference_to_other_space = false;
-    ModUnionScanImageRootVisitor scan_visitor(visitor_, space_, immune_space_,
-                                              &reference_to_other_space);
-    bitmap_->VisitMarkedRange(start, start + CardTable::kCardSize, scan_visitor);
-    if (!reference_to_other_space) {
+    DCHECK(bitmap_->HasAddress(reinterpret_cast<mirror::Object*>(start))) << start;
+    reference_to_other_space_ = false;
+    bitmap_->VisitMarkedRange(start, start + CardTable::kCardSize, scan_visitor_);
+    if (!reference_to_other_space_) {
       // No non null reference to another space, clear the bit.
       card_bitmap_->ClearBit(bit_index);
     }
   }
 
  private:
-  MarkObjectVisitor* const visitor_;
-  space::ContinuousSpace* const space_;
-  space::ContinuousSpace* const immune_space_;
+  ModUnionScanImageRootVisitor<MarkCondition> scan_visitor_;
   ContinuousSpaceBitmap* const bitmap_;
   ModUnionTable::CardBitmap* const card_bitmap_;
+  mutable bool reference_to_other_space_;
 };
 
 void ModUnionTableCardCache::ProcessCards() {
@@ -549,13 +566,10 @@ void ModUnionTableCardCache::ClearTable() {
 
 // Mark all references to the alloc space(s).
 void ModUnionTableCardCache::UpdateAndMarkReferences(MarkObjectVisitor* visitor) {
-  // TODO: Needs better support for multi-images? b/26317072
-  space::ImageSpace* image_space =
-      heap_->GetBootImageSpaces().empty() ? nullptr : heap_->GetBootImageSpaces()[0];
-  // If we don't have an image space, just pass in space_ as the immune space. Pass in the same
-  // space_ instead of image_space to avoid a null check in ModUnionUpdateObjectReferencesVisitor.
-  CardBitVisitor bit_visitor(visitor, space_, image_space != nullptr ? image_space : space_,
-      card_bitmap_.get());
+  auto mark_condition = [&](mirror::Object* ref) REQUIRES_SHARED(Locks::mutator_lock_) {
+    return !space_->Contains(ref) && heap_->ObjectIsInAllocSpace(ref);
+  };
+  CardBitVisitor bit_visitor(visitor, mark_condition, space_->GetLiveBitmap(), card_bitmap_.get());
   card_bitmap_->VisitSetBits(
       0, RoundUp(space_->Size(), CardTable::kCardSize) / CardTable::kCardSize, bit_visitor);
 }

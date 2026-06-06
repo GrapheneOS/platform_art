@@ -21,13 +21,13 @@
 #include <string_view>
 
 #include "android-base/strings.h"
-
 #include "art_field-inl.h"
 #include "art_method-inl.h"
 #include "base/pointer_size.h"
 #include "class_linker-inl.h"
 #include "class_root-inl.h"
 #include "common_runtime_test.h"
+#include "dex/dex_file_loader.h"
 #include "dex/dex_file_types.h"
 #include "dex/signature-inl.h"
 #include "dex/standard_dex_file.h"
@@ -35,8 +35,8 @@
 #include "experimental_flags.h"
 #include "gc/heap.h"
 #include "handle_scope-inl.h"
-#include "mirror/array-alloc-inl.h"
 #include "mirror/accessible_object.h"
+#include "mirror/array-alloc-inl.h"
 #include "mirror/call_site.h"
 #include "mirror/class-inl.h"
 #include "mirror/class_ext.h"
@@ -56,6 +56,7 @@
 #include "mirror/stack_trace_element.h"
 #include "mirror/string-inl.h"
 #include "mirror/var_handle.h"
+#include "mirror/virtual_thread_context.h"
 #include "scoped_thread_state_change-inl.h"
 #include "thread-current-inl.h"
 
@@ -153,7 +154,7 @@ class ClassLinkerTest : public CommonRuntimeTest {
     EXPECT_FALSE(JavaLangObject->IsFinal());
     EXPECT_FALSE(JavaLangObject->IsPrimitive());
     EXPECT_FALSE(JavaLangObject->IsSynthetic());
-    EXPECT_EQ(4U, JavaLangObject->NumDirectMethods());
+    EXPECT_EQ(3U, JavaLangObject->NumDirectMethods());
     EXPECT_EQ(11U, JavaLangObject->NumVirtualMethods());
     EXPECT_EQ(2U, JavaLangObject->NumFields());
     EXPECT_STREQ(JavaLangObject->GetField(0)->GetName(), "shadow$_klass_");
@@ -249,7 +250,7 @@ class ClassLinkerTest : public CommonRuntimeTest {
   void AssertField(ObjPtr<mirror::Class> klass, ArtField* field)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     EXPECT_TRUE(field != nullptr);
-    EXPECT_OBJ_PTR_EQ(klass, field->GetDeclaringClass());
+    EXPECT_OBJ_PTR_EQ(klass, field->GetDeclaringClassDeprecated());
     EXPECT_TRUE(field->GetName() != nullptr);
     EXPECT_TRUE(field->ResolveType() != nullptr);
   }
@@ -577,7 +578,7 @@ struct ClassOffsets : public CheckOffsets<mirror::Class> {
     addOffset(OFFSETOF_MEMBER(mirror::Class, class_flags_), "classFlags");
     addOffset(OFFSETOF_MEMBER(mirror::Class, class_loader_), "classLoader");
     addOffset(OFFSETOF_MEMBER(mirror::Class, class_size_), "classSize");
-    addOffset(OFFSETOF_MEMBER(mirror::Class, clinit_thread_id_), "clinitThreadId");
+    addOffset(OFFSETOF_MEMBER(mirror::Class, clinit_thread_id_or_hash_), "clinitThreadIdOrHash");
     addOffset(OFFSETOF_MEMBER(mirror::Class, component_type_), "componentType");
     addOffset(OFFSETOF_MEMBER(mirror::Class, dex_cache_), "dexCache");
     addOffset(OFFSETOF_MEMBER(mirror::Class, dex_class_def_idx_), "dexClassDefIndex");
@@ -685,8 +686,7 @@ struct DexCacheOffsets : public CheckOffsets<mirror::DexCache> {
     addOffset(OFFSETOF_MEMBER(mirror::DexCache, dex_file_), "dexFile");
     addOffset(OFFSETOF_MEMBER(mirror::DexCache, location_), "location");
     addOffset(OFFSETOF_MEMBER(mirror::DexCache, resolved_call_sites_), "resolvedCallSites");
-    addOffset(OFFSETOF_MEMBER(mirror::DexCache, resolved_fields_), "resolvedFields");
-    addOffset(OFFSETOF_MEMBER(mirror::DexCache, resolved_fields_array_), "resolvedFieldsArray");
+
     addOffset(OFFSETOF_MEMBER(mirror::DexCache, resolved_method_types_), "resolvedMethodTypes");
     addOffset(OFFSETOF_MEMBER(mirror::DexCache, resolved_method_types_array_),
               "resolvedMethodTypesArray");
@@ -852,6 +852,40 @@ struct ByteBufferViewVarHandleOffsets : public CheckOffsets<mirror::ByteBufferVi
   }
 };
 
+struct MemorySegmentVarHandleOffsets : public CheckOffsets<mirror::MemorySegmentVarHandle> {
+  MemorySegmentVarHandleOffsets()
+      : CheckOffsets<mirror::MemorySegmentVarHandle>(false,
+                                                     "Ljava/lang/invoke/MemorySegmentVarHandle;") {
+    addOffset(OFFSETOF_MEMBER(mirror::MemorySegmentVarHandle, byte_alignment_), "byteAlignment");
+    addOffset(OFFSETOF_MEMBER(mirror::MemorySegmentVarHandle, native_byte_order_),
+              "nativeByteOrder");
+  }
+};
+
+struct VirtualThreadContextOffsets : public CheckOffsets<mirror::VirtualThreadContext> {
+  VirtualThreadContextOffsets()
+      : CheckOffsets<mirror::VirtualThreadContext>(false, "Ldalvik/system/VirtualThreadContext;") {
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, carrier_name_), "carrierName");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, id_), "id");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, monitor_thread_id_), "monitorThreadId");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, monitor_thread_id_cleanable_),
+              "monitorThreadIdCleanable");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, parked_states_), "parkedStates");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, pinned_carrier_thread_),
+              "pinnedCarrierThread");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadContext, target_), "target");
+  }
+};
+
+struct VirtualThreadFrameOffsets : public CheckOffsets<mirror::VirtualThreadFrame> {
+  VirtualThreadFrameOffsets()
+      : CheckOffsets<mirror::VirtualThreadFrame>(false, "Ldalvik/system/VirtualThreadFrame;") {
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadFrame, declaring_class_), "declaringClass");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadFrame, frame_), "frame");
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadFrame, refs_), "refs");
+  }
+};
+
 // C++ fields must exactly match the fields in the Java classes. If this fails,
 // reorder the fields in the C++ class. Managed class fields are ordered by
 // ClassLinker::LinkFieldsHelper::LinkFields.
@@ -883,6 +917,9 @@ TEST_F(ClassLinkerTest, ValidateFieldOrderOfJavaCppUnionClasses) {
   EXPECT_TRUE(ByteArrayViewVarHandleOffsets().Check());
   EXPECT_TRUE(ByteBufferViewVarHandleOffsets().Check());
   EXPECT_TRUE(StackFrameInfoOffsets().Check());
+  EXPECT_TRUE(MemorySegmentVarHandleOffsets().Check());
+  EXPECT_TRUE(VirtualThreadContextOffsets().Check());
+  EXPECT_TRUE(VirtualThreadFrameOffsets().Check());
 }
 
 TEST_F(ClassLinkerTest, FindClassNonexistent) {
@@ -1159,7 +1196,7 @@ TEST_F(ClassLinkerTest, TwoClassLoadersOneClass) {
 
 TEST_F(ClassLinkerTest, StaticFields) {
   ScopedObjectAccess soa(Thread::Current());
-  StackHandleScope<2> hs(soa.Self());
+  StackHandleScope<3> hs(soa.Self());
   Handle<mirror::ClassLoader> class_loader(
       hs.NewHandle(soa.Decode<mirror::ClassLoader>(LoadDex("Statics"))));
   Handle<mirror::Class> statics = hs.NewHandle(FindClass("LStatics;", class_loader));
@@ -1173,51 +1210,52 @@ TEST_F(ClassLinkerTest, StaticFields) {
 
   EXPECT_EQ(9U, statics->NumFields());
 
-  ArtField* s0 = statics->FindStaticField("s0", "Z");
+  ArtField* s0 = statics->FindStaticField("s0", "Z").second;
   EXPECT_EQ(s0->GetTypeAsPrimitiveType(), Primitive::kPrimBoolean);
   EXPECT_EQ(true, s0->GetBoolean(statics.Get()));
   s0->SetBoolean<false>(statics.Get(), false);
 
-  ArtField* s1 = statics->FindStaticField("s1", "B");
+  ArtField* s1 = statics->FindStaticField("s1", "B").second;
   EXPECT_EQ(s1->GetTypeAsPrimitiveType(), Primitive::kPrimByte);
   EXPECT_EQ(5, s1->GetByte(statics.Get()));
   s1->SetByte<false>(statics.Get(), 6);
 
-  ArtField* s2 = statics->FindStaticField("s2", "C");
+  ArtField* s2 = statics->FindStaticField("s2", "C").second;
   EXPECT_EQ(s2->GetTypeAsPrimitiveType(), Primitive::kPrimChar);
   EXPECT_EQ('a', s2->GetChar(statics.Get()));
   s2->SetChar<false>(statics.Get(), 'b');
 
-  ArtField* s3 = statics->FindStaticField("s3", "S");
+  ArtField* s3 = statics->FindStaticField("s3", "S").second;
   EXPECT_EQ(s3->GetTypeAsPrimitiveType(), Primitive::kPrimShort);
   EXPECT_EQ(-536, s3->GetShort(statics.Get()));
   s3->SetShort<false>(statics.Get(), -535);
 
-  ArtField* s4 = statics->FindStaticField("s4", "I");
+  ArtField* s4 = statics->FindStaticField("s4", "I").second;
   EXPECT_EQ(s4->GetTypeAsPrimitiveType(), Primitive::kPrimInt);
   EXPECT_EQ(2000000000, s4->GetInt(statics.Get()));
   s4->SetInt<false>(statics.Get(), 2000000001);
 
-  ArtField* s5 = statics->FindStaticField("s5", "J");
+  ArtField* s5 = statics->FindStaticField("s5", "J").second;
   EXPECT_EQ(s5->GetTypeAsPrimitiveType(), Primitive::kPrimLong);
   EXPECT_EQ(0x1234567890abcdefLL, s5->GetLong(statics.Get()));
   s5->SetLong<false>(statics.Get(), INT64_C(0x34567890abcdef12));
 
-  ArtField* s6 = statics->FindStaticField("s6", "F");
+  ArtField* s6 = statics->FindStaticField("s6", "F").second;
   EXPECT_EQ(s6->GetTypeAsPrimitiveType(), Primitive::kPrimFloat);
   EXPECT_DOUBLE_EQ(0.5, s6->GetFloat(statics.Get()));
   s6->SetFloat<false>(statics.Get(), 0.75);
 
-  ArtField* s7 = statics->FindStaticField("s7", "D");
+  ArtField* s7 = statics->FindStaticField("s7", "D").second;
   EXPECT_EQ(s7->GetTypeAsPrimitiveType(), Primitive::kPrimDouble);
   EXPECT_DOUBLE_EQ(16777217.0, s7->GetDouble(statics.Get()));
   s7->SetDouble<false>(statics.Get(), 16777219);
 
-  ArtField* s8 = statics->FindStaticField("s8", "Ljava/lang/String;");
+  auto [cls, s8] = statics->FindStaticField("s8", "Ljava/lang/String;");
+  Handle<mirror::Class> declaring_class = hs.NewHandle(cls);
   EXPECT_EQ(s8->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
   EXPECT_TRUE(s8->GetObject(statics.Get())->AsString()->Equals("android"));
   ObjPtr<mirror::String> str_value = mirror::String::AllocFromModifiedUtf8(soa.Self(), "robot");
-  s8->SetObject<false>(s8->GetDeclaringClass(), str_value);
+  s8->SetObject<false>(declaring_class.Get(), str_value);
 
   // TODO: Remove EXPECT_FALSE when GCC can handle EXPECT_EQ
   // http://code.google.com/p/googletest/issues/detail?id=322
@@ -1285,10 +1323,10 @@ TEST_F(ClassLinkerTest, Interfaces) {
   EXPECT_EQ(Aj1, A->FindVirtualMethodForVirtualOrInterface(Jj1, kRuntimePointerSize));
   EXPECT_EQ(Aj2, A->FindVirtualMethodForVirtualOrInterface(Jj2, kRuntimePointerSize));
 
-  ArtField* Afoo = A->FindStaticField("foo", "Ljava/lang/String;");
-  ArtField* Bfoo = B->FindStaticField("foo", "Ljava/lang/String;");
-  ArtField* Jfoo = J->FindStaticField("foo", "Ljava/lang/String;");
-  ArtField* Kfoo = K->FindStaticField("foo", "Ljava/lang/String;");
+  ArtField* Afoo = A->FindStaticField("foo", "Ljava/lang/String;").second;
+  ArtField* Bfoo = B->FindStaticField("foo", "Ljava/lang/String;").second;
+  ArtField* Jfoo = J->FindStaticField("foo", "Ljava/lang/String;").second;
+  ArtField* Kfoo = K->FindStaticField("foo", "Ljava/lang/String;").second;
   ASSERT_TRUE(Afoo != nullptr);
   EXPECT_EQ(Afoo, Bfoo);
   EXPECT_EQ(Afoo, Jfoo);
@@ -1513,11 +1551,11 @@ TEST_F(ClassLinkerTest, RegisterDexFileName) {
                                                                               arraysize(data),
                                                                               data)));
   const DexFile* old_dex_file = dex_cache->GetDexFile();
+  class_linker->RemoveDexFromCaches(*old_dex_file);
 
-  auto container =
-      std::make_shared<MemoryDexFileContainer>(old_dex_file->Begin(), old_dex_file->Size());
+  auto storage = DexFileLoader::CreateMemoryDexStorage(old_dex_file->Begin(), old_dex_file->Size());
   std::unique_ptr<DexFile> dex_file(new StandardDexFile(
-      old_dex_file->Begin(), location->ToModifiedUtf8(), 0u, nullptr, std::move(container)));
+      old_dex_file->Begin(), location->ToModifiedUtf8(), 0u, nullptr, std::move(storage)));
   // Make a copy of the dex cache with changed name.
   dex_cache.Assign(class_linker->AllocAndInitializeDexCache(Thread::Current(),
                                                             *dex_file,

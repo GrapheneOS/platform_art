@@ -41,6 +41,11 @@ struct descriptor_table_entry_t {
 
 namespace art HIDDEN {
 
+static_assert(THREAD_SELF_OFFSET == Thread::SelfOffset<PointerSize::k32>().Int32Value());
+static_assert(THREAD_EXCEPTION_OFFSET == Thread::ExceptionOffset<PointerSize::k32>().Int32Value());
+static_assert(THREAD_CARD_TABLE_OFFSET == Thread::CardTableOffset<PointerSize::k32>().Int32Value());
+static_assert(THREAD_ID_OFFSET == Thread::ThreadIdOffset<PointerSize::k32>().Int32Value());
+
 void Thread::InitCpu() {
   // Take the ldt lock, Thread::Current isn't yet established.
   MutexLock mu(nullptr, *Locks::modify_ldt_lock_);
@@ -137,17 +142,11 @@ void Thread::InitCpu() {
 
   // Check that the reads from %fs point to this Thread*.
   Thread* self_check;
-  CHECK_EQ(THREAD_SELF_OFFSET, SelfOffset<PointerSize::k32>().Int32Value());
   __asm__ __volatile__("movl %%fs:(%1), %0"
       : "=r"(self_check)  // output
       : "r"(THREAD_SELF_OFFSET)  // input
       :);  // clobber
   CHECK_EQ(self_check, this);
-
-  // Check the other offsets
-  CHECK_EQ(THREAD_EXCEPTION_OFFSET, ExceptionOffset<PointerSize::k32>().Int32Value());
-  CHECK_EQ(THREAD_CARD_TABLE_OFFSET, CardTableOffset<PointerSize::k32>().Int32Value());
-  CHECK_EQ(THREAD_ID_OFFSET, ThinLockIdOffset<PointerSize::k32>().Int32Value());
 }
 
 void Thread::CleanupCpu() {

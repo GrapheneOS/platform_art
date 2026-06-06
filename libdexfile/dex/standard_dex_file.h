@@ -31,6 +31,21 @@ namespace fuzzer {
 ALWAYS_INLINE std::unique_ptr<StandardDexFile> VerifyDexFile(const uint8_t* data,
                                                              size_t size,
                                                              const std::string& location);
+
+class FuzzerCompilerCallbacks;
+template <typename CompilerOrCompilerOptions, typename CompileFn>
+ALWAYS_INLINE int FuzzerTestOneInputCommon(
+    const uint8_t* data,
+    size_t size,
+    CompilerOrCompilerOptions* compiler_or_compiler_options,
+    FuzzerCompilerCallbacks* callbacks,
+    int* skipped_gc_iterations,
+    int max_skip_gc_iterations,
+    bool debug_prints,
+    std::vector<std::unique_ptr<uint8_t[]>>& data_to_delete,
+    std::vector<std::unique_ptr<StandardDexFile>>& dex_files_to_delete,
+    CompileFn compile_fn);
+
 }  // namespace fuzzer
 
 class OatDexFile;
@@ -126,13 +141,9 @@ class StandardDexFile : public DexFile {
                   const std::string& location,
                   uint32_t location_checksum,
                   const OatDexFile* oat_dex_file,
-                  // Shared since several dex files may be stored in the same logical container.
-                  std::shared_ptr<DexFileContainer> container)
-      : DexFile(base,
-                location,
-                location_checksum,
-                oat_dex_file,
-                std::move(container)) {}
+                  // Shared since several dex files may be stored in the same logical storage.
+                  std::shared_ptr<DexStorage> storage)
+      : DexFile(base, location, location_checksum, oat_dex_file, std::move(storage)) {}
 
   friend class DexFileLoader;
   friend class DexFileVerifierTest;
@@ -145,6 +156,18 @@ class StandardDexFile : public DexFile {
       size_t size,
       const std::string& location);  // for constructor
 
+  template <typename CompilerOrCompilerOptions, typename CompileFn>
+  friend ALWAYS_INLINE int fuzzer::FuzzerTestOneInputCommon(
+      const uint8_t* data,
+      size_t size,
+      CompilerOrCompilerOptions* compiler_or_compiler_options,
+      fuzzer::FuzzerCompilerCallbacks* callbacks,
+      int* skipped_gc_iterations,
+      int max_skip_gc_iterations,
+      bool debug_prints,
+      std::vector<std::unique_ptr<uint8_t[]>>& data_to_delete,
+      std::vector<std::unique_ptr<StandardDexFile>>& dex_files_to_delete,
+      CompileFn compile_fn);  // for constructor
   DISALLOW_COPY_AND_ASSIGN(StandardDexFile);
 };
 

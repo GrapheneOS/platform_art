@@ -24,7 +24,7 @@
 namespace art HIDDEN {
 
 // Used for tests and some tools that pretend to be a compiler (say, oatdump).
-class NoopCompilerCallbacks final : public CompilerCallbacks {
+class NoopCompilerCallbacks : public CompilerCallbacks {
  public:
   NoopCompilerCallbacks() : CompilerCallbacks(CompilerCallbacks::CallbackMode::kCompileApp) {}
   ~NoopCompilerCallbacks() {}
@@ -39,6 +39,13 @@ class NoopCompilerCallbacks final : public CompilerCallbacks {
   void ClassRejected([[maybe_unused]] ClassReference ref) override {}
 
   verifier::VerifierDeps* GetVerifierDeps() const override { return nullptr; }
+
+  bool ShouldEnableProfileCode() const override {
+    bool build_enabled = GetBoolProperty("dalvik.vm.allow_profile_code", false);
+    return com::android::art::rw::flags::enable_profile_code_rw() && build_enabled;
+  }
+
+  bool SkipProfileCodeCheck() const override { return false; }
 
  private:
   // When we supply compiler callbacks, we need an appropriate `ClassLinker` that can

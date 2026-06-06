@@ -21,6 +21,7 @@
 #include <unordered_map>
 
 #include "android-base/parsebool.h"
+#include "android-base/parseint.h"
 #include "android-base/properties.h"
 #include "android-base/stringprintf.h"
 #include "android-base/strings.h"
@@ -41,8 +42,10 @@
 namespace {
 
 using ::android::base::GetProperty;
+using ::android::base::GetUintProperty;
 using ::android::base::ParseBool;
 using ::android::base::ParseBoolResult;
+using ::android::base::ParseUint;
 using ::art::odrefresh::CompilationOptions;
 using ::art::odrefresh::ExitCode;
 using ::art::odrefresh::kCheckedSystemPropertyPrefixes;
@@ -168,6 +171,13 @@ int InitializeConfig(int argc, char** argv, OdrConfig* config) {
       config->SetMinimal(true);
     } else if (ArgumentEquals(arg, "--only-boot-images")) {
       config->SetOnlyBootImages(true);
+    } else if (ArgumentMatches(arg, "--platform-sdk-version=", &value)) {
+      // Allow explicit overrides of the SDK version for scenarios like pre-reboot dexopt.
+      uint32_t sdk_version;
+      if (!ParseUint(value, &sdk_version)) {
+        ArgumentError("Failed to parse --platform-sdk-version: '%s'", value.c_str());
+      }
+      config->SetPlatformSdkVersion(sdk_version);
     } else {
       ArgumentError("Unrecognized argument: '%s'", arg);
     }
@@ -182,6 +192,11 @@ int InitializeConfig(int argc, char** argv, OdrConfig* config) {
     LOG(FATAL) << "Unknown zygote: " << QuotePath(zygote);
   }
   config->SetZygoteKind(zygote_kind);
+
+  if (config->GetPlatformSdkVersion() == static_cast<uint32_t>(art::SdkVersion::kUnset)) {
+    config->SetPlatformSdkVersion(GetUintProperty<uint32_t>(
+        "ro.build.version.sdk", static_cast<uint32_t>(art::SdkVersion::kUnset)));
+  }
 
   if (config->GetSystemServerCompilerFilter().empty()) {
     std::string filter = GetProperty("dalvik.vm.systemservercompilerfilter", "");
@@ -249,6 +264,7 @@ NO_RETURN void UsageHelp(const char* argv0) {
   UsageMsg("--system-server-compiler-filter=<STRING>");
   UsageMsg("                                 Compiler filter that overrides");
   UsageMsg("                                 dalvik.vm.systemservercompilerfilter");
+  UsageMsg("--platform-sdk-version=<NUMBER>  SDK version of the target environment.");
   UsageMsg("--minimal                        Generate a minimal boot image only.");
   UsageMsg("--only-boot-images               Generate boot images only.");
 

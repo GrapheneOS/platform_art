@@ -57,7 +57,7 @@ static std::string EscapeErrorMessage(const std::string& message) {
 #define OR_RETURN_ERROR(func, expr)                           \
   ({                                                          \
     decltype(expr)&& __or_return_error_tmp = (expr);          \
-    if (!__or_return_error_tmp.ok()) {                        \
+    if (!__or_return_error_tmp.has_value()) {                 \
       return (func)(__or_return_error_tmp.error().message()); \
     }                                                         \
     std::move(__or_return_error_tmp).value();                 \
@@ -78,5 +78,10 @@ static std::string EscapeErrorMessage(const std::string& message) {
     ndk::ScopedAStatus __assert_status_ok_status = (expr);                                   \
     ASSERT_TRUE(__assert_status_ok_status.isOk()) << __assert_status_ok_status.getMessage(); \
   })
+
+#define RETURN_IF_ERROR(expr)                       \
+  if (auto&& __status = (expr); !__status.isOk()) { \
+    return __status;                                \
+  }
 
 #endif  // ART_LIBARTTOOLS_INCLUDE_BINDER_UTILS_TOOLS_BINDER_UTILS_H_

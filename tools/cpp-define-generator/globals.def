@@ -25,6 +25,7 @@
 #include "gc/heap.h"
 #include "interpreter/mterp/nterp.h"
 #include "jit/jit.h"
+#include "mirror/class_flags.h"
 #include "mirror/object.h"
 #include "mirror/object_reference.h"
 #include "runtime_globals.h"
@@ -52,6 +53,10 @@ ASM_DEFINE(ACC_OBSOLETE_METHOD_SHIFT,
            art::WhichPowerOf2(art::kAccObsoleteMethod))
 ASM_DEFINE(CARD_TABLE_CARD_SHIFT,
            art::gc::accounting::CardTable::kCardShift)
+ASM_DEFINE(CLASS_FLAGS_CLASS_IS_VALUE,
+           art::mirror::kClassFlagValue)
+ASM_DEFINE(CLASS_FLAGS_CLASS_IS_VALUE_BIT,
+           art::WhichPowerOf2(art::mirror::kClassFlagValue))
 ASM_DEFINE(COMPRESSED_REFERENCE_SIZE,
            sizeof(art::mirror::CompressedReference<art::mirror::Object>))
 ASM_DEFINE(COMPRESSED_REFERENCE_SIZE_SHIFT,
@@ -92,4 +97,7 @@ ASM_DEFINE(TAGGED_JNI_SP_MASK_TOGGLED32,
            ~static_cast<uint32_t>(art::ManagedStack::kTaggedJniSpMask))
 ASM_DEFINE(TAGGED_JNI_SP_MASK_TOGGLED64,
            ~static_cast<uint64_t>(art::ManagedStack::kTaggedJniSpMask))
-ASM_DEFINE(FAST_COMPILER_SUPPORTED, com::android::art::flags::fast_baseline_compiler())
+
+#if COM_ANDROID_ART_FLAGS_VALUE_CLASSES
+ASM_DEFINE(VALUE_CLASSES_ARE_ENABLED, true)
+#endif

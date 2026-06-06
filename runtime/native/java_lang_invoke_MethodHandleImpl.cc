@@ -32,7 +32,7 @@ namespace art HIDDEN {
 
 static jobject MethodHandleImpl_getMemberInternal(JNIEnv* env, jobject thiz) {
   ScopedObjectAccess soa(env);
-  StackHandleScope<2> hs(soa.Self());
+  StackHandleScope<3> hs(soa.Self());
   Handle<mirror::MethodHandleImpl> handle = hs.NewHandle(
       soa.Decode<mirror::MethodHandleImpl>(thiz));
 
@@ -43,8 +43,9 @@ static jobject MethodHandleImpl_getMemberInternal(JNIEnv* env, jobject thiz) {
   MutableHandle<mirror::Object> h_object(hs.NewHandle<mirror::Object>(nullptr));
   if (handle_kind >= mirror::MethodHandle::kFirstAccessorKind) {
     ArtField* const field = handle->GetTargetField();
-    h_object.Assign(
-        mirror::Field::CreateFromArtField(soa.Self(), field, /* force_resolve= */ false));
+    Handle<mirror::Class> declaring_class = hs.NewHandle(field->GetDeclaringClassDeprecated());
+    h_object.Assign(mirror::Field::CreateFromArtField(
+        soa.Self(), declaring_class, field, /* force_resolve= */ false));
   } else {
     ArtMethod* const method = handle->GetTargetMethod();
     if (method->IsConstructor()) {

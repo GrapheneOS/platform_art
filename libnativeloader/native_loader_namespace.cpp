@@ -70,11 +70,11 @@ Result<NativeLoaderNamespace> NativeLoaderNamespace::GetExportedNamespace(const 
 // "default" always exists.
 Result<NativeLoaderNamespace> NativeLoaderNamespace::GetSystemNamespace(bool is_bridged) {
   if (Result<NativeLoaderNamespace> ns = GetExportedNamespace(kSystemNamespaceName, is_bridged);
-      ns.ok()) {
+      ns.has_value()) {
     return ns;
   }
   if (Result<NativeLoaderNamespace> ns = GetExportedNamespace(kDefaultNamespaceName, is_bridged);
-      ns.ok()) {
+      ns.has_value()) {
     return ns;
   }
 
@@ -90,7 +90,7 @@ Result<NativeLoaderNamespace> NativeLoaderNamespace::GetSystemNamespace(bool is_
 
 Result<NativeLoaderNamespace> NativeLoaderNamespace::Create(
     const std::string& name, const std::string& search_paths, const std::string& permitted_paths,
-    const NativeLoaderNamespace* parent, bool is_shared, bool is_exempt_list_enabled,
+    const NativeLoaderNamespace* parent, bool is_shared,
     bool also_used_as_anonymous) {
   bool is_bridged = false;
   if (parent != nullptr) {
@@ -101,7 +101,7 @@ Result<NativeLoaderNamespace> NativeLoaderNamespace::Create(
 
   // Fall back to the system namespace if no parent is set.
   Result<NativeLoaderNamespace> system_ns = GetSystemNamespace(is_bridged);
-  if (!system_ns.ok()) {
+  if (!system_ns.has_value()) {
     return system_ns.error();
   }
   const NativeLoaderNamespace& effective_parent = parent != nullptr ? *parent : *system_ns;
@@ -119,9 +119,6 @@ Result<NativeLoaderNamespace> NativeLoaderNamespace::Create(
   // in the default namespace
   if (is_shared) {
     type |= ANDROID_NAMESPACE_TYPE_SHARED;
-  }
-  if (is_exempt_list_enabled) {
-    type |= ANDROID_NAMESPACE_TYPE_EXEMPT_LIST_ENABLED;
   }
 
   if (!is_bridged) {
@@ -180,6 +177,28 @@ Result<void*> NativeLoaderNamespace::Load(const char* lib_name) const {
     }
   }
   return Error() << GetLinkerError(IsBridged());
+}
+
+void* NativeLoaderNamespace::GetTrampoline(void* handle,
+                                           const char* name,
+                                           const char* shorty,
+                                           uint32_t len,
+                                           JNICallType jni_call_type) const {
+  if (!IsBridged()) {
+    return dlsym(handle, name);
+  } else {
+    return NativeBridgeGetTrampoline2(handle, name, shorty, len, jni_call_type);
+  }
+}
+
+void* NativeLoaderNamespace::GetGenericTrampoline(void* handle,
+                                                  const char* name,
+                                                  const char* signature) const {
+  if (!IsBridged()) {
+    return dlsym(handle, name);
+  } else {
+    return NativeBridgeGetTrampolineGeneric(handle, name, signature);
+  }
 }
 
 }  // namespace android

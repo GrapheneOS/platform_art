@@ -66,7 +66,8 @@ TEST_F(ArtDexFileLoaderTest, OpenZipMultiDex) {
   std::vector<std::unique_ptr<const DexFile>> dex_files;
   std::string error_msg;
   ArtDexFileLoader dex_file_loader(&file, zip_file);
-  ASSERT_TRUE(dex_file_loader.Open(/*verify=*/false,
+  ASSERT_TRUE(dex_file_loader.Open(zip_file,
+                                   /*verify=*/false,
                                    /*verify_checksum=*/true,
                                    /*allow_no_dex_files=*/true,
                                    &error_msg,
@@ -82,7 +83,8 @@ TEST_F(ArtDexFileLoaderTest, OpenZipEmpty) {
   std::vector<std::unique_ptr<const DexFile>> dex_files;
   std::string error_msg;
   ArtDexFileLoader dex_file_loader(&file, zip_file);
-  ASSERT_TRUE(dex_file_loader.Open(/*verify=*/false,
+  ASSERT_TRUE(dex_file_loader.Open(zip_file,
+                                   /*verify=*/false,
                                    /*verify_checksum=*/true,
                                    /*allow_no_dex_files=*/true,
                                    &error_msg,
@@ -99,8 +101,9 @@ TEST_F(ArtDexFileLoaderTest, GetLocationChecksum) {
 TEST_F(ArtDexFileLoaderTest, GetChecksum) {
   std::optional<uint32_t> checksum;
   std::string error_msg;
-  ArtDexFileLoader dex_loader(GetLibCoreDexFileNames()[0]);
-  ASSERT_TRUE(dex_loader.GetMultiDexChecksum(&checksum, &error_msg)) << error_msg;
+  std::string location = GetLibCoreDexFileNames()[0];
+  ArtDexFileLoader dex_loader(location);
+  ASSERT_TRUE(dex_loader.GetMultiDexChecksum(location, &checksum, &error_msg)) << error_msg;
   ASSERT_TRUE(checksum.has_value());
 
   std::vector<const DexFile*> dex_files{java_lang_dex_file_};
@@ -113,15 +116,15 @@ TEST_F(ArtDexFileLoaderTest, GetMultiDexChecksum) {
   std::optional<uint32_t> checksum;
   std::string multidex_file = GetTestDexFileName("MultiDex");
   ArtDexFileLoader dex_loader(multidex_file);
-  EXPECT_TRUE(dex_loader.GetMultiDexChecksum(&checksum, &error_msg)) << error_msg;
+  EXPECT_TRUE(dex_loader.GetMultiDexChecksum(multidex_file, &checksum, &error_msg)) << error_msg;
 
   std::vector<std::unique_ptr<const DexFile>> dexes = OpenTestDexFiles("MultiDex");
   ASSERT_EQ(2U, dexes.size());
   ASSERT_TRUE(checksum.has_value());
 
   uint32_t expected_checksum = DexFileLoader::GetMultiDexChecksum(dexes);
-  EXPECT_EQ(dexes[0]->GetLocation(), DexFileLoader::GetMultiDexLocation(0, multidex_file.c_str()));
-  EXPECT_EQ(dexes[1]->GetLocation(), DexFileLoader::GetMultiDexLocation(1, multidex_file.c_str()));
+  EXPECT_EQ(dexes[0]->GetLocation(), DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 0));
+  EXPECT_EQ(dexes[1]->GetLocation(), DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 1));
   EXPECT_EQ(expected_checksum, checksum.value());
 }
 
@@ -130,7 +133,7 @@ TEST_F(ArtDexFileLoaderTest, GetMultiDexChecksumsEmptyZip) {
   std::optional<uint32_t> checksum;
   std::string multidex_file = GetTestDexFileName("MainEmptyUncompressed");
   ArtDexFileLoader dex_loader(multidex_file);
-  EXPECT_TRUE(dex_loader.GetMultiDexChecksum(&checksum, &error_msg)) << error_msg;
+  EXPECT_TRUE(dex_loader.GetMultiDexChecksum(multidex_file, &checksum, &error_msg)) << error_msg;
   EXPECT_FALSE(checksum.has_value());
 }
 
@@ -139,7 +142,7 @@ TEST_F(ArtDexFileLoaderTest, GetMultiDexChecksumsDexFile) {
   std::optional<uint32_t> checksum;
   std::string multidex_file = GetTestDexFileName("VerifierDeps");  // This is a .dex file.
   DexFileLoader loader(multidex_file);
-  EXPECT_TRUE(loader.GetMultiDexChecksum(&checksum, &error_msg)) << error_msg;
+  EXPECT_TRUE(loader.GetMultiDexChecksum(multidex_file, &checksum, &error_msg)) << error_msg;
   EXPECT_TRUE(checksum.has_value());
 }
 
@@ -253,8 +256,23 @@ TEST_F(ArtDexFileLoaderTest, GetMethodSignature) {
     const char* name = raw->GetStringData(method_id.name_idx_);
     ASSERT_STREQ(r.name, name);
 
-    std::string signature(raw->GetMethodSignature(method_id).ToString());
-    ASSERT_EQ(r.signature, signature);
+    Signature signature = raw->GetMethodSignature(method_id);
+    std::string signature_str(signature.ToString());
+    ASSERT_EQ(r.signature, signature_str);
+
+    // Test operator== with string_view
+    EXPECT_TRUE(signature == std::string_view(r.signature));
+    EXPECT_FALSE(signature == std::string_view("invalid_sig"));
+
+    // Test StartsWith on all valid prefixes
+    std::string_view sig_view(r.signature);
+    for (size_t len = 0; len <= sig_view.length(); ++len) {
+      std::string_view prefix = sig_view.substr(0, len);
+      EXPECT_TRUE(signature.StartsWith(prefix))
+          << "Failed matching prefix '" << prefix << "' for signature " << r.signature;
+    }
+    // Test that StartsWith returns false for non-matching prefixes.
+    EXPECT_FALSE(signature.StartsWith(std::string_view("(invalid_prefix")));
 
     std::string plain_method = std::string("GetMethodSignature.") + r.name;
     ASSERT_EQ(plain_method,
@@ -345,7 +363,7 @@ TEST_F(ArtDexFileLoaderTest, GetDexCanonicalLocation) {
   std::string dex_location(dex_location_real.get());
 
   ASSERT_EQ(dex_location, DexFileLoader::GetDexCanonicalLocation(dex_location.c_str()));
-  std::string multidex_location = DexFileLoader::GetMultiDexLocation(1, dex_location.c_str());
+  std::string multidex_location = DexFileLoader::GetMultiDexLocation(dex_location.c_str(), 1);
   ASSERT_EQ(multidex_location, DexFileLoader::GetDexCanonicalLocation(multidex_location.c_str()));
 
   std::string dex_location_sym = dex_location + "symlink";
@@ -353,8 +371,8 @@ TEST_F(ArtDexFileLoaderTest, GetDexCanonicalLocation) {
 
   ASSERT_EQ(dex_location, DexFileLoader::GetDexCanonicalLocation(dex_location_sym.c_str()));
 
-  std::string multidex_location_sym = DexFileLoader::GetMultiDexLocation(
-      1, dex_location_sym.c_str());
+  std::string multidex_location_sym =
+      DexFileLoader::GetMultiDexLocation(dex_location_sym.c_str(), 1);
   ASSERT_EQ(multidex_location,
             DexFileLoader::GetDexCanonicalLocation(multidex_location_sym.c_str()));
 

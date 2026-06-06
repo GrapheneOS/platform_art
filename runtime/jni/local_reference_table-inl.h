@@ -25,7 +25,6 @@
 #include "gc_root-inl.h"
 #include "obj_ptr-inl.h"
 #include "mirror/object_reference.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 namespace jni {

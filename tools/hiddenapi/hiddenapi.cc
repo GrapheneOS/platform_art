@@ -299,9 +299,10 @@ class ClassPath final {
     for (const std::string& filename : dex_paths) {
       DexFileLoader dex_file_loader(filename);
       DexFileLoaderErrorCode error_code;
-      bool success = dex_file_loader.Open(/* verify= */ true,
+      bool success = dex_file_loader.Open(filename,
+                                          /* verify= */ true,
                                           /* verify_checksum= */ true,
-                                          /*allow_no_dex_files=*/ ignore_empty,
+                                          /*allow_no_dex_files=*/ignore_empty,
                                           &error_code,
                                           &error_msg,
                                           &dex_files_);
@@ -755,7 +756,8 @@ class DexFileEditor final {
     std::string error_msg;
     ArtDexFileLoader loader(filename);
     std::vector<std::unique_ptr<const DexFile>> dex_files;
-    bool ok = loader.Open(/*verify*/ true,
+    bool ok = loader.Open(filename,
+                          /*verify*/ true,
                           /*verify_checksum*/ true,
                           &error_msg,
                           &dex_files);

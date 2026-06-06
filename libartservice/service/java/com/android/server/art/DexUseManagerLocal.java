@@ -16,8 +16,11 @@
 
 package com.android.server.art;
 
+import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
+
 import android.annotation.CurrentTimeMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -53,6 +56,12 @@ import com.android.server.art.proto.PrimaryDexUseProto;
 import com.android.server.art.proto.PrimaryDexUseRecordProto;
 import com.android.server.art.proto.SecondaryDexUseProto;
 import com.android.server.art.proto.SecondaryDexUseRecordProto;
+import com.android.server.art.utils.ArtdRefCache;
+import com.android.server.art.utils.AsLog;
+import com.android.server.art.utils.AsyncExecutor;
+import com.android.server.art.utils.Debouncer;
+import com.android.server.art.utils.Utils;
+import com.android.server.art.utils.Utils.Clock;
 import com.android.server.pm.PackageManagerLocal;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.AndroidPackageSplit;
@@ -71,6 +80,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -83,8 +93,6 @@ import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -96,8 +104,6 @@ import java.util.stream.Collectors;
  * possible.
  *
  * To avoid overwriting data, {@link #load()} must be called exactly once, during initialization.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -111,17 +117,26 @@ public class DexUseManagerLocal {
      * write to the end of a series of changes. Note that in theory we could postpone the disk write
      * indefinitely, and therefore we could lose data if the device isn't shut down in the normal
      * way, but that's fine because the data isn't crucial and is recoverable.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting public static final long INTERVAL_MS = 15_000;
 
+    /**
+     * The decay rate constant for the package score.
+     */
+    @Hide
+    @VisibleForTesting
+    public static final long PACKAGE_SCORE_HALF_LIFE_MS = Duration.ofDays(7).toMillis();
+
     // Impose a limit on the input accepted by notifyDexContainersLoaded per owning package.
-    /** @hide */
+
+    @Hide
     @VisibleForTesting public static final int MAX_PATH_LENGTH = 4096;
-    /** @hide */
+
+    @Hide
     @VisibleForTesting public static final int MAX_CLASS_LOADER_CONTEXT_LENGTH = 10000;
-    /** @hide */
+
+    @Hide
     private static final int MAX_SECONDARY_DEX_FILES_PER_OWNER = 500;
 
     private static final Object sLock = new Object();
@@ -180,11 +195,11 @@ public class DexUseManagerLocal {
         this(new Injector(context));
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public DexUseManagerLocal(@NonNull Injector injector) {
         mInjector = injector;
-        mDebouncer = new Debouncer(INTERVAL_MS, mInjector::createScheduledExecutor);
+        mDebouncer = new Debouncer(INTERVAL_MS, mInjector.getAsyncExecutor());
         load();
     }
 
@@ -223,9 +238,8 @@ public class DexUseManagerLocal {
 
     /**
      * Returns all entities that load the given primary dex file owned by the given package.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public Set<DexLoader> getPrimaryDexLoaders(
             @NonNull String packageName, @NonNull String dexPath) {
@@ -245,9 +259,8 @@ public class DexUseManagerLocal {
 
     /**
      * Returns whether a primary dex file owned by the given package is used by other apps.
-     *
-     * @hide
      */
+    @Hide
     public boolean isPrimaryDexUsedByOtherApps(
             @NonNull String packageName, @NonNull String dexPath) {
         return isUsedByOtherApps(getPrimaryDexLoaders(packageName, dexPath), packageName);
@@ -259,12 +272,12 @@ public class DexUseManagerLocal {
      * purpose, such as dumpsys.
      *
      * @see #getCheckedSecondaryDexInfo(String)
-     * @hide
      */
+    @Hide
     public @NonNull List<? extends SecondaryDexInfo> getSecondaryDexInfo(
             @NonNull String packageName) {
-        return getSecondaryDexInfoImpl(
-                packageName, false /* checkDexFile */, false /* excludeObsoleteDexesAndLoaders */);
+        return getSecondaryDexInfoImpl(packageName, false /* checkDexFile */,
+                false /* excludeObsoleteDexesAndLoaders */, false /* excludeObsoleteClcs */);
     }
 
     /**
@@ -275,13 +288,15 @@ public class DexUseManagerLocal {
      *         on file visibility. More specifically, excludes loaders that can no longer load a
      *         secondary dex file due to a file visibility change, and excludes secondary dex files
      *         that are not found or only have obsolete loaders
-     *
-     * @hide
+     * @param excludeObsoleteClcs If true, excludes CLCs of the secondary dex files that contain
+     *         non-existing dex files
      */
+    @Hide
     public @NonNull List<CheckedSecondaryDexInfo> getCheckedSecondaryDexInfo(
-            @NonNull String packageName, boolean excludeObsoleteDexesAndLoaders) {
-        return getSecondaryDexInfoImpl(
-                packageName, true /* checkDexFile */, excludeObsoleteDexesAndLoaders);
+            @NonNull String packageName, boolean excludeObsoleteDexesAndLoaders,
+            boolean excludeObsoleteClcs) {
+        return getSecondaryDexInfoImpl(packageName, true /* checkDexFile */,
+                excludeObsoleteDexesAndLoaders, excludeObsoleteClcs);
     }
 
     /**
@@ -317,15 +332,48 @@ public class DexUseManagerLocal {
     }
 
     /**
+     * Calculates the time-decayed usage score for a package based on a reference timestamp.
+     */
+    @Hide
+    public double calculateDecayedPackageScore(@NonNull String packageName, long refTimeMs) {
+        synchronized (mLock) {
+            return Optional.ofNullable(mDexUse.mPackageDexUseByOwningPackageName.get(packageName))
+                    .map(packageDexUse
+                            -> calculateDecayedPackageScoreLocked(packageDexUse, refTimeMs))
+                    .orElse(0D);
+        }
+    }
+
+    /** Same as above, but for a given {@link PackageDexUse}. */
+    @GuardedBy("mLock")
+    private static double calculateDecayedPackageScoreLocked(
+            @NonNull PackageDexUse packageDexUse, long refTimeMs) {
+        if (packageDexUse.mPackageScoreUpdatedAtMs - refTimeMs > 3600_000) {
+            // If the last update is too far in the future, something weird happened (like a major
+            // clock jump). We can't calculate the score in the usual way because it would explode
+            // due to exponential growth. Since this is rare and we don't have a good way to recover
+            // the data, we just discard the score for simplicity. We allow a 1-hour buffer to
+            // account for minor system clock adjustments.
+            return 0;
+        }
+        return packageDexUse.mPackageScore
+                * Math.pow(0.5,
+                        (double) Math.max(refTimeMs - packageDexUse.mPackageScoreUpdatedAtMs, 0)
+                                / PACKAGE_SCORE_HALF_LIFE_MS);
+    }
+
+    /**
      * @param checkDexFile if true, check the existence and visibility of the dex files. Note that
      *         the value of the {@link CheckedSecondaryDexInfo#fileVisibility()} field is undefined
      *         if this argument is false
      * @param excludeObsoleteDexesAndLoaders see {@link #getCheckedSecondaryDexInfo}. Only takes
      *         effect if {@code checkDexFile} is true
+     * @param excludeObsoleteClcs see {@link #getCheckedSecondaryDexInfo}. Only takes effect if
+     *         {@code checkDexFile} is true
      */
     private @NonNull List<CheckedSecondaryDexInfo> getSecondaryDexInfoImpl(
             @NonNull String packageName, boolean checkDexFile,
-            boolean excludeObsoleteDexesAndLoaders) {
+            boolean excludeObsoleteDexesAndLoaders, boolean excludeObsoleteClcs) {
         synchronized (mLock) {
             PackageDexUse packageDexUse =
                     mDexUse.mPackageDexUseByOwningPackageName.get(packageName);
@@ -362,8 +410,10 @@ public class DexUseManagerLocal {
                                 .stream()
                                 .map(record -> Utils.assertNonEmpty(record.mClassLoaderContext))
                                 .filter(clc
-                                        -> !clc.equals(
-                                                SecondaryDexInfo.UNSUPPORTED_CLASS_LOADER_CONTEXT))
+                                        -> !clc.equals(SecondaryDexInfo
+                                                           .UNSUPPORTED_CLASS_LOADER_CONTEXT)
+                                                && (!checkDexFile || !excludeObsoleteClcs
+                                                        || hasAllClcDexFiles(dexPath, clc)))
                                 .distinct()
                                 .toList();
                 String clc;
@@ -424,8 +474,9 @@ public class DexUseManagerLocal {
 
         // TODO(jiakaiz): Investigate whether it should also be considered as isolated process if
         // `Process.isSdkSandboxUid` returns true.
-        boolean isolatedProcess = mInjector.isIsolatedUid(mInjector.getCallingUid());
-        long lastUsedAtMs = mInjector.getCurrentTimeMillis();
+        boolean isolatedProcess = mInjector.isIsolatedUid(mInjector.getCallingUid())
+                || mInjector.isPrivateComputeCoreUid(mInjector.getCallingUid());
+        long lastUsedAtMs = mInjector.getClock().currentTimeMillis();
 
         for (var entry : classLoaderContextByDexContainerFile.entrySet()) {
             String dexPath = Utils.assertNonEmpty(entry.getKey());
@@ -437,8 +488,8 @@ public class DexUseManagerLocal {
 
             switch (findResult.type()) {
                 case TYPE_PRIMARY:
-                    addPrimaryDexUse(findResult.owningPackageName(), dexPath, loadingPackageName,
-                            isolatedProcess, lastUsedAtMs);
+                    addPrimaryDexUse(
+                            findResult, dexPath, loadingPackageName, isolatedProcess, lastUsedAtMs);
                     break;
                 case TYPE_SECONDARY:
                     PackageState loadingPkgState =
@@ -558,8 +609,9 @@ public class DexUseManagerLocal {
     @Nullable
     private FindResult checkForPackage(@NonNull PackageState pkgState, @NonNull String dexPath,
             boolean checkForSharedLibraries) {
-        if (isOwningPackageForPrimaryDex(pkgState, dexPath)) {
-            return new FindResult(TYPE_PRIMARY, pkgState.getPackageName());
+        @DexSubtype Integer primarySubtype = getOwningPackagePrimaryDexSubtype(pkgState, dexPath);
+        if (primarySubtype != null) {
+            return new FindResult(TYPE_PRIMARY, primarySubtype, pkgState.getPackageName());
         }
         if (checkForSharedLibraries) {
             FindResult result =
@@ -570,30 +622,30 @@ public class DexUseManagerLocal {
         }
         synchronized (mLock) {
             if (isOwningPackageForSecondaryDexLocked(pkgState, dexPath)) {
-                return new FindResult(TYPE_SECONDARY, pkgState.getPackageName());
+                return new FindResult(
+                        TYPE_SECONDARY, SUBTYPE_UNSPECIFIED, pkgState.getPackageName());
             }
         }
         String packageCodeDir = getPackageCodeDir(pkgState);
         if (packageCodeDir != null && Utils.pathStartsWith(dexPath, packageCodeDir)) {
             // TODO(b/351761207): Support secondary dex files in package dir.
-            return new FindResult(TYPE_DONT_RECORD, null);
+            return new FindResult(TYPE_DONT_RECORD, SUBTYPE_UNSPECIFIED, null);
         }
         return null;
     }
 
-    private static boolean isOwningPackageForPrimaryDex(
+    private static @DexSubtype Integer getOwningPackagePrimaryDexSubtype(
             @NonNull PackageState pkgState, @NonNull String dexPath) {
         AndroidPackage pkg = pkgState.getAndroidPackage();
         if (pkg == null) {
-            return false;
+            return null;
         }
-        List<AndroidPackageSplit> splits = pkg.getSplits();
-        for (int i = 0; i < splits.size(); i++) {
-            if (splits.get(i).getPath().equals(dexPath)) {
-                return true;
+        for (AndroidPackageSplit split : pkg.getSplits()) {
+            if (split.getPath().equals(dexPath)) {
+                return split.getName() == null ? SUBTYPE_BASE : SUBTYPE_SPLIT;
             }
         }
-        return false;
+        return null;
     }
 
     @GuardedBy("mLock")
@@ -620,9 +672,9 @@ public class DexUseManagerLocal {
                 if (library.getType() == SharedLibraryInfo.TYPE_BUILTIN) {
                     // Shared libraries are considered used by other apps anyway. No need to record
                     // them.
-                    return new FindResult(TYPE_DONT_RECORD, null);
+                    return new FindResult(TYPE_DONT_RECORD, SUBTYPE_UNSPECIFIED, null);
                 }
-                return new FindResult(TYPE_PRIMARY, library.getPackageName());
+                return new FindResult(TYPE_PRIMARY, SUBTYPE_UNSPECIFIED, library.getPackageName());
             }
             FindResult result = checkForSharedLibraries(library.getDependencies(), dexPath);
             if (result != null) {
@@ -648,17 +700,29 @@ public class DexUseManagerLocal {
         return path.substring(0, pos + 1);
     }
 
-    private void addPrimaryDexUse(@NonNull String owningPackageName, @NonNull String dexPath,
+    private void addPrimaryDexUse(@NonNull FindResult findResult, @NonNull String dexPath,
             @NonNull String loadingPackageName, boolean isolatedProcess, long lastUsedAtMs) {
+        var loader = DexLoader.create(loadingPackageName, isolatedProcess);
+
         synchronized (mLock) {
-            PrimaryDexUseRecord record =
-                    mDexUse.mPackageDexUseByOwningPackageName
-                            .computeIfAbsent(owningPackageName, k -> new PackageDexUse())
-                            .mPrimaryDexUseByDexFile
-                            .computeIfAbsent(dexPath, k -> new PrimaryDexUse())
-                            .mRecordByLoader.computeIfAbsent(
-                                    DexLoader.create(loadingPackageName, isolatedProcess),
-                                    k -> new PrimaryDexUseRecord());
+            PackageDexUse packageDexUse = mDexUse.mPackageDexUseByOwningPackageName.computeIfAbsent(
+                    findResult.owningPackageName(), k -> new PackageDexUse());
+
+            // If the base APK is loaded by the owning package, we assume it's a cold app open and
+            // update the package score. We enforce a 5-second cooldown to prevent over-counting on
+            // multi-process apps where multiple loads may trigger simultaneously.
+            if (findResult.subtype() == SUBTYPE_BASE
+                    && !isLoaderOtherApp(loader, findResult.owningPackageName())
+                    && (lastUsedAtMs - packageDexUse.mPackageScoreUpdatedAtMs >= 5000)) {
+                packageDexUse.mPackageScore =
+                        calculateDecayedPackageScoreLocked(packageDexUse, lastUsedAtMs) + 1;
+                packageDexUse.mPackageScoreUpdatedAtMs = lastUsedAtMs;
+            }
+
+            PrimaryDexUseRecord record = packageDexUse.mPrimaryDexUseByDexFile
+                                                 .computeIfAbsent(dexPath, k -> new PrimaryDexUse())
+                                                 .mRecordByLoader.computeIfAbsent(
+                                                         loader, k -> new PrimaryDexUseRecord());
             record.mLastUsedAtMs = lastUsedAtMs;
             mRevision++;
         }
@@ -697,7 +761,7 @@ public class DexUseManagerLocal {
         maybeSaveAsync();
     }
 
-    /** @hide */
+    @Hide
     public @NonNull String dump() {
         var builder = DexUseProto.newBuilder();
         synchronized (mLock) {
@@ -774,9 +838,8 @@ public class DexUseManagerLocal {
     /**
      * Returns true if {@code loader} is considered as "other app" (i.e., its process UID is
      * different from the UID of the package represented by {@code owningPackageName}).
-     *
-     * @hide
      */
+    @Hide
     public static boolean isLoaderOtherApp(
             @NonNull DexLoader loader, @NonNull String owningPackageName) {
         // If the dex file is loaded by an isolated process of the same app, it can also be
@@ -828,7 +891,18 @@ public class DexUseManagerLocal {
         }
     }
 
-    /** @hide */
+    private boolean hasAllClcDexFiles(@NonNull String dexPath, @NonNull String classLoaderContext) {
+        try {
+            return mInjector.getArtd().hasAllClcDexFiles(dexPath, classLoaderContext);
+        } catch (ServiceSpecificException | RemoteException e) {
+            AsLog.e("Failed to check dex file existence of CLC '%s' for '%s".formatted(
+                            classLoaderContext, dexPath),
+                    e);
+            return false;
+        }
+    }
+
+    @Hide
     @Nullable
     public String getSecondaryClassLoaderContext(
             @NonNull String owningPackageName, @NonNull String dexFile, @NonNull DexLoader loader) {
@@ -844,9 +918,8 @@ public class DexUseManagerLocal {
 
     /**
      * Cleans up obsolete information about dex files and packages that no longer exist.
-     *
-     * @hide
      */
+    @Hide
     public void cleanup() {
         Set<String> packageNames = mInjector.getAllPackageNames();
         Map<String, Integer> dexFileVisibilityByName = new HashMap<>();
@@ -923,8 +996,8 @@ public class DexUseManagerLocal {
                 continue;
             }
 
-            cleanupRecordsLocked(
-                    primaryDexUse.mRecordByLoader, packageNames, visibility, owningPackageName);
+            cleanupRecordsLocked(primaryDexUse.mRecordByLoader, packageNames, visibility,
+                    owningPackageName, dexFile);
 
             if (primaryDexUse.mRecordByLoader.isEmpty()) {
                 it.remove();
@@ -959,8 +1032,8 @@ public class DexUseManagerLocal {
                 continue;
             }
 
-            cleanupRecordsLocked(
-                    secondaryDexUse.mRecordByLoader, packageNames, visibility, owningPackageName);
+            cleanupRecordsLocked(secondaryDexUse.mRecordByLoader, packageNames, visibility,
+                    owningPackageName, dexFile);
 
             if (secondaryDexUse.mRecordByLoader.isEmpty()) {
                 it.remove();
@@ -972,7 +1045,7 @@ public class DexUseManagerLocal {
     @GuardedBy("mLock")
     private void cleanupRecordsLocked(@NonNull Map<DexLoader, ?> records,
             @NonNull Set<String> packageNames, @FileVisibility int visibility,
-            @NonNull String owningPackageName) {
+            @NonNull String owningPackageName, @NonNull String dexFile) {
         for (var it = records.entrySet().iterator(); it.hasNext();) {
             Map.Entry<DexLoader, ?> entry = it.next();
             DexLoader loader = entry.getKey();
@@ -992,15 +1065,21 @@ public class DexUseManagerLocal {
                 mRevision++;
                 continue;
             }
+
+            if (entry.getValue() instanceof SecondaryDexUseRecord record) {
+                if (record.mClassLoaderContext != SecondaryDexInfo.UNSUPPORTED_CLASS_LOADER_CONTEXT
+                        && !hasAllClcDexFiles(dexFile, record.mClassLoaderContext)) {
+                    record.mClassLoaderContext = SecondaryDexInfo.UNSUPPORTED_CLASS_LOADER_CONTEXT;
+                }
+            }
         }
     }
 
     /**
      * Basic information about a secondary dex file (an APK or JAR file that an app adds to its
      * own data directory and loads dynamically).
-     *
-     * @hide
      */
+    @Hide
     @Immutable
     public abstract static class SecondaryDexInfo implements DetailedDexInfo {
         // Special encoding used to denote a foreign ClassLoader was found when trying to encode
@@ -1056,9 +1135,8 @@ public class DexUseManagerLocal {
      * Detailed information about a secondary dex file (an APK or JAR file that an app adds to its
      * own data directory and loads dynamically). It contains the visibility of the dex file in
      * addition to what is in {@link SecondaryDexInfo}, but producing it requires disk IO.
-     *
-     * @hide
      */
+    @Hide
     @Immutable
     @AutoValue
     public abstract static class CheckedSecondaryDexInfo
@@ -1113,7 +1191,25 @@ public class DexUseManagerLocal {
          */
         @NonNull Map<String, SecondaryDexUse> mSecondaryDexUseByDexFile = new HashMap<>();
 
+        /**
+         * A score representing the user's usage (frequency and recency) for this package.
+         *
+         * The value is calculated as a decaying sum of base APK loads:
+         * {@code sum(0.5 ^ ((ref_time_ms - open_time_ms) / half_life_ms))}
+         *
+         * Where:
+         * - {@code ref_time_ms} is the last update timestamp ({@link #mPackageScoreUpdatedAtMs}),
+         * - {@code open_time_ms} is the timestamp when a base APK was loaded,
+         * - {@code half_life_ms} is the decay rate constant ({@link #PACKAGE_SCORE_HALF_LIFE_MS}).
+         */
+        double mPackageScore = 0;
+
+        /** The timestamp of the last update to {@link #mPackageScore}. */
+        long mPackageScoreUpdatedAtMs = 0;
+
         void toProto(@NonNull PackageDexUseProto.Builder builder) {
+            builder.setPackageScore(mPackageScore);
+            builder.setPackageScoreUpdatedAtMs(mPackageScoreUpdatedAtMs);
             for (var entry : mPrimaryDexUseByDexFile.entrySet()) {
                 var primaryBuilder = PrimaryDexUseProto.newBuilder().setDexFile(entry.getKey());
                 entry.getValue().toProto(primaryBuilder);
@@ -1129,6 +1225,8 @@ public class DexUseManagerLocal {
         void fromProto(@NonNull PackageDexUseProto proto,
                 @NonNull Function<String, String> validateDexPath,
                 @NonNull BiFunction<String, String, String> validateClassLoaderContext) {
+            mPackageScore = proto.getPackageScore();
+            mPackageScoreUpdatedAtMs = proto.getPackageScoreUpdatedAtMs();
             for (PrimaryDexUseProto primaryProto : proto.getPrimaryDexUseList()) {
                 var primaryDexUse = new PrimaryDexUse();
                 primaryDexUse.fromProto(primaryProto);
@@ -1230,20 +1328,20 @@ public class DexUseManagerLocal {
 
     /**
      * Represents an entity that loads a dex file.
-     *
-     * @hide
      */
+    @Hide
     @Immutable
     @AutoValue
     public abstract static class DexLoader implements Comparable<DexLoader> {
-        static DexLoader create(@NonNull String loadingPackageName, boolean isolatedProcess) {
+        public static DexLoader create(
+                @NonNull String loadingPackageName, boolean isolatedProcess) {
             return new AutoValue_DexUseManagerLocal_DexLoader(loadingPackageName, isolatedProcess);
         }
 
-        abstract @NonNull String loadingPackageName();
+        public abstract @NonNull String loadingPackageName();
 
         /** @see Process#isIsolatedUid(int) */
-        abstract boolean isolatedProcess();
+        public abstract boolean isolatedProcess();
 
         @Override
         @NonNull
@@ -1347,7 +1445,14 @@ public class DexUseManagerLocal {
     /** Secondary dex file. */
     private static final int TYPE_SECONDARY = 2;
 
-    /** @hide */
+    /** Not any of the subtypes below. */
+    private static final int SUBTYPE_UNSPECIFIED = 0;
+    /** The base APK split. Only applies to {@link #TYPE_PRIMARY}. */
+    private static final int SUBTYPE_BASE = 1;
+    /** A non-base APK split. Only applies to {@link #TYPE_PRIMARY}. */
+    private static final int SUBTYPE_SPLIT = 2;
+
+    @Hide
     // clang-format off
     @IntDef(prefix = "TYPE_", value = {
         TYPE_DONT_RECORD,
@@ -1358,13 +1463,24 @@ public class DexUseManagerLocal {
     @Retention(RetentionPolicy.SOURCE)
     private @interface DexType {}
 
-    private record FindResult(@DexType int type, @Nullable String owningPackageName) {}
+    @Hide
+    // clang-format off
+    @IntDef(prefix = "SUBTYPE_", value = {
+        SUBTYPE_UNSPECIFIED,
+        SUBTYPE_BASE,
+        SUBTYPE_SPLIT,
+    })
+    // clang-format on
+    @Retention(RetentionPolicy.SOURCE)
+    private @interface DexSubtype {}
+
+    private record FindResult(
+            @DexType int type, @DexSubtype int subtype, @Nullable String owningPackageName) {}
 
     /**
      * Injector pattern for testing purpose.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class Injector {
         @NonNull private final Context mContext;
@@ -1382,8 +1498,8 @@ public class DexUseManagerLocal {
             return ArtdRefCache.getInstance().getArtd();
         }
 
-        public long getCurrentTimeMillis() {
-            return System.currentTimeMillis();
+        public Clock getClock() {
+            return Clock.DEFAULT;
         }
 
         @NonNull
@@ -1392,8 +1508,8 @@ public class DexUseManagerLocal {
         }
 
         @NonNull
-        public ScheduledExecutorService createScheduledExecutor() {
-            return Executors.newScheduledThreadPool(1 /* corePoolSize */);
+        public AsyncExecutor getAsyncExecutor() {
+            return AsyncExecutor.getInstance();
         }
 
         @NonNull
@@ -1435,6 +1551,12 @@ public class DexUseManagerLocal {
 
         public boolean isIsolatedUid(int uid) {
             return Process.isIsolatedUid(uid);
+        }
+
+        // TODO(b/380891026): Lint bug
+        @SuppressLint("NewApi")
+        public boolean isPrivateComputeCoreUid(int uid) {
+            return enablePccFrameworkSupport() && Process.isPrivateComputeCoreUid(uid);
         }
 
         public int getMaxSecondaryDexFilesPerOwner() {

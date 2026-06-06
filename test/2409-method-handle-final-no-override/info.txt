@@ -1,0 +1,1 @@
+Tests MethodHandle.invokeExact() on a final method that does not override any method.

@@ -16,15 +16,21 @@
 
 package com.android.server.art;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Build;
 import android.os.RemoteException;
+import android.system.ErrnoException;
 
 import androidx.annotation.RequiresApi;
 
+import com.android.server.art.utils.ArtdRefCache;
+import com.android.server.art.utils.Utils;
+
 import dalvik.system.VMRuntime;
 
+import java.io.FileDescriptor;
 import java.io.IOException;
 
 /**
@@ -34,9 +40,8 @@ import java.io.IOException;
  * - They make the methods mockable, since Mockito cannot mock JNI methods.
  * - They delegate calls to artd if the code is running for Pre-reboot Dexopt,
  *  to avoid loading libartservice.so.
- *
- * @hide
  */
+@Hide
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 public class ArtJni {
     private static volatile boolean sLoaded = false;
@@ -185,6 +190,21 @@ public class ArtJni {
         return null;
     }
 
+    /**
+     * Generally the same as
+     * <a href="https://man7.org/linux/man-pages/man2/F_SETPIPE_SZ.2const.html">F_SETPIPE_SZ</a>,
+     * but caps the size to {@code /proc/sys/fs/pipe-max-size} to avoid the EPERM error.
+     */
+    public static int setPipeSize(@NonNull FileDescriptor fd, int size)
+            throws IOException, ErrnoException {
+        if (GlobalInjector.getInstance().isPreReboot()) {
+            // This is for shell commands only. We don't need this for Pre-reboot Dexopt.
+            throw new UnsupportedOperationException();
+        }
+        loadLibrary();
+        return setPipeSizeNative(fd, size);
+    }
+
     @Nullable private static native String validateDexPathNative(@NonNull String dexPath);
     @Nullable
     private static native String validateClassLoaderContextNative(
@@ -193,4 +213,6 @@ public class ArtJni {
     private static native void setPropertyNative(@NonNull String key, @NonNull String value);
     private static native void ensureNoProcessInDirNative(@NonNull String dir, int timeoutMs)
             throws IOException;
+    private static native int setPipeSizeNative(@NonNull FileDescriptor fd, int size)
+            throws IOException, ErrnoException;
 }

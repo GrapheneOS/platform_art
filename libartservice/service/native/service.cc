@@ -16,18 +16,23 @@
 
 #include "service.h"
 
+#include <fcntl.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <string_view>
 
 #include "android-base/errors.h"
 #include "android-base/file.h"
+#include "android-base/parseint.h"
 #include "android-base/properties.h"
 #include "android-base/result.h"
+#include "android-base/strings.h"
 #include "class_loader_context.h"
 #include "gc/heap.h"
 #include "nativehelper/JNIHelp.h"
+#include "nativehelper/JNIPlatformHelp.h"
 #include "nativehelper/utils.h"
 #include "runtime.h"
 #include "tools/tools.h"
@@ -36,8 +41,11 @@ namespace art {
 namespace service {
 
 using ::android::base::Dirname;
+using ::android::base::ParseInt;
+using ::android::base::ReadFileToString;
 using ::android::base::Result;
 using ::android::base::SetProperty;
+using ::android::base::Trim;
 
 Result<void> ValidateAbsoluteNormalPath(const std::string& path_str) {
   if (path_str.empty()) {
@@ -90,8 +98,8 @@ Result<void> ValidateDexPath(const std::string& dex_path) {
   return {};
 }
 
-android::base::Result<void> ValidateClassLoaderContext(std::string_view dex_path,
-                                                       const std::string& class_loader_context) {
+android::base::Result<std::vector<std::string>> FlattenAndValidateClassLoaderContext(
+    std::string_view dex_path, const std::string& class_loader_context) {
   if (class_loader_context == ClassLoaderContext::kUnsupportedClassLoaderContextEncoding) {
     return {};
   }
@@ -102,13 +110,15 @@ android::base::Result<void> ValidateClassLoaderContext(std::string_view dex_path
   }
 
   std::vector<std::string> flattened_context = context->FlattenDexPaths();
+  std::vector<std::string> absolute_flattened_context;
   std::string dex_dir = Dirname(dex_path);
   for (const std::string& context_element : flattened_context) {
     std::string context_path = std::filesystem::path(dex_dir).append(context_element);
     OR_RETURN(ValidateDexPath(context_path));
+    absolute_flattened_context.push_back(std::move(context_path));
   }
 
-  return {};
+  return absolute_flattened_context;
 }
 
 std::string GetGarbageCollector() {
@@ -119,7 +129,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_android_server_art_ArtJni_validateDexPathNative(JNIEnv* env, jobject, jstring j_dex_path) {
   std::string dex_path(GET_UTF_OR_RETURN(env, j_dex_path));
 
-  if (Result<void> result = ValidateDexPath(dex_path); !result.ok()) {
+  if (Result<void> result = ValidateDexPath(dex_path); !result.has_value()) {
     return CREATE_UTF_OR_RETURN(env, result.error().message()).release();
   } else {
     return nullptr;
@@ -132,8 +142,9 @@ Java_com_android_server_art_ArtJni_validateClassLoaderContextNative(
   ScopedUtfChars dex_path = GET_UTF_OR_RETURN(env, j_dex_path);
   std::string class_loader_context(GET_UTF_OR_RETURN(env, j_class_loader_context));
 
-  if (Result<void> result = ValidateClassLoaderContext(dex_path, class_loader_context);
-      !result.ok()) {
+  if (Result<std::vector<std::string>> result =
+          FlattenAndValidateClassLoaderContext(dex_path, class_loader_context);
+      !result.has_value()) {
     return CREATE_UTF_OR_RETURN(env, result.error().message()).release();
   } else {
     return nullptr;
@@ -167,9 +178,36 @@ extern "C" JNIEXPORT void JNICALL Java_com_android_server_art_ArtJni_ensureNoPro
   }
   std::string dir(GET_UTF_OR_RETURN_VOID(env, j_dir));
   if (Result<void> result = tools::EnsureNoProcessInDir(dir, j_timeout_ms, /*try_kill=*/true);
-      !result.ok()) {
+      !result.has_value()) {
     jniThrowException(env, "java/io/IOException", result.error().message().c_str());
   }
+}
+
+extern "C" JNIEXPORT int JNICALL Java_com_android_server_art_ArtJni_setPipeSizeNative(JNIEnv* env,
+                                                                                      jobject,
+                                                                                      jobject j_fd,
+                                                                                      jint size) {
+  int fd = jniGetFDFromFileDescriptor(env, j_fd);
+
+  std::string max_size_str;
+  if (!ReadFileToString("/proc/sys/fs/pipe-max-size", &max_size_str)) {
+    jniThrowIOException(env, errno);
+    return 0;
+  }
+
+  int max_size;
+  if (!ParseInt(Trim(max_size_str), &max_size)) {
+    jniThrowException(env, "java/io/IOException", "Failed to parse /proc/sys/fs/pipe-max-size");
+    return 0;
+  }
+
+  int ret = fcntl(fd, F_SETPIPE_SZ, std::min(size, max_size));
+  if (ret < 0) {
+    jniThrowErrnoException(env, "fcntl", errno);
+    return 0;
+  }
+
+  return ret;
 }
 
 }  // namespace service

@@ -34,6 +34,13 @@
 namespace art HIDDEN {
 namespace interpreter {
 
+// Encode a method pointer such that its MSB is 1 for the nterp cache.
+inline constexpr uintptr_t NterpEncodeMethodPointer(ArtMethod* method) {
+  static_assert(ArtMethod::Alignment(kRuntimePointerSize) >= 2);
+  DCHECK(method->IsFinal());
+  return (reinterpret_cast<uintptr_t>(method) >> 1) | (1ULL << (BitSizeOf<uintptr_t>() - 1));
+}
+
 bool IsNterpSupported() {
 #ifdef ART_USE_RESTRICTED_MODE
   // TODO(Simulator): Support Nterp.
@@ -117,36 +124,28 @@ void CheckNterpAsmConstants() {
   ptrdiff_t interp_size = reinterpret_cast<uintptr_t>(artNterpAsmInstructionEnd) -
                           reinterpret_cast<uintptr_t>(artNterpAsmInstructionStart);
   static_assert(kNumPackedOpcodes * width != 0);
-  if (interp_size != kNumPackedOpcodes * width) {
+  // For arm/arm64, we have four sets of opcode handlers, 20KiB apart, to get a handler set with
+  // 16KiB alignment for quick opcode dispatch. Each handler set is 16KiB and the 4KiB gaps
+  // hold slow paths for the handler sets. Slow paths for the last handler set are located
+  // after the `artNterpAsmInstructionEnd`.
+  static constexpr size_t kNumHandlerSets =
+      (kRuntimeISA == InstructionSet::kArm64 || kRuntimeISA == InstructionSet::kArm) ? 4 : 1;
+  static constexpr size_t kExpectedSize =
+      kNumHandlerSets * kNumPackedOpcodes * width + (kNumHandlerSets - 1) * 4 * KB;
+  if (interp_size != kExpectedSize) {
     LOG(FATAL) << "ERROR: unexpected asm interp size " << interp_size
                << "(did an instruction handler exceed " << width << " bytes?)";
   }
 }
 
-extern "C" void NterpTryFastCompile(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_) {
-  // It is important this method is not suspended because it can be called on
-  // method entry and async deoptimization does not expect runtime methods other than the
-  // suspend entrypoint before executing the first instruction of a Java
-  // method.
-  ScopedAssertNoThreadSuspension sants("In nterp");
+inline void UpdateHotness(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_) {
   jit::Jit* jit = Runtime::Current()->GetJit();
-  if (jit != nullptr && jit->UseJitCompilation()) {
-    jit->MaybeEnqueueFastCompilation(method, Thread::Current());
+  if (jit == nullptr || !jit->UseFastCompiler()) {
+    // The hotness we will add to a method when we perform a
+    // field/method/class/string lookup.
+    static constexpr int kHotnessCounter = 0xf;
+    method->UpdateCounter(kHotnessCounter);
   }
-}
-
-inline void UpdateHotness(Thread* self, ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_) {
-  // The hotness we will add to a method when we perform a
-  // field/method/class/string lookup.
-  static constexpr int kHotnessCounter = 0xf;
-  if (com::android::art::flags::fast_baseline_compiler() && kRuntimeISA == InstructionSet::kArm64) {
-    size_t counter = method->GetCounter();
-    if (self->IsJitSensitiveThread() &&
-        (counter % jit::kFastCompilerFrequencyCheck) < kHotnessCounter) {
-      NterpTryFastCompile(method);
-    }
-  }
-  method->UpdateCounter(kHotnessCounter);
 }
 
 template<typename T>
@@ -292,7 +291,8 @@ extern "C" const char* NterpGetShortyFromInvokePolymorphic(ArtMethod* caller, ui
   return caller->GetDexFile()->GetShorty(proto_idx);
 }
 
-extern "C" const char* NterpGetShortyFromInvokeCustom(ArtMethod* caller, uint16_t* dex_pc_ptr)
+// Note: arm64 uses the shorty length instead of checking for the terminating zero.
+extern "C" TwoWordReturn NterpGetShortyFromInvokeCustom(ArtMethod* caller, uint16_t* dex_pc_ptr)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedAssertNoThreadSuspension sants("In nterp");
   const Instruction* inst = Instruction::At(dex_pc_ptr);
@@ -301,7 +301,11 @@ extern "C" const char* NterpGetShortyFromInvokeCustom(ArtMethod* caller, uint16_
       : inst->VRegB_3rc());
   const DexFile* dex_file = caller->GetDexFile();
   dex::ProtoIndex proto_idx = dex_file->GetProtoIndexForCallSite(call_site_index);
-  return dex_file->GetShorty(proto_idx);
+  dex::StringIndex shorty_idx = dex_file->GetProtoId(proto_idx).shorty_idx_;
+  uint32_t length;
+  const char* shorty = dex_file->GetStringDataAndUtf16Length(shorty_idx, &length);
+  DCHECK_EQ(shorty[length], '\0');  // Shorty is ASCII, UTF16 length is also length in bytes.
+  return GetTwoWordSuccessValue(length, reinterpret_cast<uintptr_t>(shorty));
 }
 
 static constexpr uint8_t kInvalidInvokeType = 255u;
@@ -447,7 +451,7 @@ extern "C" size_t NterpGetMethod(Thread* self,
                                  const uint16_t* dex_pc_ptr,
                                  uint32_t* registers)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  UpdateHotness(self, caller);
+  UpdateHotness(caller);
   const Instruction* inst = Instruction::At(dex_pc_ptr);
   Instruction::Code opcode = inst->Opcode();
   DCHECK(IsUint<8>(static_cast<std::underlying_type_t<Instruction::Code>>(opcode)));
@@ -486,9 +490,13 @@ extern "C" size_t NterpGetMethod(Thread* self,
   if (invoke_type == kInterface) {
     size_t result = 0u;
     if (resolved_method->GetDeclaringClass()->IsObjectClass()) {
-      // Set the low bit to notify the interpreter it should do a vtable call.
-      DCHECK_LT(resolved_method->GetMethodIndex(), 0x10000);
-      result = (resolved_method->GetMethodIndex() << 16) | 1U;
+      if (resolved_method->IsFinal()) {
+        result = reinterpret_cast<size_t>(resolved_method) | kNterpInterfaceOnObjectFinalFlag;
+      } else {
+        // Set the low bit to notify the interpreter it should do a vtable call.
+        DCHECK_LT(resolved_method->GetMethodIndex(), 0x10000);
+        result = (resolved_method->GetMethodIndex() << 16) | kNterpInterfaceOnObjectFlag;
+      }
     } else {
       DCHECK(resolved_method->GetDeclaringClass()->IsInterface());
       DCHECK(!resolved_method->IsCopied());
@@ -511,8 +519,14 @@ extern "C" size_t NterpGetMethod(Thread* self,
     // calls.
     return reinterpret_cast<size_t>(resolved_method) | 1;
   } else if (invoke_type == kVirtual) {
-    UpdateCache(self, dex_pc_ptr, resolved_method->GetMethodIndex());
-    return resolved_method->GetMethodIndex();
+    if (resolved_method->IsFinal()) {
+      uintptr_t encoded = NterpEncodeMethodPointer(resolved_method);
+      UpdateCache(self, dex_pc_ptr, encoded);
+      return encoded;
+    } else {
+      UpdateCache(self, dex_pc_ptr, resolved_method->GetMethodIndex());
+      return resolved_method->GetMethodIndex();
+    }
   } else {
     UpdateCache(self, dex_pc_ptr, resolved_method);
     return reinterpret_cast<size_t>(resolved_method);
@@ -521,41 +535,46 @@ extern "C" size_t NterpGetMethod(Thread* self,
 
 template <bool kIsPut>
 ALWAYS_INLINE FLATTEN
-static bool CanAccessFastInternal(ArtField* field, ArtMethod* caller)
+static bool CanAccessFastInternal(ObjPtr<mirror::Class> declaring_class,
+                                  ArtField* field,
+                                  ArtMethod* caller)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (caller->SkipAccessChecks() || field == nullptr) {
     return true;
   }
   return field->IsPublic() &&
-      field->GetDeclaringClass<kWithoutReadBarrier>()->IsPublic() &&
+      declaring_class->IsPublic() &&
       !(kIsPut && field->IsFinal());
 }
 
 template <bool kIsStatic>
 ALWAYS_INLINE FLATTEN
-static bool CanAccessFast(ArtField* field, ArtMethod* caller, const Instruction* inst)
+static bool CanAccessFast(ObjPtr<mirror::Class> declaring_class,
+                          ArtField* field,
+                          ArtMethod* caller,
+                          const Instruction* inst)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   bool is_put = kIsStatic ? IsInstructionSPut(inst->Opcode()) : IsInstructionIPut(inst->Opcode());
-  return is_put ? CanAccessFastInternal</*kIsPut=*/true>(field, caller)
-                : CanAccessFastInternal</*kIsPut=*/false>(field, caller);
+  return is_put ? CanAccessFastInternal</*kIsPut=*/true>(declaring_class, field, caller)
+                : CanAccessFastInternal</*kIsPut=*/false>(declaring_class, field, caller);
 }
 
 template <bool kStatic>
 ALWAYS_INLINE FLATTEN
-static ArtField* FindFieldFast(ArtMethod* caller,
+static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldFast(ArtMethod* caller,
                                uint16_t field_index,
                                uint32_t* registers,
                                const Instruction* inst)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (caller->IsObsolete()) {
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
 
   ObjPtr<mirror::Class> cls = caller->GetDeclaringClass();
   const dex::FieldId& field_id = cls->GetDexFile().GetFieldId(field_index);
   if (cls->GetDexTypeIndex() == field_id.class_idx_) {
     // Field is in the same class as the caller, no need to do access checks.
-    return cls->FindDeclaredField(field_index);
+    return std::make_pair(cls, cls->FindDeclaredField(field_index));
   }
 
   if (!kStatic) {
@@ -565,27 +584,23 @@ static ArtField* FindFieldFast(ArtMethod* caller,
       if (obj_cls->GetDexTypeIndex() == field_id.class_idx_ &&
           obj_cls->GetDexCache() == cls->GetDexCache()) {
         ArtField* resolved_field = obj_cls->FindDeclaredField(field_index);
-        if (CanAccessFast<kStatic>(resolved_field, caller, inst)) {
-          return resolved_field;
+        if (CanAccessFast<kStatic>(obj_cls, resolved_field, caller, inst)) {
+          return std::make_pair(obj_cls, resolved_field);
         }
       }
     }
   }
 
-  ArtField* field = caller->GetDexCache()->GetResolvedField(field_index);
-  if (CanAccessFast<kStatic>(field, caller, inst)) {
-    return field;
-  }
-
-  return nullptr;
+  return std::make_pair(nullptr, nullptr);
 }
 
 NO_INLINE
-static ArtField* FindFieldSlow(Thread* self,
-                               ArtMethod* caller,
-                               uint16_t field_index,
-                               bool is_static,
-                               bool is_put)
+static std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldSlow(
+    Thread* self,
+    ArtMethod* caller,
+    uint16_t field_index,
+    bool is_static,
+    bool is_put)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   return ResolveFieldWithAccessChecks(
       self,
@@ -597,31 +612,41 @@ static ArtField* FindFieldSlow(Thread* self,
       /*resolve_field_type=*/ 0);
 }
 
+static uint64_t EncodeField(ObjPtr<mirror::Class> cls,
+                            ArtField* resolved_field,
+                            bool is_volatile = false)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  uint32_t offset = resolved_field->GetOffset().Uint32Value();
+  return (static_cast<uint64_t>(reinterpret_cast32<uint32_t>(cls.Ptr())) << 32) |
+      (is_volatile ? -offset : offset);
+}
+
 LIBART_PROTECTED
-extern "C" size_t NterpGetStaticField(Thread* self,
-                                      ArtMethod* caller,
-                                      const uint16_t* dex_pc_ptr,
-                                      size_t resolve_field_type)  // Resolve if not zero
+extern "C" uint64_t NterpGetStaticField(Thread* self,
+                                        ArtMethod* caller,
+                                        const uint16_t* dex_pc_ptr,
+                                        size_t resolve_field_type)  // Resolve if not zero
     REQUIRES_SHARED(Locks::mutator_lock_) {
   const Instruction* inst = Instruction::At(dex_pc_ptr);
   uint16_t field_index = inst->VRegB_21c();
   Instruction::Code opcode = inst->Opcode();
 
-  ArtField* resolved_field = FindFieldFast</*kStatic=*/true>(caller, field_index, nullptr, inst);
+  auto [declaring_class, resolved_field] =
+      FindFieldFast</*kStatic=*/true>(caller, field_index, nullptr, inst);
   if (resolved_field == nullptr || !resolved_field->IsStatic()) {
-    resolved_field = FindFieldSlow(
+    std::tie(declaring_class, resolved_field) = FindFieldSlow(
         self, caller, field_index, /*is_static=*/ true, IsInstructionSPut(opcode));
     if (resolved_field == nullptr) {
       DCHECK(self->IsExceptionPending());
       return 0;
     }
     // Only update hotness for slow lookups.
-    UpdateHotness(self, caller);
+    UpdateHotness(caller);
   }
 
-  if (UNLIKELY(!resolved_field->GetDeclaringClass()->IsVisiblyInitialized())) {
+  if (UNLIKELY(!declaring_class->IsVisiblyInitialized())) {
     StackHandleScope<1> hs(self);
-    Handle<mirror::Class> h_class(hs.NewHandle(resolved_field->GetDeclaringClass()));
+    HandleWrapperObjPtr<mirror::Class> h_class(hs.NewHandleWrapper(&declaring_class));
     ClassLinker* const class_linker = Runtime::Current()->GetClassLinker();
     if (UNLIKELY(!class_linker->EnsureInitialized(
                       self, h_class, /*can_init_fields=*/ true, /*can_init_parents=*/ true))) {
@@ -637,34 +662,38 @@ extern "C" size_t NterpGetStaticField(Thread* self,
   // semantics of not throwing when null is stored.
   bool update_cache = true;
   if (opcode == Instruction::SPUT_OBJECT &&
-      caller->GetDeclaringClass()->HasTypeChecksFailure() &&
-      resolved_field->ResolveType() == nullptr) {
-    DCHECK(self->IsExceptionPending());
-    if (resolve_field_type) {
-      return 0;
+      caller->GetDeclaringClass()->HasTypeChecksFailure()) {
+    StackHandleScope<1> hs(self);
+    HandleWrapperObjPtr<mirror::Class> h_class(hs.NewHandleWrapper(&declaring_class));
+    if (resolved_field->ResolveType() == nullptr) {
+      DCHECK(self->IsExceptionPending());
+      if (resolve_field_type) {
+        return 0;
+      }
+      self->ClearException();
+      update_cache = false;
     }
-    self->ClearException();
-    update_cache = false;
   }
 
   if (resolved_field->IsVolatile()) {
     // Or the result with 1 to notify to nterp this is a volatile field. We
     // also don't cache the result as we don't want nterp to have its fast path always
     // check for it.
-    return reinterpret_cast<size_t>(resolved_field) | 1;
+    return EncodeField(declaring_class, resolved_field, /* is_volatile= */ true);
   }
 
+  uint64_t result = EncodeField(declaring_class, resolved_field);
   if (update_cache) {
-    UpdateCache(self, dex_pc_ptr, resolved_field);
+    self->GetInterpreterCache()->SetInt64(self, dex_pc_ptr, result);
   }
-  return reinterpret_cast<size_t>(resolved_field);
+  return result;
 }
 
 // For faster execution, `cls` can be a from-space reference which is OK, as
 // we're only using native fields from that object, and checking for state
 // invariants that don't roll back (ie that the class is initialized).
 ALWAYS_INLINE FLATTEN
-static size_t NterpGetLocalStaticFieldInternal(mirror::Class* cls, const uint16_t* dex_pc_ptr)
+static uint64_t NterpGetLocalStaticFieldInternal(mirror::Class* cls, const uint16_t* dex_pc_ptr)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   // We're checking if we're accessing a field of the currently executing class.
   // We only need to check that the class is initialized, and don't need
@@ -673,17 +702,18 @@ static size_t NterpGetLocalStaticFieldInternal(mirror::Class* cls, const uint16_
           < ClassStatus::kInitialized) {
     return 0u;
   }
-  ArtField* resolved_field = cls->FindDeclaredField</*kOnlyLookAtIndex=*/true>(
-      Instruction::At(dex_pc_ptr)->VRegB_21c());
+  ArtField* resolved_field = cls->FindDeclaredField(Instruction::At(dex_pc_ptr)->VRegB_21c());
   if (resolved_field != nullptr && resolved_field->IsStatic() && !resolved_field->IsVolatile()) {
-    return reinterpret_cast<size_t>(resolved_field);
+    // Note we don't store in the thread interpreter cache to leave the cache
+    // for instructions which do not have a fast path like this one.
+    return EncodeField(cls, resolved_field);
   }
   return 0u;
 }
 
 // `cls` can be a from-space, see comment in `NterpGetLocalStaticFieldInternal`.
 FLATTEN
-extern "C" size_t NterpGetLocalStaticField(mirror::Class* cls, const uint16_t* dex_pc_ptr)
+extern "C" uint64_t NterpGetLocalStaticField(mirror::Class* cls, const uint16_t* dex_pc_ptr)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedAssertNoThreadSuspension sants("In nterp");
   return NterpGetLocalStaticFieldInternal(cls, dex_pc_ptr);
@@ -691,8 +721,8 @@ extern "C" size_t NterpGetLocalStaticField(mirror::Class* cls, const uint16_t* d
 
 // `cls` can be a from-space, see comment in `NterpGetLocalStaticFieldInternal`.
 FLATTEN
-extern "C" size_t NterpGetLocalStaticFieldForSPutObject(mirror::Class* cls,
-                                                        const uint16_t* dex_pc_ptr)
+extern "C" uint64_t NterpGetLocalStaticFieldForSPutObject(mirror::Class* cls,
+                                                          const uint16_t* dex_pc_ptr)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedAssertNoThreadSuspension sants("In nterp");
   // For object store in methods that may have type check failures, we need to
@@ -711,8 +741,10 @@ static size_t NterpGetLocalInstanceFieldInternal(mirror::Class* cls, const uint1
   ScopedAssertNoThreadSuspension sants("In nterp");
   const Instruction* inst = Instruction::At(dex_pc_ptr);
   uint16_t field_index = inst->VRegC_22c();
-  ArtField* resolved_field = cls->FindDeclaredField</*kOnlyLookAtIndex=*/true>(field_index);
+  ArtField* resolved_field = cls->FindDeclaredField(field_index);
   if (resolved_field != nullptr && !resolved_field->IsStatic() && !resolved_field->IsVolatile()) {
+    // Note we don't store in the thread interpreter cache to leave the cache
+    // for instructions which do not have a fast path like this one.
     return resolved_field->GetOffset().Uint32Value();
   }
 
@@ -745,16 +777,17 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
   uint16_t field_index = inst->VRegC_22c();
   Instruction::Code opcode = inst->Opcode();
 
-  ArtField* resolved_field = FindFieldFast</*kStatic=*/false>(caller, field_index, registers, inst);
+  auto [cls, resolved_field] =
+      FindFieldFast</*kStatic=*/false>(caller, field_index, registers, inst);
   if (resolved_field == nullptr || resolved_field->IsStatic()) {
-    resolved_field = FindFieldSlow(
+    std::tie(cls, resolved_field) = FindFieldSlow(
         self, caller, field_index, /*is_static=*/ false, IsInstructionIPut(opcode));
     if (resolved_field == nullptr) {
       DCHECK(self->IsExceptionPending());
       return 0;
     }
     // Only update hotness for slow lookups.
-    UpdateHotness(self, caller);
+    UpdateHotness(caller);
   }
 
   // For iput-object, try to resolve the field type even if we were not requested to.
@@ -763,7 +796,7 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
   // semantics of not throwing when null is stored.
   bool update_cache = true;
   if (opcode == Instruction::IPUT_OBJECT &&
-      caller->GetDeclaringClass()->HasTypeChecksFailure() &&
+      cls->HasTypeChecksFailure() &&
       resolved_field->ResolveType() == nullptr) {
     DCHECK(self->IsExceptionPending());
     if (registers[inst->VRegA_22c()] != 0u) {
@@ -786,7 +819,7 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
 
 extern "C" mirror::Object* NterpGetClass(Thread* self, ArtMethod* caller, uint16_t* dex_pc_ptr)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  UpdateHotness(self, caller);
+  UpdateHotness(caller);
   const Instruction* inst = Instruction::At(dex_pc_ptr);
   Instruction::Code opcode = inst->Opcode();
   DCHECK(opcode == Instruction::CHECK_CAST ||
@@ -820,7 +853,7 @@ extern "C" mirror::Object* NterpAllocateObject(Thread* self,
                                                ArtMethod* caller,
                                                uint16_t* dex_pc_ptr)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  UpdateHotness(self, caller);
+  UpdateHotness(caller);
   const Instruction* inst = Instruction::At(dex_pc_ptr);
   DCHECK_EQ(inst->Opcode(), Instruction::NEW_INSTANCE);
   dex::TypeIndex index = dex::TypeIndex(inst->VRegB_21c());
@@ -856,7 +889,7 @@ extern "C" mirror::Object* NterpLoadObject(Thread* self, ArtMethod* caller, uint
   switch (inst->Opcode()) {
     case Instruction::CONST_STRING:
     case Instruction::CONST_STRING_JUMBO: {
-      UpdateHotness(self, caller);
+      UpdateHotness(caller);
       dex::StringIndex string_index(
           (inst->Opcode() == Instruction::CONST_STRING)
               ? inst->VRegB_21c()
@@ -998,8 +1031,6 @@ extern "C" jit::OsrData* NterpHotMethod(ArtMethod* method, uint16_t* dex_pc_ptr,
   } else {
     // Move the counter to the initial threshold in case we have to re-JIT it.
     method->ResetCounter(runtime->GetJITOptions()->GetWarmupThreshold());
-    // Mark the method as warm for the profile saver.
-    method->SetPreviouslyWarm();
   }
   jit::Jit* jit = runtime->GetJit();
   if (jit != nullptr && jit->UseJitCompilation()) {

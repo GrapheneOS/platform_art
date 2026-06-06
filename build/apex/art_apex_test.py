@@ -400,8 +400,9 @@ class MultilibChecker(Checker):
 
 
 class ReleaseChecker:
-  def __init__(self, checker):
+  def __init__(self, checker, emma_instrument_framework):
     self._checker = checker
+    self._emma_instrument_framework = emma_instrument_framework
 
   def __str__(self):
     return 'Release Checker'
@@ -469,6 +470,8 @@ class ReleaseChecker:
     self._checker.check_native_library('libsigchain')
     self._checker.check_prefer64_library('libartservice')
     self._checker.check_prefer64_library('libarttools')
+    # Only on ARM/ARM64
+    self._checker.check_optional_native_library('libart-simulator-container')
 
     # Check internal Java libraries for ART.
     self._checker.check_java_library('service-art')
@@ -483,7 +486,7 @@ class ReleaseChecker:
     self._checker.check_java_library('core-libart')
     self._checker.check_java_library('core-oj')
     self._checker.check_java_library('okhttp')
-    if isEnvTrue('EMMA_INSTRUMENT_FRAMEWORK'):
+    if self._emma_instrument_framework:
       # In coverage builds jacoco is added to the list of ART apex jars.
       self._checker.check_java_library('jacocoagent')
 
@@ -550,6 +553,9 @@ class DebugChecker:
     self._checker.check_native_library('libperfetto_hprofd')
     self._checker.check_native_library('libprofiled')
     self._checker.check_prefer64_library('libartserviced')
+    # Only on ARM/ARM64
+    self._checker.check_optional_native_library('libartd-simulator-container')
+    self._checker.check_optional_native_library('libartd-simulator')
 
     # Check internal libraries for Managed Core Library.
     self._checker.check_native_library('libopenjdkd')
@@ -603,6 +609,8 @@ class TestingChecker:
     self._checker.check_art_test_executable('art_runtime_tests')
     self._checker.check_art_test_executable('art_sigchain_tests')
 
+    self._checker.check_native_library('libstatspull')
+
     # Some libraries are in odd location (libarttest(d) and libtiagent(d)).
     # We intend to remove the whole testing apex, so just ignore those for now.
     self._checker.ignore_path('lib*/com.android.art')
@@ -631,6 +639,8 @@ class TestingChecker:
     self._checker.check_art_test_data('art-gtest-jars-ErroneousA.jar')
     self._checker.check_art_test_data('art-gtest-jars-HiddenApiSignatures.jar')
     self._checker.check_art_test_data('art-gtest-jars-ForClassLoaderB.jar')
+    self._checker.check_art_test_data('art-gtest-jars-InlinedString.jar')
+    self._checker.check_art_test_data('art-gtest-jars-InlinedString2.jar')
     self._checker.check_art_test_data('art-gtest-jars-LinkageTest.dex')
     self._checker.check_art_test_data('art-gtest-jars-MethodTypes.jar')
     self._checker.check_art_test_data('art-gtest-jars-ErroneousInit.jar')
@@ -671,6 +681,9 @@ class TestingChecker:
     # Fuzzer cases
     self._checker.check_art_test_data('dex_verification_fuzzer_corpus.zip')
     self._checker.check_art_test_data('class_verification_fuzzer_corpus.zip')
+    self._checker.check_art_test_data('optimized_compiler_fuzzer_corpus.zip')
+    self._checker.check_art_test_data('baseline_compiler_fuzzer_corpus.zip')
+    self._checker.check_art_test_data('fast_compiler_fuzzer_corpus.zip')
 
 
 class NoSuperfluousFilesChecker:
@@ -849,7 +862,7 @@ def art_apex_test_main(test_args):
     assert test_args.bitness == BITNESS_MULTILIB
     base_checker = MultilibChecker(apex_provider)
 
-  checkers.append(ReleaseChecker(base_checker))
+  checkers.append(ReleaseChecker(base_checker, test_args.emma_instrument_framework))
   if test_args.flavor == FLAVOR_DEBUG or test_args.flavor == FLAVOR_TESTING:
     checkers.append(DebugChecker(base_checker))
   if test_args.flavor == FLAVOR_TESTING:
@@ -936,6 +949,7 @@ if __name__ == '__main__':
   parser.add_argument('--deapexer', help='Path to deapexer')
   parser.add_argument('--debugfs', help='Path to debugfs')
   parser.add_argument('--fsckerofs', help='Path to fsck.erofs')
+  parser.add_argument('--emma-instrument-framework', help='Value of EMMA_INSTRUMENT_FRAMEWORK in build', action='store_true')
 
   parser.add_argument('--bitness', help='Bitness to check', choices=BITNESS_ALL,
                       default=BITNESS_AUTO)

@@ -45,6 +45,19 @@
 
 namespace art {
 
+// Used for cmdline tools such as oatdump and imgdiag.
+class CmdlineCompilerCallbacks : public NoopCompilerCallbacks {
+ public:
+  explicit CmdlineCompilerCallbacks() {}
+
+  // Ignored.
+  bool ShouldEnableProfileCode() const override { return false; }
+
+  // The cmdline tools are for debugging purposes and don't have strict
+  // requirement on profile code.
+  bool SkipProfileCodeCheck() const override { return true; }
+};
+
 static Runtime* StartRuntime(const std::vector<std::string>& boot_image_locations,
                              InstructionSet instruction_set,
                              const std::vector<const char*>& runtime_args) {
@@ -52,7 +65,7 @@ static Runtime* StartRuntime(const std::vector<std::string>& boot_image_location
 
   // We are more like a compiler than a run-time. We don't want to execute code.
   {
-    static NoopCompilerCallbacks callbacks;
+    static CmdlineCompilerCallbacks callbacks;
     options.push_back(std::make_pair("compilercallbacks", &callbacks));
   }
 
@@ -142,6 +155,8 @@ struct CmdlineArgs {
           return false;
         }
         os_ = out_.get();
+      } else if (option.starts_with("--allow-profile-code")) {
+        // Ignored.
       } else {
         ParseStatus parse_status = ParseCustom(raw_option, option.length(), &error_msg);
 
@@ -186,7 +201,7 @@ struct CmdlineArgs {
         "               (specifies /system/framework/<arch>/boot.art as the image file)\n"
         "\n";
     usage += android::base::StringPrintf(  // Optional.
-        "  --instruction-set=(arm|arm64|x86|x86_64): for locating the image\n"
+        "  --instruction-set=(arm|arm64|x86|x86_64|riscv64): for locating the image\n"
         "      file based on the image location set.\n"
         "      Example: --instruction-set=x86\n"
         "      Default: %s\n"
@@ -444,7 +459,7 @@ struct CmdlineMain {
   Runtime* CreateRuntime(CmdlineArgs* args) {
     CHECK(args != nullptr);
 
-    return StartRuntime(args->boot_image_locations_, args->instruction_set_, args_->runtime_args_);
+    return StartRuntime(args->boot_image_locations_, args->instruction_set_, args->runtime_args_);
   }
 };
 }  // namespace art

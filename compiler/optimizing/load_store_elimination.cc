@@ -1011,8 +1011,8 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
   void VisitInstanceFieldGet(HInstanceFieldGet* instruction) {
     HInstruction* object = instruction->InputAt(0);
     if (instruction->IsVolatile()) {
-      ReferenceInfo* ref_info = heap_location_collector_.FindReferenceInfoOf(
-          heap_location_collector_.HuntForOriginalReference(object));
+      ReferenceInfo* ref_info =
+          heap_location_collector_.FindReferenceInfoOf(object->HuntForOriginalReference());
       if (!ref_info->IsSingletonAndRemovable()) {
         HandleAcquireLoad(instruction);
         return;
@@ -1029,8 +1029,8 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
   void VisitInstanceFieldSet(HInstanceFieldSet* instruction) {
     HInstruction* object = instruction->InputAt(0);
     if (instruction->IsVolatile()) {
-      ReferenceInfo* ref_info = heap_location_collector_.FindReferenceInfoOf(
-          heap_location_collector_.HuntForOriginalReference(object));
+      ReferenceInfo* ref_info =
+          heap_location_collector_.FindReferenceInfoOf(object->HuntForOriginalReference());
       if (!ref_info->IsSingletonAndRemovable()) {
         HandleReleaseStore(instruction);
         return;
@@ -1074,8 +1074,8 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
 
   void VisitMonitorOperation(HMonitorOperation* monitor_op) {
     HInstruction* object = monitor_op->InputAt(0);
-    ReferenceInfo* ref_info = heap_location_collector_.FindReferenceInfoOf(
-        heap_location_collector_.HuntForOriginalReference(object));
+    ReferenceInfo* ref_info =
+        heap_location_collector_.FindReferenceInfoOf(object->HuntForOriginalReference());
     if (ref_info->IsSingletonAndRemovable()) {
       // If the object is a removable singleton, we know that no other threads will have
       // access to it, and we can remove the MonitorOperation instruction.
@@ -2980,20 +2980,10 @@ bool LoadStoreElimination::Run() {
   }
   ScopedArenaAllocator allocator(graph_->GetArenaStack());
   LoadStoreAnalysis lsa(graph_, stats_, &allocator);
-  lsa.Run();
+  if (!lsa.Run()) {
+    return false;
+  }
   const HeapLocationCollector& heap_location_collector = lsa.GetHeapLocationCollector();
-  if (heap_location_collector.GetNumberOfHeapLocations() == 0) {
-    // No HeapLocation information from LSA, skip this optimization.
-    return false;
-  }
-
-  // Currently load_store analysis can't handle predicated load/stores; specifically pairs of
-  // memory operations with different predicates.
-  // TODO: support predicated SIMD.
-  if (graph_->HasPredicatedSIMD()) {
-    return false;
-  }
-
   std::unique_ptr<LSEVisitorWrapper> lse_visitor(
       new (&allocator) LSEVisitorWrapper(graph_, heap_location_collector, stats_));
   lse_visitor->Run();

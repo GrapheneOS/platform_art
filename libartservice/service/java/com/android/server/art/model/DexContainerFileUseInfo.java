@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.UserHandle;
@@ -29,17 +30,16 @@ import java.util.Set;
 
 /**
  * The information about the use of a dex container file.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
 @AutoValue
 public abstract class DexContainerFileUseInfo {
-    /** @hide */
+
+    @Hide
     protected DexContainerFileUseInfo() {}
 
-    /** @hide */
+    @Hide
     public static @NonNull DexContainerFileUseInfo create(@NonNull String dexContainerFile,
             @NonNull UserHandle userHandle, @NonNull Set<String> loadingPackages) {
         return new AutoValue_DexContainerFileUseInfo(dexContainerFile, userHandle, loadingPackages);

@@ -121,13 +121,13 @@ using VIXLInt32Literal = vixl::aarch32::Literal<int32_t>;
 using VIXLUInt32Literal = vixl::aarch32::Literal<uint32_t>;
 
 #define UNIMPLEMENTED_INTRINSIC_LIST_ARM(V)                                \
+  V(ClassIsAssignableFrom)                                                 \
   V(MathSignumFloat)                                                       \
   V(MathSignumDouble)                                                      \
   V(MathCopySignFloat)                                                     \
   V(MathCopySignDouble)                                                    \
   V(MathRoundDouble) /* Could be done by changing rounding mode, maybe? */ \
   V(UnsafeCASLong)   /* High register pressure */                          \
-  V(SystemArrayCopyChar)                                                   \
   V(LongDivideUnsigned)                                                    \
   V(IntegerRemainderUnsigned)                                              \
   V(LongRemainderUnsigned)                                                 \
@@ -164,8 +164,6 @@ using VIXLUInt32Literal = vixl::aarch32::Literal<uint32_t>;
   V(StringBuilderAppendDouble)                                             \
   V(StringBuilderLength)                                                   \
   V(StringBuilderToString)                                                 \
-  V(SystemArrayCopyByte)                                                   \
-  V(SystemArrayCopyInt)                                                    \
   V(UnsafeArrayBaseOffset)                                                 \
   /* 1.8 */                                                                \
   V(MathFmaDouble)                                                         \
@@ -174,8 +172,7 @@ using VIXLUInt32Literal = vixl::aarch32::Literal<uint32_t>;
   V(MethodHandleInvoke)                                                    \
   /* OpenJDK 11 */                                                         \
   V(JdkUnsafeArrayBaseOffset)                                              \
-  V(JdkUnsafeCASLong) /* High register pressure */                         \
-  V(JdkUnsafeCompareAndSetLong)
+  V(JdkUnsafeCompareAndSetLong) /* High register pressure */
 
 ALWAYS_INLINE inline StoreOperandType GetStoreOperandType(DataType::Type type) {
   switch (type) {
@@ -590,7 +587,6 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
   }
 
   void FixJumpTables();
-  void SetupBlockedRegisters();
 
   void DumpCoreRegister(std::ostream& stream, int reg) const override;
   void DumpFloatingPointRegister(std::ostream& stream, int reg) const override;
@@ -603,16 +599,25 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
   // Helper method to move a 32-bit value between two locations.
   void Move32(Location destination, Location source);
 
+  void Load(DataType::Type type,
+            vixl32::Register dst,
+            const vixl32::MemOperand& src,
+            vixl::aarch32::Condition cond = vixl::aarch32::al);
+  void Store(DataType::Type type,
+             vixl32::Register src,
+             const vixl32::MemOperand& dst,
+             vixl::aarch32::Condition cond = vixl::aarch32::al);
+
   void LoadFromShiftedRegOffset(DataType::Type type,
                                 Location out_loc,
-                                vixl::aarch32::Register base,
-                                vixl::aarch32::Register reg_index,
-                                vixl::aarch32::Condition cond = vixl::aarch32::al);
+                                vixl32::Register base,
+                                vixl32::Register reg_index,
+                                vixl32::Condition cond = vixl::aarch32::al);
   void StoreToShiftedRegOffset(DataType::Type type,
                                Location out_loc,
-                               vixl::aarch32::Register base,
-                               vixl::aarch32::Register reg_index,
-                               vixl::aarch32::Condition cond = vixl::aarch32::al);
+                               vixl32::Register base,
+                               vixl32::Register reg_index,
+                               vixl32::Condition cond = vixl::aarch32::al);
 
   // Generate code to invoke a runtime entry point.
   void InvokeRuntime(QuickEntrypointEnum entrypoint,
@@ -661,10 +666,6 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
 
   void Finalize() override;
 
-  bool NeedsTwoRegisters(DataType::Type type) const override {
-    return type == DataType::Type::kFloat64 || type == DataType::Type::kInt64;
-  }
-
   void ComputeSpillMask() override;
 
   vixl::aarch32::Label* GetFrameEntryLabel() { return &frame_entry_label_; }
@@ -690,6 +691,7 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
       HInvokeStaticOrDirect* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
   void GenerateVirtualCall(
       HInvokeVirtual* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
+  void GenerateInvokeInterfaceCall(HInvokeInterface* invoke, bool branch_with_link);
 
   void MoveFromReturnRegister(Location trg, DataType::Type type) override;
 
@@ -724,6 +726,8 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
   PcRelativePatchInfo* NewTypeBssEntryPatch(HLoadClass* load_class);
   PcRelativePatchInfo* NewBootImageStringPatch(const DexFile& dex_file,
                                                dex::StringIndex string_index);
+  PcRelativePatchInfo* NewAppImageStringPatch(const DexFile& dex_file,
+                                              dex::StringIndex string_index);
   PcRelativePatchInfo* NewStringBssEntryPatch(const DexFile& dex_file,
                                               dex::StringIndex string_index);
 
@@ -915,7 +919,12 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
   void MaybeGenerateInlineCacheCheck(HInstruction* instruction, vixl32::Register klass);
   void MaybeIncrementHotness(HSuspendCheck* suspend_check, bool is_frame_entry);
 
+  bool IsIntrinsicCallFree(HInvoke* invoke) const override;
+
  private:
+  static RegisterSet ComputeCalleeSaves();
+  static RegisterSet ComputeBlockedRegisters(HGraph* graph);
+
   // Encoding of thunk type and data for link-time generated thunks for Baker read barriers.
 
   enum class BakerReadBarrierKind : uint8_t {
@@ -1055,6 +1064,8 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
   ArenaDeque<PcRelativePatchInfo> package_type_bss_entry_patches_;
   // PC-relative String patch info for kBootImageLinkTimePcRelative.
   ArenaDeque<PcRelativePatchInfo> boot_image_string_patches_;
+  // PC-relative String patch info for kAppImageRelRo.
+  ArenaDeque<PcRelativePatchInfo> app_image_string_patches_;
   // PC-relative String patch info for kBssEntry.
   ArenaDeque<PcRelativePatchInfo> string_bss_entry_patches_;
   // PC-relative patch info for IntrinsicObjects for the boot image,

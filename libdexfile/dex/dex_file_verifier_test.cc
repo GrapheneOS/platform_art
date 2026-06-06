@@ -59,8 +59,8 @@ static void FixUpChecksum(uint8_t* dex_file) {
 class DexFileVerifierTest : public ::testing::Test {
  protected:
   DexFile* GetDexFile(const uint8_t* dex_bytes, size_t length) {
-    auto container = std::make_shared<MemoryDexFileContainer>(dex_bytes, length);
-    return new StandardDexFile(dex_bytes, "tmp", 0, nullptr, std::move(container));
+    auto storage = DexFileLoader::CreateMemoryDexStorage(dex_bytes, length);
+    return new StandardDexFile(dex_bytes, "tmp", 0, nullptr, std::move(storage));
   }
 
   void VerifyModification(const char* dex_file_base64_content,
@@ -100,9 +100,10 @@ static std::unique_ptr<const DexFile> OpenDexFileBase64(const char* base64,
 
   // read dex
   std::vector<std::unique_ptr<const DexFile>> tmp;
-  DexFileLoader dex_file_loader(dex_bytes.get(), length, location);
+  DexFileLoader dex_file_loader(dex_bytes.get(), length);
   DexFileLoaderErrorCode error_code;
-  bool success = dex_file_loader.Open(/* verify= */ true,
+  bool success = dex_file_loader.Open(location,
+                                      /* verify= */ true,
                                       /* verify_checksum= */ true,
                                       &error_code,
                                       error_msg,

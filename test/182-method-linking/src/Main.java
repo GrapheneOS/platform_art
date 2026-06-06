@@ -144,5 +144,143 @@ public class Main {
         } catch (IllegalAccessError expected) {
             System.out.println("Caught IllegalAccessError");
         }
+
+        // Test wrongly overriding final methods.
+        try {
+            pkg1.OverrideFinal of = new pkg1.OverrideFinal();
+            of.bar();
+            System.out.println("Failed: Expected LinkageError for OverrideFinal");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for OverrideFinal");
+        }
+
+        // Test overriding final method with another final method.
+        try {
+            pkg1.FinalOverrideFinal fof = new pkg1.FinalOverrideFinal();
+            fof.bar();
+            System.out.println("Failed: Expected LinkageError for FinalOverrideFinal");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for FinalOverrideFinal");
+        }
+
+        // Test same-signature final methods that are not overridden.
+        // Since PackagePrivateFinalSuper is in pkg1 and NoOverrideFinal is in pkg2,
+        // NoOverrideFinal.bar() does not override the package-private final
+        // PackagePrivateFinalSuper.bar().
+        pkg2.NoOverrideFinal nof = new pkg2.NoOverrideFinal();
+        nof.bar();
+
+        // Test overriding a final method that itself overrides a non-final method in a superclass.
+        try {
+            pkg1.OverridingFinalOverride ts = new pkg1.OverridingFinalOverride();
+            ts.foo();
+            System.out.println("Failed: Expected LinkageError for OverridingFinalOverride");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for OverridingFinalOverride");
+        }
+
+        // Test package-private final method overriding combinations.
+
+        // Combination 1: CF / DF
+        // CF extends B (pkg2). CF.foo() is package-private final in pkg1.
+        // DF extends CF. DF.foo() is package-private final in pkg2.
+        // Since CF and DF are in different packages, DF.foo() does not override CF.foo().
+        // Since B and DF are in the same package (pkg2), DF.foo() overrides B.foo().
+        // B.foo() is package-private non-final, so overriding it is valid.
+        // CF.foo() does not override B.foo() because they are in different packages.
+        // All of these should succeed.
+        pkg1.CF cf = new pkg1.CF();
+        cf.callAFoo();
+        cf.callBFoo();
+        cf.callCFFoo();
+
+        pkg2.DF df = new pkg2.DF();
+        df.callAFoo();
+        df.callBFoo();
+        df.callCFFoo();
+        df.callDFFoo();
+
+        // Combination 2: BF / C3 / D3
+        // BF extends A (pkg1). BF.foo() is package-private final in pkg2.
+        // C3 extends BF. C3.foo() is package-private in pkg1.
+        // D3 extends C3. D3.foo() is package-private in pkg2.
+
+        // Test BF: should succeed.
+        pkg2.BF bf = new pkg2.BF();
+        bf.callAFoo();
+        bf.callBFFoo();
+
+        // Test C3: should succeed. BF.foo() is final but package-private in pkg2,
+        // so C3.foo() in pkg1 does not override it.
+        pkg1.C3 c3 = new pkg1.C3();
+        c3.callAFoo();
+        c3.callBFFoo();
+        c3.callC3Foo();
+
+        // Test D3: should fail with LinkageError. D3.foo() is in pkg2, so it attempts
+        // to override the package-private final BF.foo() which is also in pkg2.
+        try {
+            pkg2.D3 d3 = new pkg2.D3();
+            d3.callD3Foo();
+            System.out.println("Failed: Expected LinkageError for D3");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for D3");
+        }
+
+        // Combination 3: AF / B4 / C4 / C4F
+        // AF.foo() is package-private final in pkg1.
+        // B4 extends AF. B4.foo() is package-private in pkg2.
+        // C4 extends B4. C4.foo() is package-private in pkg1.
+        // C4F extends B4. C4F.foo() is package-private final in pkg1.
+
+        // Test AF: should succeed.
+        pkg1.AF af = new pkg1.AF();
+        af.callAFFoo();
+
+        // Test B4: should succeed. AF.foo() is final but package-private in pkg1,
+        // so B4.foo() in pkg2 does not override it.
+        pkg2.B4 b4 = new pkg2.B4();
+        b4.callAFFoo();
+        b4.callB4Foo();
+
+        // Test C4: should fail with LinkageError. C4.foo() is in pkg1, so it attempts
+        // to override the package-private final AF.foo() which is also in pkg1.
+        try {
+            pkg1.C4 c4 = new pkg1.C4();
+            c4.callC4Foo();
+            System.out.println("Failed: Expected LinkageError for C4");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for C4");
+        }
+
+        // Test C4F: should fail with LinkageError. C4F.foo() is in pkg1, so it attempts
+        // to override the package-private final AF.foo() which is also in pkg1.
+        try {
+            pkg1.C4F c4f = new pkg1.C4F();
+            c4f.callC4FFoo();
+            System.out.println("Failed: Expected LinkageError for C4F");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for C4F");
+        }
+
+        // Combination 4: C2F / D2F
+        // C2F extends B (pkg2). C2F.foo() is public final in pkg1.
+        // D2F extends C2F. D2F.foo() is public final in pkg2.
+
+        // Test C2F: should succeed.
+        pkg1.C2F c2f = new pkg1.C2F();
+        c2f.callAFoo();
+        c2f.callBFoo();
+        c2f.callC2FFoo();
+
+        // Test D2F: should fail with LinkageError because D2F.foo() attempts to override
+        // the public final C2F.foo().
+        try {
+            pkg2.D2F d2f = new pkg2.D2F();
+            d2f.callD2FFoo();
+            System.out.println("Failed: Expected LinkageError for D2F");
+        } catch (LinkageError expected) {
+            System.out.println("Caught expected LinkageError for D2F");
+        }
     }
 }

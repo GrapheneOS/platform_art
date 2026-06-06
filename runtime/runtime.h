@@ -29,11 +29,13 @@
 #include <vector>
 
 #include "app_info.h"
+#include "arch/instruction_set.h"
 #include "base/length_prefixed_array.h"
 #include "base/locks.h"
 #include "base/macros.h"
 #include "base/mem_map.h"
 #include "base/metrics/metrics.h"
+#include "base/offsets.h"
 #include "base/os.h"
 #include "base/unix_file/fd_file.h"
 #include "compat_framework.h"
@@ -46,7 +48,6 @@
 #include "jni_id_type.h"
 #include "metrics/reporter.h"
 #include "obj_ptr.h"
-#include "offsets.h"
 #include "process_state.h"
 #include "quick/quick_method_frame_info.h"
 #include "reflective_value_visitor.h"
@@ -101,10 +102,12 @@ class ArtField;
 class ArtMethod;
 enum class CalleeSaveType: uint32_t;
 class ClassLinker;
+class CodeSimulatorContainer;
 class CompilerCallbacks;
 class Dex2oatImageTest;
 class DexFile;
 enum class InstructionSet;
+class InstructionSetFeatures;
 class InternTable;
 class IsMarkedVisitor;
 class JavaVMExt;
@@ -112,7 +115,7 @@ class LinearAlloc;
 class MonitorList;
 class MonitorPool;
 class NullPointerHandler;
-class OatFileAssistantTest;
+class OatFileAssistantBaseTest;
 class OatFileManager;
 class Plugin;
 struct RuntimeArgumentMap;
@@ -317,7 +320,7 @@ class Runtime {
   EXPORT void CallExitHook(jint status);
 
   // Detaches the current native thread from the runtime.
-  void DetachCurrentThread(bool should_run_callbacks = true) REQUIRES(!Locks::mutator_lock_);
+  EXPORT void DetachCurrentThread(bool should_run_callbacks = true) REQUIRES(!Locks::mutator_lock_);
 
   // If we are handling SIQQUIT return the time when we received it.
   std::optional<uint64_t> SigQuitNanoTime() const;
@@ -468,7 +471,7 @@ class Runtime {
   // Visit all the roots. If only_dirty is true then non-dirty roots won't be visited. If
   // clean_dirty is true then dirty roots will be marked as non-dirty after visiting.
   EXPORT void VisitRoots(RootVisitor* visitor, VisitRootFlags flags = kVisitRootFlagAllRoots)
-      REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_)
+      REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_, Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit image roots, only used for hprof since the GC uses the image space mod union table
@@ -478,7 +481,7 @@ class Runtime {
   // Visit all of the roots we can safely visit concurrently.
   void VisitConcurrentRoots(RootVisitor* visitor,
                             VisitRootFlags flags = kVisitRootFlagAllRoots)
-      REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_)
+      REQUIRES(!Locks::classlinker_classes_lock_, !Locks::trace_lock_, Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit all of the non thread roots, we can do this with mutators unpaused.
@@ -565,6 +568,16 @@ class Runtime {
 
   EXPORT void SetInstructionSet(InstructionSet instruction_set);
   void ClearInstructionSet();
+
+#ifdef ART_USE_SIMULATOR
+  // Returns whether the runtime is in simulator mode - able to simulate code.
+  static inline bool IsSimulatorMode() {
+    DCHECK_NE(kSimulatedISA, InstructionSet::kNone);
+    Runtime* runtime = Current();
+    // Disable simulator for compiler.
+    return runtime != nullptr && !runtime->IsCompiler();
+  }
+#endif
 
   EXPORT void SetCalleeSaveMethod(ArtMethod* method, CalleeSaveType type);
   void ClearCalleeSaveMethods();
@@ -659,6 +672,10 @@ class Runtime {
     return implicit_null_checks_;
   }
 
+  bool GetFaultingSlowPaths() const {
+    return faulting_slow_paths_;
+  }
+
   void DisableVerifier();
   bool IsVerificationEnabled() const;
   EXPORT bool IsVerificationSoftFail() const;
@@ -689,6 +706,14 @@ class Runtime {
 
   void SetHiddenApiExemptions(const std::vector<std::string>& exemptions) {
     hidden_api_exemptions_ = exemptions;
+    if (hidden_api_exemptions_are_set_) {
+      LOG(WARNING) << "VMRuntime.setHiddenApiExemptions() was called more than once. In a future"
+                   << " Android release that will either be no-op or throw an exception. If you"
+                   << " believe that there are no alternative APIs for your use case, please see"
+                   << " https://developer.android.com/guide/app-compatibility/restrictions-non-sdk-interfaces";
+    } else {
+      hidden_api_exemptions_are_set_ = true;
+    }
   }
 
   const std::vector<std::string>& GetHiddenApiExemptions() {
@@ -906,6 +931,11 @@ class Runtime {
     return process_state_ == kProcessStateJankPerceptible;
   }
 
+  // Returns true if the process has ever been jank perceptible.
+  bool WasEverJankPerceptible() const {
+    return was_ever_jank_perceptible_;
+  }
+
   void RegisterSensitiveThread() const;
 
   void SetZygoteNoThreadSection(bool val) {
@@ -1001,6 +1031,10 @@ class Runtime {
   // suspended to call this function.
   EXPORT void SetJniIdType(JniIdType t);
 
+  const InstructionSetFeatures* GetRuntimeInstructionSetFeatures() const {
+    return runtime_instruction_set_features_.get();
+  }
+
   uint32_t GetVerifierLoggingThresholdMs() const {
     return verifier_logging_threshold_ms_;
   }
@@ -1093,14 +1127,28 @@ class Runtime {
   // Requests madvise `WILLNEED` for the given file mapping range.
   //
   // Returns the actual number of bytes that were madvise'd. This is determined
-  // not only by the provided limit, but also the map region and the current
-  // process state (e.g., madvise may be short-circuited for low-pri processes).
+  // not only by the provided limit, but also the map region.
   // This will always be `<= madvise_size_limit_bytes`.
+  //
+  // If provided and valid, the `optional_fd` may be used to optimize readahead behavior.
+  // TODO(b/309384435): Update callsites to provide the appropriate FD when available.
   static size_t MadviseFileForRange(size_t madvise_size_limit_bytes,
                                     size_t map_size_bytes,
                                     const uint8_t* map_begin,
                                     const uint8_t* map_end,
-                                    const std::string& file_name);
+                                    const std::string& file_name,
+                                    int optional_fd = -1);
+
+  // Whether to madvise runtime artifacts for the given dex location to optimize startup.
+  // We try to avoid madvise for 1) background process starts, and 2) secondary dex artifacts.
+  bool ShouldMadviseForAppStartup(const char* dex_location);
+
+  // Jank perceptibility signals aren't always reliable at startup (e.g. Android S+ cold starts).
+  // This is a slightly relaxed query to cover such scenarios, useful for operations that are
+  // particularly critical for performance optimizations.
+  // TODO(b/493255920): Either merge this with `InJankPerceptibleProcessState`, or condition
+  // semantics based on startup-specific queries.
+  bool MaybeInJankPerceptibleProcessState() const;
 
   const std::string& GetApexVersions() const {
     return apex_versions_;
@@ -1138,13 +1186,22 @@ class Runtime {
   bool AllowInMemoryCompilation() const { return allow_in_memory_compilation_; }
 
   // Used by plugin code to attach a hook for OOME.
-  void SetOutOfMemoryErrorHook(void (*hook)()) {
+  void SetOutOfMemoryErrorHook(void (*hook)(Thread* self,
+                                            size_t byte_count,
+                                            size_t total_bytes_free,
+                                            size_t free_bytes_until_oom,
+                                            const std::string& error_msg)) {
     out_of_memory_error_hook_ = hook;
   }
 
-  void OutOfMemoryErrorHook() {
+  void OutOfMemoryErrorHook(Thread* self,
+                            size_t byte_count,
+                            size_t total_bytes_free,
+                            size_t free_bytes_until_oom,
+                            const std::string& error_msg) {
     if (out_of_memory_error_hook_ != nullptr) {
-      out_of_memory_error_hook_();
+      out_of_memory_error_hook_(
+          self, byte_count, total_bytes_free, free_bytes_until_oom, error_msg);
     }
   }
 
@@ -1152,14 +1209,18 @@ class Runtime {
 
   std::optional<AssumeValueSignature> LookupAssumeValueSignature(ArtField* field) const;
 
+#ifdef ART_USE_SIMULATOR
+  CodeSimulatorContainer* GetCodeSimulatorContainer() { return simulator_container_.get(); }
+#endif
+
  private:
   static void InitPlatformSignalHandlers();
 
   Runtime();
 
   bool HandlesSignalsInCompiledCode() const {
-    return !no_sig_chain_ &&
-           (implicit_null_checks_ || implicit_so_checks_ || implicit_suspend_checks_);
+    return !no_sig_chain_ && (implicit_null_checks_ || implicit_so_checks_ ||
+                              implicit_suspend_checks_ || faulting_slow_paths_);
   }
 
   void BlockSignals();
@@ -1227,8 +1288,8 @@ class Runtime {
   // for differentiating between unfilled imt slots vs conflict slots in superclasses.
   ArtMethod* imt_unimplemented_method_;
 
-  // Special sentinel object used to invalid conditions in JNI (cleared weak references) and
-  // JDWP (invalid references).
+  // Special sentinel object used to indicate invalid conditions in JNI (cleared weak references)
+  // and JDWP (invalid references).
   GcRoot<mirror::Object> sentinel_;
 
   InstructionSet instruction_set_;
@@ -1399,6 +1460,10 @@ class Runtime {
   bool implicit_so_checks_;         // StackOverflow checks are implicit.
   bool implicit_suspend_checks_;    // Thread suspension checks are implicit.
 
+  // Use faulting instruction instead of call in some compiler slow paths.
+  // See art/runtime/arch/arm64/faulting_slow_path_arm64.h for more details.
+  bool faulting_slow_paths_;
+
   // Whether or not the sig chain (and implicitly the fault handler) should be
   // disabled. Tools like dex2oat don't need them. This enables
   // building a statically link version of dex2oat.
@@ -1491,6 +1556,7 @@ class Runtime {
   // List of signature prefixes of methods that have been removed from the blocklist, and treated
   // as if SDK.
   std::vector<std::string> hidden_api_exemptions_;
+  bool hidden_api_exemptions_are_set_;
 
   // Do not warn about the same hidden API access violation twice.
   // This is only used for testing.
@@ -1535,6 +1601,8 @@ class Runtime {
   // Whether to allow compiling the boot classpath in memory when the given boot image is unusable.
   bool allow_in_memory_compilation_ = false;
 
+  bool was_ever_jank_perceptible_ = false;
+
   // Saved environment.
   class EnvSnapshot {
    public:
@@ -1572,7 +1640,11 @@ class Runtime {
   bool perfetto_javaheapprof_enabled_;
 
   // Called on out of memory error
-  void (*out_of_memory_error_hook_)();
+  void (*out_of_memory_error_hook_)(Thread* self,
+                                    size_t byte_count,
+                                    size_t total_bytes_free,
+                                    size_t free_bytes_until_oom,
+                                    const std::string& error_msg);
 
   metrics::ArtMetrics metrics_;
   std::unique_ptr<metrics::MetricsReporter> metrics_reporter_;
@@ -1594,11 +1666,18 @@ class Runtime {
 
   std::map<ArtField*, const AssumeValueSignature*> assume_value_field_signatures_;
 
+#ifdef ART_USE_SIMULATOR
+  std::unique_ptr<CodeSimulatorContainer> simulator_container_;
+#endif
+
+  std::unique_ptr<const InstructionSetFeatures> runtime_instruction_set_features_;
+
   // Note: See comments on GetFaultMessage.
   friend std::string GetFaultMessageForAbortLogging();
   friend class Dex2oatImageTest;
+  friend class RuntimeStartupTest;
   friend class ScopedThreadPoolUsage;
-  friend class OatFileAssistantTest;
+  friend class OatFileAssistantBaseTest;
   class SetupLinearAllocForZygoteFork;
 
   DISALLOW_COPY_AND_ASSIGN(Runtime);

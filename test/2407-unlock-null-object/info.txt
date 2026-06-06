@@ -1,0 +1,1 @@
+Check that `monitor-exit null` is handled gracefully.

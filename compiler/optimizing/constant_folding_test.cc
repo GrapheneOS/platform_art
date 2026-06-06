@@ -88,6 +88,8 @@ class ConstantFoldingTest : public CommonCompilerTest, public OptimizingUnitTest
     std::string actual_after_dce = printer_after_dce.str();
     EXPECT_EQ(expected_after_dce, actual_after_dce);
   }
+
+  void TestLoadConstantTableEntryWithConstantIndexOutOfBounds(int32_t index_value);
 };
 
 /**
@@ -898,6 +900,82 @@ TEST_F(ConstantFoldingTest, AssumeValueStaticFieldGetKnownValue) {
   std::string expected_after_dce = expected_after_cf;
 
   TestCodeOnReadyGraph(expected_before, expected_after_cf, expected_after_dce, check_after_cf);
+}
+
+TEST_F(ConstantFoldingTest, LoadConstantTableEntryWithConstantIndex) {
+  HBasicBlock* block = InitEntryMainExitGraphWithReturnVoid();
+  HInstruction* const1 = graph_->GetIntConstant(1);
+  HInstruction* const2 = graph_->GetIntConstant(2);
+  HInstruction* const3 = graph_->GetIntConstant(3);
+  HInstruction* const4 = graph_->GetIntConstant(4);
+  HLoadConstantTableEntry* lcte_double = MakeLoadConstantTableEntry(
+      block, DataType::Type::kFloat64, const1, { 0.0, 1.0, 2.0, 3.0, 4.0, 5.0 });
+  HLoadConstantTableEntry* lcte_float = MakeLoadConstantTableEntry(
+      block, DataType::Type::kFloat32, const2, { 0.0f, -1.0f, -2.0f, -3.0f, -4.0f, -5.0f });
+  HLoadConstantTableEntry* lcte_long = MakeLoadConstantTableEntry(
+      block,
+      DataType::Type::kInt64,
+      const3,
+      { INT64_C(0), INT64_C(1), INT64_C(2), INT64_C(3), INT64_C(4), INT64_C(5) });
+  HLoadConstantTableEntry* lcte_int = MakeLoadConstantTableEntry(
+      block, DataType::Type::kInt32, const4, { 0, 1, 2, 3, 4, 5 });
+  HInvokeStaticOrDirect* invoke = MakeInvokeStatic(
+      block, DataType::Type::kVoid, {lcte_double, lcte_float, lcte_long, lcte_int});
+
+  graph_->BuildDominatorTree();
+  HConstantFolding(graph_, *compiler_options_, /* stats= */ nullptr, "constant_folding").Run();
+
+  ASSERT_INS_REMOVED(lcte_double);
+  ASSERT_TRUE(invoke->InputAt(0)->IsDoubleConstant());
+  ASSERT_EQ((bit_cast<uint64_t, double>(1.0)),
+            invoke->InputAt(0)->AsDoubleConstant()->GetValueAsUint64());
+  ASSERT_INS_REMOVED(lcte_float);
+  ASSERT_TRUE(invoke->InputAt(1)->IsFloatConstant());
+  ASSERT_EQ((bit_cast<uint32_t, float>(-2.0f)),
+            invoke->InputAt(1)->AsFloatConstant()->GetValueAsUint64());
+  ASSERT_INS_REMOVED(lcte_long);
+  ASSERT_TRUE(invoke->InputAt(2)->IsLongConstant());
+  ASSERT_EQ(INT64_C(3), invoke->InputAt(2)->AsLongConstant()->GetValue());
+  ASSERT_INS_REMOVED(lcte_int);
+  ASSERT_TRUE(invoke->InputAt(3)->IsIntConstant());
+  ASSERT_EQ(4, invoke->InputAt(3)->AsIntConstant()->GetValue());
+}
+
+void ConstantFoldingTest::TestLoadConstantTableEntryWithConstantIndexOutOfBounds(
+    int32_t index_value) {
+  // Regression test for `HLoadConstantTableEntry` with an ouf-of-bounds constant input index.
+  HBasicBlock* return_block = InitEntryMainExitGraph();
+  auto [start_block, then_block, else_block] = CreateDiamondPattern(return_block);
+  CHECK(index_value < 0 || index_value >= 5);
+  HInstruction* const5 = graph_->GetIntConstant(5);  // Table size
+  HInstruction* const100 = graph_->GetIntConstant(index_value);  // Table index
+  HInstruction* const1000 = graph_->GetIntConstant(1000);  // Default value
+  HCondition* below = MakeCondition(start_block, kCondB, const100, const5);  // False
+  HIf* if_ = MakeIf(start_block, below);
+  HLoadConstantTableEntry* lcte = MakeLoadConstantTableEntry(
+      then_block, DataType::Type::kInt32, const100, { 0, 1, 2, 3, 4 });  // Unreachable
+  HPhi* phi = MakePhi(return_block, { lcte, const1000 });
+  HReturn* ret = MakeReturn(return_block, phi);
+
+  graph_->BuildDominatorTree();
+  HConstantFolding(graph_, *compiler_options_, /* stats= */ nullptr, "constant_folding").Run();
+
+  // The guarding condition should be replaced with `false`.
+  ASSERT_INS_REMOVED(below);
+  ASSERT_TRUE(if_->InputAt(0)->IsIntConstant());
+  ASSERT_TRUE(if_->InputAt(0)->AsIntConstant()->IsFalse());
+  // The `HLoadConstantTableEntry` should be retained with unchanged index.
+  ASSERT_INS_RETAINED(lcte);
+  ASSERT_TRUE(lcte->GetIndex()->IsIntConstant());
+  ASSERT_EQ(index_value, lcte->GetIndex()->AsIntConstant()->GetValue());
+}
+
+TEST_F(ConstantFoldingTest, LoadConstantTableEntryWithConstantIndexOutOfBounds) {
+  TestLoadConstantTableEntryWithConstantIndexOutOfBounds(100);
+}
+
+TEST_F(ConstantFoldingTest, LoadConstantTableEntryWithConstantIndexOutOfBoundsNegative) {
+  TestLoadConstantTableEntryWithConstantIndexOutOfBounds(-100);
 }
 
 }  // namespace art

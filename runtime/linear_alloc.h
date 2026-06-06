@@ -76,7 +76,9 @@ class LinearAlloc {
   static_assert(sizeof(TrackingHeader) == ArenaAllocator::kAlignment);
 
   explicit LinearAlloc(ArenaPool* pool, bool track_allocs)
-      : lock_("linear alloc"), allocator_(pool), track_allocations_(track_allocs) {}
+      : lock_("linear alloc", kLinearAllocLock),
+        allocator_(pool),
+        track_allocations_(track_allocs) {}
 
   void* Alloc(Thread* self, size_t size, LinearAllocKind kind) REQUIRES(!lock_);
   void* AllocAlign16(Thread* self, size_t size, LinearAllocKind kind) REQUIRES(!lock_);
@@ -116,7 +118,7 @@ class LinearAlloc {
   void SetFirstObject(void* begin, size_t bytes) const REQUIRES(lock_);
 
  private:
-  mutable Mutex lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
+  mutable Mutex lock_ BOTTOM_MUTEX_ACQUIRED_AFTER;
   ArenaAllocator allocator_ GUARDED_BY(lock_);
   const bool track_allocations_;
 

@@ -46,11 +46,16 @@ inline void Class::VisitStaticFieldsReferences(const Visitor& visitor) NO_THREAD
 }
 
 template <bool kVisitNativeRoots,
+          bool kVisitInstanceFieldsRefs,
+          bool kVisitDeclaringClass,
           VerifyObjectFlags kVerifyFlags,
           ReadBarrierOption kReadBarrierOption,
           typename Visitor>
 inline void Class::VisitReferences(ObjPtr<Class> klass, const Visitor& visitor) {
-  VisitInstanceFieldsReferences<kVerifyFlags>(klass.Ptr(), visitor);
+  DCHECK_IMPLIES(kVisitDeclaringClass, kVisitNativeRoots);
+  if (kVisitInstanceFieldsRefs) {
+    VisitInstanceFieldsReferences<kVerifyFlags>(klass.Ptr(), visitor);
+  }
   // Right after a class is allocated, but not yet loaded
   // (ClassStatus::kNotReady, see ClassLinker::LoadClass()), GC may find it
   // and scan it. IsTemp() may call Class::GetAccessFlags() but may
@@ -66,25 +71,35 @@ inline void Class::VisitReferences(ObjPtr<Class> klass, const Visitor& visitor) 
   }
   if (kVisitNativeRoots) {
     // Since this class is reachable, we must also visit the associated roots when we scan it.
-    VisitNativeRoots<kReadBarrierOption>(
+    VisitNativeRoots<kVisitDeclaringClass, kReadBarrierOption>(
         visitor, Runtime::Current()->GetClassLinker()->GetImagePointerSize());
   }
 }
 
-template<ReadBarrierOption kReadBarrierOption, bool kVisitProxyMethod, class Visitor>
+template <bool kVisitDeclaringClass,
+          ReadBarrierOption kReadBarrierOption,
+          bool kVisitProxyMethod,
+          class Visitor>
 void Class::VisitNativeRoots(Visitor& visitor, PointerSize pointer_size) {
-  VisitFields<kReadBarrierOption>([&](ArtField* field) REQUIRES_SHARED(art::Locks::mutator_lock_) {
-    field->VisitRoots(visitor);
-    if (kIsDebugBuild && !gUseUserfaultfd && IsResolved()) {
-      CHECK_EQ(field->GetDeclaringClass<kReadBarrierOption>(), this)
-          << GetStatus() << field->GetDeclaringClass()->PrettyClass() << " != " << PrettyClass();
+  if (kVisitDeclaringClass) {
+    auto field_visitor = [&]([[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
+                             ArtField* field)
+        REQUIRES_SHARED(art::Locks::mutator_lock_) {
+      field->VisitRoots(visitor);
+    };
+    VisitFields<kReadBarrierOption>(field_visitor);
+    // The method array may be null when the class isn't resolved yet.
+    if (GetMethodsPtr() != nullptr) {
+      // Don't use VisitMethods because we don't want to hit the class-ext methods twice.
+      for (ArtMethod& method : GetMethods(pointer_size)) {
+        method.VisitRoots<kReadBarrierOption, kVisitProxyMethod>(visitor, pointer_size);
+      }
     }
-  });
-  // The method array may be null when the class isn't resolved yet.
-  if (GetMethodsPtr() != nullptr) {
-    // Don't use VisitMethods because we don't want to hit the class-ext methods twice.
+  } else if (kIsDebugBuild && IsResolved()) {
     for (ArtMethod& method : GetMethods(pointer_size)) {
-      method.VisitRoots<kReadBarrierOption, kVisitProxyMethod>(visitor, pointer_size);
+      DCHECK(method.GetDeclaringClass()->IsAssignableFrom(this))
+          << "status: " << GetStatus() << " " << method.GetDeclaringClass()->PrettyClass()
+          << " not assignable from " << PrettyClass();
     }
   }
   ObjPtr<ClassExt> ext(GetExtData<kDefaultVerifyFlags, kReadBarrierOption>());
@@ -124,7 +139,9 @@ void Class::VisitMethods(Visitor visitor, PointerSize pointer_size) {
 template<ReadBarrierOption kReadBarrierOption, class Visitor>
 void Class::VisitFields(Visitor visitor) {
   for (ArtField& field : GetFieldsUnchecked()) {
-    visitor(&field);
+    if (field.IsValid()) {
+      visitor(this, &field);
+    }
   }
 }
 

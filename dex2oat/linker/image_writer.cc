@@ -40,6 +40,7 @@
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_types.h"
 #include "driver/compiler_options.h"
+#include "driver/image_class_map-inl.h"
 #include "elf/elf_utils.h"
 #include "entrypoints/entrypoint_utils-inl.h"
 #include "gc/accounting/card_table-inl.h"
@@ -54,8 +55,8 @@
 #include "gc/verification.h"
 #include "handle_scope-inl.h"
 #include "imt_conflict_table.h"
-#include "indirect_reference_table-inl.h"
 #include "intern_table-inl.h"
+#include "jni/indirect_reference_table-inl.h"
 #include "jni/java_vm_ext-inl.h"
 #include "jni/jni_internal.h"
 #include "linear_alloc.h"
@@ -912,10 +913,14 @@ class ImageWriter::PruneObjectReferenceVisitor {
 
   ALWAYS_INLINE void VisitRootIfNonNull(
       [[maybe_unused]] mirror::CompressedReference<mirror::Object>* root) const
-      REQUIRES_SHARED(Locks::mutator_lock_) {}
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    LOG(FATAL) << "UNREACHABLE";
+  }
 
   ALWAYS_INLINE void VisitRoot([[maybe_unused]] mirror::CompressedReference<mirror::Object>* root)
-      const REQUIRES_SHARED(Locks::mutator_lock_) {}
+      const REQUIRES_SHARED(Locks::mutator_lock_) {
+    LOG(FATAL) << "UNREACHABLE";
+  }
 
   ALWAYS_INLINE void operator()(ObjPtr<mirror::Object> obj,
                                 MemberOffset offset,
@@ -944,7 +949,8 @@ class ImageWriter::PruneObjectReferenceVisitor {
       visited_->insert(ref);
       *result_ = *result_ ||
           image_writer_->PruneImageClassInternal(klass, early_exit_, visited_);
-      ref->VisitReferences(*this, *this);
+      ref->VisitReferences</*kVisitNativeRoots=*/false, kVerifyNone, kWithReadBarrier>(
+          *this, *this);
       // Clean up before exit for next call of this function.
       auto it = visited_->find(ref);
       DCHECK(it != visited_->end());
@@ -965,6 +971,30 @@ class ImageWriter::PruneObjectReferenceVisitor {
   bool* const result_;
 };
 
+static bool IsImageClass(const CompilerOptions& compiler_options, ObjPtr<mirror::Class> klass)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  size_t array_dim = 0u;
+  while (klass->IsArrayClass()) {
+    klass = klass->GetComponentType<kDefaultVerifyFlags, kWithoutReadBarrier>();
+    ++array_dim;
+  }
+  if (klass->IsPrimitive()) {
+    // All primitive classes must be in the primary boot image.
+    if (!compiler_options.IsBootImage()) {
+      return false;
+    }
+    if (array_dim == 0u) {
+      return true;
+    }
+    // Primitive classes and their arrays are attributed to the first dex file.
+    const DexFile* dex_file = compiler_options.GetDexFilesForOatFile().front();
+    std::string_view descriptor = klass->GetPrimitiveDescriptorView();
+    return compiler_options.GetImageClasses().Contains(dex_file, descriptor, array_dim);
+  } else {
+    TypeReference type_ref(&klass->GetDexFile(), klass->GetDexTypeIndex());
+    return compiler_options.IsImageClass(type_ref, array_dim);
+  }
+}
 
 bool ImageWriter::PruneImageClass(ObjPtr<mirror::Class> klass) {
   bool early_exit = false;
@@ -994,10 +1024,9 @@ bool ImageWriter::PruneImageClassInternal(
   }
   visited->insert(klass.Ptr());
   bool result = klass->IsBootStrapClassLoaded();
-  std::string temp;
   // Prune if not an image class, this handles any broken sets of image classes such as having a
   // class in the set but not it's superclass.
-  result = result || !compiler_options_.IsImageClass(klass->GetDescriptor(&temp));
+  result = result || !IsImageClass(compiler_options_, klass);
   bool my_early_exit = false;  // Only for ourselves, ignore caller.
   // Remove classes that failed to verify since we don't want to have java.lang.VerifyError in the
   // app image.
@@ -1041,7 +1070,8 @@ bool ImageWriter::PruneImageClassInternal(
             // references recursively to decide whether to keep this class.
             bool tmp = false;
             PruneObjectReferenceVisitor visitor(this, &my_early_exit, visited, &tmp);
-            ref->VisitReferences(visitor, visitor);
+            ref->VisitReferences</*kVisitNativeRoots=*/false, kVerifyNone, kWithReadBarrier>(
+                visitor, visitor);
             result = result || tmp;
           }
         }
@@ -1081,8 +1111,7 @@ bool ImageWriter::KeepClass(ObjPtr<mirror::Class> klass) {
     DCHECK(!compiler_options_.IsBootImage());
     return true;
   }
-  std::string temp;
-  if (!compiler_options_.IsImageClass(klass->GetDescriptor(&temp))) {
+  if (!IsImageClass(compiler_options_, klass)) {
     return false;
   }
   if (compiler_options_.IsAppImage()) {
@@ -1145,6 +1174,11 @@ class ImageWriter::PruneClassesVisitor : public ClassVisitor {
                             ClassTable::TableSlot slot(klass, hash);
                             return class_set.FindWithHash(slot, hash) != class_set.end();
                           }));
+    }
+    if (class_loader_ != nullptr) {
+      // If we are clearing references/gc-roots and want GC to immediately
+      // notice it (thereby collecting the object), then we need to inform it.
+      WriteBarrier::ForEveryFieldWrite(class_loader_);
     }
     return defined_class_count_;
   }
@@ -1219,6 +1253,9 @@ void ImageWriter::PruneNonImageClasses() {
   dchecked_vector<ObjPtr<mirror::DexCache>> dex_caches = FindDexCaches(self);
   for (ObjPtr<mirror::DexCache> dex_cache : dex_caches) {
     dex_cache->ResetNativeArrays();
+    // If we are clearing references/gc-roots and want GC to immediately
+    // notice it (thereby collecting the object), then we need to inform it.
+    WriteBarrier::ForEveryFieldWrite(dex_cache);
   }
 
   // Drop the array class cache in the ClassLinker, as these are roots holding those classes live.
@@ -1232,7 +1269,7 @@ dchecked_vector<ObjPtr<mirror::DexCache>> ImageWriter::FindDexCaches(Thread* sel
   dchecked_vector<ObjPtr<mirror::DexCache>> dex_caches;
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
   ReaderMutexLock mu2(self, *Locks::dex_lock_);
-  dex_caches.reserve(class_linker->GetDexCachesData().size());
+  dex_caches.reserve(class_linker->GetDexCacheCount());
   for (const auto& entry : class_linker->GetDexCachesData()) {
     const ClassLinker::DexCacheData& data = entry.second;
     if (self->IsJWeakCleared(data.weak_root)) {
@@ -1272,9 +1309,10 @@ void ImageWriter::PromoteWeakInternsToStrong(Thread* self) {
 }
 
 void ImageWriter::DumpImageClasses() {
-  for (const std::string& image_class : compiler_options_.GetImageClasses()) {
-    LOG(INFO) << " " << image_class;
-  }
+  compiler_options_.GetImageClasses().ForEach([](TypeReference type_ref, size_t array_dim) {
+    LOG(INFO) << " " << type_ref.dex_file->GetTypeDescriptorView(type_ref.TypeIndex())
+        << (array_dim != 0u ? " dim=" + std::to_string(array_dim) : "");
+  });
 }
 
 bool ImageWriter::CreateImageRoots() {
@@ -1991,10 +2029,9 @@ void ImageWriter::LayoutHelper::ProcessDexFileObjects(Thread* self) {
       DCHECK(it != image_writer_->dex_file_oat_index_map_.end()) << dex_file->GetLocation();
       const size_t oat_index = it->second;
       // Assign bin slot to this file's dex cache and add it to the end of the work queue.
-      auto dcd_it = class_linker->GetDexCachesData().find(dex_file);
-      DCHECK(dcd_it != class_linker->GetDexCachesData().end()) << dex_file->GetLocation();
-      auto dex_cache =
-          DecodeWeakGlobalWithoutRB<mirror::DexCache>(vm, self, dcd_it->second.weak_root);
+      const ClassLinker::DexCacheData* data = class_linker->FindDexCacheDataLocked(*dex_file);
+      DCHECK(data != nullptr) << dex_file->GetLocation();
+      auto dex_cache = DecodeWeakGlobalWithoutRB<mirror::DexCache>(vm, self, data->weak_root);
       DCHECK(dex_cache != nullptr);
       bool assigned = TryAssignBinSlot(dex_cache, oat_index);
       DCHECK(assigned);
@@ -2066,7 +2103,7 @@ void ImageWriter::LayoutHelper::ProcessInterns(Thread* self) {
   DCHECK(!intern_table->strong_interns_.tables_.back().IsBootImage());
   const InternTable::UnorderedSet& intern_set = intern_table->strong_interns_.tables_.back().set_;
 
-  // Assign bin slots to all interns with a corresponding StringId in one of the input dex files.
+  // Assign bin slots to all interns with a corresponding `StringId` in one of the input dex files.
   ImageWriter* image_writer = image_writer_;
   for (const DexFile* dex_file : image_writer->compiler_options_.GetDexFilesForOatFile()) {
     auto it = image_writer->dex_file_oat_index_map_.find(dex_file);
@@ -2092,6 +2129,31 @@ void ImageWriter::LayoutHelper::ProcessInterns(Thread* self) {
           DCHECK(dex_file != image_writer->compiler_options_.GetDexFilesForOatFile().front());
         }
       }
+    }
+  }
+
+  if (com::android::art::flags::weak_const_string()) {
+    // Collect interns without a `StringId` in any of the input dex files and
+    // assign them to bin slots in the first image in a deterministic order.
+    struct StringLess {
+      bool operator()(mirror::String* lhs, mirror::String* rhs) const
+          REQUIRES_SHARED(Locks::mutator_lock_) {
+        return lhs->CompareTo(rhs) < 0;
+      }
+    };
+    std::set<mirror::String*, StringLess> remaining_strings;
+    for (const GcRoot<mirror::String>& root : intern_set) {
+      mirror::String* string = root.Read<kWithoutReadBarrier>();
+      DCHECK(string != nullptr);
+      DCHECK(!image_writer->IsInBootImage(string));
+      if (!image_writer->IsImageBinSlotAssigned(string)) {
+        DCHECK(remaining_strings.find(string) == remaining_strings.end());
+        remaining_strings.insert(string);
+      }
+    }
+    for (mirror::String* string : remaining_strings) {
+      Bin bin = AssignImageBinSlot(string, /*oat_index=*/ 0u);
+      DCHECK_EQ(bin, kBinObjects ? Bin::kString : Bin::kRegular);
     }
   }
 
@@ -2968,9 +3030,11 @@ void ImageWriter::CopyAndFixupNativeData(size_t oat_index) {
         size_t size = src_array->size();
         memcpy(dest_array, src_array, LengthPrefixedArray<ArtField>::ComputeSize(size));
         for (size_t i = 0; i != size; ++i) {
-          CopyAndFixupReference(
-              dest_array->At(i).GetDeclaringClassAddressWithoutBarrier(),
-              src_array->At(i).GetDeclaringClass<kWithoutReadBarrier>());
+          if (src_array->At(i).IsValid()) {
+            CopyAndFixupReference(
+                dest_array->At(i).GetDeclaringClassAddressWithoutBarrier(),
+                src_array->At(i).GetDeclaringClassDeprecated<kWithoutReadBarrier>());
+          }
         }
         break;
       }
@@ -3317,7 +3381,8 @@ T* ImageWriter::NativeLocationInImage(T* obj) {
 
 ArtField* ImageWriter::NativeLocationInImage(ArtField* src_field) {
   // Fields are not individually stored in the native relocation map. Use the field array.
-  ObjPtr<mirror::Class> declaring_class = src_field->GetDeclaringClass<kWithoutReadBarrier>();
+  ObjPtr<mirror::Class> declaring_class =
+      src_field->GetDeclaringClassDeprecated<kWithoutReadBarrier>();
   LengthPrefixedArray<ArtField>* src_fields = declaring_class->GetFieldsPtr();
   DCHECK(src_fields != nullptr);
   LengthPrefixedArray<ArtField>* dst_fields = NativeLocationInImage(src_fields);
@@ -3375,8 +3440,9 @@ void ImageWriter::FixupClass(mirror::Class* orig, mirror::Class* copy) {
     SubtypeCheck<mirror::Class*>::ForceUninitialize(copy);
   }
 
-  // Remove the clinitThreadId. This is required for image determinism.
-  copy->SetClinitThreadId(static_cast<pid_t>(0));
+  // A tid in clinit_thread_id_or_hash_ would violate image determinism.
+  copy->FixThreadId(orig);
+
   // We never emit kRetryVerificationAtRuntime, instead we mark the class as
   // resolved and the class will therefore be re-verified at runtime.
   if (orig->ShouldVerifyAtRuntime()) {
@@ -3405,7 +3471,9 @@ void ImageWriter::FixupObject(Object* orig, Object* copy) {
       auto* dest = down_cast<mirror::Executable*>(copy);
       auto* src = down_cast<mirror::Executable*>(orig);
       ArtMethod* src_method = src->GetArtMethod();
-      CopyAndFixupPointer(dest, mirror::Executable::ArtMethodOffset(), src_method);
+      if (src_method != nullptr) {
+        CopyAndFixupPointer(dest, mirror::Executable::ArtMethodOffset(), src_method);
+      }
     } else if (klass == GetClassRoot<mirror::FieldVarHandle, kWithoutReadBarrier>(class_roots) ||
          klass == GetClassRoot<mirror::StaticFieldVarHandle, kWithoutReadBarrier>(class_roots)) {
       // Need to update the ArtField.

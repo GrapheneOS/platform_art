@@ -20,8 +20,10 @@
 #include <jni.h>
 #include <iosfwd>
 
+#include "art_field.h"
 #include "base/locks.h"
 #include "base/macros.h"
+#include "mirror/class.h"
 #include "reflective_handle.h"
 #include "reflective_handle_scope.h"
 #include "runtime.h"
@@ -74,14 +76,47 @@ ArtMethod* FindMethodJNI(const ScopedObjectAccess& soa,
 
 // Finds the field using JNI semantics and initializes any classes. Does not encode the method in a
 // JNI id.
-ArtField* FindFieldJNI(const ScopedObjectAccess& soa,
-                       jclass java_class,
-                       const char* name,
-                       const char* sig,
-                       bool is_static,
-                       void* caller_address) REQUIRES_SHARED(Locks::mutator_lock_);
+std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldJNI(
+    const ScopedObjectAccess& soa,
+    jclass java_class,
+    const char* name,
+    const char* sig,
+    bool is_static,
+    void* caller_address) REQUIRES_SHARED(Locks::mutator_lock_);
+
+EXPORT std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(
+    jfieldID fid, ObjPtr<mirror::Class> klass)
+    REQUIRES_SHARED(Locks::mutator_lock_);
+EXPORT jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField* field)
+    REQUIRES_SHARED(Locks::mutator_lock_);
 
 namespace jni {
+
+constexpr uintptr_t kOffsetIdTag = 2;       // binary 010
+constexpr uintptr_t kOffsetIdMask = 3;      // binary 011 (checks lowest 2 bits)
+constexpr uintptr_t kOffsetShift = 3;       // shift by 3 to leave 3 bits
+constexpr uintptr_t kVolatileBitMask = 4;   // binary 100 (Bit 2)
+
+static inline bool IsOffsetId(jfieldID fid) {
+  return (reinterpret_cast<uintptr_t>(fid) & kOffsetIdMask) == kOffsetIdTag;
+}
+
+static inline bool IsVolatileOffsetId(jfieldID fid) {
+  DCHECK(IsOffsetId(fid));
+  return (reinterpret_cast<uintptr_t>(fid) & kVolatileBitMask) != 0;
+}
+
+static inline jfieldID EncodeOffsetId(uint32_t offset, bool is_volatile) {
+  uintptr_t val = (static_cast<uintptr_t>(offset) << kOffsetShift) |
+                  (is_volatile ? kVolatileBitMask : 0) |
+                  kOffsetIdTag;
+  return reinterpret_cast<jfieldID>(val);
+}
+
+static inline uint32_t DecodeOffsetId(jfieldID fid) {
+  DCHECK(IsOffsetId(fid));
+  return reinterpret_cast<uintptr_t>(fid) >> kOffsetShift;
+}
 
 // We want to maintain a branchless fast-path for performance reasons. The JniIdManager is the
 // ultimate source of truth for how the IDs are handed out but we inline the normal non-index cases
@@ -101,62 +136,62 @@ static bool IsIndexId(jfieldID fid) {
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
-static inline ArtField* DecodeArtField(jfieldID fid) {
+static inline std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtField(
+    jfieldID fid, ObjPtr<mirror::Class> klass)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
   if (IsIndexId<kEnableIndexIds>(fid)) {
     return Runtime::Current()->GetJniIdManager()->DecodeFieldId(fid);
   } else {
-    return reinterpret_cast<ArtField*>(fid);
-  }
-}
-
-template <bool kEnableIndexIds = true>
-ALWAYS_INLINE static inline jfieldID EncodeArtField(ReflectiveHandle<ArtField> field)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeFieldId(field);
-  } else {
-    return reinterpret_cast<jfieldID>(field.Get());
+    return DecodeArtFieldInternal(fid, klass);
   }
 }
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
-static inline jfieldID EncodeArtField(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_)  {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeFieldId(field);
-  } else {
-    return reinterpret_cast<jfieldID>(field);
+static inline jfieldID EncodeArtField(ObjPtr<mirror::Class> declaring_class, ArtField* field)
+    REQUIRES_SHARED(Locks::mutator_lock_)  {
+  if (kEnableIndexIds && field != nullptr && !declaring_class->HasFieldIdOrMethodId()) {
+    switch (Runtime::Current()->GetJniIdType()) {
+      case JniIdType::kIndices: {
+        StackHandleScope<1> hs(Thread::Current());
+        return Runtime::Current()->GetJniIdManager()->EncodeFieldId(
+            hs.NewHandle(declaring_class), field);
+      }
+      case JniIdType::kSwapablePointer:
+        declaring_class->SetHasFieldIdOrMethodId();
+        break;
+      case JniIdType::kPointer:
+        break;
+    }
   }
-}
-
-template <bool kEnableIndexIds = true>
-ALWAYS_INLINE
-static inline jmethodID EncodeArtMethod(ReflectiveHandle<ArtMethod> art_method)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeMethodId(art_method);
-  } else if (art_method == nullptr ||
-             !art_method->IsCopied() ||
-             art_method->IsDefaultConflicting()) {
-    return reinterpret_cast<jmethodID>(art_method.Get());
-  } else {
-    return reinterpret_cast<jmethodID>(art_method->GetCanonicalMethod());
-  }
+  return EncodeArtFieldInternal(declaring_class, field);
 }
 
 template <bool kEnableIndexIds = true>
 ALWAYS_INLINE
 static inline jmethodID EncodeArtMethod(ArtMethod* art_method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  if (kEnableIndexIds && Runtime::Current()->GetJniIdType() != JniIdType::kPointer) {
-    return Runtime::Current()->GetJniIdManager()->EncodeMethodId(art_method);
-  } else if (art_method == nullptr ||
-             !art_method->IsCopied() ||
-             art_method->IsDefaultConflicting()) {
-    return reinterpret_cast<jmethodID>(art_method);
-  } else {
-    return reinterpret_cast<jmethodID>(art_method->GetCanonicalMethod());
+  if (kEnableIndexIds &&
+      art_method != nullptr &&
+      !art_method->GetDeclaringClass()->HasFieldIdOrMethodId()) {
+    switch (Runtime::Current()->GetJniIdType()) {
+      case JniIdType::kIndices:
+        return Runtime::Current()->GetJniIdManager()->EncodeMethodId(art_method);
+      case JniIdType::kSwapablePointer:
+        art_method->GetDeclaringClass()->SetHasFieldIdOrMethodId();
+        break;
+      case JniIdType::kPointer:
+        break;
+    }
   }
+
+  if (art_method == nullptr ||
+      !art_method->IsCopied() ||
+      art_method->IsDefaultConflicting()) {
+    return reinterpret_cast<jmethodID>(art_method);
+  }
+
+  return reinterpret_cast<jmethodID>(art_method->GetCanonicalMethod());
 }
 
 template <bool kEnableIndexIds = true>

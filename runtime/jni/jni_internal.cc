@@ -22,6 +22,7 @@
 #include <memory>
 #include <utility>
 
+#include "android-base/macros.h"
 #include "art_field-inl.h"
 #include "art_method-alloc-inl.h"
 #include "base/allocator.h"
@@ -35,7 +36,9 @@
 #include "base/stl_util.h"
 #include "class_linker-inl.h"
 #include "class_root-inl.h"
+#include "com_android_art_rw_flags.h"
 #include "dex/dex_file-inl.h"
+#include "dex/modifiers.h"
 #include "dex/primitive.h"
 #include "dex/utf-inl.h"
 #include "fault_handler.h"
@@ -172,7 +175,6 @@ class NewStringUTFVisitor {
     // Avoid AsString as object is not yet in live bitmap or allocation stack.
     ObjPtr<mirror::String> string = ObjPtr<mirror::String>::DownCast(obj);
     string->SetCount(count_);
-    DCHECK_IMPLIES(string->IsCompressed(), mirror::kUseStringCompression);
     if (string->IsCompressed()) {
       uint8_t* value_compressed = string->GetValueCompressed();
       auto good = [&](const char* ptr, size_t length) {
@@ -208,8 +210,7 @@ class NewStringUTFVisitor {
         *value++ = kBadUtf8ReplacementChar;
       };
       VisitUtf8Chars(utf_, utf8_length_, good, bad);
-      DCHECK_IMPLIES(mirror::kUseStringCompression,
-                     !mirror::String::AllASCII(string->GetValue(), string->GetLength()));
+      DCHECK(!mirror::String::AllASCII(string->GetValue(), string->GetLength()));
     }
   }
 
@@ -241,16 +242,59 @@ char* GetUncompressedStringUTFChars(const uint16_t* chars, size_t length, char* 
   return dest;
 }
 
+bool IsUnmodifiable(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_) {
+  return field->IsUnmodifiable([field]() REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE {
+    // The field type should have been resolved by `FindFieldJNI()` before returning a `fieldID`.
+    ObjPtr<mirror::Class> field_type = field->LookupResolvedType();
+    DCHECK(field_type != nullptr);
+    return field_type;
+  });
+}
+
+// Fast-path helper to read primitive values directly from an object at the
+// specified offset, bypassing the slow DecodeArtField lookup.
+// The template parameter T represents the return JNI type.
+// We handle both volatile and non-volatile reads based on the is_volatile tag.
+template <typename T>
+ALWAYS_INLINE
+static inline T GetPrimitiveFieldValue(
+    ObjPtr<mirror::Object> o, MemberOffset offset, bool is_volatile)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  if constexpr (std::is_same_v<T, jboolean>) {
+    return is_volatile ? o->GetFieldBooleanVolatile(offset) : o->GetFieldBoolean(offset);
+  } else if constexpr (std::is_same_v<T, jbyte>) {
+    return is_volatile ? o->GetFieldByteVolatile(offset) : o->GetFieldByte(offset);
+  } else if constexpr (std::is_same_v<T, jchar>) {
+    return is_volatile ? o->GetFieldCharVolatile(offset) : o->GetFieldChar(offset);
+  } else if constexpr (std::is_same_v<T, jshort>) {
+    return is_volatile ? o->GetFieldShortVolatile(offset) : o->GetFieldShort(offset);
+  } else if constexpr (std::is_same_v<T, jint>) {
+    return is_volatile ? o->GetField32Volatile(offset) : o->GetField32(offset);
+  } else if constexpr (std::is_same_v<T, jlong>) {
+    return is_volatile ? o->GetField64Volatile(offset) : o->GetField64(offset);
+  } else if constexpr (std::is_same_v<T, jfloat>) {
+    int32_t val = is_volatile ? o->GetField32Volatile(offset) : o->GetField32(offset);
+    return bit_cast<jfloat>(val);
+  } else if constexpr (std::is_same_v<T, jdouble>) {
+    int64_t val = is_volatile ? o->GetField64Volatile(offset) : o->GetField64(offset);
+    return bit_cast<jdouble>(val);
+  } else {
+    static_assert(std::is_same_v<T, void>, "Invalid type for GetPrimitiveFieldValue");
+    UNREACHABLE();
+  }
+}
+
 }  // namespace
 
 // Consider turning this on when there is errors which could be related to JNI array copies such as
 // things not rendering correctly. E.g. b/16858794
 static constexpr bool kWarnJniAbort = false;
 
-// Helpers to call instrumentation functions for fields. These take jobjects so we don't need to set
-// up handles for the rare case where these actually do something. Once these functions return it is
-// possible there will be a pending exception if the instrumentation happens to throw one.
-static void NotifySetObjectField(ArtField* field, jobject obj, jobject jval)
+// Helpers to call instrumentation functions for fields.
+static void NotifySetObjectField(ObjPtr<mirror::Class>& declaring_class,
+                                 ArtField* field,
+                                 jobject obj,
+                                 jobject jval)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   DCHECK_EQ(field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
@@ -268,16 +312,22 @@ static void NotifySetObjectField(ArtField* field, jobject obj, jobject jval)
     DCHECK(cur_method->IsNative());
     JValue val;
     val.SetL(self->DecodeJObject(jval));
+    StackHandleScope<1> hs(self);
+    HandleWrapperObjPtr<mirror::Class> wrapper = hs.NewHandleWrapper(&declaring_class);
     instrumentation->FieldWriteEvent(self,
                                      self->DecodeJObject(obj),
                                      cur_method,
                                      0,  // dex_pc is always 0 since this is a native method.
+                                     declaring_class,
                                      field,
                                      val);
   }
 }
 
-static void NotifySetPrimitiveField(ArtField* field, jobject obj, JValue val)
+static void NotifySetPrimitiveField(ObjPtr<mirror::Class>& declaring_class,
+                                    ArtField* field,
+                                    jobject obj,
+                                    JValue val)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   DCHECK_NE(field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
@@ -293,16 +343,19 @@ static void NotifySetPrimitiveField(ArtField* field, jobject obj, JValue val)
       return;
     }
     DCHECK(cur_method->IsNative());
+    StackHandleScope<1> hs(self);
+    HandleWrapperObjPtr<mirror::Class> wrapper = hs.NewHandleWrapper(&declaring_class);
     instrumentation->FieldWriteEvent(self,
                                      self->DecodeJObject(obj),
                                      cur_method,
                                      0,  // dex_pc is always 0 since this is a native method.
+                                     declaring_class,
                                      field,
                                      val);
   }
 }
 
-static void NotifyGetField(ArtField* field, jobject obj)
+static void NotifyGetField(ObjPtr<mirror::Class>& declaring_class, ArtField* field, jobject obj)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
   if (UNLIKELY(instrumentation->HasFieldReadListeners())) {
@@ -317,10 +370,13 @@ static void NotifyGetField(ArtField* field, jobject obj)
       return;
     }
     DCHECK(cur_method->IsNative());
+    StackHandleScope<1> hs(self);
+    HandleWrapperObjPtr<mirror::Class> wrapper = hs.NewHandleWrapper(&declaring_class);
     instrumentation->FieldReadEvent(self,
                                     self->DecodeJObject(obj),
                                     cur_method,
                                     0,  // dex_pc is always 0 since this is a native method.
+                                    declaring_class,
                                     field);
   }
 }
@@ -416,8 +472,8 @@ jfieldID FindFieldID(const ScopedObjectAccess& soa,
                      const char* sig,
                      bool is_static,
                      void* caller_address) {
-  return jni::EncodeArtField<kEnableIndexIds>(
-      FindFieldJNI(soa, jni_class, name, sig, is_static, caller_address));
+  auto [cls, field] = FindFieldJNI(soa, jni_class, name, sig, is_static, caller_address);
+  return jni::EncodeArtField<kEnableIndexIds>(cls, field);
 }
 
 template jfieldID FindFieldID<true>(
@@ -477,7 +533,9 @@ ArtMethod* FindMethodJNI(const ScopedObjectAccess& soa,
                          const char* sig,
                          bool is_static,
                          void* caller_address) {
-  ObjPtr<mirror::Class> c = EnsureInitialized(soa.Self(), soa.Decode<mirror::Class>(jni_class));
+  StackHandleScope<2> hs(soa.Self());
+  Handle<mirror::Class> c = hs.NewHandle(
+      EnsureInitialized(soa.Self(), soa.Decode<mirror::Class>(jni_class)));
   if (c == nullptr) {
     return nullptr;
   }
@@ -489,11 +547,15 @@ ArtMethod* FindMethodJNI(const ScopedObjectAccess& soa,
     method = c->FindClassMethod(name, sig, pointer_size);
   }
   if (method == nullptr || method->IsStatic() != is_static) {
-    ThrowNoSuchMethodError(soa, c, name, sig, is_static ? "static" : "non-static");
+    ThrowNoSuchMethodError(soa, c.Get(), name, sig, is_static ? "static" : "non-static");
     return nullptr;
   }
-  if (hiddenapi::ShouldDenyJniAccessToMember(
-          method, soa.Self(), hiddenapi::AccessMethod::kCheckWithPolicy, caller_address)) {
+  Handle<mirror::Class> declaring_class = hs.NewHandle(method->GetDeclaringClass());
+  if (hiddenapi::ShouldDenyJniAccessToMember(declaring_class,
+                                             method,
+                                             soa.Self(),
+                                             hiddenapi::AccessMethod::kCheckWithPolicy,
+                                             caller_address)) {
     // The resolved method that we have found cannot be accessed due to
     // hiddenapi (typically it is declared up the hierarchy and is not an SDK
     // method). Try to find an interface method from the implemented interfaces which is
@@ -504,8 +566,8 @@ ArtMethod* FindMethodJNI(const ScopedObjectAccess& soa,
       // with AccessMethod::kJNI to ensure that an appropriate warning is
       // logged.
       hiddenapi::ShouldDenyJniAccessToMember(
-          method, soa.Self(), hiddenapi::AccessMethod::kJNI, caller_address);
-      ThrowNoSuchMethodError(soa, c, name, sig, is_static ? "static" : "non-static");
+          declaring_class, method, soa.Self(), hiddenapi::AccessMethod::kJNI, caller_address);
+      ThrowNoSuchMethodError(soa, c.Get(), name, sig, is_static ? "static" : "non-static");
       return nullptr;
     } else {
       // We found an interface method that is accessible, continue with the resolved method.
@@ -514,23 +576,21 @@ ArtMethod* FindMethodJNI(const ScopedObjectAccess& soa,
   return method;
 }
 
-ArtField* FindFieldJNI(const ScopedObjectAccess& soa,
+std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldJNI(const ScopedObjectAccess& soa,
                        jclass jni_class,
                        const char* name,
                        const char* sig,
                        bool is_static,
                        void* caller_address) {
-  StackHandleScope<2> hs(soa.Self());
+  StackHandleScope<3> hs(soa.Self());
   Handle<mirror::Class> c(
       hs.NewHandle(EnsureInitialized(soa.Self(), soa.Decode<mirror::Class>(jni_class))));
   if (c == nullptr) {
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
-  ArtField* field = nullptr;
   ObjPtr<mirror::Class> field_type;
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
   if (UNLIKELY(sig[0] == '\0')) {
-    DCHECK(field == nullptr);
   } else if (sig[1] != '\0') {
     Handle<mirror::ClassLoader> class_loader(hs.NewHandle(c->GetClassLoader()));
     field_type = class_linker->FindClass(soa.Self(), sig, strlen(sig), class_loader);
@@ -551,25 +611,69 @@ ArtField* FindFieldJNI(const ScopedObjectAccess& soa,
     if (cause != nullptr) {
       soa.Self()->GetException()->SetCause(cause.Get());
     }
-    return nullptr;
+    return std::make_pair(nullptr, nullptr);
   }
   std::string temp;
-  if (is_static) {
-    field = c->FindStaticField(name, field_type->GetDescriptor(&temp));
-  } else {
-    field = c->FindInstanceField(name, field_type->GetDescriptor(&temp));
-  }
-  if (field != nullptr && hiddenapi::ShouldDenyJniAccessToMember(
-                              field, soa.Self(), hiddenapi::AccessMethod::kJNI, caller_address)) {
+  auto [cls, field] = is_static
+      ? c->FindStaticField(name, field_type->GetDescriptor(&temp))
+      : c->FindInstanceField(name, field_type->GetDescriptor(&temp));
+
+  Handle<mirror::Class> declaring_class = hs.NewHandle(cls);
+  if (field != nullptr &&
+      hiddenapi::ShouldDenyJniAccessToMember(
+          declaring_class, field, soa.Self(), hiddenapi::AccessMethod::kJNI, caller_address)) {
     field = nullptr;
   }
   if (field == nullptr) {
     soa.Self()->ThrowNewExceptionF("Ljava/lang/NoSuchFieldError;",
                                    "no \"%s\" field \"%s\" in class \"%s\" or its superclasses",
                                    sig, name, c->GetDescriptor(&temp));
+    return std::make_pair(nullptr, nullptr);
+  }
+  return std::make_pair(declaring_class.Get(), field);
+}
+
+
+jfieldID EncodeArtFieldInternal([[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
+                                ArtField* field) {
+  if (!com::android::art::rw::flags::jfield_id_change()) {
+    return reinterpret_cast<jfieldID>(field);
+  }
+  if (field == nullptr) {
     return nullptr;
   }
-  return field;
+  if (!field->IsStatic()) {
+    return jni::EncodeOffsetId(field->GetOffset().Uint32Value(), field->IsVolatile());
+  }
+  return reinterpret_cast<jfieldID>(const_cast<dex::FieldId*>(
+      &field->GetDexFile()->GetFieldId(field->GetDexFieldIndex())));
+}
+
+std::pair<ObjPtr<mirror::Class>, ArtField*> DecodeArtFieldInternal(
+    jfieldID fid, ObjPtr<mirror::Class> klass) {
+  if (!com::android::art::rw::flags::jfield_id_change()) {
+    ArtField* field = reinterpret_cast<ArtField*>(fid);
+    return std::make_pair(field->GetDeclaringClassDeprecated(), field);
+  }
+  if (jni::IsOffsetId(fid)) {
+    CHECK_NE(klass, nullptr) << "DecodeArtFieldInternal should have a class";
+    uint32_t offset = jni::DecodeOffsetId(fid);
+    ArtField* f = ArtField::FindInstanceFieldWithOffset(klass, offset);
+    return std::make_pair(klass, f);
+  }
+  ScopedAssertNoThreadSuspension sants("DecodeArtField");
+  dex::FieldId* field_id = reinterpret_cast<dex::FieldId*>(fid);
+  if (field_id == nullptr) {
+    return std::make_pair(nullptr, nullptr);
+  }
+  ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
+  ObjPtr<mirror::DexCache> dex_cache = class_linker->LookupDexCache(*field_id);
+  const DexFile& dex_file = *dex_cache->GetDexFile();
+  ObjPtr<mirror::Class> resolved_klass = class_linker->LookupResolvedType(
+      field_id->class_idx_, dex_cache, dex_cache->GetClassLoader());
+  std::string_view name = dex_file.GetFieldNameView(*field_id);
+  std::string_view type = dex_file.GetFieldTypeDescriptorView(*field_id);
+  return std::make_pair(resolved_klass, resolved_klass->FindDeclaredField(name, type));
 }
 
 int ThrowNewException(JNIEnv* env, jclass exception_class, const char* msg, jobject cause)
@@ -697,7 +801,7 @@ class JNI {
       return nullptr;
     }
     ObjPtr<mirror::Field> field = ObjPtr<mirror::Field>::DownCast(obj_field);
-    return jni::EncodeArtField<kEnableIndexIds>(field->GetArtField());
+    return jni::EncodeArtField<kEnableIndexIds>(field->GetDeclaringClass(), field->GetArtField());
   }
 
   static jobject ToReflectedMethod(JNIEnv* env, jclass, jmethodID mid, jboolean) {
@@ -714,12 +818,19 @@ class JNI {
     return soa.AddLocalReference<jobject>(method);
   }
 
-  static jobject ToReflectedField(JNIEnv* env, jclass, jfieldID fid, jboolean) {
+  static jobject ToReflectedField(
+      JNIEnv* env, jclass java_class, jfieldID fid, jboolean is_static) {
+    CHECK_NON_NULL_ARGUMENT(java_class);
     CHECK_NON_NULL_ARGUMENT(fid);
     ScopedObjectAccess soa(env);
-    ArtField* f = jni::DecodeArtField(fid);
+    auto [cls, f] = jni::DecodeArtField(fid, soa.Decode<mirror::Class>(java_class));
+    if (kIsDebugBuild && f != nullptr) {
+      CHECK_EQ(is_static != 0, f->IsStatic());
+    }
+    StackHandleScope<1> hs(soa.Self());
+    Handle<mirror::Class> h_cls = hs.NewHandle(cls);
     return soa.AddLocalReference<jobject>(
-        mirror::Field::CreateFromArtField(soa.Self(), f, true));
+        mirror::Field::CreateFromArtField(soa.Self(), h_cls, f, true));
   }
 
   static jclass GetObjectClass(JNIEnv* env, jobject java_object) {
@@ -1576,98 +1687,174 @@ class JNI {
     CHECK_NON_NULL_ARGUMENT(obj);
     CHECK_NON_NULL_ARGUMENT(fid);
     ScopedObjectAccess soa(env);
-    ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid);
-    NotifyGetField(f, obj);
     ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(obj);
-    return soa.AddLocalReference<jobject>(f->GetObject(o));
+    // Fast path: Bypass DecodeArtField (which performs O(N) search) if jfieldID represents
+    // an offset and no instrumentation read listeners are active. We extract the offset and
+    // volatility directly from the jfieldID and read the object reference.
+    if (jni::IsOffsetId(fid) &&
+        !Runtime::Current()->GetInstrumentation()->HasFieldReadListeners()) {
+      uint32_t offset = jni::DecodeOffsetId(fid);
+      bool is_volatile = jni::IsVolatileOffsetId(fid);
+      ObjPtr<mirror::Object> val = is_volatile
+          ? o->GetFieldObjectVolatile<mirror::Object>(MemberOffset(offset))
+          : o->GetFieldObject<mirror::Object>(MemberOffset(offset));
+      return soa.AddLocalReference<jobject>(val);
+    }
+    auto [cls, f] = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass());
+    NotifyGetField(cls, f, obj);
+    return soa.AddLocalReference<jobject>(f->GetObject(soa.Decode<mirror::Object>(obj)));
   }
 
-  static jobject GetStaticObjectField(JNIEnv* env, jclass, jfieldID fid) {
+  static jobject GetStaticObjectField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    if (UNLIKELY(java_class == nullptr)) {
+      return nullptr;
+    }
     CHECK_NON_NULL_ARGUMENT(fid);
     ScopedObjectAccess soa(env);
-    ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid);
-    NotifyGetField(f, nullptr);
-    return soa.AddLocalReference<jobject>(f->GetObject(f->GetDeclaringClass()));
+    auto [cls, f] =
+        jni::DecodeArtField<kEnableIndexIds>(fid, soa.Decode<mirror::Class>(java_class));
+    NotifyGetField(cls, f, nullptr);
+    return soa.AddLocalReference<jobject>(f->GetObject(cls));
   }
 
   static void SetObjectField(JNIEnv* env, jobject java_object, jfieldID fid, jobject java_value) {
     CHECK_NON_NULL_ARGUMENT_RETURN_VOID(java_object);
     CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid);
     ScopedObjectAccess soa(env);
-    ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid);
-    NotifySetObjectField(f, java_object, java_value);
     ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(java_object);
-    ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
-    f->SetObject<false>(o, v);
+    auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass());
+    ObjPtr<mirror::Class> cls = pair.first;
+    ArtField* f = pair.second;
+    NotifySetObjectField(cls, f, java_object, java_value);
+    f->SetObject<false>(o, soa.Decode<mirror::Object>(java_value));
   }
 
-  static void SetStaticObjectField(JNIEnv* env, jclass, jfieldID fid, jobject java_value) {
-    CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid);
-    ScopedObjectAccess soa(env);
-    ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid);
-    ObjPtr<mirror::Field> reflect_field =
-        mirror::Field::CreateFromArtField(soa.Self(), f, /*force_resolve=*/ true);
-    // Android Studio needs to be able to overwrite newly introduced fields in class redefinition
-    // process.
-    if (Runtime::Current()->IsJavaDebuggableAtInit() &&
-        reflect_field->IsMonotonic() &&
-        !f->GetObject(f->GetDeclaringClass()).IsNull()) {
-      LOG(FATAL) << "Can't overwrite value of already initialized " << f->PrettyField();
-    } else {
-      if (reflect_field->IsMonotonic()) {
-        LOG(FATAL) << "Can't overwrite value of " << f->PrettyField();
+  static bool IsInitialized(ObjPtr<mirror::Class> declaring_class, ArtField* f)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    DCHECK(f->IsStatic()) << f->PrettyField();
+    bool is_prim = f->IsPrimitiveType();
+    bool is_ref = !is_prim;
+    return (is_ref && !f->GetObject(declaring_class).IsNull()) ||
+            (is_prim && !IsZero(declaring_class, f));
+  }
+
+  static void RecordModificationAttempt(ObjPtr<mirror::Class> declaring_class, ArtField* f)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    DCHECK(f->IsStatic()) << f->PrettyField();
+    if (UNLIKELY(f->IsFinal() && !f->IsWriteProtected())) {
+      if (!Runtime::Current()->IsJavaDebuggableAtInit() || IsInitialized(declaring_class, f)) {
+        if (declaring_class->IsBootStrapClassLoaded()) {
+          Runtime::Current()->GetMetrics()->BcpStaticFinalFieldOverwrite()->AddOne();
+        } else {
+          Runtime::Current()->GetMetrics()->AppStaticFinalFieldOverwrite()->AddOne();
+        }
       }
     }
-    NotifySetObjectField(f, nullptr, java_value);
+  }
+
+  static void EnsureModifiable(ObjPtr<mirror::Class> declaring_class, ArtField* f)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    RecordModificationAttempt(declaring_class, f);
+    // Android Studio needs to be able to overwrite newly introduced fields in class redefinition
+    // process.
+    if (IsUnmodifiable(f)) {
+      if (!Runtime::Current()->IsJavaDebuggableAtInit()) {
+        LOG(FATAL) << "Cannot set "
+                   << PrettyJavaAccessFlags(f->GetAccessFlags())
+                   << " field "
+                   << ArtField::PrettyField(f)
+                   << " of class "
+                   << declaring_class->PrettyClass();
+      } else {
+        if (IsInitialized(declaring_class, f)) {
+          LOG(FATAL) << "Cannot set value of already initialized "
+                     << PrettyJavaAccessFlags(f->GetAccessFlags())
+                     << " field "
+                     << ArtField::PrettyField(f)
+                     << " of class "
+                     << declaring_class->PrettyClass();
+        }
+      }
+    }
+  }
+
+  static void SetStaticObjectField(
+      JNIEnv* env, jclass java_class, jfieldID fid, jobject java_value) {
+    CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid);
+    ScopedObjectAccess soa(env);
+    auto pair = jni::DecodeArtField<kEnableIndexIds>(
+        fid, soa.Decode<mirror::Class>(java_class));
+    ObjPtr<mirror::Class> cls = pair.first;
+    ArtField* f = pair.second;
+    EnsureModifiable(cls, f);
+    NotifySetObjectField(cls, f, nullptr, java_value);
     ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
-    f->SetObject<false>(f->GetDeclaringClass(), v);
+    f->SetObject<false>(cls, v);
   }
 
 #define GET_PRIMITIVE_FIELD(fn, instance) \
   CHECK_NON_NULL_ARGUMENT_RETURN_ZERO(instance); \
   CHECK_NON_NULL_ARGUMENT_RETURN_ZERO(fid); \
   ScopedObjectAccess soa(env); \
-  ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid); \
-  NotifyGetField(f, instance); \
   ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(instance); \
-  return f->Get ##fn (o)
+  /* Fast path: Bypass DecodeArtField (O(N) search) if jfieldID is an offset and no read */ \
+  /* listeners are active. Read primitive directly using decoded offset and volatility. */ \
+  if (jni::IsOffsetId(fid) && \
+      !Runtime::Current()->GetInstrumentation()->HasFieldReadListeners()) { \
+    uint32_t offset = jni::DecodeOffsetId(fid); \
+    bool is_volatile = jni::IsVolatileOffsetId(fid); \
+    using ReturnType = decltype(std::declval<ArtField*>()->Get ##fn ( \
+        std::declval<ObjPtr<mirror::Object>>())); \
+    return GetPrimitiveFieldValue<ReturnType>(o, MemberOffset(offset), is_volatile); \
+  } \
+  auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass()); \
+  ObjPtr<mirror::Class> cls = pair.first; \
+  ArtField* f = pair.second; \
+  NotifyGetField(cls, f, instance); \
+  return f->Get ##fn (soa.Decode<mirror::Object>(instance))
 
-#define GET_STATIC_PRIMITIVE_FIELD(fn) \
+#define GET_STATIC_PRIMITIVE_FIELD(fn, java_class) \
   CHECK_NON_NULL_ARGUMENT_RETURN_ZERO(fid); \
   ScopedObjectAccess soa(env); \
-  ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid); \
-  NotifyGetField(f, nullptr); \
-  return f->Get ##fn (f->GetDeclaringClass())
+  auto pair = jni::DecodeArtField<kEnableIndexIds>( \
+      fid, soa.Decode<mirror::Class>(java_class)); \
+  ObjPtr<mirror::Class> cls = pair.first; \
+  ArtField* f = pair.second; \
+  NotifyGetField(cls, f, nullptr); \
+  return f->Get ##fn (cls);
 
 #define SET_PRIMITIVE_FIELD(fn, instance, value) \
   CHECK_NON_NULL_ARGUMENT_RETURN_VOID(instance); \
   CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid); \
   ScopedObjectAccess soa(env); \
-  ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid); \
-  NotifySetPrimitiveField(f, instance, JValue::FromPrimitive<decltype(value)>(value)); \
   ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(instance); \
-  f->Set ##fn <false>(o, value)
+  auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass()); \
+  ObjPtr<mirror::Class> cls = pair.first; \
+  ArtField* f = pair.second; \
+  NotifySetPrimitiveField(cls, f, instance, JValue::FromPrimitive<decltype(value)>(value)); \
+  f->Set ##fn <false>(soa.Decode<mirror::Object>(instance), value)
 
-  static bool IsZero(ArtField* f) REQUIRES_SHARED(Locks::mutator_lock_) {
+  static bool IsZero(ObjPtr<mirror::Class> declaring_class, ArtField* f)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(f->IsStatic());
 
     switch (f->GetTypeAsPrimitiveType()) {
       case Primitive::Type::kPrimBoolean:
-        return f->GetBoolean(f->GetDeclaringClass()) == 0;
+        return f->GetBoolean(declaring_class) == 0;
       case Primitive::kPrimByte:
-        return f->GetByte(f->GetDeclaringClass()) == 0;
+        return f->GetByte(declaring_class) == 0;
       case Primitive::kPrimChar:
-        return f->GetChar(f->GetDeclaringClass()) == 0;
+        return f->GetChar(declaring_class) == 0;
       case Primitive::kPrimShort:
-        return f->GetShort(f->GetDeclaringClass()) == 0;
+        return f->GetShort(declaring_class) == 0;
       case Primitive::kPrimInt:
-        return f->GetInt(f->GetDeclaringClass()) == 0;
+        return f->GetInt(declaring_class) == 0;
       case Primitive::kPrimLong:
-        return f->GetLong(f->GetDeclaringClass()) == 0;
+        return f->GetLong(declaring_class) == 0;
       case Primitive::kPrimFloat:
-        return f->GetFloat(f->GetDeclaringClass()) == 0.0f;
+        return f->GetFloat(declaring_class) == 0.0f;
       case Primitive::kPrimDouble:
-        return f->GetDouble(f->GetDeclaringClass()) == 0.0;
+        return f->GetDouble(declaring_class) == 0.0;
       case Primitive::kPrimVoid:
       case Primitive::kPrimNot:
         LOG(FATAL) << f->PrettyField()
@@ -1677,25 +1864,16 @@ class JNI {
     }
   }
 
-#define SET_STATIC_PRIMITIVE_FIELD(fn, value) \
+#define SET_STATIC_PRIMITIVE_FIELD(fn, java_class, value) \
   CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid); \
   ScopedObjectAccess soa(env); \
-  ArtField* f = jni::DecodeArtField<kEnableIndexIds>(fid); \
-  ObjPtr<mirror::Field> reflect_field = \
-    mirror::Field::CreateFromArtField(soa.Self(), f, /*force_resolve=*/ true); \
-  /* Android Studio needs to be able to overwrite newly introduced fields in class redefinition */ \
-  /* process. */ \
-  if (Runtime::Current()->IsJavaDebuggableAtInit()) { \
-    if (reflect_field->IsMonotonic() && !IsZero(f)) { \
-      LOG(FATAL) << "Can't overwrite value of already initialized " << f->PrettyField(); \
-    } \
-  } else { \
-    if (reflect_field->IsMonotonic()) { \
-      LOG(FATAL) << "Can't overwrite value of " << f->PrettyField(); \
-    } \
-  } \
-  NotifySetPrimitiveField(f, nullptr, JValue::FromPrimitive<decltype(value)>(value)); \
-  f->Set ##fn <false>(f->GetDeclaringClass(), value)
+  auto pair = jni::DecodeArtField<kEnableIndexIds>( \
+      fid, soa.Decode<mirror::Class>(java_class)); \
+  ObjPtr<mirror::Class> cls = pair.first; \
+  ArtField* f = pair.second; \
+  EnsureModifiable(cls, f); \
+  NotifySetPrimitiveField(cls, f, nullptr, JValue::FromPrimitive<decltype(value)>(value)); \
+  f->Set ##fn <false>(cls, value)
 
   static jboolean GetBooleanField(JNIEnv* env, jobject obj, jfieldID fid) {
     GET_PRIMITIVE_FIELD(Boolean, obj);
@@ -1729,36 +1907,36 @@ class JNI {
     GET_PRIMITIVE_FIELD(Double, obj);
   }
 
-  static jboolean GetStaticBooleanField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Boolean);
+  static jboolean GetStaticBooleanField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Boolean, java_class);
   }
 
-  static jbyte GetStaticByteField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Byte);
+  static jbyte GetStaticByteField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Byte, java_class);
   }
 
-  static jchar GetStaticCharField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Char);
+  static jchar GetStaticCharField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Char, java_class);
   }
 
-  static jshort GetStaticShortField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Short);
+  static jshort GetStaticShortField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Short, java_class);
   }
 
-  static jint GetStaticIntField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Int);
+  static jint GetStaticIntField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Int, java_class);
   }
 
-  static jlong GetStaticLongField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Long);
+  static jlong GetStaticLongField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Long, java_class);
   }
 
-  static jfloat GetStaticFloatField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Float);
+  static jfloat GetStaticFloatField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Float, java_class);
   }
 
-  static jdouble GetStaticDoubleField(JNIEnv* env, jclass, jfieldID fid) {
-    GET_STATIC_PRIMITIVE_FIELD(Double);
+  static jdouble GetStaticDoubleField(JNIEnv* env, jclass java_class, jfieldID fid) {
+    GET_STATIC_PRIMITIVE_FIELD(Double, java_class);
   }
 
   static void SetBooleanField(JNIEnv* env, jobject obj, jfieldID fid, jboolean v) {
@@ -1793,36 +1971,36 @@ class JNI {
     SET_PRIMITIVE_FIELD(Short, obj, v);
   }
 
-  static void SetStaticBooleanField(JNIEnv* env, jclass, jfieldID fid, jboolean v) {
-    SET_STATIC_PRIMITIVE_FIELD(Boolean, v);
+  static void SetStaticBooleanField(JNIEnv* env, jclass java_class, jfieldID fid, jboolean v) {
+    SET_STATIC_PRIMITIVE_FIELD(Boolean, java_class, v);
   }
 
-  static void SetStaticByteField(JNIEnv* env, jclass, jfieldID fid, jbyte v) {
-    SET_STATIC_PRIMITIVE_FIELD(Byte, v);
+  static void SetStaticByteField(JNIEnv* env, jclass java_class, jfieldID fid, jbyte v) {
+    SET_STATIC_PRIMITIVE_FIELD(Byte, java_class, v);
   }
 
-  static void SetStaticCharField(JNIEnv* env, jclass, jfieldID fid, jchar v) {
-    SET_STATIC_PRIMITIVE_FIELD(Char, v);
+  static void SetStaticCharField(JNIEnv* env, jclass java_class, jfieldID fid, jchar v) {
+    SET_STATIC_PRIMITIVE_FIELD(Char, java_class, v);
   }
 
-  static void SetStaticFloatField(JNIEnv* env, jclass, jfieldID fid, jfloat v) {
-    SET_STATIC_PRIMITIVE_FIELD(Float, v);
+  static void SetStaticFloatField(JNIEnv* env, jclass java_class, jfieldID fid, jfloat v) {
+    SET_STATIC_PRIMITIVE_FIELD(Float, java_class, v);
   }
 
-  static void SetStaticDoubleField(JNIEnv* env, jclass, jfieldID fid, jdouble v) {
-    SET_STATIC_PRIMITIVE_FIELD(Double, v);
+  static void SetStaticDoubleField(JNIEnv* env, jclass java_class, jfieldID fid, jdouble v) {
+    SET_STATIC_PRIMITIVE_FIELD(Double, java_class, v);
   }
 
-  static void SetStaticIntField(JNIEnv* env, jclass, jfieldID fid, jint v) {
-    SET_STATIC_PRIMITIVE_FIELD(Int, v);
+  static void SetStaticIntField(JNIEnv* env, jclass java_class, jfieldID fid, jint v) {
+    SET_STATIC_PRIMITIVE_FIELD(Int, java_class, v);
   }
 
-  static void SetStaticLongField(JNIEnv* env, jclass, jfieldID fid, jlong v) {
-    SET_STATIC_PRIMITIVE_FIELD(Long, v);
+  static void SetStaticLongField(JNIEnv* env, jclass java_class, jfieldID fid, jlong v) {
+    SET_STATIC_PRIMITIVE_FIELD(Long, java_class, v);
   }
 
-  static void SetStaticShortField(JNIEnv* env, jclass, jfieldID fid, jshort v) {
-    SET_STATIC_PRIMITIVE_FIELD(Short, v);
+  static void SetStaticShortField(JNIEnv* env, jclass java_class, jfieldID fid, jshort v) {
+    SET_STATIC_PRIMITIVE_FIELD(Short, java_class, v);
   }
 
   static jobject CallStaticObjectMethod(JNIEnv* env, jclass, jmethodID mid, ...) {
@@ -2074,29 +2252,27 @@ class JNI {
     // We do not perform full validation, only as much as necessary to avoid reading
     // beyond the terminating null character. CheckJNI performs stronger validation.
     size_t utf8_length = strlen(utf);
-    bool compressible = mirror::kUseStringCompression;
+    bool compressible = true;
     bool has_bad_char = false;
     size_t utf16_length = VisitUtf8Chars(
         utf,
         utf8_length,
         /*good=*/ [&compressible](const char* ptr, size_t length) {
-          if (mirror::kUseStringCompression) {
-            switch (length) {
-              case 1:
-                DCHECK(mirror::String::IsASCII(*ptr));
-                break;
-              case 2:
-              case 3:
-                if (!mirror::String::IsASCII(DecodeModifiedUtf8Character(ptr, length))) {
-                  compressible = false;
-                }
-                break;
-              default:
-                // 4-byte sequences lead to uncompressible surroate pairs.
-                DCHECK_EQ(length, 4u);
+          switch (length) {
+            case 1:
+              DCHECK(mirror::String::IsASCII(*ptr));
+              break;
+            case 2:
+            case 3:
+              if (!mirror::String::IsASCII(DecodeModifiedUtf8Character(ptr, length))) {
                 compressible = false;
-                break;
-            }
+              }
+              break;
+            default:
+              // 4-byte sequences lead to uncompressible surroate pairs.
+              DCHECK_EQ(length, 4u);
+              compressible = false;
+              break;
           }
         },
         /*bad=*/ [&has_bad_char]() {
@@ -2202,7 +2378,7 @@ class JNI {
     ScopedObjectAccess soa(env);
     ObjPtr<mirror::String> s = soa.Decode<mirror::String>(java_string);
     gc::Heap* heap = Runtime::Current()->GetHeap();
-    if (heap->IsMovableObject(s) || s->IsCompressed()) {
+    if (heap->ObjectMayMove(s) || s->IsCompressed()) {
       jchar* chars = new jchar[s->GetLength()];
       if (s->IsCompressed()) {
         int32_t length = s->GetLength();
@@ -2250,7 +2426,7 @@ class JNI {
       }
       return chars;
     } else {
-      if (heap->IsMovableObject(s)) {
+      if (heap->ObjectMayMove(s)) {
         StackHandleScope<1> hs(soa.Self());
         HandleWrapperObjPtr<mirror::String> h(hs.NewHandleWrapper(&s));
         if (!gUseReadBarrier && !gUseUserfaultfd) {
@@ -2278,7 +2454,7 @@ class JNI {
     ScopedObjectAccess soa(env);
     gc::Heap* heap = Runtime::Current()->GetHeap();
     ObjPtr<mirror::String> s = soa.Decode<mirror::String>(java_string);
-    if (!s->IsCompressed() && heap->IsMovableObject(s)) {
+    if (!s->IsCompressed() && heap->ObjectMayMove(s)) {
       if (!gUseReadBarrier && !gUseUserfaultfd) {
         heap->DecrementDisableMovingGC(soa.Self());
       } else {
@@ -2445,7 +2621,7 @@ class JNI {
       return nullptr;
     }
     gc::Heap* heap = Runtime::Current()->GetHeap();
-    if (heap->IsMovableObject(array)) {
+    if (heap->ObjectMayMove(array)) {
       if (!gUseReadBarrier && !gUseUserfaultfd) {
         heap->IncrementDisableMovingGC(soa.Self());
       } else {
@@ -2824,6 +3000,10 @@ class JNI {
     ScopedObjectAccess soa(env);
     ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(java_object);
     o = o->MonitorEnter(soa.Self());
+    if (o == nullptr) {
+      DCHECK(soa.Self()->IsExceptionPending());
+      return JNI_ERR;
+    }
     if (soa.Self()->HoldsLock(o)) {
       soa.Env()->monitors_.Add(o);
     }
@@ -3049,7 +3229,7 @@ class JNI {
       return nullptr;
     }
     // Only make a copy if necessary.
-    if (Runtime::Current()->GetHeap()->IsMovableObject(array)) {
+    if (Runtime::Current()->GetHeap()->ObjectMayMove(array)) {
       if (is_copy != nullptr) {
         *is_copy = JNI_TRUE;
       }
@@ -3109,7 +3289,7 @@ class JNI {
     if (mode != JNI_COMMIT) {
       if (is_copy) {
         delete[] reinterpret_cast<uint64_t*>(elements);
-      } else if (heap->IsMovableObject(array)) {
+      } else if (heap->ObjectMayMove(array)) {
         // Non copy to a movable object must means that we had disabled the moving GC.
         if (!gUseReadBarrier && !gUseUserfaultfd) {
           heap->DecrementDisableMovingGC(soa.Self());

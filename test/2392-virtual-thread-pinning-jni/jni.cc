@@ -25,7 +25,7 @@ namespace Test2932 {
 extern "C" JNIEXPORT void JNICALL Java_art_Test2392_parkNative(JNIEnv* env, jclass klass) {
     jmethodID park_virtual_method_id = env->GetStaticMethodID(klass, "parkVirtual", "()V");
     if (park_virtual_method_id == nullptr) {
-      env->ThrowNew(env->FindClass("java/lang/RuntimeError"),
+      env->ThrowNew(env->FindClass("java/lang/RuntimeException"),
                     "Failed to find parkVirtual method");
       return;
     }

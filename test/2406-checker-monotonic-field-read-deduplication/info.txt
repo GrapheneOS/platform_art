@@ -1,0 +1,2 @@
+Monotonic field reads are not affected by other instructions
+and could be executed only once.

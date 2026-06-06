@@ -410,7 +410,7 @@ END_MACRO
 MACRO4(LOCK_OBJECT_FAST_PATH, obj, tmp, saved_eax, slow_lock)
 1:
     movl MIRROR_OBJECT_LOCK_WORD_OFFSET(REG_VAR(obj)), %eax  // EAX := lock word
-    movl %fs:THREAD_ID_OFFSET, REG_VAR(tmp)  // tmp: thread id.
+    movl %fs:THREAD_MONITOR_ID_OFFSET, REG_VAR(tmp)  // tmp: thread id.
     xorl %eax, REG_VAR(tmp)               // tmp: thread id with count 0 + read barrier bits.
     testl LITERAL(LOCK_WORD_GC_STATE_MASK_SHIFTED_TOGGLED), %eax  // Test the non-gc bits.
     jnz  2f                               // Check if unlocked.
@@ -445,7 +445,7 @@ END_MACRO
 MACRO4(UNLOCK_OBJECT_FAST_PATH, obj, tmp, saved_eax, slow_unlock)
 1:
     movl MIRROR_OBJECT_LOCK_WORD_OFFSET(REG_VAR(obj)), %eax  // EAX := lock word
-    movl %fs:THREAD_ID_OFFSET, REG_VAR(tmp)  // tmp := thread id
+    movl %fs:THREAD_MONITOR_ID_OFFSET, REG_VAR(tmp)  // tmp := thread id
     xorl %eax, REG_VAR(tmp)               // tmp := thread id ^ lock word
     test LITERAL(LOCK_WORD_GC_STATE_MASK_SHIFTED_TOGGLED), REG_VAR(tmp)
     jnz  2f                               // Check if simply locked.

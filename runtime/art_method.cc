@@ -54,6 +54,10 @@
 #include "scoped_thread_state_change-inl.h"
 #include "vdex_file.h"
 
+#ifdef ART_USE_SIMULATOR
+#include "code_simulator.h"
+#endif
+
 namespace art HIDDEN {
 
 using android::base::StringPrintf;
@@ -88,6 +92,17 @@ ArtMethod* ArtMethod::GetNonObsoleteMethod() {
   DCHECK_EQ(kRuntimePointerSize, Runtime::Current()->GetClassLinker()->GetImagePointerSize());
   if (IsDirect()) {
     return &GetDeclaringClass()->GetMethodsSlice(kRuntimePointerSize)[GetMethodIndex()];
+  } else if (IsFinalMethodWithoutVTableEntry()) {
+    // The method is not in the vtable. If we have an obsolete version,
+    // we must find the current version by searching the declaring class's methods.
+    for (ArtMethod& m : GetDeclaringClass()->GetMethodsSlice(kRuntimePointerSize)) {
+      if (m.HasSameNameAndSignature(this)) {
+        DCHECK(m.IsFinalMethodWithoutVTableEntry());
+        return &m;
+      }
+    }
+    LOG(FATAL) << "Could not find non-obsolete final method " << PrettyMethod();
+    UNREACHABLE();
   } else {
     return GetDeclaringClass()->GetVTableEntry(GetMethodIndex(), kRuntimePointerSize);
   }
@@ -380,7 +395,7 @@ void ArtMethod::Invoke(Thread* self, uint32_t* args, uint32_t args_size, JValue*
 
   // Push a transition back into managed code onto the linked list in thread.
   ManagedStack fragment;
-  self->PushManagedStackFragment(&fragment);
+  ScopedManagedStackFragment smsf(self, &fragment);
 
   Runtime* runtime = Runtime::Current();
   // Call the invoke stub, passing everything as arguments.
@@ -421,11 +436,17 @@ void ArtMethod::Invoke(Thread* self, uint32_t* args, uint32_t args_size, JValue*
             << "Don't call compiled code when -Xint " << PrettyMethod();
       }
 
+#ifdef ART_USE_SIMULATOR
+      DCHECK(Runtime::IsSimulatorMode());
+      CodeSimulator* simulator = Thread::Current()->GetSimExecutor();
+      simulator->Invoke(this, args, args_size, self, result, shorty, IsStatic());
+#else
       if (!IsStatic()) {
         (*art_quick_invoke_stub)(this, args, args_size, self, result, shorty);
       } else {
         (*art_quick_invoke_static_stub)(this, args, args_size, self, result, shorty);
       }
+#endif
       if (UNLIKELY(self->GetException() == Thread::GetDeoptimizationException())) {
         // Unusual case where we were running generated code and an
         // exception was thrown to force the activations to be removed from the
@@ -443,9 +464,6 @@ void ArtMethod::Invoke(Thread* self, uint32_t* args, uint32_t args_size, JValue*
       }
     }
   }
-
-  // Pop transition.
-  self->PopManagedStackFragment(fragment);
 }
 
 bool ArtMethod::IsSignaturePolymorphic() {
@@ -649,68 +667,44 @@ const OatQuickMethodHeader* ArtMethod::GetOatQuickMethodHeader(uintptr_t pc) {
     }
   }
 
+  // Check if the pc is in generic JNI or a shared boot JNI stub.
+  if (IsNative()) {
+    if (IsPcInGenericJniStub(pc)) {
+      return nullptr;
+    }
+    const void* boot_jni_stub = class_linker->FindBootJniStub(this);
+    if (boot_jni_stub != nullptr) {
+      const OatQuickMethodHeader* method_header =
+          OatQuickMethodHeader::FromEntryPoint(boot_jni_stub);
+      if (method_header->Contains(pc)) {
+        return method_header;
+      }
+    }
+  }
+
   // The code has to be in an oat file.
-  bool found;
-  OatFile::OatMethod oat_method =
-      FindOatMethodFor(this, class_linker->GetImagePointerSize(), &found);
-  if (!found) {
-    if (!IsNative()) {
-      PrintFileToLog("/proc/self/maps", LogSeverity::FATAL_WITHOUT_ABORT);
-      MemMap::DumpMaps(LOG_STREAM(FATAL_WITHOUT_ABORT), /* terse= */ true);
-      LOG(FATAL)
-          << PrettyMethod()
-          << " pc=" << pc
-          << ", entrypoint= " << std::hex << reinterpret_cast<uintptr_t>(existing_entry_point)
-          << ", jit= " << jit;
+  const void* oat_entry_point = GetOatMethodQuickCode(kRuntimePointerSize);
+  if (oat_entry_point != nullptr) {
+    OatQuickMethodHeader* method_header = OatQuickMethodHeader::FromEntryPoint(oat_entry_point);
+    if (method_header->Contains(pc)) {
+      return method_header;
     }
-    // We are running the GenericJNI stub. The entrypoint may point
-    // to different entrypoints, to a JIT-compiled JNI stub, or to a shared boot
-    // image stub.
-    DCHECK(class_linker->IsQuickGenericJniStub(existing_entry_point) ||
-           class_linker->IsQuickResolutionStub(existing_entry_point) ||
-           (jit != nullptr && jit->GetCodeCache()->ContainsPc(existing_entry_point)) ||
-           (class_linker->FindBootJniStub(this) != nullptr))
-        << " method: " << PrettyMethod()
-        << " entrypoint: " << existing_entry_point
-        << " size: " << OatQuickMethodHeader::FromEntryPoint(existing_entry_point)->GetCodeSize()
-        << " pc: " << reinterpret_cast<const void*>(pc);
-    return nullptr;
-  }
-  const void* oat_entry_point = oat_method.GetQuickCode();
-  if (oat_entry_point == nullptr || class_linker->IsQuickGenericJniStub(oat_entry_point)) {
-    if (kIsDebugBuild && !IsNative()) {
-      PrintFileToLog("/proc/self/maps", LogSeverity::FATAL_WITHOUT_ABORT);
-      MemMap::DumpMaps(LOG_STREAM(FATAL_WITHOUT_ABORT), /* terse= */ true);
-      LOG(FATAL)
-          << PrettyMethod()
-          << std::hex
-          << " pc=" << pc
-          << ", entrypoint= " << reinterpret_cast<uintptr_t>(existing_entry_point)
-          << ", jit= " << jit
-          << ", nterp_start= "
-          << reinterpret_cast<uintptr_t>(OatQuickMethodHeader::NterpImpl.data())
-          << ", nterp_end= "
-          << reinterpret_cast<uintptr_t>(
-                 OatQuickMethodHeader::NterpImpl.data() + OatQuickMethodHeader::NterpImpl.size());
-    }
-    return nullptr;
   }
 
-  OatQuickMethodHeader* method_header = OatQuickMethodHeader::FromEntryPoint(oat_entry_point);
-  // We could have existing Oat code for native methods but we may not use it if the runtime is java
-  // debuggable or when profiling boot class path. There is no easy way to check if the pc
-  // corresponds to QuickGenericJniStub. Since we have eliminated all the other cases, if the pc
-  // doesn't correspond to the AOT code then we must be running QuickGenericJniStub.
-  if (IsNative() && !method_header->Contains(pc)) {
-    DCHECK_NE(pc, 0u) << "PC 0 for " << PrettyMethod();
-    return nullptr;
-  }
-
-  DCHECK(method_header->Contains(pc))
+  PrintFileToLog("/proc/self/maps", LogSeverity::FATAL_WITHOUT_ABORT);
+  MemMap::DumpMaps(LOG_STREAM(FATAL_WITHOUT_ABORT), /* terse= */ true);
+  LOG(FATAL)
       << PrettyMethod()
-      << " " << std::hex << pc << " " << oat_entry_point
-      << " " << (uintptr_t)(method_header->GetCode() + method_header->GetCodeSize());
-  return method_header;
+      << std::hex
+      << " pc=" << pc
+      << ", entrypoint= " << reinterpret_cast<uintptr_t>(existing_entry_point)
+      << ", jit= " << jit
+      << ", nterp_start= "
+      << reinterpret_cast<uintptr_t>(OatQuickMethodHeader::NterpImpl.data())
+      << ", nterp_end= "
+      << reinterpret_cast<uintptr_t>(
+             OatQuickMethodHeader::NterpImpl.data() + OatQuickMethodHeader::NterpImpl.size());
+  return nullptr;
 }
 
 const void* ArtMethod::GetOatMethodQuickCode(PointerSize pointer_size) {
@@ -752,7 +746,9 @@ void ArtMethod::SetIntrinsic(Intrinsics intrinsic) {
   // access flags may have been changed to deduplicate warning messages (b/129063331).
   // For host builds, the flags from the api list (i.e. hiddenapi::CreateRuntimeFlags) might not
   // have the right value.
-  uint32_t hiddenapi_flags = hiddenapi::CreateRuntimeFlags(this);
+  StackHandleScope<1> hs(Thread::Current());
+  Handle<mirror::Class> declaring_class = hs.NewHandle(GetDeclaringClass());
+  uint32_t hiddenapi_flags = hiddenapi::CreateRuntimeFlags(declaring_class, this);
 #endif
 
   SetAccessFlags(new_value);
@@ -826,7 +822,7 @@ void ArtMethod::CopyFrom(ArtMethod* src, PointerSize image_pointer_size) {
     SetDataPtrSize(nullptr, image_pointer_size);
   }
   // Clear hotness to let the JIT properly decide when to compile this method.
-  ResetCounter(runtime->GetJITOptions()->GetWarmupThreshold());
+  ResetCounter(jit::Jit::GetInitialHotnessThreshold());
 }
 
 bool ArtMethod::IsImagePointerSize(PointerSize pointer_size) {

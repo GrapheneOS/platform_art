@@ -154,13 +154,6 @@ TEST_F(CompilerDriverTest, DISABLED_LARGE_CompileDexLibCore) {
         << " " << dex.GetMethodDeclaringClassDescriptor(dex.GetMethodId(i)) << " "
         << dex.GetMethodName(dex.GetMethodId(i));
   }
-  for (size_t i = 0; i < dex_cache->NumResolvedFields(); i++) {
-    // FIXME: This is outdated for hash-based field array.
-    ArtField* field = dex_cache->GetResolvedField(i);
-    EXPECT_TRUE(field != nullptr) << "field_idx=" << i
-                               << " " << dex.GetFieldDeclaringClassDescriptor(dex.GetFieldId(i))
-                               << " " << dex.GetFieldName(dex.GetFieldId(i));
-  }
 
   // TODO check Class::IsVerified for all classes
 
@@ -299,7 +292,6 @@ class CompilerDriverVerifyTest : public CompilerDriverTest {
   }
 
   void CheckVerifiedClass(jobject class_loader, const std::string& clazz) const {
-    ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
     Thread* self = Thread::Current();
     ScopedObjectAccess soa(self);
     StackHandleScope<1> hs(self);

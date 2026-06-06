@@ -25,11 +25,13 @@
 #include <vector>
 
 #include "android-base/file.h"
+#include "android-base/logging.h"
 #include "android-base/no_destructor.h"
 #include "android-base/strings.h"
 #include "arch/instruction_set.h"
 #include "base/file_utils.h"
 #include "base/globals.h"
+#include "base/sdk_version.h"
 #include "log/log.h"
 #include "odr_common.h"
 #include "odrefresh/odrefresh.h"
@@ -143,6 +145,7 @@ class OdrConfig final {
   bool compilation_os_mode_ = false;
   bool minimal_ = false;
   bool only_boot_images_ = false;
+  uint32_t platform_sdk_version_;
 
   // The current values of system properties listed in `kSystemProperties`.
   std::unordered_map<std::string, std::string> system_properties_;
@@ -156,6 +159,7 @@ class OdrConfig final {
         isa_(InstructionSet::kNone),
         program_name_(android::base::Basename(program_name)),
         artifact_dir_(GetApexDataDalvikCacheDirectory(InstructionSet::kNone)),
+        platform_sdk_version_(static_cast<uint32_t>(SdkVersion::kUnset)),
         odr_system_properties_(&system_properties_) {}
 
   const std::string& GetApexInfoListFile() const { return apex_info_list_file_; }
@@ -238,6 +242,7 @@ class OdrConfig final {
   bool GetCompilationOsMode() const { return compilation_os_mode_; }
   bool GetMinimal() const { return minimal_; }
   bool GetOnlyBootImages() const { return only_boot_images_; }
+  uint32_t GetPlatformSdkVersion() const { return platform_sdk_version_; }
   const OdrSystemProperties& GetSystemProperties() const { return odr_system_properties_; }
 
   void SetApexInfoListFile(const std::string& file_path) { apex_info_list_file_ = file_path; }
@@ -290,6 +295,8 @@ class OdrConfig final {
   void SetMinimal(bool value) { minimal_ = value; }
 
   void SetOnlyBootImages(bool value) { only_boot_images_ = value; }
+
+  void SetPlatformSdkVersion(uint32_t value) { platform_sdk_version_ = value; }
 
   std::unordered_map<std::string, std::string>* MutableSystemProperties() {
     return &system_properties_;

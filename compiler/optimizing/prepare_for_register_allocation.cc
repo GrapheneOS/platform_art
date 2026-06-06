@@ -16,6 +16,8 @@
 
 #include "prepare_for_register_allocation.h"
 
+#include "base/scoped_arena_allocator.h"
+#include "base/scoped_arena_containers.h"
 #include "dex/dex_file_types.h"
 #include "driver/compiler_options.h"
 #include "jni/jni_internal.h"
@@ -33,7 +35,14 @@ class PrepareForRegisterAllocationVisitor final
                                       OptimizingCompilerStats* stats)
       : CRTPGraphVisitor(graph),
         compiler_options_(compiler_options),
-        stats_(stats) {}
+        stats_(stats),
+        allocator_(graph->GetArenaStack()),
+        invoke_interface_counts_(std::less<std::pair<MethodLoadKind, MethodReference>>(),
+                                 allocator_.Adapter(kArenaAllocMisc)),
+        invoke_static_or_direct_counts_(std::less<std::pair<MethodLoadKind, MethodReference>>(),
+                                        allocator_.Adapter(kArenaAllocMisc)) {}
+
+  void Finalize();
 
  private:
   void VisitCheckCast(HCheckCast* check_cast);
@@ -50,6 +59,8 @@ class PrepareForRegisterAllocationVisitor final
   void VisitInvokeStaticOrDirect(HInvokeStaticOrDirect* invoke);
   void VisitDeoptimize(HDeoptimize* deoptimize);
   void VisitTypeConversion(HTypeConversion* instruction);
+  void VisitMonitorOperation(HMonitorOperation* instruction);
+  void VisitInvokeInterface(HInvokeInterface* invoke);
 
   bool CanMoveClinitCheck(HInstruction* input, HInstruction* user) const;
   bool CanEmitConditionAt(HCondition* condition, HInstruction* user) const;
@@ -58,20 +69,56 @@ class PrepareForRegisterAllocationVisitor final
   const CompilerOptions& compiler_options_;
   OptimizingCompilerStats* const stats_;
 
+  ScopedArenaAllocator allocator_;
+  ScopedArenaSafeMap<std::pair<MethodLoadKind, MethodReference>,
+                     ScopedArenaVector<HInvokeInterface*>>
+      invoke_interface_counts_;
+  ScopedArenaSafeMap<std::pair<MethodLoadKind, MethodReference>,
+                     ScopedArenaVector<HInvokeStaticOrDirect*>>
+      invoke_static_or_direct_counts_;
+
   template <typename T> friend class CRTPGraphVisitor;
 };
 
 bool PrepareForRegisterAllocation::Run() {
   PrepareForRegisterAllocationVisitor visitor(graph_, compiler_options_, stats_);
-  // Order does not matter.
-  for (HBasicBlock* block : graph_->GetReversePostOrder()) {
-    // No need to visit the phis.
-    for (HInstructionIterator inst_it(block->GetInstructions()); !inst_it.Done();
-         inst_it.Advance()) {
-      visitor.Dispatch(inst_it.Current());
+  visitor.VisitReversePostOrder();  // Order does not matter.
+  visitor.Finalize();
+  return true;
+}
+
+void PrepareForRegisterAllocationVisitor::Finalize() {
+  constexpr size_t kSharedInvokeInterfaceThreshold = 2;
+  for (const auto& entry : invoke_interface_counts_) {
+    if (entry.second.size() >= kSharedInvokeInterfaceThreshold) {
+      for (HInvokeInterface* invoke : entry.second) {
+        invoke->SetNeedsSharedSlowPath(true);
+      }
     }
   }
-  return true;
+
+  constexpr size_t kSharedInvokeStaticOrDirectThreshold = 2;
+  for (const auto& entry : invoke_static_or_direct_counts_) {
+    if (entry.second.size() >= kSharedInvokeStaticOrDirectThreshold) {
+      for (HInvokeStaticOrDirect* invoke : entry.second) {
+        invoke->SetNeedsSharedSlowPath(true);
+      }
+    }
+  }
+}
+
+void PrepareForRegisterAllocationVisitor::VisitInvokeInterface(HInvokeInterface* invoke) {
+  if (invoke->IsIntrinsic()) {
+    return;
+  }
+
+  MethodLoadKind load_kind = invoke->GetHiddenArgumentLoadKind();
+  MethodReference method_ref = invoke->GetMethodReference();
+  auto key = std::make_pair(load_kind, method_ref);
+  auto& vec = invoke_interface_counts_.GetOrCreate(key, [&]() {
+    return ScopedArenaVector<HInvokeInterface*>(allocator_.Adapter(kArenaAllocMisc));
+  });
+  vec.push_back(invoke);
 }
 
 void PrepareForRegisterAllocationVisitor::VisitCheckCast(HCheckCast* check_cast) {
@@ -88,21 +135,22 @@ void PrepareForRegisterAllocationVisitor::VisitInstanceOf(HInstanceOf* instance_
   }
 }
 
-void PrepareForRegisterAllocationVisitor::VisitNullCheck(HNullCheck* check) {
-  check->ReplaceWith(check->InputAt(0));
-  if (compiler_options_.GetImplicitNullChecks()) {
+static void TryMarkingNullCheckAsImplicit(HNullCheck* check,
+                                          const CompilerOptions& compiler_options) {
+  if (compiler_options.GetImplicitNullChecks()) {
     HInstruction* next = check->GetNext();
-
-    // The `PrepareForRegisterAllocation` pass removes `HBoundType` from the graph,
-    // so do it ourselves now to not prevent optimizations.
-    while (next->IsBoundType()) {
-      next = next->GetNext();
-      VisitBoundType(next->GetPrevious()->AsBoundType());
-    }
     if (next->CanDoImplicitNullCheckOn(check->InputAt(0))) {
       check->MarkEmittedAtUseSite();
     }
   }
+}
+
+void PrepareForRegisterAllocationVisitor::VisitNullCheck(HNullCheck* check) {
+  check->ReplaceWith(check->InputAt(0));
+  // Note: If there is a `HBoundType` between the null check and an instruction that
+  // can perform an implicit null check, `VisitBoundType()` shall mark the null check
+  // as emitted at use site after removing the `HBoundType`.
+  TryMarkingNullCheckAsImplicit(check, compiler_options_);
 }
 
 void PrepareForRegisterAllocationVisitor::VisitDivZeroCheck(HDivZeroCheck* check) {
@@ -137,8 +185,12 @@ void PrepareForRegisterAllocationVisitor::VisitBoundsCheck(HBoundsCheck* check) 
 }
 
 void PrepareForRegisterAllocationVisitor::VisitBoundType(HBoundType* bound_type) {
+  HInstruction* prev = bound_type->GetPrevious();
   bound_type->ReplaceWith(bound_type->InputAt(0));
   bound_type->GetBlock()->RemoveInstruction(bound_type);
+  if (prev != nullptr && prev->IsNullCheck()) {
+    TryMarkingNullCheckAsImplicit(prev->AsNullCheck(), compiler_options_);
+  }
 }
 
 void PrepareForRegisterAllocationVisitor::VisitArraySet(HArraySet* instruction) {
@@ -346,8 +398,7 @@ void PrepareForRegisterAllocationVisitor::VisitConstructorFence(
       // TODO: GetAssociatedAllocation should not care about multiple inputs
       // if we are in prepare_for_register_allocation pass only.
       constructor_fence->GetBlock()->RemoveInstruction(constructor_fence);
-      MaybeRecordStat(stats_,
-                      MethodCompilationStat::kConstructorFenceRemovedPFRA);
+      MaybeRecordStat(stats_, MethodCompilationStat::kConstructorFenceRemovedPFRA);
       return;
     }
 
@@ -378,6 +429,43 @@ void PrepareForRegisterAllocationVisitor::VisitInvokeStaticOrDirect(
     // Merging with load class should have happened in VisitClinitCheck().
     DCHECK(!CanMoveClinitCheck(last_input, invoke));
   }
+
+  if (invoke->IsIntrinsic()) {
+    return;
+  }
+
+  MethodLoadKind kind = invoke->GetMethodLoadKind();
+  auto code = invoke->GetCodePtrLocation();
+  if ((kind == MethodLoadKind::kBssEntry ||
+       kind == MethodLoadKind::kBootImageRelRo ||
+       kind == MethodLoadKind::kAppImageRelRo ||
+       kind == MethodLoadKind::kBootImageLinkTimePcRelative) &&
+      code == CodePtrLocation::kCallArtMethod) {
+    MethodReference method_ref = invoke->GetResolvedMethodReference();
+    auto key = std::make_pair(kind, method_ref);
+    auto& vec = invoke_static_or_direct_counts_.GetOrCreate(key, [&]() {
+      return ScopedArenaVector<HInvokeStaticOrDirect*>(allocator_.Adapter(kArenaAllocMisc));
+    });
+    vec.push_back(invoke);
+  }
+}
+
+// Check that `HEnvironment`s were generated for the same dex instruction.
+static bool AreFromTheSameInstruction(HEnvironment* lhs, HEnvironment* rhs) {
+  while (lhs != nullptr || rhs != nullptr) {
+    if (lhs == nullptr || rhs == nullptr) {
+      // Different environment chain length. This happens when a method is called
+      // once directly and once indirectly through another inlined method.
+      return false;
+    }
+    if (lhs->GetDexPc() != rhs->GetDexPc() ||
+        lhs->GetMethod() != rhs->GetMethod()) {
+      return false;
+    }
+    lhs = lhs->GetParent();
+    rhs = rhs->GetParent();
+  }
+  return true;
 }
 
 bool PrepareForRegisterAllocationVisitor::CanMoveClinitCheck(HInstruction* input,
@@ -400,18 +488,8 @@ bool PrepareForRegisterAllocationVisitor::CanMoveClinitCheck(HInstruction* input
   // the same inlined graph. Unfortunately, we have to go through the whole environment chain.
   HEnvironment* user_environment = user->GetEnvironment();
   HEnvironment* input_environment = input->GetEnvironment();
-  while (user_environment != nullptr || input_environment != nullptr) {
-    if (user_environment == nullptr || input_environment == nullptr) {
-      // Different environment chain length. This happens when a method is called
-      // once directly and once indirectly through another inlined method.
-      return false;
-    }
-    if (user_environment->GetDexPc() != input_environment->GetDexPc() ||
-        user_environment->GetMethod() != input_environment->GetMethod()) {
-      return false;
-    }
-    user_environment = user_environment->GetParent();
-    input_environment = input_environment->GetParent();
+  if (!AreFromTheSameInstruction(user_environment, input_environment)) {
+    return false;
   }
 
   // Check for code motion taking the input to a different block.
@@ -438,6 +516,17 @@ void PrepareForRegisterAllocationVisitor::VisitTypeConversion(HTypeConversion* i
   if (instruction->IsImplicitConversion()) {
     instruction->ReplaceWith(instruction->GetInput());
     instruction->GetBlock()->RemoveInstruction(instruction);
+  }
+}
+
+void PrepareForRegisterAllocationVisitor::VisitMonitorOperation(HMonitorOperation* instruction) {
+  HInstruction* prev = instruction->GetPrevious();
+  if (prev != nullptr && prev->IsNullCheck()) {
+    HEnvironment* null_check_env = prev->GetEnvironment();
+    HEnvironment* mon_op_env = instruction->GetEnvironment();
+    if (AreFromTheSameInstruction(null_check_env, mon_op_env)) {
+      prev->GetBlock()->RemoveInstruction(prev);
+    }
   }
 }
 

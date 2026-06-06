@@ -20,15 +20,15 @@
 #include "base/atomic.h"
 #include "base/casts.h"
 #include "base/macros.h"
+#include "base/offsets.h"
 #include "base/pointer_size.h"
 #include "dex/primitive.h"
+#include "gc/verify_object.h"
 #include "obj_ptr.h"
 #include "object_reference.h"
-#include "offsets.h"
 #include "read_barrier_config.h"
 #include "read_barrier_option.h"
 #include "runtime_globals.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 
@@ -80,7 +80,10 @@ class EXPORT MANAGED LOCKABLE Object {
   MIRROR_CLASS("Ljava/lang/Object;");
 
   // The number of vtable entries in java.lang.Object.
-  static constexpr size_t kVTableLength = 11;
+  static constexpr size_t kVTableLength = 5;
+
+  // The total number of declared virtual methods in java.lang.Object (including final ones).
+  static constexpr size_t kNumVirtualMethods = 11;
 
   // The size of the java.lang.Class representing a java.lang.Object.
   static uint32_t ClassSize(PointerSize pointer_size);
@@ -132,6 +135,9 @@ class EXPORT MANAGED LOCKABLE Object {
   template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
   ALWAYS_INLINE bool InstanceOf(ObjPtr<Class> klass) REQUIRES_SHARED(Locks::mutator_lock_);
 
+  template <VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
+  ALWAYS_INLINE size_t SizeOf(mirror::Class* klass) REQUIRES_SHARED(Locks::mutator_lock_);
+
   template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
   size_t SizeOf() REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -161,7 +167,7 @@ class EXPORT MANAGED LOCKABLE Object {
   void SetLockWord(LockWord new_val, bool as_volatile) REQUIRES_SHARED(Locks::mutator_lock_);
   bool CasLockWord(LockWord old_val, LockWord new_val, CASMode mode, std::memory_order memory_order)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  uint32_t GetLockOwnerThreadId() REQUIRES_SHARED(Locks::mutator_lock_);
+  bool IsLockOwnedByMe(const Thread* self) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Try to enter the monitor, returns non null if we succeeded.
   ObjPtr<mirror::Object> MonitorTryEnter(Thread* self)
@@ -655,13 +661,29 @@ class EXPORT MANAGED LOCKABLE Object {
 
   // TODO fix thread safety analysis broken by the use of template. This should be
   // REQUIRES_SHARED(Locks::mutator_lock_).
+  template <bool kVisitNativeRoots,
+            bool kVisitDeclaringClass,
+            VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
+            ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
+            typename Visitor,
+            typename JavaLangRefVisitor = VoidFunctor>
+  ALWAYS_INLINE void FastVisitReferences(
+      const Visitor& visitor, const JavaLangRefVisitor& ref_visitor) NO_THREAD_SAFETY_ANALYSIS;
+
   template <bool kVisitNativeRoots = true,
             VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
             typename Visitor,
             typename JavaLangRefVisitor = VoidFunctor>
-  void VisitReferences(const Visitor& visitor,
-                       const JavaLangRefVisitor& ref_visitor) NO_THREAD_SAFETY_ANALYSIS;
+  void VisitReferences(const Visitor& visitor, const JavaLangRefVisitor& ref_visitor) {
+    // For backward compatibility we visit declaring-class if kVisitNativeRoots
+    // is true. This is required for GCs which use VisitReferences for updating
+    // declaring-class as well.
+    return FastVisitReferences<kVisitNativeRoots,
+                               kVisitNativeRoots,
+                               kVerifyFlags,
+                               kReadBarrierOption>(visitor, ref_visitor);
+  }
 
   ArtField* FindFieldByOffset(MemberOffset offset) REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -692,7 +714,8 @@ class EXPORT MANAGED LOCKABLE Object {
   template <VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
             typename Visitor>
-  void VisitInstanceFieldsReferences(ObjPtr<mirror::Class> klass, const Visitor& visitor) HOT_ATTR
+  ALWAYS_INLINE void VisitInstanceFieldsReferences(ObjPtr<mirror::Class> klass,
+                                                   const Visitor& visitor)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
  protected:

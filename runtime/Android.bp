@@ -137,6 +137,7 @@ cc_defaults {
         // `libart-runtime` doesn't depend on all `libart-compiler` headers, it only requires
         // `jit_create` to initialize the JIT compiler.
         "libart-compiler_jit_headers",
+        "libart_simulator_headers",
     ],
     export_header_lib_headers: [
         "libart_headers",
@@ -166,7 +167,10 @@ cc_defaults {
         "libartbase",
         "libdexfile#impl",
         "libprofile",
-    ],
+    ] + select(soong_config_variable("art_module", "art_use_simulator"), {
+        true: ["libart-simulator-container"],
+        default: [],
+    }),
     export_shared_lib_headers: [
         "libdexfile#impl",
     ],
@@ -182,7 +186,11 @@ cc_defaults {
         "libartbased",
         "libdexfiled#impl",
         "libprofiled",
-    ],
+    ] + select(soong_config_variable("art_module", "art_use_simulator"), {
+        true: ["libartd-simulator-container"],
+        default: [],
+    }),
+
     export_shared_lib_headers: [
         "libdexfiled#impl",
     ],
@@ -249,7 +257,7 @@ cc_defaults {
         "base/locks.cc",
         "base/mem_map_arena_pool.cc",
         "base/mutex.cc",
-        "base/quasi_atomic.cc",
+        "base/offsets.cc",
         "base/timing_logger.cc",
         "cha.cc",
         "class_linker.cc",
@@ -261,7 +269,6 @@ cc_defaults {
         "debug_print.cc",
         "debugger.cc",
         "dex/dex_file_annotations.cc",
-        "dex_register_location.cc",
         "exec_utils.cc",
         "fault_handler.cc",
         "gc/accounting/bitmap.cc",
@@ -298,10 +305,10 @@ cc_defaults {
         "gc/space/zygote_space.cc",
         "gc/task_processor.cc",
         "gc/verification.cc",
+        "gc/verify_object.cc",
         "handle.cc",
         "hidden_api.cc",
         "hprof/hprof.cc",
-        "indirect_reference_table.cc",
         "instrumentation.cc",
         "intern_table.cc",
         "interpreter/interpreter.cc",
@@ -322,11 +329,13 @@ cc_defaults {
         "jit/profiling_info.cc",
         "jit/small_pattern_matcher.cc",
         "jni/check_jni.cc",
+        "jni/indirect_reference_table.cc",
         "jni/java_vm_ext.cc",
         "jni/jni_env_ext.cc",
         "jni/jni_id_manager.cc",
         "jni/jni_internal.cc",
         "jni/local_reference_table.cc",
+        "jni/reference_table.cc",
         "method_handles.cc",
         "metrics/reporter.cc",
         "mirror/array.cc",
@@ -374,7 +383,6 @@ cc_defaults {
         "native/java_lang_reflect_Method.cc",
         "native/java_lang_reflect_Parameter.cc",
         "native/java_lang_reflect_Proxy.cc",
-        "native/java_util_concurrent_atomic_AtomicLong.cc",
         "native/jdk_internal_misc_Unsafe.cc",
         "native/jdk_internal_vm_Continuation.cc",
         "native/libcore_io_Memory.cc",
@@ -386,10 +394,12 @@ cc_defaults {
         "native_stack_dump.cc",
         "non_debuggable_classes.cc",
         "nterp_helpers.cc",
+        "oat/dex_register_location.cc",
         "oat/elf_file.cc",
         "oat/image.cc",
         "oat/index_bss_mapping.cc",
         "oat/jni_stub_hash_map.cc",
+        "oat/madvise_utils.cc",
         "oat/oat.cc",
         "oat/oat_file.cc",
         "oat/oat_file_assistant.cc",
@@ -398,13 +408,12 @@ cc_defaults {
         "oat/oat_quick_method_header.cc",
         "oat/sdc_file.cc",
         "oat/stack_map.cc",
+        "oat/string_builder_append.cc",
         "object_lock.cc",
-        "offsets.cc",
         "parsed_options.cc",
         "plugin.cc",
         "quick_exception_handler.cc",
         "read_barrier.cc",
-        "reference_table.cc",
         "reflection.cc",
         "reflective_handle_scope.cc",
         "reflective_value_visitor.cc",
@@ -419,7 +428,6 @@ cc_defaults {
         "signal_catcher.cc",
         "stack.cc",
         "startup_completed_task.cc",
-        "string_builder_append.cc",
         "thread.cc",
         "thread_list.cc",
         "thread_pool.cc",
@@ -436,7 +444,6 @@ cc_defaults {
         "verifier/reg_type_cache.cc",
         "verifier/register_line.cc",
         "verifier/verifier_deps.cc",
-        "verify_object.cc",
         "well_known_classes.cc",
 
         "arch/context.cc",
@@ -561,8 +568,8 @@ cc_defaults {
                 true: [
                     "arch/arm64/context_arm64.cc",
                     "arch/arm64/entrypoints_init_arm64.cc",
-                    "arch/arm64/jni_entrypoints_arm64.S",
-                    "arch/arm64/quick_entrypoints_arm64.S",
+                    ":jni_entrypoints_arm64_to_x86_64",
+                    ":quick_entrypoints_arm64_to_x86_64",
                 ],
                 default: [
                     "arch/x86_64/context_x86_64.cc",
@@ -614,13 +621,11 @@ cc_defaults {
     ],
     cflags: [
         "-DBUILDING_LIBART",
-    ] + select(release_flag("RELEASE_BUILD_CLANG_VERSION"), {
         // Clang removed a null check and causes test failure. Turn off
         // the optimization as a temporary workaround.
         // http://b/411361340
-        "clang-r563880": ["-fno-delete-null-pointer-checks"],
-        default: [],
-    }),
+        "-fno-delete-null-pointer-checks",
+    ],
 }
 
 cc_defaults {
@@ -659,6 +664,97 @@ cc_defaults {
     ],
 }
 
+//
+// Compile the following entrypoint files as normal but don't link them yet. These are always
+// compiled as Arm64 even during host builds as they will later be transformed into x86_64 format
+// ELF files. See *_arm64_to_x86_64 rules for reference.
+//
+
+cc_defaults {
+    name: "cc_object_simulator_defaults",
+    host_supported: false,
+    defaults: [
+        "art_debug_defaults",
+        "libart_common_defaults",
+        "libartd-runtime_deps",
+    ],
+    // Disable this module if not building for the simulator. This module requires the use of the
+    // cc_device_for_host module which is only allowed to be used when building for the simulator.
+    enabled: select(soong_config_variable("art_module", "art_use_simulator"), {
+        true: true,
+        default: false,
+    }),
+}
+
+cc_object {
+    name: "cc_object_jni_entrypoints_arm64.S",
+    defaults: ["cc_object_simulator_defaults"],
+    srcs: ["arch/arm64/jni_entrypoints_arm64.S"],
+}
+
+cc_object {
+    name: "cc_object_quick_entrypoints_arm64.S",
+    defaults: ["cc_object_simulator_defaults"],
+    srcs: ["arch/arm64/quick_entrypoints_arm64.S"],
+}
+
+// Expose the device only entrypoints to the host build so they can be transformed into x86_64.
+cc_device_for_host {
+    name: "device_jni_entrypoints_arm64.S",
+    srcs: ["cc_object_jni_entrypoints_arm64.S"],
+    // Disable this module if not building for the simulator. This module is only allowed to be
+    // used when building for the simulator.
+    enabled: select(soong_config_variable("art_module", "art_use_simulator"), {
+        true: true,
+        default: false,
+    }),
+}
+
+cc_device_for_host {
+    name: "device_quick_entrypoints_arm64.S",
+    srcs: ["cc_object_quick_entrypoints_arm64.S"],
+    // Disable this module if not building for the simulator. This module is only allowed to be
+    // used when building for the simulator.
+    enabled: select(soong_config_variable("art_module", "art_use_simulator"), {
+        true: true,
+        default: false,
+    }),
+}
+
+//
+// If ART_USE_SIMULATOR is defined then the compiled Arm64 entrypoint file is transformed into an
+// x86_64 format ELF file that still contains Arm64 code. This allows it to be linked to the x86_64
+// libart and its Arm64 code later simulated using the ART simulator.
+//
+
+genrule_defaults {
+    name: "arm64_to_x86_64_defaults",
+    host_supported: true,
+    device_supported: false,
+    defaults: ["cc_object_simulator_defaults"],
+    tools: [
+        "transform_arm64_to_x86_64",
+        "llvm-objcopy",
+    ],
+    cmd: "$(location transform_arm64_to_x86_64) " +
+        "--objcopy $(location llvm-objcopy) " +
+        "$(in) $(out)",
+}
+
+cc_genrule {
+    name: "jni_entrypoints_arm64_to_x86_64",
+    defaults: ["arm64_to_x86_64_defaults"],
+    srcs: [":device_jni_entrypoints_arm64.S"],
+    out: ["jni_entrypoints_x86_64.o"],
+}
+
+cc_genrule {
+    name: "quick_entrypoints_arm64_to_x86_64",
+    defaults: ["arm64_to_x86_64_defaults"],
+    srcs: [":device_quick_entrypoints_arm64.S"],
+    out: ["quick_entrypoints_x86_64.o"],
+}
+
 // A defaults to link libunwindstack statically with necessary dependencies,
 // where all non-NDK dependencies are static as well.
 cc_defaults {
@@ -687,7 +783,10 @@ cc_defaults {
         "libnativebridge",
         "libnativeloader",
         "libodrstatslog",
-    ],
+    ] + select(soong_config_variable("art_module", "art_use_simulator"), {
+        true: ["libart-simulator-container"],
+        default: [],
+    }),
     target: {
         host: {
             cflags: [
@@ -813,6 +912,7 @@ gensrcs {
     cmd: "$(location generate_operator_out) art/runtime $(in) > $(out)",
     tools: ["generate_operator_out"],
     srcs: [
+        "arch/arm64/faulting_slow_path_arm64.h",
         "base/callee_save_type.h",
         "base/locks.h",
         "class_status.h",
@@ -826,9 +926,9 @@ gensrcs {
         "gc/space/space.h",
         "gc/weak_root_state.h",
         "gc_root.h",
-        "indirect_reference_table.h",
         "instrumentation.h",
         "jdwp_provider.h",
+        "jni/indirect_reference_table.h",
         "jni_id_type.h",
         "linear_alloc.h",
         "lock_word.h",
@@ -894,7 +994,10 @@ art_cc_library_static {
 // Release version of the ART runtime library, bundled with `libart-compiler` for JIT support.
 art_cc_library {
     name: "libart",
-    defaults: ["libart_defaults"],
+    defaults: [
+        "libart_defaults",
+    ],
+
     whole_static_libs: [
         "libart-compiler",
         "libart-runtime",
@@ -1064,6 +1167,9 @@ art_cc_defaults {
         ":art-gtest-jars-AllFields",
         ":art-gtest-jars-DexVerificationFuzzerFolder",
         ":art-gtest-jars-ClassVerificationFuzzerFolder",
+        ":art-gtest-jars-OptimizedCompilerFuzzerFolder",
+        ":art-gtest-jars-BaselineCompilerFuzzerFolder",
+        ":art-gtest-jars-FastCompilerFuzzerFolder",
         ":art-gtest-jars-ErroneousA",
         ":art-gtest-jars-ErroneousB",
         ":art-gtest-jars-ErroneousInit",
@@ -1163,7 +1269,6 @@ art_cc_defaults {
         "handle_scope_test.cc",
         "hidden_api_test.cc",
         "imtable_test.cc",
-        "indirect_reference_table_test.cc",
         "instrumentation_test.cc",
         "intern_table_test.cc",
         "interpreter/safe_math_test.cc",
@@ -1171,9 +1276,11 @@ art_cc_defaults {
         "jit/jit_memory_region_test.cc",
         "jit/profile_saver_test.cc",
         "jit/profiling_info_test.cc",
+        "jni/indirect_reference_table_test.cc",
         "jni/java_vm_ext_test.cc",
         "jni/jni_internal_test.cc",
         "jni/local_reference_table_test.cc",
+        "jni/reference_table_test.cc",
         "method_handles_test.cc",
         "metrics/reporter_test.cc",
         "mirror/dex_cache_test.cc",
@@ -1183,13 +1290,13 @@ art_cc_defaults {
         "monitor_pool_test.cc",
         "monitor_test.cc",
         "native_stack_dump_test.cc",
+        "oat/madvise_utils_test.cc",
         "oat/oat_file_assistant_test.cc",
         "oat/oat_file_test.cc",
         "oat/sdc_file_test.cc",
         "parsed_options_test.cc",
         "prebuilt_tools_test.cc",
         "proxy_test.cc",
-        "reference_table_test.cc",
         "reflection_test.cc",
         "runtime_callbacks_test.cc",
         "runtime_test.cc",
@@ -1230,6 +1337,7 @@ art_cc_test {
     // These gtests run in debug mode
     static_libs: [
         "libart_fuzzerd-common",
+        "libflagtest",
     ],
 }
 
@@ -1249,6 +1357,7 @@ art_cc_test {
     // Standalone gtests run in release mode
     static_libs: [
         "libart_fuzzer-common",
+        "libflagtest",
     ],
     // Some tests are currently failing (observed on
     // `aosp_cf_x86_64_phone-userdebug`); use a special test configuration for

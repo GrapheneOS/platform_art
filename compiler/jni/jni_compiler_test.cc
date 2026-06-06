@@ -31,7 +31,6 @@
 #include "driver/compiler_options.h"
 #include "entrypoints/entrypoint_utils-inl.h"
 #include "gtest/gtest.h"
-#include "indirect_reference_table.h"
 #include "java_frame_root_info.h"
 #include "jni/java_vm_ext.h"
 #include "jni/jni_internal.h"
@@ -432,7 +431,7 @@ void JniCompilerTest::AssertCallerObjectLocked(JNIEnv* env) {
         sp + frame_size + static_cast<size_t>(kRuntimePointerSize));
     lock = this_ref->AsMirrorPtr();
   }
-  CHECK_EQ(Monitor::GetLockOwnerThreadId(lock), self->GetThreadId());
+  CHECK(lock->IsLockOwnedByMe(self));
 }
 
 LockWord JniCompilerTest::GetLockWord(jobject obj) {

@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -26,11 +27,13 @@ import com.android.server.art.PriorityClass;
 import com.android.server.art.ReasonMapping;
 import com.android.server.pm.PackageManagerLocal;
 
+import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.util.List;
+import java.util.StringJoiner;
 
-/** @hide */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 public class ArtFlags {
     // Common flags.
@@ -86,29 +89,37 @@ public class ArtFlags {
      * compilation reason).
      */
     public static final int FLAG_IGNORE_PROFILE = 1 << 7;
+
     /**
      * Whether to force merge profiles even if the difference between before and after the merge
      * is not significant.
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_FORCE_MERGE_PROFILE = 1 << 8;
+
     /**
      * Whether to force the specified compiler filter. If true, the compiler filter cannot be
      * overridden through {@link ArtManagerLocal#setAdjustCompilerFilterCallback}. ART Service will
      * not adjust the compiler filter either, unless dexopt cannot be performed with the specified
      * compiler filter (e.g., the filter is "speed-profile" while no profile is available).
-     *
-     * @hide
      */
+    @Hide
     public static final int FLAG_FORCE_COMPILER_FILTER = 1 << 9;
+
+    /**
+     * If set, any generated app images will be compiled as purely optional. This corresponds to the
+     * `--app-image-optional` dex2oat flag.
+     *
+     * This is only intended to be used by shell commands.
+     */
+    @Hide
+    public static final int FLAG_FORCE_APP_IMAGE_OPTIONAL = 1 << 10;
 
     /**
      * Flags for {@link
      * ArtManagerLocal#getDexoptStatus(PackageManagerLocal.FilteredSnapshot, String, int)}.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @IntDef(flag = true, prefix = "FLAG_", value = {
         FLAG_FOR_PRIMARY_DEX,
@@ -130,9 +141,8 @@ public class ArtFlags {
 
     /**
      * Flags for {@link DexoptParams}.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @IntDef(flag = true, prefix = "FLAG_", value = {
         FLAG_FOR_PRIMARY_DEX,
@@ -145,6 +155,7 @@ public class ArtFlags {
         FLAG_IGNORE_PROFILE,
         FLAG_FORCE_MERGE_PROFILE,
         FLAG_FORCE_COMPILER_FILTER,
+        FLAG_FORCE_APP_IMAGE_OPTIONAL,
     })
     // clang-format on
     @Retention(RetentionPolicy.SOURCE)
@@ -153,9 +164,8 @@ public class ArtFlags {
     /**
      * Default flags that are used when
      * {@link DexoptParams.Builder#Builder(String)} is called.
-     *
-     * @hide
      */
+    @Hide
     public static @DexoptFlags int defaultDexoptFlags(@NonNull String reason) {
         switch (reason) {
             case ReasonMapping.REASON_INSTALL:
@@ -187,9 +197,8 @@ public class ArtFlags {
 
     /**
      * Initial value. Not expected.
-     *
-     * @hide
      */
+    @Hide
     public static final int PRIORITY_NONE = -1;
     /** Indicates that the operation blocks boot. */
     public static final int PRIORITY_BOOT = PriorityClass.BOOT;
@@ -207,9 +216,8 @@ public class ArtFlags {
      * Indicates the priority of an operation. The value affects the resource usage and the process
      * priority. A higher value may result in faster execution but may consume more resources and
      * compete for resources with other processes.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @IntDef(prefix = "PRIORITY_", value = {
         PRIORITY_NONE,
@@ -233,9 +241,8 @@ public class ArtFlags {
 
     /**
      * Indicates the result of scheduling a background dexopt job.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @IntDef(prefix = "SCHEDULE_", value = {
         SCHEDULE_SUCCESS,
@@ -244,20 +251,19 @@ public class ArtFlags {
     })
     // clang-format on
     @Retention(RetentionPolicy.SOURCE)
+    @Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD, ElementType.TYPE_USE})
     public @interface ScheduleStatus {}
 
     /**
      * The downgrade pass, run before the main pass. Only applicable to bg-dexopt.
-     *
-     * @hide
      */
+    @Hide
     public static final int PASS_DOWNGRADE = 0;
 
     /**
      * The main pass.
-     *
-     * @hide
      */
+    @Hide
     public static final int PASS_MAIN = 1;
 
     /**
@@ -268,16 +274,14 @@ public class ArtFlags {
      * ArtManagerLocal.BatchDexoptStartCallback} controls the packages here too.)
      *
      * Only applicable to bg-dexopt.
-     *
-     * @hide
      */
+    @Hide
     public static final int PASS_SUPPLEMENTARY = 2;
 
     /**
      * Indicates the pass of a batch dexopt run.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @IntDef(prefix = "PASS_", value = {
         PASS_DOWNGRADE,
@@ -288,9 +292,70 @@ public class ArtFlags {
     @Retention(RetentionPolicy.SOURCE)
     public @interface BatchDexoptPass {}
 
-    /** @hide */
+    @Hide
     public static final List<Integer> BATCH_DEXOPT_PASSES =
             List.of(PASS_DOWNGRADE, PASS_MAIN, PASS_SUPPLEMENTARY);
+
+    /**
+     * Explicitly forced via command-line flags (`--force-app-image-optional`).
+     *
+     * @hide
+     */
+    public static final int OPTIONAL_IMAGE_REASON_FORCE = 1 << 0;
+
+    /**
+     * Shared package app images are good candidates for allowing optional loads, as the images
+     * aren't necessarily tuned to client-specific usage.
+     *
+     * @hide
+     */
+    public static final int OPTIONAL_IMAGE_REASON_SHARED = 1 << 1;
+
+    /**
+     * Multi-process packages are good candidates for allowing optional loads, as the images
+     * are based on aggregated *package* profiles, with excess costs multiplied in each process.
+     *
+     * @hide
+     */
+    public static final int OPTIONAL_IMAGE_REASON_MULTI_PROCESS = 1 << 2;
+
+    /**
+     * Reasons for allowing optional loads of app images.
+     *
+     * @hide
+     */
+    // clang-format off
+    @IntDef(flag = true, prefix = "OPTIONAL_IMAGE_REASON_", value = {
+        OPTIONAL_IMAGE_REASON_FORCE,
+        OPTIONAL_IMAGE_REASON_SHARED,
+        OPTIONAL_IMAGE_REASON_MULTI_PROCESS,
+    })
+    // clang-format on
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface OptionalImageReason {}
+
+    /**
+     * Helper to stringify {@link OptionalImageReason} flags.
+     *
+     * @hide
+     */
+    public static @NonNull String optionalImageReasonToString(@OptionalImageReason int reason) {
+        if (reason == 0) {
+            return "";
+        }
+
+        StringJoiner sj = new StringJoiner("|");
+        if ((reason & OPTIONAL_IMAGE_REASON_FORCE) != 0) {
+            sj.add("OPTIONAL_IMAGE_REASON_FORCE");
+        }
+        if ((reason & OPTIONAL_IMAGE_REASON_SHARED) != 0) {
+            sj.add("OPTIONAL_IMAGE_REASON_SHARED");
+        }
+        if ((reason & OPTIONAL_IMAGE_REASON_MULTI_PROCESS) != 0) {
+            sj.add("OPTIONAL_IMAGE_REASON_MULTI_PROCESS");
+        }
+        return sj.toString();
+    }
 
     private ArtFlags() {}
 }

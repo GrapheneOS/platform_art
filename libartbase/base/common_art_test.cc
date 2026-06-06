@@ -305,8 +305,12 @@ std::unique_ptr<const DexFile> CommonArtTestImpl::LoadExpectSingleDexFile(const 
   MemMap::Init();
   static constexpr bool kVerifyChecksum = true;
   std::string filename(IsHost() ? GetAndroidBuildTop() + location : location);
-  ArtDexFileLoader dex_file_loader(filename.c_str(), std::string(location));
-  if (!dex_file_loader.Open(/* verify= */ true, kVerifyChecksum, &error_msg, &dex_files)) {
+  ArtDexFileLoader dex_file_loader(filename.c_str());
+  if (!dex_file_loader.Open(std::string(location),
+                            /* verify= */ true,
+                            kVerifyChecksum,
+                            &error_msg,
+                            &dex_files)) {
     LOG(FATAL) << "Could not open .dex file '" << filename << "': " << error_msg << "\n";
     UNREACHABLE();
   }
@@ -392,7 +396,7 @@ std::vector<std::unique_ptr<const DexFile>> CommonArtTestImpl::OpenDexFiles(cons
   std::string error_msg;
   ArtDexFileLoader dex_file_loader(filename);
   std::vector<std::unique_ptr<const DexFile>> dex_files;
-  bool success = dex_file_loader.Open(kVerify, kVerifyChecksum, &error_msg, &dex_files);
+  bool success = dex_file_loader.Open(filename, kVerify, kVerifyChecksum, &error_msg, &dex_files);
   CHECK(success) << "Failed to open '" << filename << "': " << error_msg;
   for (auto& dex_file : dex_files) {
     CHECK(dex_file->IsReadOnly());

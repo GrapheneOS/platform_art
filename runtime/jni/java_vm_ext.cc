@@ -23,6 +23,7 @@
 
 #include "art_method-inl.h"
 #include "base/dumpable.h"
+#include "base/inlined_vector.h"
 #include "base/mutex-inl.h"
 #include "base/sdk_version.h"
 #include "base/stl_util.h"
@@ -71,10 +72,17 @@ bool JavaVMExt::IsBadJniVersion(int version) {
 
 class SharedLibrary {
  public:
-  SharedLibrary(JNIEnv* env, Thread* self, const std::string& path, void* handle,
-                bool needs_native_bridge, jobject class_loader, void* class_loader_allocator)
+  SharedLibrary(JNIEnv* env,
+                Thread* self,
+                const std::string& path,
+                void* handle,
+                android::NativeLoaderNamespace* ns,
+                bool needs_native_bridge,
+                jobject class_loader,
+                void* class_loader_allocator)
       : path_(path),
         handle_(handle),
+        ns_(ns),
         needs_native_bridge_(needs_native_bridge),
         class_loader_(env->NewWeakGlobalRef(class_loader)),
         class_loader_allocator_(class_loader_allocator),
@@ -92,7 +100,7 @@ class SharedLibrary {
     }
 
     char* error_msg = nullptr;
-    if (!android::CloseNativeLibrary(handle_, needs_native_bridge_, &error_msg)) {
+    if (!android::CloseNativeLibrary(handle_, NeedsNativeBridge(), &error_msg)) {
       LOG(WARNING) << "Error while unloading native library \"" << path_ << "\": " << error_msg;
       android::NativeLoaderFreeErrorMessage(error_msg);
     }
@@ -151,39 +159,19 @@ class SharedLibrary {
     jni_on_load_cond_.Broadcast(self);
   }
 
-  void SetNeedsNativeBridge(bool needs) {
-    needs_native_bridge_ = needs;
-  }
-
-  bool NeedsNativeBridge() const {
-    return needs_native_bridge_;
-  }
+  bool NeedsNativeBridge() const { return needs_native_bridge_; }
 
   // No mutator lock since dlsym may block for a while if another thread is doing dlopen.
   void* FindSymbol(const std::string& symbol_name,
                    const char* shorty,
                    android::JNICallType jni_call_type) REQUIRES(!Locks::mutator_lock_) {
-    return NeedsNativeBridge() ? FindSymbolWithNativeBridge(symbol_name, shorty, jni_call_type) :
-                                 FindSymbolWithoutNativeBridge(symbol_name);
+    return android::NativeLoaderGetJniTrampoline(
+        ns_, handle_, symbol_name.c_str(), shorty, 0, jni_call_type);
   }
 
-  // No mutator lock since dlsym may block for a while if another thread is doing dlopen.
-  void* FindSymbolWithoutNativeBridge(const std::string& symbol_name)
+  void* FindGenericSymbol(const char* symbol_name, const char* signature)
       REQUIRES(!Locks::mutator_lock_) {
-    CHECK(!NeedsNativeBridge());
-
-    return dlsym(handle_, symbol_name.c_str());
-  }
-
-  void* FindSymbolWithNativeBridge(const std::string& symbol_name,
-                                   const char* shorty,
-                                   android::JNICallType jni_call_type)
-      REQUIRES(!Locks::mutator_lock_) {
-    CHECK(NeedsNativeBridge());
-
-    uint32_t len = 0;
-    return android::NativeBridgeGetTrampoline2(
-        handle_, symbol_name.c_str(), shorty, len, jni_call_type);
+    return android::NativeLoaderGetGenericTrampoline(ns_, handle_, symbol_name, signature);
   }
 
  private:
@@ -199,12 +187,16 @@ class SharedLibrary {
   // The void* returned by dlopen(3).
   void* const handle_;
 
+  // The NativeLoaderNamespace this library is associated with.
+  android::NativeLoaderNamespace* const ns_;
+
   // True if a native bridge is required.
-  bool needs_native_bridge_;
+  const bool needs_native_bridge_;
 
   // The ClassLoader this library is associated with, a weak global JNI reference that is
   // created/deleted with the scope of the library.
   const jweak class_loader_;
+
   // Used to do equality check on class loaders so we can avoid decoding the weak root and read
   // barriers that mess with class unloading.
   const void* class_loader_allocator_;
@@ -368,7 +360,7 @@ class Libraries {
           LOG(WARNING) << "Deferring native library unloading due to contention";
           return;
         }
-        ScopedTrace("sleep 1 msec for jni_libraries_lock_");
+        ScopedTrace trace("sleep 1 msec for jni_libraries_lock_");
         usleep(1000);
       }
       for (auto it = libraries_.begin(); it != libraries_.end(); ) {
@@ -397,7 +389,7 @@ class Libraries {
   static void UnloadLibraries(JavaVM* vm, const std::vector<SharedLibrary*>& libraries) {
     using JNI_OnUnloadFn = void(*)(JavaVM*, void*);
     for (SharedLibrary* library : libraries) {
-      void* const sym = library->FindSymbol("JNI_OnUnload", nullptr, android::kJNICallTypeRegular);
+      void* const sym = library->FindGenericSymbol("JNI_OnUnload", "vp{JavaVM}p");
       if (sym == nullptr) {
         VLOG(jni) << "[No JNI_OnUnload found in \"" << library->GetPath() << "\"]";
       } else {
@@ -567,12 +559,15 @@ std::unique_ptr<JavaVMExt> JavaVMExt::Create(Runtime* runtime,
 }
 
 jint JavaVMExt::HandleGetEnv(/*out*/void** env, jint version) {
-  std::vector<GetEnvHook> env_hooks;
+  static constexpr size_t kMaxStackEntries = 4u;
+  InlinedVector<GetEnvHook, kMaxStackEntries> env_hooks;
   {
     ReaderMutexLock rmu(Thread::Current(), env_hooks_lock_);
-    env_hooks.assign(env_hooks_.begin(), env_hooks_.end());
+    for (GetEnvHook hook : env_hooks_) {
+      env_hooks.push_back(hook);
+    }
   }
-  for (GetEnvHook hook : env_hooks) {
+  for (GetEnvHook hook : env_hooks.GetArray()) {
     jint res = hook(this, env, version);
     if (res == JNI_OK) {
       return JNI_OK;
@@ -1082,6 +1077,11 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
     return false;
   }
 
+  android::NativeLoaderNamespace* ns = nullptr;
+#if defined(__ANDROID__)
+  ns = android::FindNativeLoaderNamespaceByClassLoader(env, class_loader);
+#endif
+
   if (env->ExceptionCheck() == JNI_TRUE) {
     LOG(ERROR) << "Unexpected exception:";
     env->ExceptionDescribe();
@@ -1092,14 +1092,8 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
   bool created_library = false;
   {
     // Create SharedLibrary ahead of taking the libraries lock to maintain lock ordering.
-    std::unique_ptr<SharedLibrary> new_library(
-        new SharedLibrary(env,
-                          self,
-                          path,
-                          handle,
-                          needs_native_bridge,
-                          class_loader,
-                          class_loader_allocator));
+    std::unique_ptr<SharedLibrary> new_library(new SharedLibrary(
+        env, self, path, handle, ns, needs_native_bridge, class_loader, class_loader_allocator));
 
     MutexLock mu(self, *Locks::jni_libraries_lock_);
     library = libraries_->Get(path);
@@ -1117,7 +1111,7 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
   VLOG(jni) << "[Added shared library \"" << path << "\" for ClassLoader " << class_loader << "]";
 
   bool was_successful = false;
-  void* sym = library->FindSymbol("JNI_OnLoad", nullptr, android::kJNICallTypeRegular);
+  void* sym = library->FindGenericSymbol("JNI_OnLoad", "ip{JavaVM}p");
   if (sym == nullptr) {
     VLOG(jni) << "[No JNI_OnLoad found in \"" << path << "\"]";
     was_successful = true;
@@ -1167,13 +1161,16 @@ static void* FindCodeForNativeMethodInAgents(ArtMethod* m) REQUIRES_SHARED(Locks
   std::string jni_short_name(m->JniShortName());
   std::string jni_long_name(m->JniLongName());
   for (const std::unique_ptr<ti::Agent>& agent : Runtime::Current()->GetAgents()) {
-    void* fn = agent->FindSymbol(jni_short_name);
+    const char* shorty = m->GetShorty();
+    android::JNICallType jni_call_type =
+        m->IsCriticalNative() ? android::kJNICallTypeCriticalNative : android::kJNICallTypeRegular;
+    void* fn = agent->FindSymbol(jni_short_name, shorty, jni_call_type);
     if (fn != nullptr) {
       VLOG(jni) << "Found implementation for " << m->PrettyMethod()
                 << " (symbol: " << jni_short_name << ") in " << *agent;
       return fn;
     }
-    fn = agent->FindSymbol(jni_long_name);
+    fn = agent->FindSymbol(jni_long_name, shorty, jni_call_type);
     if (fn != nullptr) {
       VLOG(jni) << "Found implementation for " << m->PrettyMethod()
                 << " (symbol: " << jni_long_name << ") in " << *agent;

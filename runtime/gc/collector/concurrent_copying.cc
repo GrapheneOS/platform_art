@@ -25,6 +25,7 @@
 #include "base/stl_util.h"
 #include "base/systrace.h"
 #include "class_root-inl.h"
+#include "com_android_art_flags.h"
 #include "debugger.h"
 #include "gc/accounting/atomic_stack.h"
 #include "gc/accounting/heap_bitmap-inl.h"
@@ -355,6 +356,12 @@ void ConcurrentCopying::BindBitmaps() {
         space->GetGcRetentionPolicy() == space::kGcRetentionPolicyFullCollect) {
       CHECK(space->IsZygoteSpace() || space->IsImageSpace());
       immune_spaces_.AddSpace(space);
+      if (!young_gen_) {
+        accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
+        if (table != nullptr) {
+          table->InvalidateCache();
+        }
+      }
     } else {
       CHECK(!space->IsZygoteSpace());
       CHECK(!space->IsImageSpace());
@@ -590,6 +597,18 @@ class ConcurrentCopying::FlipCallback : public Closure {
         GetClassRoot<mirror::Object, kWithoutReadBarrier>(runtime->GetClassLinker());
     DCHECK(java_lang_Object != nullptr);
     cc->java_lang_Object_ = down_cast<mirror::Class*>(cc->Mark(thread, java_lang_Object.Ptr()));
+    if (com::android::art::flags::load_string_img_rel_ro()) {
+      // Process .data.img.rel.ro roots before resuming mutator threads
+      // to let them read from that section without read barriers.
+      // TODO: Duplicate interns referenced by the .data.img.rel.ro sections are now pointing
+      // outside the associated app image spaces and the `ClassLinker::OatFileRelRoRoots` records
+      // their app image addresses. For those entries that point to evacuated regions, we should
+      // record their app image versions as the forwarding address in order to collect the
+      // non-image copies. Once all such entries are processed and removed, we can make the
+      // `.data.img.rel.ro` read-only again. To keep things clean in the `InternTable`, we should
+      // move associated intern table entries to the intern sets associated with those app images.
+      runtime->GetClassLinker()->VisitOatFileRelRoRoots(concurrent_copying_);
+    }
   }
 
  private:
@@ -640,11 +659,9 @@ class ConcurrentCopying::VerifyGrayImmuneObjectsVisitor {
     if (ref != nullptr) {
       if (!collector_->immune_spaces_.ContainsObject(ref.Ptr())) {
         // Not immune, must be a zygote large object.
-        space::LargeObjectSpace* large_object_space =
-            Runtime::Current()->GetHeap()->GetLargeObjectsSpace();
-        CHECK(large_object_space->Contains(ref.Ptr()) &&
-              large_object_space->IsZygoteLargeObject(Thread::Current(), ref.Ptr()))
-            << "Non gray object references non immune, non zygote large object "<< ref << " "
+        auto* heap = Runtime::Current()->GetHeap();
+        CHECK(heap->IsZygoteLargeObject(ref.Ptr()))
+            << "Non gray object references non immune, non zygote large object " << ref << " "
             << mirror::Object::PrettyTypeOf(ref) << " in holder " << holder << " "
             << mirror::Object::PrettyTypeOf(holder) << " offset=" << offset.Uint32Value();
       } else {
@@ -991,6 +1008,13 @@ class ConcurrentCopying::RevokeThreadLocalMarkStackCheckpoint : public Closure {
     // Disable weak ref access.
     if (disable_weak_ref_access_) {
       thread->SetWeakRefAccessEnabled(false);
+      if (com::android::art::flags::weak_const_string()) {
+        // After disabling weak ref access for all threads and exhausing the mark stack again,
+        // mutators must not be able to reach any unmarked object. Clear the interpreter cache
+        // to remove possible references to unmarked weak interns. Attempts to retrieve them
+        // from the `InternTable` shall block until we enable weak reference access again.
+        thread->GetInterpreterCache()->Clear(thread);
+      }
     }
     // If thread is a running mutator, then act on behalf of the garbage collector.
     // See the code in ThreadList::RunCheckpoint.
@@ -1392,7 +1416,7 @@ void ConcurrentCopying::MarkingPhase() {
       if (table != nullptr) {
         table->VisitObjects(ImmuneSpaceCaptureRefsVisitor::Callback, &visitor);
       } else {
-        WriterMutexLock rmu(Thread::Current(), *Locks::heap_bitmap_lock_);
+        WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
         card_table->Scan<false>(
             live_bitmap,
             space->Begin(),
@@ -1406,6 +1430,7 @@ void ConcurrentCopying::MarkingPhase() {
   {
     TimingLogger::ScopedTiming split2("VisitConcurrentRoots", GetTimings());
     CaptureRootsForMarkingVisitor visitor(this, self);
+    WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
     Runtime::Current()->VisitConcurrentRoots(&visitor, kVisitRootFlagAllRoots);
   }
   {
@@ -1464,7 +1489,7 @@ void ConcurrentCopying::CopyingPhase() {
       LOG(INFO) << "GC ScanCardsForSpace";
     }
     TimingLogger::ScopedTiming split2("ScanCardsForSpace", GetTimings());
-    WriterMutexLock rmu(Thread::Current(), *Locks::heap_bitmap_lock_);
+    WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
     CHECK(!done_scanning_.load(std::memory_order_relaxed));
     if (kIsDebugBuild) {
       // Leave some time for mutators to race ahead to try and find races between the GC card
@@ -1564,7 +1589,7 @@ void ConcurrentCopying::CopyingPhase() {
       if (kUseBakerReadBarrier && kGrayDirtyImmuneObjects && table != nullptr) {
         table->VisitObjects(ImmuneSpaceScanObjVisitor::Callback, &visitor);
       } else {
-        WriterMutexLock rmu(Thread::Current(), *Locks::heap_bitmap_lock_);
+        WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
         card_table->Scan<false>(
             live_bitmap,
             space->Begin(),
@@ -1587,7 +1612,7 @@ void ConcurrentCopying::CopyingPhase() {
     // Make sure no mutators are in the middle of marking an immune object before un-graying
     // (blackening) immune objects.
     IssueEmptyCheckpoint();
-    MutexLock mu(Thread::Current(), immune_gray_stack_lock_);
+    MutexLock mu(self, immune_gray_stack_lock_);
     if (kVerboseMode) {
       LOG(INFO) << "immune gray stack size=" << immune_gray_stack_.size();
     }
@@ -1602,6 +1627,7 @@ void ConcurrentCopying::CopyingPhase() {
 
   {
     TimingLogger::ScopedTiming split2("VisitConcurrentRoots", GetTimings());
+    WriterMutexLock rmu(self, *Locks::heap_bitmap_lock_);
     Runtime::Current()->VisitConcurrentRoots(this, kVisitRootFlagAllRoots);
   }
   {
@@ -1732,7 +1758,9 @@ class ConcurrentCopying::DisableMarkingCheckpoint : public Closure {
            thread->IsSuspended() ||
            thread->GetState() == ThreadState::kWaitingPerformingGc)
         << thread->GetState() << " thread " << thread << " self " << self;
-    thread->GetInterpreterCache()->Clear(thread);
+    if (!com::android::art::flags::weak_const_string()) {
+      thread->GetInterpreterCache()->Clear(thread);
+    }
     // Disable the thread-local is_gc_marking flag.
     // Note a thread that has just started right before this checkpoint may have already this flag
     // set to false, which is ok.
@@ -2245,6 +2273,22 @@ size_t ConcurrentCopying::ProcessThreadLocalMarkStacks(bool disable_weak_ref_acc
   return count;
 }
 
+void ConcurrentCopying::VerifyLargeObject(mirror::Object* ref,
+                                          mirror::Object* holder,
+                                          MemberOffset offset) {
+  auto* los = heap_->GetLargeObjectsSpace();
+  if (los == nullptr || !IsAlignedParam(ref, space::LargeObjectSpace::ObjectAlignment())) {
+    if (los == nullptr) {
+      LOG(FATAL_WITHOUT_ABORT)
+          << "ref=" << ref
+          << " doesn't belong to non-moving space and large object space doesn't exist";
+    }
+    // Ref is not aligned as per large-object-space, it must be heap corruption.
+    region_space_->Unprotect();
+    heap_->GetVerification()->LogHeapCorruption(holder, offset, ref, /*fatal=*/true);
+  }
+}
+
 inline void ConcurrentCopying::ProcessMarkStackRef(mirror::Object* to_ref) {
   DCHECK(!region_space_->IsInFromSpace(to_ref));
   size_t obj_size = 0;
@@ -2300,22 +2344,8 @@ inline void ConcurrentCopying::ProcessMarkStackRef(mirror::Object* to_ref) {
       if (kUseBakerReadBarrier) {
         accounting::ContinuousSpaceBitmap* mark_bitmap =
             heap_->GetNonMovingSpace()->GetMarkBitmap();
-        const bool is_los = !mark_bitmap->HasAddress(to_ref);
-        if (is_los) {
-          if (!IsAlignedParam(to_ref, space::LargeObjectSpace::ObjectAlignment())) {
-            // Ref is a large object that is not aligned, it must be heap
-            // corruption. Remove memory protection and dump data before
-            // AtomicSetReadBarrierState since it will fault if the address is not
-            // valid.
-            region_space_->Unprotect();
-            heap_->GetVerification()->LogHeapCorruption(/* obj */ nullptr,
-                                                        MemberOffset(0),
-                                                        to_ref,
-                                                        /* fatal */ true);
-          }
-          DCHECK(heap_->GetLargeObjectsSpace())
-              << "ref=" << to_ref
-              << " doesn't belong to non-moving space and large object space doesn't exist";
+        if (!mark_bitmap->HasAddress(to_ref)) {
+          VerifyLargeObject(to_ref, /*holder=*/nullptr, MemberOffset(0));
           accounting::LargeObjectBitmap* los_bitmap =
               heap_->GetLargeObjectsSpace()->GetMarkBitmap();
           DCHECK(los_bitmap->HasAddress(to_ref));
@@ -2677,6 +2707,18 @@ void ConcurrentCopying::ReclaimPhase() {
   // access the object classes in the from space for dead objects.
   {
     WriterMutexLock mu(self, *Locks::heap_bitmap_lock_);
+    for (space::ContinuousSpace* space : immune_spaces_.GetSpaces()) {
+      DCHECK(space->IsImageSpace() || space->IsZygoteSpace());
+      accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
+      if (table != nullptr) {
+        if (kUseBakerReadBarrier && kFilterModUnionCards) {
+          // If we are filtering cards, which calls UpdateAndMarkReferences, then
+          // we also need to update cached references.
+          table->FilterCards();
+          table->UpdateCachedReferences(this);
+        }
+      }
+    }
     Sweep(/* swap_bitmaps= */ false);
     SwapBitmaps();
     heap_->UnBindBitmaps();
@@ -3605,17 +3647,7 @@ mirror::Object* ConcurrentCopying::MarkNonMoving(Thread* const self,
   accounting::LargeObjectBitmap* los_bitmap = nullptr;
   const bool is_los = !mark_bitmap->HasAddress(ref);
   if (is_los) {
-    if (!IsAlignedParam(ref, space::LargeObjectSpace::ObjectAlignment())) {
-      // Ref is a large object that is not aligned, it must be heap
-      // corruption. Remove memory protection and dump data before
-      // AtomicSetReadBarrierState since it will fault if the address is not
-      // valid.
-      region_space_->Unprotect();
-      heap_->GetVerification()->LogHeapCorruption(holder, offset, ref, /* fatal= */ true);
-    }
-    DCHECK(heap_->GetLargeObjectsSpace())
-        << "ref=" << ref
-        << " doesn't belong to non-moving space and large object space doesn't exist";
+    VerifyLargeObject(ref, holder, offset);
     los_bitmap = heap_->GetLargeObjectsSpace()->GetMarkBitmap();
     DCHECK(los_bitmap->HasAddress(ref));
   }
@@ -3708,18 +3740,7 @@ void ConcurrentCopying::FinishPhase() {
       WriterMutexLock mu2(self, *Locks::heap_bitmap_lock_);
       heap_->ClearMarkedObjects(should_eagerly_release_memory);
     }
-    if (kUseBakerReadBarrier && kFilterModUnionCards) {
-      TimingLogger::ScopedTiming split("FilterModUnionCards", GetTimings());
-      ReaderMutexLock mu2(self, *Locks::heap_bitmap_lock_);
-      for (space::ContinuousSpace* space : immune_spaces_.GetSpaces()) {
-        DCHECK(space->IsImageSpace() || space->IsZygoteSpace());
-        accounting::ModUnionTable* table = heap_->FindModUnionTableFromSpace(space);
-        // Filter out cards that don't need to be set.
-        if (table != nullptr) {
-          table->FilterCards();
-        }
-      }
-    }
+
     if (kUseBakerReadBarrier) {
       TimingLogger::ScopedTiming split("EmptyRBMarkBitStack", GetTimings());
       DCHECK(rb_mark_bit_stack_ != nullptr);

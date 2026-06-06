@@ -28,46 +28,48 @@
     SET_VREG %eax, rINST                    # vAA <- eax
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 2
 
-%def op_const_object(jumbo="0", helper="nterp_load_object"):
+%def op_const_object(jumbo=False, helper="nterp_load_object"):
+%  slow_path = add_slow_path(op_const_object_slow_path, helper)
    // Fast-path which gets the object from thread-local cache.
-%  fetch_from_thread_cache("%eax", miss_label="2f")
+%  fetch_from_thread_cache("%eax", miss_label=slow_path)
    cmpl MACRO_LITERAL(0), rSELF:THREAD_READ_BARRIER_MARK_REG00_OFFSET
-   jne 3f
-1:
+   jne 1f
+.L${opcode}_resume:
    SET_VREG_OBJECT %eax, rINST             # vAA <- value
-   .if $jumbo
-   ADVANCE_PC_FETCH_AND_GOTO_NEXT 3
-   .else
-   ADVANCE_PC_FETCH_AND_GOTO_NEXT 2
-   .endif
-2:
+%  if jumbo:
+     ADVANCE_PC_FETCH_AND_GOTO_NEXT 3
+%  else:
+     ADVANCE_PC_FETCH_AND_GOTO_NEXT 2
+%  pass
+1:
+   // 00 is %eax
+   call art_quick_read_barrier_mark_reg00
+   jmp .L${opcode}_resume
+
+%def op_const_object_slow_path(helper):
    EXPORT_PC
    movl rSELF:THREAD_SELF_OFFSET, ARG0
    movl 0(%esp), ARG1
    movl rPC, ARG2
    call SYMBOL($helper)
-   jmp 1b
-3:
-   // 00 is %eax
-   call art_quick_read_barrier_mark_reg00
-   jmp 1b
+   jmp .L${opcode}_resume
 
 %def op_const_class():
-%  op_const_object(jumbo="0", helper="nterp_get_class")
+%  op_const_object(helper="nterp_get_class")
 
 %def op_const_method_handle():
-%  op_const_object(jumbo="0")
+%  op_const_object()
 
 %def op_const_method_type():
-%  op_const_object(jumbo="0")
+%  op_const_object()
 
 %def op_const_string():
    /* const/string vAA, String@BBBB */
-%  op_const_object(jumbo="0")
+%  op_const_object()
 
 %def op_const_string_jumbo():
    /* const/string vAA, String@BBBBBBBB */
-%  op_const_object(jumbo="1")
+%  op_const_object(jumbo=True)
 
 %def op_const_wide():
     /* const-wide vAA, #+HHHHhhhhBBBBbbbb */
@@ -133,31 +135,29 @@
     RESTORE_IBASE
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 1
 
-%def op_move(is_object="0"):
+%def op_move(is_object=False):
     /* for move, move-object, long-to-int */
     /* op vA, vB */
     movl    rINST, %eax                     # eax <- BA
     andb    $$0xf, %al                      # eax <- A
     shrl    $$4, rINST                      # rINST <- B
     GET_VREG %ecx, rINST
-    .if $is_object
-    SET_VREG_OBJECT %ecx, %eax              # fp[A] <- fp[B]
-    .else
-    SET_VREG %ecx, %eax                     # fp[A] <- fp[B]
-    .endif
+%   if is_object:
+      SET_VREG_OBJECT %ecx, %eax            # fp[A] <- fp[B]
+%   else:
+      SET_VREG %ecx, %eax                   # fp[A] <- fp[B]
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 1
 
-%def op_move_16(is_object="0"):
+%def op_move_16(is_object=False):
     /* for: move/16, move-object/16 */
     /* op vAAAA, vBBBB */
     movzwl  4(rPC), %ecx                    # ecx <- BBBB
     movzwl  2(rPC), %eax                    # eax <- AAAA
     GET_VREG %ecx, %ecx
-    .if $is_object
-    SET_VREG_OBJECT %ecx, %eax              # fp[A] <- fp[B]
-    .else
-    SET_VREG %ecx, %eax                     # fp[A] <- fp[B]
-    .endif
+%   if is_object:
+      SET_VREG_OBJECT %ecx, %eax            # fp[A] <- fp[B]
+%   else:
+      SET_VREG %ecx, %eax                   # fp[A] <- fp[B]
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 3
 
 %def op_move_exception():
@@ -167,39 +167,37 @@
     movl    $$0, rSELF:THREAD_EXCEPTION_OFFSET
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 1
 
-%def op_move_from16(is_object="0"):
+%def op_move_from16(is_object=False):
     /* for: move/from16, move-object/from16 */
     /* op vAA, vBBBB */
     movzwl  2(rPC), %eax                    # eax <- BBBB
     GET_VREG %ecx, %eax                     # ecx <- fp[BBBB]
-    .if $is_object
-    SET_VREG_OBJECT %ecx, rINST             # fp[A] <- fp[B]
-    .else
-    SET_VREG %ecx, rINST                    # fp[A] <- fp[B]
-    .endif
+%   if is_object:
+      SET_VREG_OBJECT %ecx, rINST           # fp[A] <- fp[B]
+%   else:
+      SET_VREG %ecx, rINST                  # fp[A] <- fp[B]
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 2
 
 %def op_move_object():
-%  op_move(is_object="1")
+%  op_move(is_object=True)
 
 %def op_move_object_16():
-%  op_move_16(is_object="1")
+%  op_move_16(is_object=True)
 
 %def op_move_object_from16():
-%  op_move_from16(is_object="1")
+%  op_move_from16(is_object=True)
 
-%def op_move_result(is_object="0"):
+%def op_move_result(is_object=False):
     /* for: move-result, move-result-object */
     /* op vAA */
-    .if $is_object
-    SET_VREG_OBJECT %eax, rINST             # fp[A] <- fp[B]
-    .else
-    SET_VREG %eax, rINST                    # fp[A] <- fp[B]
-    .endif
+%   if is_object:
+      SET_VREG_OBJECT %eax, rINST           # fp[A] <- fp[B]
+%   else:
+      SET_VREG %eax, rINST                  # fp[A] <- fp[B]
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 1
 
 %def op_move_result_object():
-%  op_move_result(is_object="1")
+%  op_move_result(is_object=True)
 
 %def op_move_result_wide():
     /* move-result-wide vAA */

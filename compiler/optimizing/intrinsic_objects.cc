@@ -31,6 +31,7 @@ static constexpr size_t kIntrinsicObjectsOffset =
 
 template <typename T>
 static int32_t FillIntrinsicsObjects(
+    ObjPtr<mirror::Class> cache_field_class,
     ArtField* cache_field,
     ObjPtr<mirror::ObjectArray<mirror::Object>> live_objects,
     int32_t expected_low,
@@ -40,7 +41,7 @@ static int32_t FillIntrinsicsObjects(
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ObjPtr<mirror::ObjectArray<mirror::Object>> cache =
       ObjPtr<mirror::ObjectArray<mirror::Object>>::DownCast(
-          cache_field->GetObject(cache_field->GetDeclaringClass()));
+          cache_field->GetObject(cache_field_class));
   int32_t length = expected_high - expected_low + 1;
   DCHECK_EQ(length, cache->GetLength());
   for (int32_t i = 0; i != length; ++i) {
@@ -57,6 +58,7 @@ void IntrinsicObjects::FillIntrinsicObjects(
   int32_t index = dchecked_integral_cast<int32_t>(start_index);
 #define FILL_OBJECTS(name, low, high, type, offset) \
   index = FillIntrinsicsObjects( \
+      WellKnownClasses::java_lang_ ##name ##_ ##name ##Cache.Get(), \
       WellKnownClasses::java_lang_ ##name ##_ ##name ##Cache_cache, \
       boot_image_live_objects, \
       low, \

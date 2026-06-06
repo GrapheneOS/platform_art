@@ -52,7 +52,6 @@ namespace interpreter {
      REQUIRES_SHARED(Locks::mutator_lock_);
 
   void ArtInterpreterToCompiledCodeBridge(Thread* self,
-                                          ArtMethod* caller,
                                           ShadowFrame* shadow_frame,
                                           uint16_t arg_offset,
                                           JValue* result);
@@ -78,9 +77,9 @@ inline bool EnsureInitialized(Thread* self, ShadowFrame* shadow_frame)
   return true;
 }
 
+NO_STACK_PROTECTOR
 inline void PerformCall(Thread* self,
                         const CodeItemDataAccessor& accessor,
-                        ArtMethod* caller_method,
                         const size_t first_dest_reg,
                         ShadowFrame* callee_frame,
                         JValue* result,
@@ -98,15 +97,14 @@ inline void PerformCall(Thread* self,
   if (use_interpreter_entrypoint) {
     interpreter::ArtInterpreterToInterpreterBridge(self, accessor, callee_frame, result);
   } else {
-    interpreter::ArtInterpreterToCompiledCodeBridge(
-        self, caller_method, callee_frame, first_dest_reg, result);
+    interpreter::ArtInterpreterToCompiledCodeBridge(self, callee_frame, first_dest_reg, result);
   }
 }
 
 template <typename T>
-inline void DCheckStaticState(Thread* self, T* entity) REQUIRES_SHARED(Locks::mutator_lock_) {
+inline void DCheckStaticState(Thread* self, ObjPtr<mirror::Class> klass, T* entity)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
   if (kIsDebugBuild) {
-    ObjPtr<mirror::Class> klass = entity->GetDeclaringClass();
     if (entity->IsStatic()) {
       klass->AssertInitializedOrInitializingInThread(self);
     } else {
@@ -119,18 +117,20 @@ template<Primitive::Type field_type>
 static ALWAYS_INLINE bool DoFieldGetCommon(Thread* self,
                                            const ShadowFrame& shadow_frame,
                                            ObjPtr<mirror::Object> obj,
+                                           ObjPtr<mirror::Class> declaring_class,
                                            ArtField* field,
                                            JValue* result)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCheckStaticState(self, field);
+  DCheckStaticState(self, declaring_class, field);
 
   // Report this field access to instrumentation if needed.
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
   if (UNLIKELY(instrumentation->HasFieldReadListeners())) {
-    StackHandleScope<1> hs(self);
+    StackHandleScope<2> hs(self);
     StackArtFieldHandleScope<1> rhs(self);
     // Wrap in handle wrapper in case the listener does thread suspension.
     HandleWrapperObjPtr<mirror::Object> h(hs.NewHandleWrapper(&obj));
+    HandleWrapperObjPtr<mirror::Class> h2(hs.NewHandleWrapper(&declaring_class));
     ReflectiveHandleWrapper<ArtField> fh(rhs.NewReflectiveHandleWrapper(&field));
     ObjPtr<mirror::Object> this_object;
     if (!field->IsStatic()) {
@@ -140,6 +140,7 @@ static ALWAYS_INLINE bool DoFieldGetCommon(Thread* self,
                                     this_object,
                                     shadow_frame.GetMethod(),
                                     shadow_frame.GetDexPC(),
+                                    declaring_class,
                                     field);
     if (UNLIKELY(self->IsExceptionPending())) {
       return false;
@@ -179,19 +180,21 @@ template<Primitive::Type field_type, bool transaction_active>
 ALWAYS_INLINE bool DoFieldPutCommon(Thread* self,
                                     const ShadowFrame& shadow_frame,
                                     ObjPtr<mirror::Object> obj,
+                                    ObjPtr<mirror::Class> declaring_class,
                                     ArtField* field,
                                     JValue& value)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCheckStaticState(self, field);
+  DCheckStaticState(self, declaring_class, field);
 
   // Report this field access to instrumentation if needed. Since we only have the offset of
   // the field from the base of the object, we need to look for it first.
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
   if (UNLIKELY(instrumentation->HasFieldWriteListeners())) {
-    StackHandleScope<2> hs(self);
+    StackHandleScope<3> hs(self);
     StackArtFieldHandleScope<1> rhs(self);
     // Save this and return value (if needed) in case the instrumentation causes a suspend.
     HandleWrapperObjPtr<mirror::Object> h(hs.NewHandleWrapper(&obj));
+    HandleWrapperObjPtr<mirror::Class> h2(hs.NewHandleWrapper(&declaring_class));
     ReflectiveHandleWrapper<ArtField> fh(rhs.NewReflectiveHandleWrapper(&field));
     ObjPtr<mirror::Object> this_object = field->IsStatic() ? nullptr : obj;
     mirror::Object* fake_root = nullptr;
@@ -201,6 +204,7 @@ ALWAYS_INLINE bool DoFieldPutCommon(Thread* self,
                                      this_object,
                                      shadow_frame.GetMethod(),
                                      shadow_frame.GetDexPC(),
+                                     declaring_class,
                                      field,
                                      value);
     if (UNLIKELY(self->IsExceptionPending())) {

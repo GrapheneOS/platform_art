@@ -23,21 +23,6 @@ flag {
   namespace: "core_libraries"
   description: "Permanent test read-write flag."
   bug: "391379705"
-  is_fixed_read_only: false
-  is_exported: false
-}
-
-# Flag for using userfaultfd move ioctl in CMC
-flag {
-  name: "use_uffd_move_ioctl_cmc_gc"
-  namespace: "art_performance"
-  description: "Try to use userfaultfd's move ioctl in CMC GC. We may not be able to use it if "
-  "1. the kernel doesn't support it (<6.1), or "
-  "2. the necessary kernel bug-fixes aren't there, or "
-  "3. app's seccomp filter doesn't allow it."
-  bug: "343220989"
-  is_fixed_read_only: false
-  is_exported: false
 }
 
 flag {
@@ -45,26 +30,36 @@ flag {
   namespace: "system_performance"
   description: "Enable support for time based GC triggering strategy"
   bug: "425665469"
-  is_fixed_read_only: false
-  is_exported: false
 }
 
 flag {
-  name: "post_ur_job"
-  namespace: "art_cloud"
-  description: "Flag to enable post unattended reboot job."
-  bug: "426478053"
-  is_fixed_read_only: false
-  is_exported: false
-}
-
-flag {
-  name: "assume_value_sdk_int"
+  name: "time_based_gc_triggering_via_integral"
   namespace: "system_performance"
-  description: "Flag to enable use of SDK_INT as a compile-time constant"
-  bug: "204924812"
-  is_fixed_read_only: false
-  is_exported: false
+  description: "Trigger based on area under Java heap curve."
+  bug: "468021712"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "time_based_gc_triggering_generational_heuristics"
+  namespace: "system_performance"
+  description: "Update heuristics for young vs full in time based gc triggering"
+  bug: "506220956"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+  name: "collector_transition_threshold_skip_on_low_ram"
+  namespace: "system_performance"
+  description: "Allow to skip collector transitions on low ram devices."
+  bug: "502658825"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }
 
 flag {
@@ -72,6 +67,140 @@ flag {
   namespace: "art_performance"
   description: "Flag to control on-demand method tracing feature"
   bug: "352518093"
-  is_fixed_read_only: false
-  is_exported: false
+}
+
+flag {
+  name: "madvise_dex_using_profile"
+  namespace: "system_performance"
+  description: "Flag to enable madvise of vdex using startup hints from the profile"
+  bug: "358590127"
+}
+
+flag {
+  name: "madvise_type_lookup_table"
+  namespace: "system_performance"
+  description: "Flag to enable explicit madvise of the vdex type lookup table"
+  bug: "428102886"
+}
+
+flag {
+  name: "madvise_optimized_readahead"
+  namespace: "system_performance"
+  description: "Flag to enable optimized readahead settings for dex/odex madvise"
+  bug: "309384435"
+}
+
+flag {
+  name: "pm_compile_verbose_logging"
+  namespace: "art_cloud"
+  description: "Flag to enable more verbose logging for the \"pm compile\" command"
+  bug: "441818922"
+}
+
+flag {
+    namespace: "core_libraries"
+    name: "read_only_dynamic_code_load_ww_log"
+    description: "This flag controls if the system logs to WW when loading native code and read only is not enforced"
+    bug: "408070506"
+}
+
+flag {
+    namespace: "core_libraries"
+    name: "read_only_dynamic_code_load_throw_exception"
+    description: "This flag controls if the system throws an exception when loading native code and read only is not enforced"
+    bug: "408070506"
+}
+
+
+flag {
+  name: "dynamic_instrumentation_method_entry_hook"
+  namespace: "responsible_apis"
+  description: "Flag to inject the method entry hook when dynamic instrumentation is requested"
+  bug: "408255571"
+}
+
+flag {
+  name: "packed_switch_simplification"
+  namespace: "art_performance"
+  description: "Simplify packed-switch to a load from constant table"
+  bug: "283699582"
+}
+
+flag {
+    name: "secure_compilation"
+    namespace: "hardware_backed_security"
+    description: "Flag for API to enable secure compilation"
+    bug: "419024976"
+    is_fixed_read_only: false
+    is_exported: true
+}
+
+flag {
+  name: "skip_background_classes_in_profiles"
+  namespace: "art_performance"
+  description: "Skips adding background classes to the app profiles"
+  bug: "485143995"
+}
+
+flag {
+  name: "jfield_id_change"
+  namespace: "art_performance"
+  description: "Flag for changing the representation of jfieldID"
+  bug: "481456995"
+}
+
+flag {
+  name: "bitmap_metadata_values"
+  namespace: "perfetto"
+  description: "Flag to collect bitmap metadata (e.g. dimensions) while collecting a perfetto heap dump."
+  bug: "493745993"
+}
+
+flag {
+  name: "hprof_process_metadata"
+  namespace: "perfetto"
+  description: "Flag to collect process metadata (pid, uid, process name, version) from a perfetto heap dump."
+  bug: "511177236"
+}
+
+flag {
+  name: "hprof_oome_thread_dump"
+  namespace: "perfetto"
+  description: "Flag to collect the stack trace for the thread doing the OOME allocation"
+  bug: "502598449"
+}
+
+flag {
+  name: "reduce_immune_space_zram_reads"
+  namespace: "art_performance"
+  description: "Optimizing immune space access to reduce zram reads"
+  bug: "469158682"
+}
+
+flag {
+  name: "optional_app_image_support"
+  namespace: "system_performance"
+  description: "Enables conditional support for optional, decoupled app image compilation"
+  bug: "493255920"
+}
+
+flag {
+  name: "skip_background_optional_app_image"
+  namespace: "system_performance"
+  description: "Skips the loading of optional app images for background processes"
+  bug: "493255920"
+}
+
+flag {
+  name: "skip_nonowned_optional_app_image"
+  namespace: "system_performance"
+  description: "Skips the loading of optional app images for non-owned dex files from other packages"
+  bug: "493255920"
+}
+
+flag {
+  name: "compact_object_header"
+  namespace: "art_performance"
+  description: "Reduce the size of object header to 32-bit by maintaining lock word in a hash table"
+  bug: "484909677"
 }

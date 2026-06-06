@@ -184,7 +184,8 @@ class CommonArtTestImpl {
     std::vector<std::unique_ptr<const DexFile>> dex_files;
     std::string error_msg;
     ArtDexFileLoader dex_file_loader(input_jar);
-    CHECK(dex_file_loader.Open(/*verify*/ true,
+    CHECK(dex_file_loader.Open(input_jar,
+                               /*verify*/ true,
                                /*verify_checksum*/ true,
                                &error_msg,
                                &dex_files))

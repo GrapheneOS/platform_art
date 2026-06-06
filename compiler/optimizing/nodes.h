@@ -21,6 +21,7 @@
 #include <array>
 #include <type_traits>
 
+#include "art_field.h"
 #include "art_method.h"
 #include "base/arena_allocator.h"
 #include "base/arena_bit_vector.h"
@@ -31,13 +32,15 @@
 #include "base/iteration_range.h"
 #include "base/macros.h"
 #include "base/mutex.h"
+#include "base/offsets.h"
 #include "base/quasi_atomic.h"
 #include "base/stl_util.h"
 #include "base/transform_array_ref.h"
 #include "block_namer.h"
 #include "class_root.h"
+#include "com_android_art_flags.h"
 #include "compilation_kind.h"
-#include "data_type.h"
+#include "data_type-inl.h"
 #include "deoptimization_kind.h"
 #include "dex/dex_file.h"
 #include "dex/dex_file_types.h"
@@ -53,7 +56,6 @@
 #include "loop_information.h"
 #include "mirror/class.h"
 #include "mirror/method_type.h"
-#include "offsets.h"
 #include "reference_type_info.h"
 
 namespace art HIDDEN {
@@ -392,6 +394,11 @@ class HBasicBlock final : public ArenaObject<kArenaAllocBasicBlock> {
   // predecessor of `other` and vice versa.
   void MergeWith(HBasicBlock* other);
 
+  // Take the single successor's other predecessors and merge `HPhis`. This block must
+  // contain only a single `HGoto` instruction and an arbitrary number of `HPhi`s.
+  // This function does not update dominance information.
+  void TakeGotoBlockSuccessorsOtherPredecessorsAndMergePhis();
+
   // Disconnects `this` from all its predecessors, successors and dominator,
   // removes it from all loops it is included in and eventually from the graph.
   // The block must not dominate any other block. Predecessors and successors
@@ -556,6 +563,7 @@ class HBasicBlock final : public ArenaObject<kArenaAllocBasicBlock> {
   M(ClearException, Instruction)                                        \
   M(ClinitCheck, Instruction)                                           \
   M(Compare, BinaryOperation)                                           \
+  M(LoadConstantTableEntry, Instruction)                                \
   M(ConstructorFence, Instruction)                                      \
   M(CurrentMethod, Instruction)                                         \
   M(ShouldDeoptimizeFlag, Instruction)                                  \
@@ -714,19 +722,23 @@ class HBasicBlock final : public ArenaObject<kArenaAllocBasicBlock> {
 #define FOR_EACH_CONCRETE_INSTRUCTION_X86(M)                            \
   M(X86ComputeBaseMethodAddress, Instruction)                           \
   M(X86LoadFromConstantTable, Instruction)                              \
-  M(X86FPNeg, Instruction)                                              \
-  M(X86PackedSwitch, Instruction)
+  M(X86FPNeg, Instruction)
 #endif
 
 #if defined(ART_ENABLE_CODEGEN_x86) || defined(ART_ENABLE_CODEGEN_x86_64)
 #define FOR_EACH_CONCRETE_INSTRUCTION_X86_COMMON(M)                     \
+  M(X86LoadEffectiveAddress, Instruction)                               \
   M(X86AndNot, Instruction)                                             \
   M(X86MaskOrResetLeastSetBit, Instruction)
 #else
 #define FOR_EACH_CONCRETE_INSTRUCTION_X86_COMMON(M)
 #endif
 
+#if defined(ART_ENABLE_CODEGEN_x86_64)
+#define FOR_EACH_CONCRETE_INSTRUCTION_X86_64(M) M(X86Clear, Instruction)
+#else
 #define FOR_EACH_CONCRETE_INSTRUCTION_X86_64(M)
+#endif
 
 #define FOR_EACH_CONCRETE_INSTRUCTION(M)                                \
   FOR_EACH_CONCRETE_INSTRUCTION_COMMON(M)                               \
@@ -934,6 +946,23 @@ class SideEffects final : public ValueObject {
 
   static SideEffects ArrayWriteOfType(DataType::Type type) {
     return SideEffects(TypeFlag(type, kArrayWriteOffset));
+  }
+
+  static SideEffects FieldRead(ArtField* field, DataType::Type type, bool is_volatile) {
+    // Once a monotonic field is initialized, a read will always return the same value. The only
+    // instruction which can affect monotonic field read is its initializer in constructor.
+    // Currently it is allowed for the record's constructor to read uninitialized fields, hence
+    // record field read instructions are considered effectful.
+    if (field != nullptr && field->IsMonotonic()) {
+      ScopedObjectAccess soa(Thread::Current());
+      if (!field->GetDeclaringClassDeprecated()->IsRecordClass()) {
+        // Currently we only support non-record monotonic fields in BCP.
+        DCHECK(field->GetDeclaringClassDeprecated()->IsBootStrapClassLoaded())
+            << field->PrettyField();
+        return SideEffects::None();
+      }
+    }
+    return FieldReadOfType(type, is_volatile);
   }
 
   static SideEffects FieldReadOfType(DataType::Type type, bool is_volatile) {
@@ -1307,6 +1336,17 @@ class HEnvironmentIterator final : public ValueObject {
 
 class HInstruction : public ArenaObject<kArenaAllocInstruction> {
  public:
+  // Comparator for HInstruction, to be used in sorted containers.
+  struct HInstructionIdComparator {
+    bool operator()(const HInstruction* a, const HInstruction* b) const {
+      DCHECK(a != nullptr);
+      DCHECK(b != nullptr);
+      DCHECK_NE(a->GetId(), -1);
+      DCHECK_NE(b->GetId(), -1);
+      return a->GetId() < b->GetId();
+    }
+  };
+
 #define DECLARE_KIND(type, super) k##type,
   enum InstructionKind {  // private marker to avoid generate-operator-out.py from processing.
     FOR_EACH_CONCRETE_INSTRUCTION(DECLARE_KIND)
@@ -1440,9 +1480,6 @@ class HInstruction : public ArenaObject<kArenaAllocInstruction> {
       case kReturnVoid:
       case kThrow:
       case kTryBoundary:
-#if defined(ART_ENABLE_CODEGEN_x86)
-      case kX86PackedSwitch:
-#endif
         return true;
       default:
         return false;
@@ -1595,12 +1632,18 @@ class HInstruction : public ArenaObject<kArenaAllocInstruction> {
       case kReturnVoid:
       case kThrow:
       case kTryBoundary:
-#if defined(ART_ENABLE_CODEGEN_x86)
-      case kX86PackedSwitch:
+#if defined(ART_ENABLE_CODEGEN_x86_64)
+      case kX86Clear:
 #endif
         return false;
       default:
         DCHECK(!IsControlFlow());
+        if (com::android::art::flags::weak_const_string() && GetKind() == kLoadString) {
+          DCHECK(!DoesAnyWrite());
+          // `HLoadString` can throw only OOME. If there's no such intern yet, we can pretend
+          // that we found the memory for the dead string and then collected it with a micro-GC.
+          return true;
+        }
         return !DoesAnyWrite() && !CanThrow();
     }
   }
@@ -1800,6 +1843,8 @@ class HInstruction : public ArenaObject<kArenaAllocInstruction> {
 
   bool IsEmittedAtUseSite() const { return GetPackedFlag<kFlagEmittedAtUseSite>(); }
   void MarkEmittedAtUseSite() { SetPackedFlag<kFlagEmittedAtUseSite>(true); }
+
+  HInstruction* HuntForOriginalReference();
 
  protected:
   // If set, the machine code for this instruction is assumed to be generated by
@@ -2164,8 +2209,6 @@ class HExpression : public Base {
 
  private:
   std::array<HUserRecord<HInstruction*>, N> inputs_;
-
-  friend class SsaBuilder;
 };
 
 // HExpression specialization for N=0.
@@ -2185,9 +2228,43 @@ class HExpression<0, Base> : public Base {
 
  protected:
   DEFAULT_COPY_CONSTRUCTOR(Expression);
+};
+
+template<size_t N, typename Base = HInstruction>
+class HExpressionWithOptionalInput : public Base {
+ public:
+  template <typename... Args>
+  explicit HExpressionWithOptionalInput(Args&&... args)
+      : Base(std::forward<Args>(args)...), inputs_() {}
+
+  virtual ~HExpressionWithOptionalInput() {}
+
+  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
+    return ArrayRef<HUserRecord<HInstruction*>>(inputs_.data(), HasOptionalInput() ? N + 1u : N);
+  }
+  DEFINE_GET_INPUT_RECORDS_HELPERS(HExpressionWithOptionalInput);
+
+  void AddOptionalInput(HInstruction* optional_input) {
+    DCHECK(!HasOptionalInput());
+    SetRawOptionalInput(optional_input);
+    optional_input->AddUseAt(this->GetBlock()->GetGraph()->GetAllocator(), this, N);
+  }
+
+ protected:
+  DEFAULT_COPY_CONSTRUCTOR(ExpressionWithOptionalInput);
+
+  void SetRawOptionalInput(HInstruction* optional_input) {
+    // Store the `input` directly. `SetRawInputAt()` cannot be used here because
+    // `GetInputRecords()` does not include `inputs_[N]` while it contains null.
+    inputs_[N] = HUserRecord<HInstruction*>(optional_input);
+  }
+
+  bool HasOptionalInput() const {
+    return inputs_[N].GetInstruction() != nullptr;
+  }
 
  private:
-  friend class SsaBuilder;
+  std::array<HUserRecord<HInstruction*>, N + 1> inputs_;
 };
 
 class HMethodEntryHook final : public HExpression<0> {
@@ -2339,6 +2416,9 @@ class HPhi final : public HVariableInputSizeInstruction {
     }
     return nullptr;
   }
+
+  void ReplaceInputPhiWithItsInputsAt(ArenaAllocator* allocator, size_t index);
+  void DuplicateInputAt(ArenaAllocator* allocator, size_t index, size_t new_copies);
 
   DECLARE_INSTRUCTION(Phi);
 
@@ -2703,7 +2783,7 @@ class HTryBoundary final : public HExpression<0> {
   HBasicBlock* GetNormalFlowSuccessor() const { return GetBlock()->GetSuccessors()[0]; }
 
   ArrayRef<HBasicBlock* const> GetExceptionHandlers() const {
-    return ArrayRef<HBasicBlock* const>(GetBlock()->GetSuccessors()).SubArray(1u);
+    return GetBlock()->GetExceptionalSuccessors();
   }
 
   // Returns whether `handler` is among its exception handlers (non-zero index
@@ -2930,13 +3010,16 @@ class HClassTableGet final : public HExpression<1> {
 // PackedSwitch (jump table). A block ending with a PackedSwitch instruction will
 // have one successor for each entry in the switch table, and the final successor
 // will be the block containing the next Dex opcode.
-class HPackedSwitch final : public HExpression<1> {
+//
+// Note: The optional input is empty or possibly some architecture-specific instruction
+// for PC-relative loads.
+class HPackedSwitch final : public HExpressionWithOptionalInput<1> {
  public:
   HPackedSwitch(int32_t start_value,
                 uint32_t num_entries,
                 HInstruction* input,
                 uint32_t dex_pc = kNoDexPc)
-    : HExpression(kPackedSwitch, SideEffects::None(), dex_pc),
+    : HExpressionWithOptionalInput(kPackedSwitch, SideEffects::None(), dex_pc),
       start_value_(start_value),
       num_entries_(num_entries) {
     SetRawInputAt(0, input);
@@ -4066,7 +4149,8 @@ class HInvokePolymorphic final : public HInvoke {
                 resolved_method_reference,
                 kPolymorphic,
                 /* enable_intrinsic_opt= */ true),
-        proto_idx_(proto_idx) {}
+        proto_idx_(proto_idx),
+        needs_callsite_type_check_(true) {}
 
   bool IsClonable() const override { return true; }
 
@@ -4082,10 +4166,24 @@ class HInvokePolymorphic final : public HInvoke {
         InputAt(1)->GetType() == DataType::Type::kReference;
   }
 
+  void SkipCallSiteTypeCheck() {
+    DCHECK(IsMethodHandleInvokeExact());
+    DCHECK(needs_callsite_type_check_);
+    needs_callsite_type_check_ = false;
+  }
+
+  bool NeedsCallSiteTypeCheck() const {
+    DCHECK(IsMethodHandleInvokeExact());
+    return needs_callsite_type_check_;
+  }
+
+  bool NeedsReturnTypeCheck();
+
   DECLARE_INSTRUCTION(InvokePolymorphic);
 
  protected:
   dex::ProtoIndex proto_idx_;
+  bool needs_callsite_type_check_;
   DEFAULT_COPY_CONSTRUCTOR(InvokePolymorphic);
 };
 
@@ -4333,6 +4431,9 @@ class HInvokeStaticOrDirect final : public HInvoke {
     return IsStatic() && (GetClinitCheckRequirement() == ClinitCheckRequirement::kImplicit);
   }
 
+  void SetNeedsSharedSlowPath(bool value) { SetPackedFlag<kFlagNeedsSharedSlowPath>(value); }
+  bool NeedsSharedSlowPath() const { return GetPackedFlag<kFlagNeedsSharedSlowPath>(); }
+
   DECLARE_INSTRUCTION(InvokeStaticOrDirect);
 
  protected:
@@ -4342,8 +4443,9 @@ class HInvokeStaticOrDirect final : public HInvoke {
   static constexpr size_t kFieldClinitCheckRequirement = kNumberOfInvokePackedBits;
   static constexpr size_t kFieldClinitCheckRequirementSize =
       MinimumBitsToStore(static_cast<size_t>(ClinitCheckRequirement::kLast));
-  static constexpr size_t kNumberOfInvokeStaticOrDirectPackedBits =
+  static constexpr size_t kFlagNeedsSharedSlowPath =
       kFieldClinitCheckRequirement + kFieldClinitCheckRequirementSize;
+  static constexpr size_t kNumberOfInvokeStaticOrDirectPackedBits = kFlagNeedsSharedSlowPath + 1;
   static_assert(kNumberOfInvokeStaticOrDirectPackedBits <= kMaxNumberOfPackedBits,
                 "Too many packed fields.");
   using ClinitCheckRequirementField = BitField<ClinitCheckRequirement,
@@ -4426,6 +4528,7 @@ class HInvokeInterface final : public HInvoke {
                 enable_intrinsic_opt),
         imt_index_(imt_index),
         hidden_argument_load_kind_(load_kind) {
+    SetPackedFlag<kFlagNeedsSharedSlowPath>(false);
   }
 
   static bool NeedsCurrentMethod(MethodLoadKind load_kind) {
@@ -4453,6 +4556,9 @@ class HInvokeInterface final : public HInvoke {
   uint32_t GetImtIndex() const { return imt_index_; }
   MethodLoadKind GetHiddenArgumentLoadKind() const { return hidden_argument_load_kind_; }
 
+  void SetNeedsSharedSlowPath(bool value) { SetPackedFlag<kFlagNeedsSharedSlowPath>(value); }
+  bool NeedsSharedSlowPath() const { return GetPackedFlag<kFlagNeedsSharedSlowPath>(); }
+
   DECLARE_INSTRUCTION(InvokeInterface);
 
  protected:
@@ -4464,6 +4570,11 @@ class HInvokeInterface final : public HInvoke {
 
   // How the hidden argument (the interface method) is being loaded.
   const MethodLoadKind hidden_argument_load_kind_;
+
+  static constexpr size_t kFlagNeedsSharedSlowPath = kNumberOfInvokePackedBits;
+  static constexpr size_t kNumberOfInvokeInterfacePackedBits = kFlagNeedsSharedSlowPath + 1;
+  static_assert(kNumberOfInvokeInterfacePackedBits <= kMaxNumberOfPackedBits,
+                "Too many packed fields.");
 };
 
 class HNeg final : public HUnaryOperation {
@@ -5086,20 +5197,20 @@ class HParameterValue final : public HExpression<0> {
  public:
   HParameterValue(const DexFile& dex_file,
                   dex::TypeIndex type_index,
-                  uint8_t index,
+                  uint8_t input_vreg_index,
                   DataType::Type parameter_type,
                   bool is_this = false)
       : HExpression(kParameterValue, parameter_type, SideEffects::None(), kNoDexPc),
         dex_file_(dex_file),
         type_index_(type_index),
-        index_(index) {
+        input_vreg_index_(input_vreg_index) {
     SetPackedFlag<kFlagIsThis>(is_this);
     SetPackedFlag<kFlagCanBeNull>(!is_this);
   }
 
   const DexFile& GetDexFile() const { return dex_file_; }
   dex::TypeIndex GetTypeIndex() const { return type_index_; }
-  uint8_t GetIndex() const { return index_; }
+  uint8_t GetInputVRegIndex() const { return input_vreg_index_; }
   bool IsThis() const { return GetPackedFlag<kFlagIsThis>(); }
 
   bool CanBeNull() const override { return GetPackedFlag<kFlagCanBeNull>(); }
@@ -5122,7 +5233,7 @@ class HParameterValue final : public HExpression<0> {
   const dex::TypeIndex type_index_;
   // The index of this parameter in the parameters list. Must be less
   // than HGraph::number_of_in_vregs_.
-  const uint8_t index_;
+  const uint8_t input_vreg_index_;
 };
 
 class HNot final : public HUnaryOperation {
@@ -5330,6 +5441,31 @@ class HFieldAccess : public HInstruction {
   DataType::Type GetFieldType() const { return field_info_.GetFieldType(); }
   bool IsVolatile() const { return field_info_.IsVolatile(); }
 
+  Handle<mirror::Object> GetConstantValue() const {
+    DCHECK(HasConstantValue());
+    return value_;
+  }
+
+  bool HasConstantValue() const {
+    return value_.GetReference() != nullptr;
+  }
+
+  void SetConstantValue(Handle<mirror::Object> new_value) {
+    if (kIsDebugBuild) {
+      CHECK(GetFieldInfo().GetField()->IsFinal());
+      CHECK(IsStaticFieldGet() || IsInstanceFieldGet());
+      CHECK(!new_value.IsNull());
+    }
+    value_ = new_value;
+  }
+
+  bool CanBeNull() const override {
+    DCHECK_EQ(GetFieldType(), DataType::Type::kReference);
+    // null-s are represented as NullConstant nodes and value_ does not hold null references
+    // once it was set.
+    return !HasConstantValue();
+  }
+
   DECLARE_ABSTRACT_INSTRUCTION(FieldAccess);
 
  protected:
@@ -5337,6 +5473,7 @@ class HFieldAccess : public HInstruction {
 
  private:
   const FieldInfo field_info_;
+  Handle<mirror::Object> value_;
 };
 
 class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
@@ -5351,7 +5488,7 @@ class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
                     const DexFile& dex_file,
                     uint32_t dex_pc)
       : HExpression(kInstanceFieldGet,
-                    SideEffects::FieldReadOfType(field_type, is_volatile),
+                    SideEffects::FieldRead(field, field_type, is_volatile),
                     field,
                     field_type,
                     field_offset,
@@ -5855,10 +5992,12 @@ class HNop : public HExpression<0> {
   bool needs_environment_;
 };
 
-/**
- * Instruction to load a Class object.
- */
-class HLoadClass final : public HInstruction {
+// Instruction to load a Class object.
+//
+// Note: The optional input is the HCurrentMethod for kRuntimeCall or kReferrersClass.
+// For other load kinds it's empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry* or kBootImageLinkTimePcRelative.
+class HLoadClass final : public HExpressionWithOptionalInput<0> {
  public:
   // Determines how to load the Class.
   enum class LoadKind {
@@ -5920,14 +6059,15 @@ class HLoadClass final : public HInstruction {
              bool is_referrers_class,
              uint32_t dex_pc,
              bool needs_access_check)
-      : HInstruction(kLoadClass,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadClass,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         type_index_(type_index),
         dex_file_(dex_file),
         klass_(klass) {
+    SetRawOptionalInput(current_method);
+
     // Referrers class should not need access check. We never inline unverified
     // methods so we can't possibly end up in this situation.
     DCHECK_IMPLIES(is_referrers_class, !needs_access_check);
@@ -6036,13 +6176,7 @@ class HLoadClass final : public HInstruction {
     SetPackedFlag<kFlagIsInImage>(true);
   }
 
-  void AddSpecialInput(HInstruction* special_input);
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadClass);
+  void AddOptionalInput(HInstruction* optional_input);
 
   Handle<mirror::Class> GetClass() const {
     return klass_;
@@ -6080,11 +6214,6 @@ class HLoadClass final : public HInstruction {
 
   void SetLoadKindInternal(LoadKind load_kind);
 
-  // The special input is the HCurrentMethod for kRuntimeCall or kReferrersClass.
-  // For other load kinds it's empty or possibly some architecture-specific instruction
-  // for PC-relative loads, i.e. kBssEntry* or kBootImageLinkTimePcRelative.
-  HUserRecord<HInstruction*> special_input_;
-
   // A type index and dex file where the class can be accessed. The dex file can be:
   // - The compiling method's dex file if the class is defined there too.
   // - The compiling method's dex file if the class is referenced there.
@@ -6104,7 +6233,7 @@ inline void HLoadClass::SetLoadKind(LoadKind load_kind) {
   DCHECK(GetEnvironment() == nullptr);
   SetPackedField<LoadKindField>(load_kind);
   if (load_kind != LoadKind::kRuntimeCall && load_kind != LoadKind::kReferrersClass) {
-    special_input_ = HUserRecord<HInstruction*>(nullptr);
+    SetRawOptionalInput(nullptr);
   }
   if (!NeedsEnvironment()) {
     SetSideEffects(SideEffects::None());
@@ -6112,8 +6241,8 @@ inline void HLoadClass::SetLoadKind(LoadKind load_kind) {
 }
 
 // Note: defined outside class to see operator<<(., HLoadClass::LoadKind).
-inline void HLoadClass::AddSpecialInput(HInstruction* special_input) {
-  // The special input is used for PC-relative loads on some architectures,
+inline void HLoadClass::AddOptionalInput(HInstruction* optional_input) {
+  // The optional input is used for PC-relative loads on some architectures,
   // including literal pool loads, which are PC-relative too.
   DCHECK(GetLoadKind() == LoadKind::kBootImageLinkTimePcRelative ||
          GetLoadKind() == LoadKind::kBootImageRelRo ||
@@ -6122,12 +6251,15 @@ inline void HLoadClass::AddSpecialInput(HInstruction* special_input) {
          GetLoadKind() == LoadKind::kBssEntryPublic ||
          GetLoadKind() == LoadKind::kBssEntryPackage ||
          GetLoadKind() == LoadKind::kJitBootImageAddress) << GetLoadKind();
-  DCHECK(special_input_.GetInstruction() == nullptr);
-  special_input_ = HUserRecord<HInstruction*>(special_input);
-  special_input->AddUseAt(GetBlock()->GetGraph()->GetAllocator(), this, 0);
+  HExpressionWithOptionalInput::AddOptionalInput(optional_input);
 }
 
-class HLoadString final : public HInstruction {
+// Instruction to load a String object.
+//
+// Note: The optional input is the HCurrentMethod for kRuntimeCall.
+// For other load kinds it's empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
+class HLoadString final : public HExpressionWithOptionalInput<0> {
  public:
   // Determines how to load the String.
   enum class LoadKind {
@@ -6138,6 +6270,10 @@ class HLoadString final : public HInstruction {
     // Load from a boot image entry in the .data.img.rel.ro using a PC-relative load.
     // Used for boot image strings referenced by apps in AOT-compiled code.
     kBootImageRelRo,
+
+    // Load from an app image entry in the .data.img.rel.ro using a PC-relative load.
+    // Used for app image strings referenced by apps in AOT-compiled code.
+    kAppImageRelRo,
 
     // Load from an entry in the .bss section using a PC-relative load.
     // Used for strings outside boot image referenced by AOT-compiled app and boot image code.
@@ -6161,13 +6297,13 @@ class HLoadString final : public HInstruction {
               dex::StringIndex string_index,
               const DexFile& dex_file,
               uint32_t dex_pc)
-      : HInstruction(kLoadString,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadString,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         string_index_(string_index),
         dex_file_(dex_file) {
+    SetRawOptionalInput(current_method);
     SetPackedField<LoadKindField>(LoadKind::kRuntimeCall);
   }
 
@@ -6185,6 +6321,7 @@ class HLoadString final : public HInstruction {
   bool HasPcRelativeLoadKind() const {
     return GetLoadKind() == LoadKind::kBootImageLinkTimePcRelative ||
            GetLoadKind() == LoadKind::kBootImageRelRo ||
+           GetLoadKind() == LoadKind::kAppImageRelRo ||
            GetLoadKind() == LoadKind::kBssEntry;
   }
 
@@ -6216,6 +6353,7 @@ class HLoadString final : public HInstruction {
     LoadKind load_kind = GetLoadKind();
     if (load_kind == LoadKind::kBootImageLinkTimePcRelative ||
         load_kind == LoadKind::kBootImageRelRo ||
+        load_kind == LoadKind::kAppImageRelRo ||
         load_kind == LoadKind::kJitBootImageAddress ||
         load_kind == LoadKind::kJitTableAddress) {
       return false;
@@ -6230,13 +6368,7 @@ class HLoadString final : public HInstruction {
     return SideEffects::CanTriggerGC();
   }
 
-  void AddSpecialInput(HInstruction* special_input);
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadString);
+  void AddOptionalInput(HInstruction* optional_input);
 
   DECLARE_INSTRUCTION(LoadString);
 
@@ -6253,11 +6385,6 @@ class HLoadString final : public HInstruction {
 
   void SetLoadKindInternal(LoadKind load_kind);
 
-  // The special input is the HCurrentMethod for kRuntimeCall.
-  // For other load kinds it's empty or possibly some architecture-specific instruction
-  // for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
-  HUserRecord<HInstruction*> special_input_;
-
   dex::StringIndex string_index_;
   const DexFile& dex_file_;
 
@@ -6273,7 +6400,7 @@ inline void HLoadString::SetLoadKind(LoadKind load_kind) {
   DCHECK_EQ(GetLoadKind(), LoadKind::kRuntimeCall);
   SetPackedField<LoadKindField>(load_kind);
   if (load_kind != LoadKind::kRuntimeCall) {
-    special_input_ = HUserRecord<HInstruction*>(nullptr);
+    SetRawOptionalInput(nullptr);
   }
   if (!NeedsEnvironment()) {
     SetSideEffects(SideEffects::None());
@@ -6281,40 +6408,37 @@ inline void HLoadString::SetLoadKind(LoadKind load_kind) {
 }
 
 // Note: defined outside class to see operator<<(., HLoadString::LoadKind).
-inline void HLoadString::AddSpecialInput(HInstruction* special_input) {
-  // The special input is used for PC-relative loads on some architectures,
+inline void HLoadString::AddOptionalInput(HInstruction* optional_input) {
+  // The optional input is used for PC-relative loads on some architectures,
   // including literal pool loads, which are PC-relative too.
   DCHECK(GetLoadKind() == LoadKind::kBootImageLinkTimePcRelative ||
          GetLoadKind() == LoadKind::kBootImageRelRo ||
+         GetLoadKind() == LoadKind::kAppImageRelRo ||
          GetLoadKind() == LoadKind::kBssEntry ||
          GetLoadKind() == LoadKind::kJitBootImageAddress) << GetLoadKind();
-  // HLoadString::GetInputRecords() returns an empty array at this point,
-  // so use the GetInputRecords() from the base class to set the input record.
-  DCHECK(special_input_.GetInstruction() == nullptr);
-  special_input_ = HUserRecord<HInstruction*>(special_input);
-  special_input->AddUseAt(GetBlock()->GetGraph()->GetAllocator(), this, 0);
+  HExpressionWithOptionalInput::AddOptionalInput(optional_input);
 }
 
-class HLoadMethodHandle final : public HInstruction {
+// Instruction to load a MethodHandle object.
+//
+// Note: The optional input is the HCurrentMethod for kRuntimeCall which is currently
+// the only load kind supported by this class. If we implement other load kinds,
+// it could be empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
+class HLoadMethodHandle final : public HExpressionWithOptionalInput<0> {
  public:
   HLoadMethodHandle(HCurrentMethod* current_method,
                     uint16_t method_handle_idx,
                     const DexFile& dex_file,
                     uint32_t dex_pc)
-      : HInstruction(kLoadMethodHandle,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadMethodHandle,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         method_handle_idx_(method_handle_idx),
         dex_file_(dex_file) {
+    SetRawOptionalInput(current_method);
   }
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadMethodHandle);
 
   bool IsClonable() const override { return true; }
 
@@ -6327,7 +6451,7 @@ class HLoadMethodHandle final : public HInstruction {
   }
 
   bool CanThrow() const override { return true; }
-
+  bool CanBeNull() const override { return false; }
   bool NeedsEnvironment() const override { return true; }
 
   DECLARE_INSTRUCTION(LoadMethodHandle);
@@ -6336,14 +6460,16 @@ class HLoadMethodHandle final : public HInstruction {
   DEFAULT_COPY_CONSTRUCTOR(LoadMethodHandle);
 
  private:
-  // The special input is the HCurrentMethod for kRuntimeCall.
-  HUserRecord<HInstruction*> special_input_;
-
   const uint16_t method_handle_idx_;
   const DexFile& dex_file_;
 };
 
-class HLoadMethodType final : public HInstruction {
+// Instruction to load a MethodType object.
+//
+// Note: The special input is the HCurrentMethod for kRuntimeCall.
+// For other load kinds it's empty or possibly some architecture-specific instruction
+// for PC-relative loads, i.e. kBssEntry or kBootImageLinkTimePcRelative.
+class HLoadMethodType final : public HExpressionWithOptionalInput<0> {
  public:
   // Determines how to load the MethodType.
   enum class LoadKind {
@@ -6361,21 +6487,16 @@ class HLoadMethodType final : public HInstruction {
                   dex::ProtoIndex proto_index,
                   const DexFile& dex_file,
                   uint32_t dex_pc)
-      : HInstruction(kLoadMethodType,
-                     DataType::Type::kReference,
-                     SideEffectsForArchRuntimeCalls(),
-                     dex_pc),
-        special_input_(HUserRecord<HInstruction*>(current_method)),
+      : HExpressionWithOptionalInput(kLoadMethodType,
+                                     DataType::Type::kReference,
+                                     SideEffectsForArchRuntimeCalls(),
+                                     dex_pc),
         proto_index_(proto_index),
         dex_file_(dex_file) {
+    DCHECK_LT(proto_index_.index_, dex_file_.NumProtoIds());
+    SetRawOptionalInput(current_method);
     SetPackedField<LoadKindField>(LoadKind::kRuntimeCall);
   }
-
-  ArrayRef<HUserRecord<HInstruction*>> GetInputRecords() final {
-    return ArrayRef<HUserRecord<HInstruction*>>(
-        &special_input_, (special_input_.GetInstruction() != nullptr) ? 1u : 0u);
-  }
-  DEFINE_GET_INPUT_RECORDS_HELPERS(HLoadMethodType);
 
   bool IsClonable() const override { return true; }
 
@@ -6398,7 +6519,7 @@ class HLoadMethodType final : public HInstruction {
   }
 
   bool CanThrow() const override { return true; }
-
+  bool CanBeNull() const override { return false; }
   bool NeedsEnvironment() const override { return true; }
 
   DECLARE_INSTRUCTION(LoadMethodType);
@@ -6414,9 +6535,6 @@ class HLoadMethodType final : public HInstruction {
   static_assert(kNumberOfLoadMethodTypePackedBits <= kMaxNumberOfPackedBits,
       "Too many packed fields.");
   using LoadKindField = BitField<LoadKind, kFieldLoadKind, kFieldLoadKindSize>;
-
-  // The special input is the HCurrentMethod for kRuntimeCall.
-  HUserRecord<HInstruction*> special_input_;
 
   const dex::ProtoIndex proto_index_;
   const DexFile& dex_file_;
@@ -6896,15 +7014,22 @@ class HTypeCheckInstruction : public HVariableInputSizeInstruction {
       SetRawInputAt(2, bitstring_path_to_root);
       SetRawInputAt(3, bitstring_mask);
     } else {
-      DCHECK(target_class_or_null->IsLoadClass());
+      if (kind == kCheckCast) {
+        DCHECK(target_class_or_null->IsLoadClass());
+      } else {
+        DCHECK_EQ(kind, kInstanceOf);
+        DCHECK(target_class_or_null->IsLoadClass() || target_class_or_null->IsFieldAccess());
+        DCHECK_IMPLIES(target_class_or_null->IsFieldAccess(),
+                       target_class_or_null->AsFieldAccess()->HasConstantValue());
+      }
     }
   }
 
-  HLoadClass* GetTargetClass() const {
+  HInstruction* GetTargetClass() const {
     DCHECK_NE(GetTypeCheckKind(), TypeCheckKind::kBitstringCheck);
-    HInstruction* load_class = InputAt(1);
-    DCHECK(load_class->IsLoadClass());
-    return load_class->AsLoadClass();
+    HInstruction* target_class = InputAt(1);
+    DCHECK(target_class->IsLoadClass() || target_class->IsFieldAccess());
+    return target_class;
   }
 
   uint32_t GetBitstringPathToRoot() const {
@@ -7618,6 +7743,49 @@ class HIntermediateAddress final : public HExpression<2> {
   DEFAULT_COPY_CONSTRUCTOR(IntermediateAddress);
 };
 
+// Load a value from a constant table. The value of `index` must be below `num_entries`.
+// Used for optimizing `switch` statements that just feed a Phi with constants.
+class HLoadConstantTableEntry : public HExpressionWithOptionalInput<1> {
+ public:
+  HLoadConstantTableEntry(DataType::Type type,
+                          HInstruction* index,
+                          ArrayRef<const int64_t> entries,
+                          ArenaAllocator* allocator,
+                          uint32_t dex_pc = kNoDexPc)
+      : HExpressionWithOptionalInput(kLoadConstantTableEntry, type, SideEffects::None(), dex_pc),
+        data_(CompressEntries(type, entries, allocator)) {
+    SetRawInputAt(0, index);
+  }
+
+  HInstruction* GetIndex() const { return InputAt(0); }
+
+  size_t GetNumEntries() const {
+    DCHECK_ALIGNED_PARAM(data_.size(), DataType::Size(GetType()));
+    return data_.size() / DataType::Size(GetType());
+  }
+
+  int64_t GetEntry(size_t index) const;
+
+  ArrayRef<const uint8_t> GetData() const {
+    return data_;
+  }
+
+  // Prevent this instruction from being moved. In particular, this instruction must not
+  // move before the index range check created from the `HPackedSwitch`.
+  bool CanBeMoved() const override { return false; }
+
+  DECLARE_INSTRUCTION(LoadConstantTableEntry);
+
+ protected:
+  DEFAULT_COPY_CONSTRUCTOR(LoadConstantTableEntry);
+
+ private:
+  static ArrayRef<const uint8_t> CompressEntries(DataType::Type type,
+                                                 ArrayRef<const int64_t> entries,
+                                                 ArenaAllocator* allocator);
+
+  ArrayRef<const uint8_t> data_;
+};
 
 }  // namespace art
 
@@ -8038,6 +8206,50 @@ void ResetEnvironmentInputRecords(HInstruction* instruction);
 // Detects an instruction that is >= 0. As long as the value is carried by
 // a single instruction, arithmetic wrap-around cannot occur.
 bool IsGEZero(HInstruction* instruction);
+
+//
+// Helper functions that determine whether an instruction's environment must be
+// precise, i.e. whether the associated stack map should include vregister mappings.
+//
+
+// Returns whether a graph requires precise HEnvironment.
+//
+// It is true in the following cases:
+//  * Debuggable graph
+//    when we want to observe the values / asynchronously deoptimize.
+//  * Monitor operations
+//    to allow dumping in a stack trace locked dex registers for non-debuggable code.
+inline bool GraphNeedsPreciseEnvironment(HGraph* graph) {
+  return graph->IsDebuggable() || graph->HasMonitorOperations();
+}
+
+// Returns whether instruction requires precise HEnvironment, independently from the graph
+// properties.
+//
+// It is true in the following cases:
+//  * Deoptimization
+//    when we need to obtain the values to restore actual vregisters for interpreter.
+//  * On-stack-replacement (OSR)
+//    when entering compiled for OSR code from the interpreter we need to initialize the compiled
+//    code values with the values from the vregisters. Not all instructions in OSR mode
+//    require a precise HEnvironment, only SuspendChecks in the non-inlined loops do.
+//  * Method local catch blocks
+//    a catch block must see the environment of the instruction from the same method that can
+//    throw to this block.
+//  * First instruction of a catch block
+//    a catch block's first instruction is always Nop that requires precise HEnvironment as
+//    it is used to emit catch block information.
+inline bool InstructionNeedsPreciseEnvironment(HInstruction* instruction, bool osr) {
+  HBasicBlock* bb = instruction->GetBlock();
+  if (instruction->IsDeoptimize() || instruction->CanThrowIntoCatchBlock() || osr) {
+    return true;
+  }
+  if (bb->IsCatchBlock() && bb->GetFirstInstruction() == instruction) {
+    DCHECK(instruction->IsNop());
+    return true;
+  }
+  return false;
+}
 
 }  // namespace art
 

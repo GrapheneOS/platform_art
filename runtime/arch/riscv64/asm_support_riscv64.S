@@ -804,10 +804,16 @@
 .macro LOCK_OBJECT_FAST_PATH obj, slow_lock, can_be_null
     // Use scratch registers T1-T6 as temporaries.
     // Note: T0 is used as the argument register for `art_jni_lock_object` and passed as `obj`.
-    lw      t2, THREAD_ID_OFFSET(xSELF)
+    lw      t2, THREAD_MONITOR_ID_OFFSET(xSELF)
     .if \can_be_null
         beqz    \obj, \slow_lock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    lw      t1, MIRROR_OBJECT_CLASS_OFFSET(\obj)
+    lw      t1, MIRROR_CLASS_FLAGS_OFFSET(t1)
+    bexti   t1, t1, CLASS_FLAGS_CLASS_IS_VALUE_BIT
+    bnez    t1, \slow_lock
+#endif // VALUE_CLASSES_ARE_ENABLED
     addi    t1, \obj, MIRROR_OBJECT_LOCK_WORD_OFFSET  // Exclusive load/store has no offset.
 1:
     // Note: The LR/SC sequence must be at most 16 instructions, so we cannot have the
@@ -843,10 +849,16 @@
 .macro UNLOCK_OBJECT_FAST_PATH obj, slow_unlock, can_be_null
     // Use scratch registers T1-T6 as temporaries.
     // Note: T0 is used as the argument register for `art_jni_unlock_object` and passed as `obj`.
-    lw      t2, THREAD_ID_OFFSET(xSELF)
+    lw      t2, THREAD_MONITOR_ID_OFFSET(xSELF)
     .if \can_be_null
         beqz    \obj, \slow_unlock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    lw      t1, MIRROR_OBJECT_CLASS_OFFSET(\obj)
+    lw      t1, MIRROR_CLASS_FLAGS_OFFSET(t1)
+    bexti   t1, t1, CLASS_FLAGS_CLASS_IS_VALUE_BIT
+    bnez    t1, \slow_unlock
+#endif // VALUE_CLASSES_ARE_ENABLED
     addi    t1, \obj, MIRROR_OBJECT_LOCK_WORD_OFFSET  // Exclusive load/store has no offset.
 1:
     // Note: Without read barriers, we could do plain LW here but there is no store-release

@@ -1,0 +1,1 @@
+Test that non-overriding public final methods are not added to the vtable.

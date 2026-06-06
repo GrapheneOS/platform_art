@@ -39,7 +39,7 @@ bool ReadValues(const char* metrics_file,
                 /*out*/ OdrMetricsRecord* record,
                 /*out*/ std::string* error_msg) {
   const android::base::Result<void>& result = record->ReadFromFile(metrics_file);
-  if (!result.ok()) {
+  if (!result.has_value()) {
     *error_msg = android::base::StringPrintf("Unable to open or parse metrics file %s (error: %s)",
                                              metrics_file,
                                              result.error().message().data());
@@ -68,8 +68,8 @@ bool UploadStatsIfAvailable(/*out*/std::string* error_msg) {
                                         record.primary_bcp_compilation_millis / 1000,
                                         record.secondary_bcp_compilation_millis / 1000,
                                         record.system_server_compilation_millis / 1000,
-                                        record.cache_space_free_start_mib,
-                                        record.cache_space_free_end_mib,
+                                        /*cache_space_free_start_mib=*/0,
+                                        /*cache_space_free_end_mib=*/0,
                                         record.primary_bcp_compilation_millis,
                                         record.secondary_bcp_compilation_millis,
                                         record.system_server_compilation_millis,

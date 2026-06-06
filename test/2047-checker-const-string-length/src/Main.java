@@ -69,7 +69,7 @@ public class Main {
     }
 
     /// CHECK-START: int Main.$noinline$testLengthBssString() constant_folding (before)
-    /// CHECK: LoadString load_kind:BssEntry
+    /// CHECK: LoadString load_kind:{{BssEntry|AppImageRelRo}}
     /// CHECK: <<Length:i\d+>> ArrayLength
     /// CHECK:                 Return [<<Length>>]
 
@@ -77,12 +77,10 @@ public class Main {
     /// CHECK: <<Const32:i\d+>> IntConstant 32
     /// CHECK:                  Return [<<Const32>>]
 
-    // We don't remove LoadString load_kind:BssEntry even if they have no uses, since IsRemovable()
-    // returns false for them.
     /// CHECK-START: int Main.$noinline$testLengthBssString() dead_code_elimination$initial (after)
-    /// CHECK: LoadString load_kind:BssEntry
-
-    /// CHECK-START: int Main.$noinline$testLengthBssString() dead_code_elimination$initial (after)
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static int $noinline$testLengthBssString() {
         String str = "2047-checker-const-string-length";
@@ -90,7 +88,7 @@ public class Main {
     }
 
     /// CHECK-START: int Main.$noinline$testLengthBssStringWithInline() constant_folding$after_inlining (before)
-    /// CHECK: LoadString load_kind:BssEntry
+    /// CHECK: LoadString load_kind:{{BssEntry|AppImageRelRo}}
     /// CHECK: <<Length:i\d+>> ArrayLength
     /// CHECK:                 Return [<<Length>>]
 
@@ -98,12 +96,10 @@ public class Main {
     /// CHECK: <<Const32:i\d+>> IntConstant 32
     /// CHECK:                  Return [<<Const32>>]
 
-    // We don't remove LoadString load_kind:BssEntry even if they have no uses, since IsRemovable()
-    // returns false for them.
     /// CHECK-START: int Main.$noinline$testLengthBssStringWithInline() dead_code_elimination$after_inlining (after)
-    /// CHECK: LoadString load_kind:BssEntry
-
-    /// CHECK-START: int Main.$noinline$testLengthBssStringWithInline() dead_code_elimination$after_inlining (after)
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static int $noinline$testLengthBssStringWithInline() {
         String str = "2047-checker-const-string-length";
@@ -165,7 +161,7 @@ public class Main {
 
     /// CHECK-START: boolean Main.$noinline$testIsEmptyBssString() constant_folding (before)
     /// CHECK: <<Const0:i\d+>> IntConstant 0
-    /// CHECK: LoadString load_kind:BssEntry
+    /// CHECK: LoadString load_kind:{{BssEntry|AppImageRelRo}}
     /// CHECK: <<Length:i\d+>> ArrayLength
     /// CHECK: <<Eq:z\d+>>     Equal [<<Length>>,<<Const0>>]
     /// CHECK:                 Return [<<Eq>>]
@@ -174,12 +170,10 @@ public class Main {
     /// CHECK: <<Const0:i\d+>> IntConstant 0
     /// CHECK:                 Return [<<Const0>>]
 
-    // We don't remove LoadString load_kind:BssEntry even if they have no uses, since IsRemovable()
-    // returns false for them.
     /// CHECK-START: boolean Main.$noinline$testIsEmptyBssString() dead_code_elimination$initial (after)
-    /// CHECK: LoadString load_kind:BssEntry
-
-    /// CHECK-START: boolean Main.$noinline$testIsEmptyBssString() dead_code_elimination$initial (after)
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static boolean $noinline$testIsEmptyBssString() {
         String str = "2047-checker-const-string-length";
@@ -188,7 +182,7 @@ public class Main {
 
     /// CHECK-START: boolean Main.$noinline$testIsEmptyBssStringWithInline() constant_folding$after_inlining (before)
     /// CHECK: <<Const0:i\d+>> IntConstant 0
-    /// CHECK: LoadString load_kind:BssEntry
+    /// CHECK: LoadString load_kind:{{BssEntry|AppImageRelRo}}
     /// CHECK: <<Length:i\d+>> ArrayLength
     /// CHECK: <<Eq:z\d+>>     Equal [<<Length>>,<<Const0>>]
     /// CHECK:                 Return [<<Eq>>]
@@ -197,12 +191,10 @@ public class Main {
     /// CHECK: <<Const0:i\d+>> IntConstant 0
     /// CHECK:                 Return [<<Const0>>]
 
-    // We don't remove LoadString load_kind:BssEntry even if they have no uses, since IsRemovable()
-    // returns false for them.
     /// CHECK-START: boolean Main.$noinline$testIsEmptyBssStringWithInline() dead_code_elimination$after_inlining (after)
-    /// CHECK: LoadString load_kind:BssEntry
-
-    /// CHECK-START: boolean Main.$noinline$testIsEmptyBssStringWithInline() dead_code_elimination$after_inlining (after)
+    /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string')
+    /// CHECK-NOT: LoadString
+    /// CHECK-FI:
     /// CHECK-NOT: ArrayLength
     private static boolean $noinline$testIsEmptyBssStringWithInline() {
         String str = "2047-checker-const-string-length";

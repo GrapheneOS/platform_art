@@ -1,3 +1,14 @@
+# Introduction
+
+There are two ways to update dirty-image-objects:
+
+- using ATP top 100 run (this may be problematic if the tests are broken for an
+  unrelated reason)
+
+- manually by installing a custom ART apex on a developer's device
+
+Both options are described below.
+
 # How to update dirty-image-objects (from ATP top 100 run)
 
 ## 1. Collect dirty objects from most used apps using ATP top100 test run (use specific branch/Android release)
@@ -126,6 +137,7 @@ adb reboot
 
 ```
 # To see all options check: art/imgdiag/run_imgdiag.py -h
+# If you see `Operation not permitted` errors, run `adb root` before the script.
 
 art/imgdiag/run_imgdiag.py
 ```
@@ -175,6 +187,8 @@ address than entries with sort\_key==N+1.
 ## 4. Push new frameworks dirty-image-objects to the device.
 
 ```
+# If you see "Read-only file system" errors, do `adb remount && adb reboot && adb wait-for-device && adb remount`.
+
 adb push framework_dirty-image-objects.txt /etc/dirty-image-objects
 ```
 
@@ -183,7 +197,7 @@ adb push framework_dirty-image-objects.txt /etc/dirty-image-objects
 ```
 cp ./art_dirty-image-objects.txt $ANDROID_BUILD_TOP/art/build/apex/dirty-image-objects
 m apps_only dist
-adb install out/dist/com.android.art.apex
+adb install out/dist/test_imgdiag_com.android.art.apex
 adb reboot
 ```
 

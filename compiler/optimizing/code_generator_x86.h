@@ -49,6 +49,7 @@ static constexpr size_t kRuntimeParameterFpuRegistersLength =
     arraysize(kRuntimeParameterFpuRegisters);
 
 #define UNIMPLEMENTED_INTRINSIC_LIST_X86(V) \
+  V(ClassIsAssignableFrom)                  \
   V(MathSignumFloat)                        \
   V(MathSignumDouble)                       \
   V(MathCopySignFloat)                      \
@@ -95,6 +96,7 @@ static constexpr size_t kRuntimeParameterFpuRegistersLength =
   V(StringBuilderLength)                    \
   V(StringBuilderToString)                  \
   V(UnsafeArrayBaseOffset)                  \
+  V(IdentityHashCode)                       \
   /* 1.8 */                                 \
   V(MethodHandleInvokeExact)                \
   V(MethodHandleInvoke)                     \
@@ -175,27 +177,27 @@ class FieldAccessCallingConventionX86 : public FieldAccessCallingConvention {
   FieldAccessCallingConventionX86() {}
 
   Location GetObjectLocation() const override {
-    return Location::RegisterLocation(ECX);
+    return Location::CoreRegister(ECX);
   }
   Location GetFieldIndexLocation() const override {
-    return Location::RegisterLocation(EAX);
+    return Location::CoreRegister(EAX);
   }
   Location GetReturnLocation(DataType::Type type) const override {
     return DataType::Is64BitType(type)
-        ? Location::RegisterPairLocation(EAX, EDX)
-        : Location::RegisterLocation(EAX);
+        ? Location::CoreRegisterPair(EAX, EDX)
+        : Location::CoreRegister(EAX);
   }
   Location GetSetValueLocation(DataType::Type type, bool is_instance) const override {
     return DataType::Is64BitType(type)
         ? (is_instance
-            ? Location::RegisterPairLocation(EDX, EBX)
-            : Location::RegisterPairLocation(ECX, EDX))
+            ? Location::CoreRegisterPair(EDX, EBX)
+            : Location::CoreRegisterPair(ECX, EDX))
         : (is_instance
-            ? Location::RegisterLocation(EDX)
-            : Location::RegisterLocation(ECX));
+            ? Location::CoreRegister(EDX)
+            : Location::CoreRegister(ECX));
   }
   Location GetFpuLocation([[maybe_unused]] DataType::Type type) const override {
-    return Location::FpuRegisterLocation(XMM0);
+    return Location::FpuRegister(XMM0);
   }
 
  private:
@@ -485,8 +487,6 @@ class CodeGeneratorX86 : public CodeGenerator {
     return GetLabelOf(block)->Position();
   }
 
-  void SetupBlockedRegisters();
-
   void DumpCoreRegister(std::ostream& stream, int reg) const override;
   void DumpFloatingPointRegister(std::ostream& stream, int reg) const override;
 
@@ -542,6 +542,7 @@ class CodeGeneratorX86 : public CodeGenerator {
   // Generate a call to a virtual method.
   void GenerateVirtualCall(
       HInvokeVirtual* invoke, Location temp, SlowPathCode* slow_path = nullptr) override;
+  void GenerateInvokeInterfaceCall(HInvokeInterface* invoke, bool branch_with_call);
 
   void RecordBootImageIntrinsicPatch(HX86ComputeBaseMethodAddress* method_address,
                                      uint32_t intrinsic_data);
@@ -554,6 +555,7 @@ class CodeGeneratorX86 : public CodeGenerator {
   void RecordAppImageTypePatch(HLoadClass* load_class);
   Label* NewTypeBssEntryPatch(HLoadClass* load_class);
   void RecordBootImageStringPatch(HLoadString* load_string);
+  void RecordAppImageStringPatch(HLoadString* load_string);
   Label* NewStringBssEntryPatch(HLoadString* load_string);
   void RecordBootImageJniEntrypointPatch(HInvokeStaticOrDirect* invoke);
 
@@ -605,10 +607,6 @@ class CodeGeneratorX86 : public CodeGenerator {
     block_labels_ = CommonInitializeLabels<Label>();
   }
 
-  bool NeedsTwoRegisters(DataType::Type type) const override {
-    return type == DataType::Type::kInt64;
-  }
-
   bool ShouldSplitLongMoves() const override { return true; }
 
   Label* GetFrameEntryLabel() { return &frame_entry_label_; }
@@ -646,7 +644,7 @@ class CodeGeneratorX86 : public CodeGenerator {
                               ScaleFactor scale,
                               uint32_t data_offset);
 
-  Address LiteralCaseTable(HX86PackedSwitch* switch_instr, Register reg, Register value);
+  Address LiteralCaseTable(HPackedSwitch* switch_instr, Register reg, Register value);
 
   void Finalize() override;
 
@@ -758,7 +756,12 @@ class CodeGeneratorX86 : public CodeGenerator {
   // The correct value will be inserted when processing Assembler fixups.
   static constexpr int32_t kPlaceholder32BitOffset = 256;
 
+  bool IsIntrinsicCallFree(HInvoke* invoke) const override;
+
  private:
+  static RegisterSet ComputeCalleeSaves();
+  static RegisterSet ComputeBlockedRegisters();
+
   struct X86PcRelativePatchInfo : PatchInfo<Label> {
     X86PcRelativePatchInfo(HX86ComputeBaseMethodAddress* address,
                            const DexFile* target_dex_file,
@@ -801,6 +804,8 @@ class CodeGeneratorX86 : public CodeGenerator {
   ArenaDeque<X86PcRelativePatchInfo> package_type_bss_entry_patches_;
   // PC-relative String patch info for kBootImageLinkTimePcRelative.
   ArenaDeque<X86PcRelativePatchInfo> boot_image_string_patches_;
+  // PC-relative String patch info for kAppImageRelRo.
+  ArenaDeque<X86PcRelativePatchInfo> app_image_string_patches_;
   // PC-relative String patch info for kBssEntry.
   ArenaDeque<X86PcRelativePatchInfo> string_bss_entry_patches_;
   // PC-relative method patch info for kBootImageLinkTimePcRelative+kCallCriticalNative.

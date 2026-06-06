@@ -16,7 +16,7 @@
 
 #include "runtime_entrypoints_list.h"
 
-#include "string_builder_append.h"
+#include "oat/string_builder_append.h"
 #include "obj_ptr-inl.h"
 
 namespace art HIDDEN {

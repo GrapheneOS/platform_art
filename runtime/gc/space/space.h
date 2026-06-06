@@ -226,7 +226,7 @@ class AllocSpace {
   virtual size_t AllocationSize(mirror::Object* obj, size_t* usable_size) = 0;
 
   // Returns how many bytes were freed.
-  virtual size_t Free(Thread* self, mirror::Object* ptr) = 0;
+  virtual size_t Free(Thread* self, mirror::Object* ptr) REQUIRES_SHARED(Locks::mutator_lock_) = 0;
 
   // Free (deallocate) all objects in a list, and return the number of bytes freed.
   virtual size_t FreeList(Thread* self, size_t num_ptrs, mirror::Object** ptrs) = 0;
@@ -313,13 +313,11 @@ class ContinuousSpace : public Space {
     return byte_ptr >= Begin() && byte_ptr < Limit();
   }
 
-  bool Contains(const mirror::Object* obj) const {
-    return HasAddress(obj);
-  }
+  // Marked final to ensure calling this function in performance sensitive cases
+  // can be inlined
+  bool Contains(const mirror::Object* obj) const override final { return HasAddress(obj); }
 
-  virtual bool IsContinuousSpace() const {
-    return true;
-  }
+  bool IsContinuousSpace() const override { return true; }
 
   bool HasBoundBitmaps() REQUIRES(Locks::heap_bitmap_lock_);
 

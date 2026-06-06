@@ -121,16 +121,16 @@
 .endm
 
 // Macro to poison (negate) the reference for heap poisoning.
-.macro POISON_HEAP_REF rRef
+.macro POISON_HEAP_REF rRef, s=""
 #ifdef USE_HEAP_POISONING
-    rsb \rRef, \rRef, #0
+    rsb\s \rRef, \rRef, #0
 #endif  // USE_HEAP_POISONING
 .endm
 
 // Macro to unpoison (negate) the reference for heap poisoning.
-.macro UNPOISON_HEAP_REF rRef
+.macro UNPOISON_HEAP_REF rRef, s=""
 #ifdef USE_HEAP_POISONING
-    rsb \rRef, \rRef, #0
+    rsb\s \rRef, \rRef, #0
 #endif  // USE_HEAP_POISONING
 .endm
 
@@ -367,10 +367,16 @@
 
 // Locking is needed for both managed code and JNI stubs.
 .macro LOCK_OBJECT_FAST_PATH obj, tmp1, tmp2, tmp3, slow_lock, can_be_null
-    ldr    \tmp1, [rSELF, #THREAD_ID_OFFSET]
+    ldr    \tmp1, [rSELF, #THREAD_MONITOR_ID_OFFSET]
     .if \can_be_null
         cbz \obj, \slow_lock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    ldr    \tmp2, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    ldr    \tmp2, [\tmp2, #MIRROR_CLASS_FLAGS_OFFSET]
+    tst    \tmp2, #CLASS_FLAGS_CLASS_IS_VALUE
+    bne    \slow_lock
+#endif // VALUE_CLASSES_ARE_ENABLED
 1:
     ldrex  \tmp2, [\obj, #MIRROR_OBJECT_LOCK_WORD_OFFSET]
     eor    \tmp3, \tmp2, \tmp1        @ Prepare the value to store if unlocked
@@ -408,10 +414,16 @@
 
 // Unlocking is needed for both managed code and JNI stubs.
 .macro UNLOCK_OBJECT_FAST_PATH obj, tmp1, tmp2, tmp3, slow_unlock, can_be_null
-    ldr    \tmp1, [rSELF, #THREAD_ID_OFFSET]
+    ldr    \tmp1, [rSELF, #THREAD_MONITOR_ID_OFFSET]
     .if \can_be_null
         cbz    \obj, \slow_unlock
     .endif
+#ifdef VALUE_CLASSES_ARE_ENABLED
+    ldr    \tmp2, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    ldr    \tmp2, [\tmp2, #MIRROR_CLASS_FLAGS_OFFSET]
+    tst    \tmp2, #CLASS_FLAGS_CLASS_IS_VALUE
+    bne    \slow_unlock
+#endif // VALUE_CLASSES_ARE_ENABLED
 1:
 #ifndef USE_READ_BARRIER
     ldr    \tmp2, [\obj, #MIRROR_OBJECT_LOCK_WORD_OFFSET]

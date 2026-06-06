@@ -19,9 +19,9 @@
 
 #include "executable.h"
 
+#include "gc/verify_object.h"
 #include "object-inl.h"
 #include "reflective_value_visitor.h"
-#include "verify_object.h"
 
 namespace art HIDDEN {
 namespace mirror {

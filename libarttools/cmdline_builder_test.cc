@@ -117,6 +117,11 @@ TEST_F(CmdlineBuilderTest, AddRuntimeIfFalse) {
   EXPECT_THAT(args_.Get(), IsEmpty());
 }
 
+TEST_F(CmdlineBuilderTest, AddFds) {
+  args_.AddFds("--fds=%D", {1, 2}, ":");
+  EXPECT_THAT(args_.Get(), ElementsAre("--fds=1:2"));
+}
+
 TEST_F(CmdlineBuilderTest, Concat) {
   args_.Add("--flag1");
   args_.Add("--flag2");

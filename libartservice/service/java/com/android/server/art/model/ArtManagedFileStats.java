@@ -16,6 +16,7 @@
 
 package com.android.server.art.model;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -29,8 +30,6 @@ import java.util.Map;
 
 /**
  * Statistics of the files managed by ART of a package.
- *
- * @hide
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
 @Immutable
@@ -59,7 +58,7 @@ public class ArtManagedFileStats {
      */
     public static final int TYPE_CUR_PROFILE = 2;
 
-    /** @hide */
+    @Hide
     // clang-format off
     @IntDef(prefix = {"TYPE_"}, value = {
         TYPE_DEXOPT_ARTIFACT,
@@ -72,7 +71,7 @@ public class ArtManagedFileStats {
 
     private @NonNull Map<Integer, Long> mTotalSizesBytes;
 
-    /** @hide */
+    @Hide
     public ArtManagedFileStats(long artifactsSize, long refProfilesSize, long curProfilesSize) {
         mTotalSizesBytes = Map.of(TYPE_DEXOPT_ARTIFACT, artifactsSize, TYPE_REF_PROFILE,
                 refProfilesSize, TYPE_CUR_PROFILE, curProfilesSize);

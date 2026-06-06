@@ -115,11 +115,11 @@ class HiddenApiTest : public CommonRuntimeTest {
     }
 
     ArtDexFileLoader dex_loader(&fd, file.GetFilename());
-    std::unique_ptr<const DexFile> dex_file(dex_loader.Open(
-        /*location_checksum=*/0,
-        /*verify=*/true,
-        /*verify_checksum=*/true,
-        &error_msg));
+    std::unique_ptr<const DexFile> dex_file(dex_loader.Open(file.GetFilename(),
+                                                            /*location_checksum=*/0,
+                                                            /*verify=*/true,
+                                                            /*verify_checksum=*/true,
+                                                            &error_msg));
     if (dex_file.get() == nullptr) {
       LOG(FATAL) << "Open failed for '" << file.GetFilename() << "' " << error_msg;
       UNREACHABLE();

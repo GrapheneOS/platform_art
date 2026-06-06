@@ -27,6 +27,7 @@
 #include "base/logging.h"
 #include "base/macros.h"
 #include "base/mutex.h"
+#include "base/offsets.h"
 #include "base/utils.h"
 #include "class_linker.h"
 #include "deopt_manager.h"
@@ -56,7 +57,6 @@
 #include "obj_ptr-inl.h"
 #include "object_callbacks.h"
 #include "object_tagging.h"
-#include "offsets.h"
 #include "read_barrier.h"
 #include "runtime.h"
 #include "scoped_thread_state_change-inl.h"
@@ -353,6 +353,9 @@ class FieldVisitor {
     // Now visit fields for the current klass.
 
     for (auto& field : klass->GetFields()) {
+      if (!field.IsValid()) {
+        continue;
+      }
       if (field.IsStatic()) {
         if (field.IsPrimitiveType()) {
           if (static_prim_visitor(obj,
@@ -873,7 +876,12 @@ class FollowReferencesHelper final {
       // We need precise info (e.g., vregs).
       constexpr art::VisitRootFlags kRootFlags = static_cast<art::VisitRootFlags>(
           art::VisitRootFlags::kVisitRootFlagAllRoots | art::VisitRootFlags::kVisitRootFlagPrecise);
-      art::Runtime::Current()->VisitRoots(&carrv, kRootFlags);
+      {
+        // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+        // hold it when called. But here heap bitmaps are not accessed by the visitor.
+        art::FakeMutexLock mu(*art::Locks::heap_bitmap_lock_);
+        art::Runtime::Current()->VisitRoots(&carrv, kRootFlags);
+      }
 
       art::Runtime::Current()->VisitImageRoots(&carrv);
       stop_reports_ = carrv.IsStopReports();
@@ -1507,11 +1515,8 @@ static jint GetHeapId(art::ObjPtr<art::mirror::Object> obj)
       // as HPROF_HEAP_APP. b/35762934
       heap_type = kHeapIdImage;
     }
-  } else {
-    const auto* los = heap->GetLargeObjectsSpace();
-    if (los->Contains(obj.Ptr()) && los->IsZygoteLargeObject(art::Thread::Current(), obj.Ptr())) {
-      heap_type = kHeapIdZygote;
-    }
+  } else if (heap->IsZygoteLargeObject(obj.Ptr())) {
+    heap_type = kHeapIdZygote;
   }
   return heap_type;
 };
@@ -1713,7 +1718,8 @@ static void ReplaceStrongRoots(art::Thread* self, const ObjectMap& map)
     void VisitRoots(art::mirror::Object*** roots, size_t count, const art::RootInfo& info) override
         REQUIRES_SHARED(art::Locks::mutator_lock_) {
       art::mirror::Object*** end = roots + count;
-      for (art::mirror::Object** obj = *roots; roots != end; obj = *(++roots)) {
+      for (; roots != end; ++roots) {
+        art::mirror::Object** obj = *roots;
         auto it = map_.find(*obj);
         if (it != map_.end()) {
           // Java frames might have the JIT doing optimizations (for example loop-unrolling or
@@ -1739,8 +1745,8 @@ static void ReplaceStrongRoots(art::Thread* self, const ObjectMap& map)
                     size_t count,
                     const art::RootInfo& info) override REQUIRES_SHARED(art::Locks::mutator_lock_) {
       art::mirror::CompressedReference<art::mirror::Object>** end = roots + count;
-      for (art::mirror::CompressedReference<art::mirror::Object>* obj = *roots; roots != end;
-           obj = *(++roots)) {
+      for (; roots != end; ++roots) {
+        art::mirror::CompressedReference<art::mirror::Object>* obj = *roots;
         auto it = map_.find(obj->AsMirrorPtr());
         if (it != map_.end()) {
           // Java frames might have the JIT doing optimizations (for example loop-unrolling or
@@ -1771,7 +1777,12 @@ static void ReplaceStrongRoots(art::Thread* self, const ObjectMap& map)
     std::unordered_set<uint32_t> threads_with_roots_;
   };
   ResizeRootVisitor rrv(map);
-  art::Runtime::Current()->VisitRoots(&rrv, art::VisitRootFlags::kVisitRootFlagAllRoots);
+  {
+    // Pretend to hold heap-bitmap lock as Runtime::VisitRoots expects GCs to
+    // hold it when called.
+    art::FakeMutexLock mu(*art::Locks::heap_bitmap_lock_);
+    art::Runtime::Current()->VisitRoots(&rrv, art::VisitRootFlags::kVisitRootFlagAllRoots);
+  }
   // Handle java Frames. Annoyingly the JIT can embed information about the length of the array into
   // the compiled code. By changing the length of the array we potentially invalidate these
   // assumptions and so could cause (eg) OOB array access or other issues.
@@ -1861,7 +1872,7 @@ static void ReplaceWeakRoots(art::Thread* self,
   ReplaceWeaksVisitor rwv(map);
   art::Runtime* runtime = art::Runtime::Current();
   runtime->SweepSystemWeaks(&rwv);
-  runtime->GetThreadList()->SweepInterpreterCaches(&rwv);
+  runtime->GetThreadList()->ClearInterpreterCaches();
   // Re-add the object tags. At this point all weak-references to the old_obj_ptr are gone.
   event_handler->ForEachEnv(self, [&](ArtJvmTiEnv* env) {
     // Cannot have REQUIRES(art::Locks::mutator_lock_) since ForEachEnv doesn't require it.
@@ -1917,13 +1928,17 @@ jvmtiError HeapExtensions::ChangeArraySize(jvmtiEnv* env, jobject arr, jsize new
   art::StackHandleScope<2> hs(self);
   art::Handle<art::mirror::Array> old_arr(hs.NewHandle(soa.Decode<art::mirror::Array>(arr)));
   art::MutableHandle<art::mirror::Array> new_arr(hs.NewHandle<art::mirror::Array>(nullptr));
+  if (!art::Runtime::Current()->GetHeap()->PossiblyAllocatedMovable(old_arr.Get())) {
+    JVMTI_LOG(INFO, env) << "Cannot resize a nonmovable array";
+    return ERR(ILLEGAL_ARGUMENT);
+  }
   if (klass->IsObjectArrayClass()) {
     new_arr.Assign(
         art::mirror::ObjectArray<art::mirror::Object>::Alloc(self, old_arr->GetClass(), new_size));
   } else {
     // NB This also copies the old array but since we aren't suspended we need to do this again to
     // catch any concurrent modifications.
-    new_arr.Assign(art::mirror::Array::CopyOf(old_arr, self, new_size));
+    new_arr.Assign(art::mirror::Array::CopyOfMovable(old_arr, self, new_size));
   }
   if (new_arr.IsNull()) {
     self->AssertPendingOOMException();

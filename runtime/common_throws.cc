@@ -16,6 +16,7 @@
 
 #include "common_throws.h"
 
+#include <cstdint>
 #include <sstream>
 
 #include <android-base/logging.h>
@@ -196,6 +197,14 @@ void ThrowClassFormatError(ObjPtr<mirror::Class> referrer, const char* fmt, ...)
   va_end(args);
 }
 
+// IdentityException
+
+void ThrowIdentityException(ObjPtr<mirror::Class> klass) {
+  std::ostringstream msg;
+  msg << klass->PrettyClass() << " is not an identity class";
+  ThrowException("Ljava/lang/IdentityException;", nullptr, msg.str().c_str());
+}
+
 // IllegalAccessError
 
 void ThrowIllegalAccessErrorClass(ObjPtr<mirror::Class> referrer, ObjPtr<mirror::Class> accessed) {
@@ -341,6 +350,12 @@ void ThrowIncompatibleClassChangeErrorForMethodConflict(ArtMethod* method) {
 void ThrowIndexOutOfBoundsException(int index, int length) {
   ThrowException("Ljava/lang/IndexOutOfBoundsException;", nullptr,
                  StringPrintf("length=%d; index=%d", length, index).c_str());
+}
+
+void ThrowIndexOutOfBoundsException(int64_t index, int64_t length)
+  REQUIRES_SHARED(Locks::mutator_lock_) {
+  ThrowException("Ljava/lang/IndexOutOfBoundsException;", nullptr,
+                 StringPrintf("length=%" PRId64 "; index=%" PRId64, length, index).c_str());
 }
 
 // InternalError
@@ -617,7 +632,7 @@ void ThrowNullPointerExceptionFromDexPC(bool check_address, uintptr_t addr) {
     case Instruction::IGET_BYTE:
     case Instruction::IGET_CHAR:
     case Instruction::IGET_SHORT: {
-      ArtField* field =
+      auto [cls, field] =
           Runtime::Current()->GetClassLinker()->ResolveField(instr.VRegC_22c(), method, false);
       Thread::Current()->ClearException();  // Resolution may fail, ignore.
       ThrowNullPointerExceptionForFieldAccess(field, method, /* is_read= */ true);
@@ -630,7 +645,7 @@ void ThrowNullPointerExceptionFromDexPC(bool check_address, uintptr_t addr) {
     case Instruction::IPUT_BYTE:
     case Instruction::IPUT_CHAR:
     case Instruction::IPUT_SHORT: {
-      ArtField* field = Runtime::Current()->GetClassLinker()->ResolveField(
+      auto [cls, field] = Runtime::Current()->GetClassLinker()->ResolveField(
           instr.VRegC_22c(), method, /* is_static= */ false);
       Thread::Current()->ClearException();  // Resolution may fail, ignore.
       ThrowNullPointerExceptionForFieldAccess(field, method, /* is_read= */ false);
@@ -831,6 +846,9 @@ void ThrowStackOverflowError(Thread* self) {
 
 // Explicit instantiations to keep this definition separate to the declaration.
 template void ThrowStackOverflowError<StackType::kHardware>(Thread* self);
+#ifdef ART_USE_SIMULATOR
+template void ThrowStackOverflowError<StackType::kSimulated>(Thread* self);
+#endif
 
 // StringIndexOutOfBoundsException
 
