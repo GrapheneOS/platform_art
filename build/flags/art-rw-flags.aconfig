@@ -70,13 +70,6 @@ flag {
 }
 
 flag {
-  name: "madvise_dex_using_profile"
-  namespace: "system_performance"
-  description: "Flag to enable madvise of vdex using startup hints from the profile"
-  bug: "358590127"
-}
-
-flag {
   name: "madvise_type_lookup_table"
   namespace: "system_performance"
   description: "Flag to enable explicit madvise of the vdex type lookup table"
