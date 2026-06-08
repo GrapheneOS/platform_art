@@ -25,7 +25,6 @@
 #include "gc_root.h"
 #include "obj_ptr.h"
 #include "read_barrier_option.h"
-#include <utility>
 
 namespace art HIDDEN {
 
@@ -209,16 +208,14 @@ class EXPORT ArtField final {
   template <bool kExactOffset = true,
             VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
-  static std::pair<ObjPtr<mirror::Class>, ArtField*> FindInstanceFieldWithOffset(
-      ObjPtr<mirror::Class> klass, uint32_t field_offset)
+  static ArtField* FindInstanceFieldWithOffset(ObjPtr<mirror::Class> klass, uint32_t field_offset)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Returns a static field with this offset in the given class or null if not found.
   // If kExactOffset is true then we only find the matching offset, not the field containing the
   // offset.
   template <bool kExactOffset = true>
-  static std::pair<ObjPtr<mirror::Class>, ArtField*> FindStaticFieldWithOffset(
-      ObjPtr<mirror::Class> klass, uint32_t field_offset)
+  static ArtField* FindStaticFieldWithOffset(ObjPtr<mirror::Class> klass, uint32_t field_offset)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   const char* GetName() REQUIRES_SHARED(Locks::mutator_lock_);

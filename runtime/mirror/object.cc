@@ -286,7 +286,7 @@ void Object::CheckFieldAssignmentImpl(MemberOffset field_offset, ObjPtr<Object> 
   UNREACHABLE();
 }
 
-std::pair<ObjPtr<Class>, ArtField*> Object::FindFieldByOffset(MemberOffset offset) {
+ArtField* Object::FindFieldByOffset(MemberOffset offset) {
   return IsClass() ? ArtField::FindStaticFieldWithOffset(AsClass(), offset.Uint32Value())
       : ArtField::FindInstanceFieldWithOffset(GetClass(), offset.Uint32Value());
 }

@@ -29,7 +29,6 @@
 #include "read_barrier_config.h"
 #include "read_barrier_option.h"
 #include "runtime_globals.h"
-#include <utility>
 
 namespace art HIDDEN {
 
@@ -686,8 +685,7 @@ class EXPORT MANAGED LOCKABLE Object {
                                kReadBarrierOption>(visitor, ref_visitor);
   }
 
-  std::pair<ObjPtr<Class>, ArtField*> FindFieldByOffset(MemberOffset offset)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  ArtField* FindFieldByOffset(MemberOffset offset) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Used by object_test.
   static void SetHashCodeSeed(uint32_t new_seed);
