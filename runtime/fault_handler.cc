@@ -180,7 +180,7 @@ void FaultManager::Init(bool use_sig_chain) {
     }
 
     // Notify the kernel that we intend to use a specific `membarrier()` command.
-    int result = art::membarrier(MembarrierCommand::kRegisterPrivateExpedited);
+    int result = art::membarrier(MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED);
     if (result != 0) {
       LOG(WARNING) << "FaultHandler: MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED failed: "
                    << errno << " " << strerror(errno);
@@ -502,7 +502,7 @@ void FaultManager::AddGeneratedCodeRange(const void* start, size_t size) {
   // However a thread that did not try to load a class with oat code can execute the
   // code if a direct or indirect reference to such class escapes from one of the
   // threads that loaded it. Use `membarrier()` for memory visibility in this case.
-  art::membarrier(MembarrierCommand::kPrivateExpedited);
+  art::membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED);
 }
 
 void FaultManager::RemoveGeneratedCodeRange(const void* start, size_t size) {

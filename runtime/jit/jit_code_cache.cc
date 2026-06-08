@@ -205,7 +205,7 @@ JitCodeCache* JitCodeCache::Create(bool used_only_for_profile_data,
                                    std::string* error_msg) {
   // Register for membarrier expedited sync core if JIT will be generating code.
   if (!used_only_for_profile_data) {
-    if (art::membarrier(art::MembarrierCommand::kRegisterPrivateExpeditedSyncCore) != 0) {
+    if (art::membarrier(MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE) != 0) {
       // MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE ensures that CPU instruction pipelines are
       // flushed and it's used when adding code to the JIT. The memory used by the new code may
       // have just been released and, in theory, the old code could still be in a pipeline.
