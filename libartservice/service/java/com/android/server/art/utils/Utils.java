@@ -619,9 +619,8 @@ public final class Utils {
 
     /**
      * Information about declared processes for a package.
-     *
-     * @hide
      */
+    @Hide
     public record ProcessMetrics(int totalProcessCount, int nonUiProcessCount) {}
 
     /**
@@ -637,8 +636,8 @@ public final class Utils {
      * @param context context to use to query the package manager
      * @param packageName package name to query
      * @return process metrics for the package (or empty metrics if the package is unavailable)
-     * @hide
      */
+    @Hide
     // TODO(b/493255920): Switch to using {@code AndroidPackage.getProcesses()} after adding that to
     // {@code SystemApi}.
     public static @NonNull ProcessMetrics getProcessMetrics(
