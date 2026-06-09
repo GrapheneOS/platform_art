@@ -59,8 +59,7 @@ class ReferenceProcessor {
   // Assumes there is no concurrent mutator-driven marking, i.e. all potentially
   // mutator-accessible objects should be marked before this.
   void ProcessReferences(Thread* self, TimingLogger* timings)
-      REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(Locks::heap_bitmap_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_)
       REQUIRES(!Locks::reference_processor_lock_);
 
   // The slow path bool is contained in the reference class object, can only be set once

@@ -359,8 +359,8 @@ class JitCodeCache {
   // Visit GC roots (except j.l.Class and j.l.String) held by JIT-ed code.
   template <typename RootVisitorType>
   EXPORT void VisitRoots(LinearAlloc* linear_alloc, RootVisitorType& visitor)
-      REQUIRES(Locks::heap_bitmap_lock_, !Locks::jit_mutator_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES(!Locks::jit_mutator_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     ReaderMutexLock mu(Thread::Current(), *Locks::jit_mutator_lock_);
     VisitRootsLocked(linear_alloc, visitor);
   }
@@ -370,8 +370,8 @@ class JitCodeCache {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   void VisitBcpRoots(RootVisitor* visitor, VisitRootFlags flags)
-      REQUIRES(Locks::heap_bitmap_lock_, !Locks::jit_mutator_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+      REQUIRES(!Locks::jit_mutator_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
   // The GC needs to disallow the reading of inline caches when it processes them,
   // to avoid having a class being used while it is being deleted.
   void AllowInlineCacheAccess() REQUIRES(!Locks::jit_lock_);
@@ -475,13 +475,11 @@ class JitCodeCache {
 
   template <typename RootVisitorType>
   void VisitRootsLocked(LinearAlloc* linear_alloc, RootVisitorType& visitor)
-      REQUIRES(Locks::heap_bitmap_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_, Locks::jit_mutator_lock_);
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::jit_mutator_lock_, Locks::heap_bitmap_lock_);
 
   template <typename RootVisitorType, typename RootTablesSetType>
   void VisitRootTables(RootTablesSetType& tables, RootVisitorType& visitor)
-      REQUIRES(Locks::heap_bitmap_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_, Locks::jit_mutator_lock_);
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::jit_mutator_lock_, Locks::heap_bitmap_lock_);
 
   // Free code and data allocations for `code_ptr`.
   void FreeCodeAndData(const void* code_ptr)

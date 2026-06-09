@@ -244,13 +244,9 @@ inline void DexCache::SetResolvedMethod(uint32_t method_idx, ArtMethod* method) 
   SetResolvedMethodsEntry(method_idx, method);
 }
 
-template <ReadBarrierOption kReadBarrierOption,
-          typename Visitor,
-          typename T>
-inline void VisitDexCachePairs(T* array,
-                               size_t num_pairs,
-                               const Visitor& visitor)
-    REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_) {
+template <ReadBarrierOption kReadBarrierOption, typename Visitor, typename T>
+inline void VisitDexCachePairs(T* array, size_t num_pairs, const Visitor& visitor)
+    REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
   DCHECK_NE(array, nullptr);
   for (size_t i = 0; i < num_pairs; ++i) {
     auto source = array->GetPair(i);

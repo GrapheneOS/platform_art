@@ -163,10 +163,12 @@ class GarbageCollector : public RootVisitor, public IsMarkedVisitor, public Mark
   virtual void RevokeAllThreadLocalBuffers() = 0;
   // Deallocates unmarked objects referenced by 'obj_arr' that reside either in the
   // given continuous-spaces or in large-object space. WARNING: Trashes objects.
+  // It uses live bitmaps instead of mark bitmaps if swap_bitmaps is true.
+  // That's why we don't need to hold heap_bitmap_lock_ exclusively.
   void SweepArray(accounting::ObjectStack* obj_arr,
                   bool swap_bitmaps,
                   std::vector<space::ContinuousSpace*>* sweep_spaces)
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_);
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_);
 
   static constexpr size_t kPauseBucketSize = 500;
   static constexpr size_t kPauseBucketCount = 32;
