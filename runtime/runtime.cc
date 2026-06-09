@@ -1881,6 +1881,17 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
                         (gUseUserfaultfd ? BackgroundGcOption(gc::kCollectorTypeCMCBackground) :
                                            runtime_options.GetOrDefault(Opt::BackgroundGc));
 
+  // Read barrier marking is only implemented by CC (see ReadBarrier::Mark()) so override any -Xgc
+  // option given and use CC.
+  gc::CollectorType foreground_gc =
+      gUseReadBarrier ? gc::kCollectorTypeCC : xgc_option.collector_type_;
+
+#ifdef ART_USE_RESTRICTED_MODE
+  // TODO(Simulator): Support other GC types.
+  background_gc = BackgroundGcOption(gc::kCollectorTypeMS);
+  foreground_gc = gc::kCollectorTypeMS;
+#endif
+
   bool enable_time_based_gc_trigger =
       runtime_options.GetOrDefault(Opt::EnableTimeBasedGcTrigger) &&
       !GetBoolProperty(
@@ -1912,8 +1923,7 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
                        GetBootClassPathOatFiles(),
                        image_locations_,
                        instruction_set_,
-                       // Override the collector type to CC if the read barrier config.
-                       gUseReadBarrier ? gc::kCollectorTypeCC : xgc_option.collector_type_,
+                       foreground_gc,
                        background_gc,
                        runtime_options.GetOrDefault(Opt::LargeObjectSpace),
                        runtime_options.GetOrDefault(Opt::LargeObjectThreshold),

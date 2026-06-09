@@ -159,9 +159,7 @@ def get_apex_bootclasspath_impl(bpath_prefix: str):
 def get_apex_bootclasspath(host: bool, simulator: bool):
   bpath_prefix = ""
 
-  if simulator:
-    bpath_prefix = os.environ["ANDROID_PRODUCT_OUT"] + "/system"
-  elif host:
+  if host or simulator:
     bpath_prefix = os.environ["ANDROID_HOST_OUT"]
 
   return get_apex_bootclasspath_impl(bpath_prefix)
@@ -173,9 +171,7 @@ def get_apex_bootclasspath_locations(host: bool, simulator: bool):
   out_path = ""
 
   # For target, no prefix is needed.
-  if simulator:
-    out_path = os.environ["ANDROID_PRODUCT_OUT"] + "/system"
-  elif host:
+  if host or simulator:
     out_path = os.environ["ANDROID_HOST_OUT"]
 
   # out_path contains the absolute path, including ANDROID_BUILD_TOP, but the

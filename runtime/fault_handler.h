@@ -274,10 +274,11 @@ class NullPointerHandlerSimulator final : public FaultHandler {
 
 class SuspensionHandlerSimulator final : public FaultHandler {
  public:
-  SuspensionHandlerSimulator() {}
+  SuspensionHandlerSimulator() : FaultHandler(Signal()) {}
 
   bool Action(int sig, siginfo_t* siginfo, void* context) override;
   constexpr static bool IsGeneratedCodeHandler() { return true; }
+  constexpr static int Signal() { return SIGSEGV; }
 
  private:
   DISALLOW_COPY_AND_ASSIGN(SuspensionHandlerSimulator);
@@ -285,10 +286,11 @@ class SuspensionHandlerSimulator final : public FaultHandler {
 
 class StackOverflowHandlerSimulator final : public FaultHandler {
  public:
-  StackOverflowHandlerSimulator() {}
+  StackOverflowHandlerSimulator() : FaultHandler(Signal()) {}
 
   bool Action(int sig, siginfo_t* siginfo, void* context) override;
   constexpr static bool IsGeneratedCodeHandler() { return true; }
+  constexpr static int Signal() { return SIGSEGV; }
 
  private:
   DISALLOW_COPY_AND_ASSIGN(StackOverflowHandlerSimulator);
