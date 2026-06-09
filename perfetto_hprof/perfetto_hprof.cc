@@ -460,9 +460,11 @@ class ReferredObjectsFinder {
     art::mirror::Object* ref = obj->GetFieldObject<art::mirror::Object>(offset);
     art::ArtField* field;
     if (is_static) {
-      field = art::ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value());
+      field = art::ArtField::FindStaticFieldWithOffset(
+          obj->AsClass(), offset.Uint32Value()).second;
     } else {
-      field = art::ArtField::FindInstanceFieldWithOffset(obj->GetClass(), offset.Uint32Value());
+      field = art::ArtField::FindInstanceFieldWithOffset(
+          obj->GetClass(), offset.Uint32Value()).second;
     }
     std::string field_name = "";
     if (field != nullptr && emit_field_ids_) {
@@ -860,7 +862,8 @@ class HeapGraphDumper {
     }
     ForInstanceReferenceField(
         klass, [klass, this](art::MemberOffset offset) NO_THREAD_SAFETY_ANALYSIS {
-          auto art_field = art::ArtField::FindInstanceFieldWithOffset(klass, offset.Uint32Value());
+          auto art_field = art::ArtField::FindInstanceFieldWithOffset(
+              klass, offset.Uint32Value()).second;
           reference_field_ids_->Append(
               FindOrAppend(&interned_fields_, art_field->PrettyField(true)));
         });

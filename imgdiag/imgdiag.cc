@@ -377,9 +377,9 @@ class ReferenceFieldVisitor {
     // field = obj->FindFieldByOffset(offset);
     if (is_static) {
       CHECK(obj->IsClass());
-      field = ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value());
+      field = ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value()).second;
     } else {
-      field = ArtField::FindInstanceFieldWithOffset(obj->GetClass(), offset.Uint32Value());
+      field = ArtField::FindInstanceFieldWithOffset(obj->GetClass(), offset.Uint32Value()).second;
     }
     CHECK(field != nullptr);
     visit_func_(*field_obj, *field);
@@ -657,11 +657,11 @@ class RegionSpecializedBase<mirror::Object> : public RegionCommon<mirror::Object
     mirror::Object* remote_entry = reinterpret_cast<mirror::Object*>(remote_bytes);
     for (size_t i = 0, count = entry->SizeOf(); i < count; ++i) {
       if (base_ptr[i] != remote_bytes[i]) {
-        ArtField* field = ArtField::FindInstanceFieldWithOffset</*exact*/false>(klass, i);
+        ArtField* field = ArtField::FindInstanceFieldWithOffset</*exact*/false>(klass, i).second;
         if (field != nullptr) {
           dirty_instance_fields.insert(field);
         } else if (entry->IsClass()) {
-          field = ArtField::FindStaticFieldWithOffset</*exact*/false>(entry->AsClass(), i);
+          field = ArtField::FindStaticFieldWithOffset</*exact*/false>(entry->AsClass(), i).second;
           if (field != nullptr) {
             dirty_static_fields.insert(field);
           }
