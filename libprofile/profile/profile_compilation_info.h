@@ -495,7 +495,9 @@ class ProfileCompilationInfo {
   // Returns true on success, false otherwise.
   // If the current profile is non-empty the load will fail.
   // If clear_if_invalid is true:
-  // - If the file is invalid, the method clears the file and returns true.
+  // - If the file is invalid, the method clears the in-memory profile data and returns true.
+  //   (Note: When ART Service is enabled, the file on disk is left untouched; otherwise,
+  //   the file on disk is also cleared.)
   // - If the file doesn't exist, the method returns true.
   bool Load(const std::string& filename, bool clear_if_invalid);
 
@@ -752,6 +754,9 @@ class ProfileCompilationInfo {
   //    convenient to have it precomputed.
   std::unique_ptr<FlattenProfileData> ExtractProfileData(
       const std::vector<std::unique_ptr<const DexFile>>& dex_files) const;
+
+  // Returns true if the device has ART Service enabled.
+  static bool HasArtService();
 
  private:
   // Helper classes.

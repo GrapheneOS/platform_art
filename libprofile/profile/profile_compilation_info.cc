@@ -786,6 +786,15 @@ bool ProfileCompilationInfo::MergeWith(const std::string& filename) {
   return false;
 }
 
+bool ProfileCompilationInfo::HasArtService() {
+#ifdef ART_TARGET_ANDROID
+  return android::modules::sdklevel::IsAtLeastU() &&
+         android::base::GetBoolProperty("dalvik.vm.useartservice", /*default_value=*/false);
+#else
+  return false;
+#endif
+}
+
 bool ProfileCompilationInfo::Load(const std::string& filename, bool clear_if_invalid) {
   ScopedTrace trace(__PRETTY_FUNCTION__);
   std::string error;
@@ -824,11 +833,12 @@ bool ProfileCompilationInfo::Load(const std::string& filename, bool clear_if_inv
       ((status == ProfileLoadStatus::kBadMagic) ||
        (status == ProfileLoadStatus::kVersionMismatch) ||
        (status == ProfileLoadStatus::kBadData))) {
-    LOG(WARNING) << "Clearing bad or obsolete profile data from file "
-                 << filename << ": " << error;
-    // When ART Service is enabled, this is the only place where we mutate a profile in place.
-    // TODO(jiakaiz): Get rid of this.
-    if (profile_file->ClearContent()) {
+    LOG(WARNING) << "Clearing bad or obsolete profile data from file " << filename << ": " << error;
+
+    // Clear in memory data.
+    ClearData();
+
+    if (HasArtService() || profile_file->ClearContent()) {
       return true;
     } else {
       PLOG(WARNING) << "Could not clear profile file: " << filename;
@@ -853,8 +863,7 @@ bool ProfileCompilationInfo::Save(const std::string& filename,
   // profile. It's unclear to us whether the flock means that the file at the fd shouldn't change or
   // that the file at the path shouldn't change, especially when the installd code is modified by
   // partners. Therefore, we fall back to using a flock as well just to be safe.
-  if (!android::modules::sdklevel::IsAtLeastU() ||
-      !android::base::GetBoolProperty("dalvik.vm.useartservice", /*default_value=*/false)) {
+  if (!HasArtService()) {
     return SaveFallback(filename, bytes_written, flush);
   }
 
