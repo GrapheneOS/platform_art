@@ -16,6 +16,26 @@
 
 
 def run(ctx, args):
-  # Disable AOT compilation of JNI stubs.
-  # Ensure this test is not subject to unexpected code collection.
-  ctx.default_run(args, prebuild=False, runtime_option=["-Xjitinitialsize:32M"])
+  # This test expects `callThrough()` to start without prebuilt AOT code, then have its JNI stub
+  # compiled by the JIT and later explicitly collected.
+  #   - prebuild=False avoids starting with AOT-compiled code.
+  #   - Xjitinitialsize:32M increases the size of the JIT code-cache to prevent an unexpected
+  #     code-cache collection from the GC so the test only sees collections that it explicitly
+  #     triggers.
+  #   - compiler-filter=speed enables JNI compilation unlike the default verify/assume-verified
+  #     filters which can be seen in CompilerFilter::IsJniCompilationEnabled.
+  ctx.default_run(
+      args,
+      prebuild=False,
+      runtime_option=["-Xjitinitialsize:32M"],
+      Xcompiler_option=["--compiler-filter=speed"],
+      test_args=["enabled"])
+
+  # Negative case: Use the verify filter to disable JNI compilation, so that the native method uses
+  # the GenericJniTrampoline instead.
+  ctx.default_run(
+      args,
+      prebuild=False,
+      runtime_option=["-Xjitinitialsize:32M"],
+      Xcompiler_option=["--compiler-filter=verify"],
+      test_args=["disabled"])

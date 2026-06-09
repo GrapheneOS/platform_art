@@ -24,17 +24,33 @@ public class Main {
       return;
     }
 
+    boolean isJniEnabled = args[1].equals("enabled");
+
     // Deoptimize callThrough() to ensure it can be JITed afterwards.
     deoptimizeNativeMethod(Main.class, "callThrough");
-    testCompilationUseAndCollection();
-    testMixedFramesOnStack();
+
+    if (isJniEnabled) {
+      testCompilationUseAndCollection();
+      testMixedFramesOnStack();
+    } else {
+      testNoCompilationWhenJniCompilerDisabled();
+    }
+  }
+
+  public static void testNoCompilationWhenJniCompilerDisabled() {
+    // Test that callThrough() is not JIT-compiled when the JNI compiler is disabled.
+    assertFalse(hasJitCompiledEntrypoint(Main.class, "callThrough"));
+    assertFalse(hasJitCompiledCode(Main.class, "callThrough"));
+    assertFalse(tryEnsureCompiledCallThroughEntrypoint(/* call */ true));
+    assertFalse(hasJitCompiledEntrypoint(Main.class, "callThrough"));
+    assertFalse(hasJitCompiledCode(Main.class, "callThrough"));
   }
 
   public static void testCompilationUseAndCollection() {
     // Test that callThrough() can be JIT-compiled.
     assertFalse(hasJitCompiledEntrypoint(Main.class, "callThrough"));
     assertFalse(hasJitCompiledCode(Main.class, "callThrough"));
-    ensureCompiledCallThroughEntrypoint(/* call */ true);
+    assertTrue(tryEnsureCompiledCallThroughEntrypoint(/* call */ true));
     assertTrue(hasJitCompiledEntrypoint(Main.class, "callThrough"));
     assertTrue(hasJitCompiledCode(Main.class, "callThrough"));
 
@@ -77,7 +93,7 @@ public class Main {
     // may race against the compilation task. Just check the caller.
     assertTrue(new Throwable().getStackTrace()[1].getMethodName().equals("callThrough"));
     // Now ensure that the JNI stub is compiled and used.
-    ensureCompiledCallThroughEntrypoint(/* call */ true);
+    assertTrue(tryEnsureCompiledCallThroughEntrypoint(/* call */ true));
     callThrough(Main.class, "testMixedFramesOnStackStage3");
   }
 
@@ -99,7 +115,7 @@ public class Main {
   public static void doJitGcsUntilFullJitGcIsScheduled() {
     // We enter with a compiled stub for callThrough() but we also need the entrypoint to be set.
     assertTrue(hasJitCompiledCode(Main.class, "callThrough"));
-    ensureCompiledCallThroughEntrypoint(/* call */ true);
+    assertTrue(tryEnsureCompiledCallThroughEntrypoint(/* call */ true));
     // Perform JIT GC until the next GC is marked to do full collection.
     do {
       assertTrue(hasJitCompiledEntrypoint(Main.class, "callThrough"));
@@ -111,7 +127,7 @@ public class Main {
     assertTrue(hasJitCompiledCode(Main.class, "callThrough"));
   }
 
-  public static void ensureCompiledCallThroughEntrypoint(boolean call) {
+  public static boolean tryEnsureCompiledCallThroughEntrypoint(boolean call) {
     int count = 0;
     while (!hasJitCompiledEntrypoint(Main.class, "callThrough")) {
       // If `call` is true, also exercise the `callThrough()` method to increase hotness.
@@ -129,9 +145,11 @@ public class Main {
         // Ignore
       }
       if (++count == 50) {
-        throw new Error("TIMEOUT");
+        // Timed out before compiling the entrypoint.
+        return false;
       }
     }
+    return true;
   }
 
   public static void assertTrue(boolean value) {

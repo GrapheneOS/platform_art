@@ -667,17 +667,30 @@ def default_run(ctx, args, **kwargs):
     INT_OPTS += " -Xusejit:false"
 
   if INTERPRETER or SWITCH_INTERPRETER or JIT:
-    if VERIFY == "y":
-      INT_OPTS += " -Xcompiler-option --compiler-filter=verify"
-      COMPILE_FLAGS += " --compiler-filter=verify"
-    elif VERIFY == "s":
-      INT_OPTS += " -Xcompiler-option --compiler-filter=verify"
-      COMPILE_FLAGS += " --compiler-filter=verify"
+    # Verify dex bytecode.
+    #   y = verify and treat verification failures as hard failures.
+    #   s = verify, but allow verification to soft-fail if bytecode cannot be fully verified.
+    #   n = skip verification and assume the dex bytecode is already verified.
+    if VERIFY == "s":
       DEX_VERIFY = f"{DEX_VERIFY} -Xverify:softfail"
-    else:  # VERIFY == "n"
-      INT_OPTS += " -Xcompiler-option --compiler-filter=assume-verified"
-      COMPILE_FLAGS += " --compiler-filter=assume-verified"
+    elif VERIFY == "n":
       DEX_VERIFY = f"{DEX_VERIFY} -Xverify:none"
+
+    # Don't override the compiler filter if one is already specified. Some tests require the JNI
+    # compiler which is not enabled with the default 'verify' or 'assume-verified' filters. This is
+    # still correct for verification because all compiler filters except 'assume-verified' perform
+    # verification as can be seen in CompilerFilter::IsVerificationEnabled.
+    has_compiler_filter = any(
+        opt.startswith("--compiler-filter=") for opt in args.Xcompiler_option)
+    if not has_compiler_filter:
+      # If a compiler filter is not explicitly given, use the verify/assume-verified filters.
+      if VERIFY == "y" or VERIFY == "s":
+        INT_OPTS += " -Xcompiler-option --compiler-filter=verify"
+        COMPILE_FLAGS += " --compiler-filter=verify"
+      else:  # VERIFY == "n"
+        assert VERIFY == "n"
+        INT_OPTS += " -Xcompiler-option --compiler-filter=assume-verified"
+        COMPILE_FLAGS += " --compiler-filter=assume-verified"
 
   JNI_OPTS = "-Xjnigreflimit:512 -Xcheck:jni"
 
