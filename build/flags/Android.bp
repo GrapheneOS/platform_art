@@ -47,8 +47,13 @@ aconfig_declarations {
     name: "art-aconfig-rw-flags",
     package: "com.android.art.rw.flags",
     container: "com.android.art",
-    exportable: false,
+    exportable: true,
     srcs: ["art-rw-flags.aconfig"],
+    visibility: [
+        "//art:__subpackages__",
+        "//libcore:__subpackages__",
+        "//frameworks/base:__subpackages__",
+    ],
 }
 
 cc_aconfig_library {
