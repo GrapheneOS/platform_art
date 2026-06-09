@@ -69,6 +69,7 @@ cc_defaults {
     },
     header_libs: [
         "libnativehelper_header_only",
+        "libart_heap_graph_pbzero_headers",
     ],
     // FIXME: Workaround LTO build breakage
     // http://b/241700157
@@ -106,5 +107,51 @@ art_cc_library {
     ],
     apex_available: [
         "com.android.art.debug",
+    ],
+}
+
+genrule {
+    name: "art_heap_graph_pbzero_gen",
+    tools: [
+        "aprotoc",
+        "protozero_plugin",
+    ],
+    srcs: [
+        "proto/heap_graph.proto",
+        "//external/perfetto:perfetto_protos_perfetto_trace_non_minimal_protos",
+    ],
+    out: ["art/perfetto_hprof/proto/heap_graph.pbzero.h"],
+    cmd: "$(location aprotoc) " +
+        "  --plugin=protoc-gen-plugin=$(location protozero_plugin) " +
+        "  --plugin_out=wrapper_namespace=pbzero:$(genDir) " +
+        "  --proto_path=external/perfetto " +
+        "  --proto_path=. " +
+        "  $(location proto/heap_graph.proto)",
+}
+
+cc_library_headers {
+    name: "libart_heap_graph_pbzero_headers",
+    generated_headers: ["art_heap_graph_pbzero_gen"],
+    export_generated_headers: ["art_heap_graph_pbzero_gen"],
+    apex_available: [
+        "com.android.art",
+        "com.android.art.debug",
+        "test_broken_com.android.art",
+    ],
+    min_sdk_version: "apex_inherit",
+    visibility: [
+        "//art:__subpackages__",
+    ],
+}
+
+filegroup {
+    name: "art-heap-graph-tracing-protos",
+    srcs: [
+        "proto/heap_graph.proto",
+        "proto/heap_graph_tracing_protos.json",
+    ],
+    visibility: [
+        "//system/extras/tracing:__subpackages__",
+        "//art:__subpackages__",
     ],
 }
