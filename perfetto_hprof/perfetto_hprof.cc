@@ -246,6 +246,7 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
       std::string name = (*it).ToStdString();
       ignored_types_.emplace_back(art::InversePrettyDescriptor(name));
     }
+    min_java_heap_size_kb_ = cfg->min_java_heap_size_kb();
     // This tracing session ID matches the requesting tracing session ID, so we know heapprofd
     // has verified it targets this process.
     enabled_ = !IsOome() || (IsOomeHeapDumpAllowed(*args.config) && IsOomeDumpEnabled(*cfg.get()));
@@ -257,6 +258,8 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
 
   // Per-DataSource enable bit. Invoked by the ::Trace method.
   bool enabled() { return enabled_; }
+
+  uint32_t min_java_heap_size_kb() const { return min_java_heap_size_kb_; }
 
   void OnStart(const StartArgs&) override {
     art::MutexLock lk(art_thread(), GetStateMutex());
@@ -336,6 +339,7 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
   bool dump_legacy_smaps_ = false;
   std::optional<std::string> smaps_config_pb_;
   std::vector<std::string> ignored_types_;
+  uint32_t min_java_heap_size_kb_ = 0;
 
   art::Mutex finish_mutex_{"perfetto_hprof_ds_mutex", art::LockLevel::kGenericBottomLock};
   bool is_finished_ = false;
@@ -713,8 +717,15 @@ class HeapGraphDumper {
         reference_object_ids_(std::make_unique<protozero::PackedVarInt>()) {}
 
   // Dumps a heap graph from `*runtime` and writes it to `writer`.
-  void Dump(art::Runtime* runtime, Writer& writer) REQUIRES(art::Locks::mutator_lock_) {
-    writer.GetHeapGraph()->set_heap_bytes_allocated(runtime->GetHeap()->GetBytesAllocated());
+  void Dump(art::Runtime* runtime, Writer& writer, uint32_t min_java_heap_size_kb)
+      REQUIRES(art::Locks::mutator_lock_) {
+    uint64_t heap_bytes = runtime->GetHeap()->GetBytesAllocated();
+    writer.GetHeapGraph()->set_heap_bytes_allocated(heap_bytes);
+
+    if (min_java_heap_size_kb > 0 &&
+        heap_bytes < static_cast<uint64_t>(min_java_heap_size_kb) * 1024) {
+      return;
+    }
 
     DumpRootObjects(runtime, writer);
 
@@ -1279,6 +1290,7 @@ void WriteHeapPackets(pid_t parent_pid,
             std::vector<std::string> ignored_types;
             bool dump_legacy_smaps;
             std::optional<std::string> smaps_config_pb;
+            uint32_t min_java_heap_size_kb = 0;
             {
               auto ds = ctx.GetDataSourceLocked();
               if (!ds || !ds->enabled()) {
@@ -1289,6 +1301,7 @@ void WriteHeapPackets(pid_t parent_pid,
               ignored_types = ds->ignored_types();
               dump_legacy_smaps = ds->dump_legacy_smaps();
               smaps_config_pb = ds->smaps_config_pb();
+              min_java_heap_size_kb = ds->min_java_heap_size_kb();
             }
             art::ScopedTrace trace("ART heap dump for " + std::to_string(parent_pid));
             if (com::android::art::rw::flags::hprof_process_metadata()) {
@@ -1327,7 +1340,7 @@ void WriteHeapPackets(pid_t parent_pid,
             Writer writer(parent_pid, &ctx, timestamp);
             HeapGraphDumper dumper(ignored_types);
 
-            dumper.Dump(art::Runtime::Current(), writer);
+            dumper.Dump(art::Runtime::Current(), writer, min_java_heap_size_kb);
 
             writer.Finalize();
             ctx.Flush([] {
