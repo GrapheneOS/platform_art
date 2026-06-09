@@ -18,6 +18,7 @@ package com.android.server.art.model;
 
 import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SystemApi;
 
 import com.android.internal.annotations.Immutable;
@@ -64,10 +65,10 @@ public abstract class DexoptStatus {
         public static @NonNull DexContainerFileDexoptStatus create(@NonNull String dexContainerFile,
                 boolean isPrimaryDex, boolean isPrimaryAbi, @NonNull String abi,
                 @NonNull String compilerFilter, @NonNull String compilationReason,
-                @NonNull String locationDebugString) {
+                @NonNull String locationDebugString, @NonNull String imageLocationDebugString) {
             return new AutoValue_DexoptStatus_DexContainerFileDexoptStatus(dexContainerFile,
                     isPrimaryDex, isPrimaryAbi, abi, compilerFilter, compilationReason,
-                    locationDebugString);
+                    locationDebugString, imageLocationDebugString);
         }
 
         /** The absolute path to the dex container file. */
@@ -139,5 +140,8 @@ public abstract class DexoptStatus {
          * for the format of the string. DO NOT use it programmatically.
          */
         public abstract @NonNull String getLocationDebugString();
+
+        /** @hide */
+        public abstract @NonNull String getImageLocationDebugString();
     }
 }

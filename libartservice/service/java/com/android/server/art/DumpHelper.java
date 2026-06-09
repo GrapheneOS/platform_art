@@ -206,6 +206,10 @@ public class DumpHelper {
                     fileStatus.isPrimaryAbi() ? " [primary-abi]" : "");
             ipw.increaseIndent();
             ipw.printf("[location is %s]\n", fileStatus.getLocationDebugString());
+            String imageLocation = fileStatus.getImageLocationDebugString();
+            if (!imageLocation.isEmpty() && !imageLocation.equals("none")) {
+                ipw.printf("[image location is %s]\n", imageLocation);
+            }
             ipw.decreaseIndent();
         }
     }

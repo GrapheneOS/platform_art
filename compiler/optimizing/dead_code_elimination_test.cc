@@ -39,7 +39,7 @@ void DeadCodeEliminationTest::TestCode(const std::vector<uint16_t>& data,
   HGraph* graph = CreateCFG(data);
   ASSERT_NE(graph, nullptr);
 
-  StringPrettyPrinter printer_before(graph);
+  HPrettyPrinter printer_before(graph);
   printer_before.VisitInsertionOrder();
   std::string actual_before = printer_before.str();
   ASSERT_EQ(actual_before, expected_before);
@@ -49,7 +49,7 @@ void DeadCodeEliminationTest::TestCode(const std::vector<uint16_t>& data,
   graph_checker.Run();
   ASSERT_TRUE(graph_checker.IsValid());
 
-  StringPrettyPrinter printer_after(graph);
+  HPrettyPrinter printer_after(graph);
   printer_after.VisitInsertionOrder();
   std::string actual_after = printer_after.str();
   ASSERT_EQ(actual_after, expected_after);
@@ -79,15 +79,15 @@ TEST_F(DeadCodeEliminationTest, AdditionAndConditionalJump) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  3: IntConstant [9, 8, 5]\n"
-      "  4: IntConstant [8, 5]\n"
+      "  3: IntConstant 1 [9, 8, 5]\n"
+      "  4: IntConstant 0 [8, 5]\n"
       "  1: SuspendCheck\n"
-      "  2: Goto 1\n"
+      "  2: Goto\n"
       "BasicBlock 1, pred: 0, succ: 5, 2\n"
       "  5: GreaterThanOrEqual(3, 4) [6]\n"
       "  6: If(5)\n"
       "BasicBlock 2, pred: 1, succ: 3\n"
-      "  7: Goto 3\n"
+      "  7: Goto\n"
       "BasicBlock 3, pred: 5, 2, succ: 4\n"
       "  8: Phi(4, 3) [9]\n"
       "  9: Add(8, 3)\n"
@@ -95,14 +95,14 @@ TEST_F(DeadCodeEliminationTest, AdditionAndConditionalJump) {
       "BasicBlock 4, pred: 3\n"
       "  11: Exit\n"
       "BasicBlock 5, pred: 1, succ: 3\n"
-      "  0: Goto 3\n";
+      "  0: Goto\n";
 
   // Expected difference after dead code elimination.
   diff_t expected_diff = {
-    { "  3: IntConstant [9, 8, 5]\n",  "  3: IntConstant [5]\n" },
-    { "  4: IntConstant [8, 5]\n",     "  4: IntConstant [5]\n" },
-    { "  8: Phi(4, 3) [9]\n",          removed },
-    { "  9: Add(8, 3)\n",              removed }
+    { "  3: IntConstant 1 [9, 8, 5]\n",  "  3: IntConstant 1 [5]\n" },
+    { "  4: IntConstant 0 [8, 5]\n",     "  4: IntConstant 0 [5]\n" },
+    { "  8: Phi(4, 3) [9]\n",            removed },
+    { "  9: Add(8, 3)\n",                removed }
   };
   std::string expected_after = Patch(expected_before, expected_diff);
 
@@ -146,22 +146,22 @@ TEST_F(DeadCodeEliminationTest, AdditionsAndInconditionalJumps) {
 
   std::string expected_before =
       "BasicBlock 0, succ: 1\n"
-      "  2: IntConstant [4]\n"
-      "  3: IntConstant [4]\n"
-      "  6: IntConstant [7]\n"
-      "  9: IntConstant [10]\n"
-      "  12: IntConstant [13]\n"
+      "  2: IntConstant 0 [4]\n"
+      "  3: IntConstant 1 [4]\n"
+      "  6: IntConstant 2 [7]\n"
+      "  9: IntConstant 3 [10]\n"
+      "  12: IntConstant 4 [13]\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 3\n"
       "  4: Add(2, 3) [7]\n"
-      "  5: Goto 3\n"
+      "  5: Goto\n"
       "BasicBlock 2, pred: 3, succ: 4\n"
       "  10: Add(7, 9) [13]\n"
-      "  11: Goto 4\n"
+      "  11: Goto\n"
       "BasicBlock 3, pred: 1, succ: 2\n"
       "  7: Add(4, 6) [10]\n"
-      "  8: Goto 2\n"
+      "  8: Goto\n"
       "BasicBlock 4, pred: 2, succ: 5\n"
       "  13: Add(10, 12)\n"
       "  14: ReturnVoid\n"
@@ -171,7 +171,7 @@ TEST_F(DeadCodeEliminationTest, AdditionsAndInconditionalJumps) {
   std::string expected_after =
       "BasicBlock 0, succ: 1\n"
       "  0: SuspendCheck\n"
-      "  1: Goto 1\n"
+      "  1: Goto\n"
       "BasicBlock 1, pred: 0, succ: 5\n"
       "  14: ReturnVoid\n"
       "BasicBlock 5, pred: 1\n"

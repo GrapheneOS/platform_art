@@ -24,9 +24,9 @@
 
 namespace art HIDDEN {
 
-class HPrettyPrinter : public HGraphVisitor {
+class HPrettyPrinter : public CRTPGraphVisitor<HPrettyPrinter> {
  public:
-  explicit HPrettyPrinter(HGraph* graph) : HGraphVisitor(graph) { }
+  explicit HPrettyPrinter(HGraph* graph) : CRTPGraphVisitor(graph) { }
 
   void PrintPreInstruction(HInstruction* instruction) {
     PrintString("  ");
@@ -34,7 +34,7 @@ class HPrettyPrinter : public HGraphVisitor {
     PrintString(": ");
   }
 
-  void VisitInstruction(HInstruction* instruction) override {
+  void VisitInstruction(HInstruction* instruction) {
     PrintPreInstruction(instruction);
     PrintString(instruction->DebugName());
     PrintPostInstruction(instruction);
@@ -71,7 +71,7 @@ class HPrettyPrinter : public HGraphVisitor {
     PrintNewLine();
   }
 
-  void VisitBasicBlock(HBasicBlock* block) override {
+  void VisitBasicBlock(HBasicBlock* block) {
     PrintString("BasicBlock ");
     PrintInt(block->GetBlockId());
     const ArenaVector<HBasicBlock*>& predecessors = block->GetPredecessors();
@@ -93,31 +93,26 @@ class HPrettyPrinter : public HGraphVisitor {
       PrintInt(successors.back()->GetBlockId());
     }
     PrintNewLine();
-    HGraphVisitor::VisitBasicBlock(block);
+    CRTPGraphVisitor::VisitBasicBlock(block);
   }
 
-  virtual void PrintNewLine() = 0;
-  virtual void PrintInt(int value) = 0;
-  virtual void PrintString(const char* value) = 0;
+  void VisitIntConstant(HIntConstant* constant) {
+    PrintPreInstruction(constant);
+    PrintString(constant->DebugName());
+    PrintString(" ");
+    PrintInt(constant->GetValue());
+    PrintPostInstruction(constant);
+  }
 
- private:
-  DISALLOW_COPY_AND_ASSIGN(HPrettyPrinter);
-};
-
-class StringPrettyPrinter : public HPrettyPrinter {
- public:
-  explicit StringPrettyPrinter(HGraph* graph)
-      : HPrettyPrinter(graph), str_(""), current_block_(nullptr) { }
-
-  void PrintInt(int value) override {
+  void PrintInt(int value) {
     str_ += android::base::StringPrintf("%d", value);
   }
 
-  void PrintString(const char* value) override {
+  void PrintString(const char* value) {
     str_ += value;
   }
 
-  void PrintNewLine() override {
+  void PrintNewLine() {
     str_ += '\n';
   }
 
@@ -125,24 +120,10 @@ class StringPrettyPrinter : public HPrettyPrinter {
 
   std::string str() const { return str_; }
 
-  void VisitBasicBlock(HBasicBlock* block) override {
-    current_block_ = block;
-    HPrettyPrinter::VisitBasicBlock(block);
-  }
-
-  void VisitGoto(HGoto* gota) override {
-    PrintString("  ");
-    PrintInt(gota->GetId());
-    PrintString(": Goto ");
-    PrintInt(current_block_->GetSuccessors()[0]->GetBlockId());
-    PrintNewLine();
-  }
-
  private:
   std::string str_;
-  HBasicBlock* current_block_;
 
-  DISALLOW_COPY_AND_ASSIGN(StringPrettyPrinter);
+  DISALLOW_COPY_AND_ASSIGN(HPrettyPrinter);
 };
 
 }  // namespace art

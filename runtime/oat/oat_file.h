@@ -418,7 +418,7 @@ class OatFile {
   }
 
   // Returns whether an image (e.g. app image) is required to safely execute this OAT file.
-  bool RequiresImage() const;
+  EXPORT bool RequiresImage() const;
 
   struct BssMappingInfo {
     const IndexBssMapping* method_bss_mapping = nullptr;

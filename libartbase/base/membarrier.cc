@@ -38,7 +38,6 @@ CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kGlobal, MEMBARRIER_CMD_SHARED);
 CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kPrivateExpedited, MEMBARRIER_CMD_PRIVATE_EXPEDITED);
 CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kRegisterPrivateExpedited,
                      MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED);
-CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kPrivateExpedited, MEMBARRIER_CMD_PRIVATE_EXPEDITED);
 #undef CHECK_MEMBARRIER_CMD
 
 #endif  // __has_include(<linux/membarrier.h>)

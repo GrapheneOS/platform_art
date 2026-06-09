@@ -765,6 +765,23 @@ ScopedAStatus Artd::getDexoptStatus(const std::string& in_dexFile,
   DCHECK(ignored_odex_status == "up-to-date" || ignored_odex_status == "apk-more-recent" ||
          ignored_odex_status == "io-error-no-oat");
 
+  _aidl_return->imageLocationDebugString = "none";
+  // Only propagate image details for oat backings that will load the image (e.g., vdex-only will
+  // *not*, even if the image is present).
+  if (location != OatFileAssistant::Location::kLocationNoneOrError &&
+      !_aidl_return->isBackedByVdexOnly) {
+    std::unique_ptr<OatFile> oat_file = oat_file_assistant->GetBestOatFile();
+    DCHECK_NE(oat_file, nullptr);
+    std::string image_path = ReplaceFileExtension(_aidl_return->locationDebugString, kArtExtension);
+    bool required = oat_file->RequiresImage();
+    if (OS::FileExists(image_path.c_str())) {
+      _aidl_return->imageLocationDebugString =
+          image_path + (required ? " (required)" : " (optional)");
+    } else if (required) {
+      _aidl_return->imageLocationDebugString = "missing";
+    }
+  }
+
   return ScopedAStatus::ok();
 }
 

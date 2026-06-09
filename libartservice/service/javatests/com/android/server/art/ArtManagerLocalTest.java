@@ -493,16 +493,18 @@ public class ArtManagerLocalTest {
         expectedDexContainerFileDexoptStatuses.addAll(
                 List.of(DexContainerFileDexoptStatus.create("/somewhere/app/foo/base.apk",
                                 true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                "speed", "compilation-reason-0", "location-debug-string-0"),
+                                "speed", "compilation-reason-0", "location-debug-string-0",
+                                "none" /* imageLocationDebugString */),
                         DexContainerFileDexoptStatus.create("/somewhere/app/foo/split_0.apk",
                                 true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                "verify", "compilation-reason-2", "location-debug-string-2"),
+                                "verify", "compilation-reason-2", "location-debug-string-2",
+                                "none" /* imageLocationDebugString */),
                         DexContainerFileDexoptStatus.create("/data/user/0/foo/1.apk",
                                 false /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                "run-from-apk", "unknown", "unknown"),
+                                "run-from-apk", "unknown", "unknown", "none" /* imageLocationDebugString */),
                         DexContainerFileDexoptStatus.create("/data/user/0/foo/not_found.apk",
                                 false /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                "unknown", "unknown", "error")));
+                                "unknown", "unknown", "error", "none" /* imageLocationDebugString */)));
 
         if (mIsSecondaryAbiUsedByOtherApps) {
             doReturn(createGetDexoptStatusResult("speed-profile", "compilation-reason-1",
@@ -518,10 +520,12 @@ public class ArtManagerLocalTest {
             expectedDexContainerFileDexoptStatuses.addAll(List.of(
                     DexContainerFileDexoptStatus.create("/somewhere/app/foo/base.apk",
                             true /* isPrimaryDex */, false /* isPrimaryAbi */, "armeabi-v7a",
-                            "speed-profile", "compilation-reason-1", "location-debug-string-1"),
+                            "speed-profile", "compilation-reason-1", "location-debug-string-1",
+                            "none" /* imageLocationDebugString */),
                     DexContainerFileDexoptStatus.create("/somewhere/app/foo/split_0.apk",
                             true /* isPrimaryDex */, false /* isPrimaryAbi */, "armeabi-v7a",
-                            "extract", "compilation-reason-3", "location-debug-string-3")));
+                            "extract", "compilation-reason-3", "location-debug-string-3",
+                            "none" /* imageLocationDebugString */)));
         }
 
         DexoptStatus result = mArtManagerLocal.getDexoptStatus(mSnapshot, PKG_NAME_1);
@@ -1931,12 +1935,20 @@ public class ArtManagerLocalTest {
     private GetDexoptStatusResult createGetDexoptStatusResult(String compilerFilter,
             String compilationReason, String locationDebugString, @ArtifactsLocation int location,
             boolean isBackedByVdexOnly) {
-        var getDexoptStatusResult = new GetDexoptStatusResult();
+        return createGetDexoptStatusResult(compilerFilter, compilationReason, locationDebugString,
+                location, isBackedByVdexOnly, "none" /* imageLocationDebugString */);
+    }
+
+    private GetDexoptStatusResult createGetDexoptStatusResult(String compilerFilter,
+            String compilationReason, String locationDebugString, @ArtifactsLocation int location,
+            boolean isBackedByVdexOnly, String imageLocationDebugString) {
+        GetDexoptStatusResult getDexoptStatusResult = new GetDexoptStatusResult();
         getDexoptStatusResult.compilerFilter = compilerFilter;
         getDexoptStatusResult.compilationReason = compilationReason;
         getDexoptStatusResult.locationDebugString = locationDebugString;
         getDexoptStatusResult.artifactsLocation = location;
         getDexoptStatusResult.isBackedByVdexOnly = isBackedByVdexOnly;
+        getDexoptStatusResult.imageLocationDebugString = imageLocationDebugString;
         return getDexoptStatusResult;
     }
 

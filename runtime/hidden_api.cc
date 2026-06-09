@@ -630,8 +630,8 @@ bool MemberSignature::DoesPrefixMatch(const std::string& prefix) const {
   std::string_view sv(prefix);
 
   // 1. Match class name.
-  if (sv.length() <= class_name_.length()) {
-    return class_name_.starts_with(sv);
+  if (class_name_.starts_with(sv)) {
+    return true;
   }
   if (!sv.starts_with(class_name_)) {
     return false;
@@ -640,8 +640,8 @@ bool MemberSignature::DoesPrefixMatch(const std::string& prefix) const {
 
   // 2. Match the member separator "->".
   std::string_view separator = "->";
-  if (sv.length() <= separator.length()) {
-    return separator.starts_with(sv);
+  if (separator.starts_with(sv)) {
+    return true;
   }
   if (!sv.starts_with(separator)) {
     return false;
@@ -649,26 +649,17 @@ bool MemberSignature::DoesPrefixMatch(const std::string& prefix) const {
   sv.remove_prefix(separator.length());
 
   // 3. Match member name.
-  if (sv.length() <= member_name_.length()) {
-    return member_name_.starts_with(sv);
+  if (member_name_.starts_with(sv)) {
+    return true;
   }
   if (!sv.starts_with(member_name_)) {
     return false;
   }
   sv.remove_prefix(member_name_.length());
 
-  // If we matched the class name and member name fully, and the prefix ends here,
-  // we have a match.
-  if (sv.empty()) {
-    return true;
-  }
-
   // 4. Match the type signature part.
   if (type_ == kField) {
     // Fields are formatted as "class_name->field_name:field_type".
-    if (sv.length() <= 1) {  // matching ":"
-      return std::string_view(":").starts_with(sv);
-    }
     if (!sv.starts_with(":")) {
       return false;
     }

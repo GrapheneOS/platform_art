@@ -108,7 +108,7 @@ void Verification::LogHeapCorruption(ObjPtr<mirror::Object> holder,
     mirror::Class* holder_klass = holder->GetClass<kVerifyNone, kWithoutReadBarrier>();
     if (IsValidClass(holder_klass)) {
       oss << " field_offset=" << offset.Uint32Value();
-      ArtField* field = holder->FindFieldByOffset(offset);
+      ArtField* field = holder->FindFieldByOffset(offset).second;
       if (field != nullptr) {
         oss << " name=" << field->GetName();
       }
@@ -160,7 +160,7 @@ class Verification::BFSFindReachable {
 
   void operator()(mirror::Object* obj, MemberOffset offset, [[maybe_unused]] bool is_static) const
       REQUIRES_SHARED(Locks::mutator_lock_) {
-    ArtField* field = obj->FindFieldByOffset(offset);
+    ArtField* field = obj->FindFieldByOffset(offset).second;
     Visit(obj->GetFieldObject<mirror::Object>(offset),
           field != nullptr ? field->GetName() : "");
   }

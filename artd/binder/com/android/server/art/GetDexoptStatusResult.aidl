@@ -27,6 +27,8 @@ parcelable GetDexoptStatusResult {
     @utf8InCpp String compilationReason;
     @utf8InCpp String locationDebugString;
     boolean isBackedByVdexOnly;
+    @utf8InCpp String imageLocationDebugString;
+
 
     /**
      * The location of the best usable artifacts (the ones picked by OatFileAssistant::GetBestInfo

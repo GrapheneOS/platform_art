@@ -232,7 +232,8 @@ public class PreRebootStatsReporterTest {
             // No status has "ab-ota".
             doReturn(DexoptStatus.create(List.of(DexContainerFileDexoptStatus.create(
                              "/somewhere/app/foo/base.apk", true /* isPrimaryDex */,
-                             true /* isPrimaryAbi */, "arm64-v8a", "verify", "vdex", "location"))))
+                             true /* isPrimaryAbi */, "arm64-v8a", "verify", "vdex", "location",
+                             "none" /* imageLocationDebugString */))))
                     .when(mArtManagerLocal)
                     .getDexoptStatus(mSnapshot, PKG_NAME_FOO);
 
@@ -240,10 +241,10 @@ public class PreRebootStatsReporterTest {
             doReturn(DexoptStatus.create(List.of(
                              DexContainerFileDexoptStatus.create("/somewhere/app/bar/base.apk",
                                      true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                     "speed", "ab-ota", "location"),
+                                     "speed", "ab-ota", "location", "none" /* imageLocationDebugString */),
                              DexContainerFileDexoptStatus.create("/somewhere/app/bar/base.apk",
                                      true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                     "verify", "vdex", "location"))))
+                                     "verify", "vdex", "location", "none" /* imageLocationDebugString */))))
                     .when(mArtManagerLocal)
                     .getDexoptStatus(mSnapshot, PKG_NAME_BAR);
 
@@ -251,10 +252,11 @@ public class PreRebootStatsReporterTest {
             doReturn(DexoptStatus.create(List.of(
                              DexContainerFileDexoptStatus.create("/somewhere/app/baz/base.apk",
                                      true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                     "verify", "ab-ota", "location"),
+                                     "verify", "ab-ota", "location", "none" /* imageLocationDebugString */),
                              DexContainerFileDexoptStatus.create("/somewhere/app/baz/base.apk",
                                      true /* isPrimaryDex */, true /* isPrimaryAbi */, "arm64-v8a",
-                                     "speed-profile", "ab-ota", "location"))))
+                                     "speed-profile", "ab-ota", "location",
+                                     "none" /* imageLocationDebugString */))))
                     .when(mArtManagerLocal)
                     .getDexoptStatus(mSnapshot, PKG_NAME_BAZ);
 
