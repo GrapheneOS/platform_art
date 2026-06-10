@@ -40,6 +40,7 @@ import com.android.server.art.DexUseManagerLocal.DexLoader;
 import com.android.server.art.model.Config;
 import com.android.server.art.testing.StaticMockitoRule;
 import com.android.server.art.testing.TestingUtils;
+import com.android.server.art.utils.Utils;
 import com.android.server.pm.PackageManagerLocal.FilteredSnapshot;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.pm.pkg.AndroidPackageSplit;
@@ -105,6 +106,9 @@ public class PrimaryDexopterTestBase {
         lenient().when(mInjector.getConfig()).thenReturn(mConfig);
         lenient().when(mInjector.getDexMetadataHelper()).thenReturn(mDexMetadataHelper);
         lenient().when(mInjector.isPreReboot()).thenReturn(false);
+        lenient()
+                .when(mInjector.getProcessMetrics(any()))
+                .thenReturn(new Utils.ProcessMetrics(1 /* total */, 0 /* nonUi */));
 
         lenient()
                 .when(SystemProperties.get("dalvik.vm.systemuicompilerfilter"))

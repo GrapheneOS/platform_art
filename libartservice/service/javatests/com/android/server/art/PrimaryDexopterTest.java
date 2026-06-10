@@ -109,6 +109,13 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
                     DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS,
                     DexoptComparator.COMPARING_EXTRACTION_STATUS,
                     DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY_REVERSED));
+    private final DexoptTrigger mDefaultDexoptTriggerWithSharedAppImage =
+            AidlUtils.buildDexoptTrigger(List.of(DexoptComparator.COMPARING_COMPILER_FILTER,
+                    DexoptComparator.COMPARING_PRIMARY_BOOT_IMAGE_STATUS,
+                    DexoptComparator.COMPARING_EXTRACTION_STATUS,
+                    Flags.optionalAppImageSupport()
+                            ? DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY
+                            : DexoptComparator.COMPARING_APP_IMAGE_OPTIONALITY_REVERSED));
     private final DexoptTrigger mForceDexoptTrigger = AidlUtils.buildDexoptTrigger(
             List.of(DexoptComparator.CUSTOM_TARGET_IS_BETTER_THAN_CURRENT), "force recompilation");
 
@@ -678,12 +685,12 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
 
         // It should use the ref profile and make the artifacts private.
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTriggerWithAppImage), any());
+                deepEq(mDefaultDexoptTriggerWithSharedAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm64", mRefProfile, false /* isOdexOtherReadable */);
 
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTriggerWithAppImage), any());
+                deepEq(mDefaultDexoptTriggerWithSharedAppImage), any());
         checkDexoptWithProfile(
                 verify(mArtd), mDexPath, "arm", mRefProfile, false /* isOdexOtherReadable */);
     }
@@ -708,9 +715,9 @@ public class PrimaryDexopterTest extends PrimaryDexopterTestBase {
 
         // It should use the default dexopt trigger.
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm64"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTriggerWithAppImage), any());
+                deepEq(mDefaultDexoptTriggerWithSharedAppImage), any());
         verify(mArtd).getDexoptNeeded(eq(mDexPath), eq("arm"), any(), eq("speed-profile"),
-                deepEq(mDefaultDexoptTriggerWithAppImage), any());
+                deepEq(mDefaultDexoptTriggerWithSharedAppImage), any());
     }
 
     @Test
