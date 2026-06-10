@@ -115,7 +115,7 @@ class EXPORT BumpPointerSpace final : public ContinuousMemMapAllocSpace {
 
   void Dump(std::ostream& os) const override;
 
-  size_t RevokeThreadLocalBuffers(Thread* thread) override REQUIRES(!lock_);
+  size_t RevokeThreadLocalBuffers(Thread* thread) override;
   size_t RevokeAllThreadLocalBuffers() override
       REQUIRES(!Locks::runtime_shutdown_lock_, !Locks::thread_list_lock_, !lock_);
   void AssertThreadLocalBuffersAreRevoked(Thread* thread) REQUIRES(!lock_);
@@ -173,7 +173,6 @@ class EXPORT BumpPointerSpace final : public ContinuousMemMapAllocSpace {
 
   // Allocate a raw block of bytes.
   uint8_t* AllocBlock(size_t bytes) REQUIRES(lock_);
-  void RevokeThreadLocalBuffersLocked(Thread* thread) REQUIRES(lock_);
 
   // The main block is an unbounded block where objects go when there are no other blocks. This
   // enables us to maintain tightly packed objects when you are not using thread local buffers for

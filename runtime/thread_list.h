@@ -208,10 +208,14 @@ class ThreadList {
   // function to be run on each thread. Run flip_callback while threads are suspended.
   // Thread_flip_visitors are run by each thread before it becomes runnable, or by us. We do not
   // return until all thread_flip_visitors have been run.
+  //
+  // 'addresses_change' indicates if we need to sync with JNI GetCriticalArray calls or not.
+  // Required only when the mutators' view of the heap changes because objects are moved.
   void FlipThreadRoots(Closure* thread_flip_visitor,
                        Closure* flip_callback,
                        gc::collector::GarbageCollector* collector,
-                       gc::GcPauseListener* pause_listener)
+                       gc::GcPauseListener* pause_listener,
+                       bool addresses_change)
       REQUIRES(!Locks::mutator_lock_,
                !Locks::thread_list_lock_,
                !Locks::thread_suspend_count_lock_);

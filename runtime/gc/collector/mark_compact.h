@@ -249,6 +249,20 @@ class MarkCompact final : public GarbageCollector {
   static constexpr uint32_t kOffsetChunkSize = kBitsPerVectorWord * kAlignment;
   static_assert(kOffsetChunkSize < kMinPageSize);
 
+  class DefaultMarkObject {
+   public:
+    ALWAYS_INLINE void operator()(MarkCompact* const mark_compact,
+                                  mirror::Object* obj,
+                                  mirror::Object* holder,
+                                  MemberOffset offset) const
+        REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+      if (obj != nullptr) {
+        mark_compact->MarkObjectNonNull(obj, holder, offset);
+      }
+    }
+  };
+
+  template <typename MarkFunc = DefaultMarkObject>
   class RefFieldsVisitor;
   // Bitmap with bits corresponding to every live word set. For an object
   // which is 4 words in size will have the corresponding 4 bits set. This is
@@ -273,6 +287,7 @@ class MarkCompact final : public GarbageCollector {
     uint32_t FindNthLiveWordOffset(size_t chunk_idx, uint32_t n) const;
     // Sets all bits in the bitmap corresponding to the given range. Also
     // returns the bit-index of the first word.
+    template <bool kConcurrent>
     ALWAYS_INLINE uintptr_t SetLiveWords(uintptr_t begin, size_t size);
     // Count number of live words upto the given bit-index. This is to be used
     // to compute the post-compact address of an old reference.
@@ -416,7 +431,7 @@ class MarkCompact final : public GarbageCollector {
 
   // Perform one last round of marking, identifying roots from dirty cards
   // during a stop-the-world (STW) pause.
-  void MarkingPause() REQUIRES(!Locks::mutator_lock_, !Locks::heap_bitmap_lock_);
+  void MarkingPause() REQUIRES(Locks::mutator_lock_, !Locks::heap_bitmap_lock_);
   // Perform stop-the-world pause prior to concurrent compaction.
   // Updates GC-roots and protects heap so that during the concurrent
   // compaction phase we can receive faults and compact the corresponding pages
@@ -559,11 +574,12 @@ class MarkCompact final : public GarbageCollector {
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
   // Scan object for references. If kUpdateLivewords is true then set bits in
   // the live-words bitmap and add size to chunk-info.
-  template <bool kUpdateLiveWords>
-  ALWAYS_INLINE void ScanObject(mirror::Object* obj, const RefFieldsVisitor& visitor)
+  template <bool kUpdateLiveWords, bool kConcurrent = false, typename MarkFunc>
+  ALWAYS_INLINE void ScanObject(mirror::Object* obj, const RefFieldsVisitor<MarkFunc>& visitor)
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
 
-  NO_INLINE void ColdScanObject(mirror::Object* obj, const RefFieldsVisitor& visitor)
+  template <typename MarkFunc>
+  NO_INLINE void ColdScanObject(mirror::Object* obj, const RefFieldsVisitor<MarkFunc>& visitor)
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     return ScanObject</*kUpdateLiveWords=*/true>(obj, visitor);
   }
@@ -574,7 +590,8 @@ class MarkCompact final : public GarbageCollector {
   // Update the live-words bitmap as well as add the object size to the
   // chunk-info vector. Both are required for computation of post-compact addresses.
   // Also updates freed_objects_ counter.
-  SINGLE_CALLER void UpdateLivenessInfo(mirror::Object* obj, size_t obj_size)
+  template <bool kConcurrent>
+  SINGLE_CALLER void UpdateLivenessInfo(mirror::Object* obj, size_t obj_size, mirror::Class* klass)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   void ProcessReferences(Thread* self)
@@ -586,10 +603,7 @@ class MarkCompact final : public GarbageCollector {
                                        MemberOffset offset = MemberOffset(0))
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
 
-  ALWAYS_INLINE void MarkObject(mirror::Object* obj, mirror::Object* holder, MemberOffset offset)
-      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
-
-  template <bool kParallel>
+  template <bool kConcurrent>
   ALWAYS_INLINE bool MarkObjectNonNullNoPush(mirror::Object* obj,
                                              mirror::Object* holder = nullptr,
                                              MemberOffset offset = MemberOffset(0))
@@ -658,7 +672,8 @@ class MarkCompact final : public GarbageCollector {
 
   // Add/update <class, obj> pair if class > obj and obj is the lowest address
   // object of class.
-  ALWAYS_INLINE void UpdateClassAfterObjectMap(mirror::Object* obj)
+  template <bool kConcurrent>
+  ALWAYS_INLINE void UpdateClassAfterObjectMap(mirror::Object* obj, mirror::Class* klass)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   void MarkZygoteLargeObjects() REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
@@ -966,6 +981,7 @@ class MarkCompact final : public GarbageCollector {
   accounting::ObjectStack* mark_stack_;
   uint64_t bytes_scanned_;
   // Number of objects freed during this GC in moving space. It is decremented
+  // (atomically in flip functions of marking-pause, otherwise non-atomically)
   // every time an object is discovered. And total-object count is added to it
   // in MarkingPause(). It reaches the correct count only once the marking phase
   // is completed.
@@ -1074,8 +1090,10 @@ class MarkCompact final : public GarbageCollector {
   // Timestamp when the read-barrier is enabled
   uint64_t app_slow_path_start_time_;
 
-  class FlipCallback;
-  class ThreadFlipVisitor;
+  class CompactionFlipCallback;
+  class CompactionThreadFlipVisitor;
+  class MarkFlipCallback;
+  class MarkThreadFlipVisitor;
   class VerifyRootMarkedVisitor;
   class ScanObjectVisitor;
   class CheckpointMarkThreadRoots;
