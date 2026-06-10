@@ -3447,6 +3447,7 @@ void ImageWriter::FixupClass(mirror::Class* orig, mirror::Class* copy) {
   // resolved and the class will therefore be re-verified at runtime.
   if (orig->ShouldVerifyAtRuntime()) {
     copy->SetStatusInternal(ClassStatus::kResolved);
+    copy->ClearHasTypeChecksFailure();
   }
 }
 
