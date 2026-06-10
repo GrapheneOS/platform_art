@@ -15,6 +15,7 @@
  */
 
 #include "jni_internal.h"
+#include "com_android_art_rw_flags.h"
 
 #include "android-base/stringprintf.h"
 
@@ -779,6 +780,28 @@ TEST_F(JniInternalTest, GetStaticFieldID) {
   // Bad arguments.
   GetStaticFieldIdBadArgumentTest(false);
   GetStaticFieldIdBadArgumentTest(true);
+}
+
+TEST_F(JniInternalTest, GetStaticFieldID_NonMoving) {
+  jclass c = env_->FindClass("java/lang/String");
+  ASSERT_NE(c, nullptr);
+  jfieldID fid = env_->GetStaticFieldID(c, "CASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;");
+  ASSERT_NE(fid, nullptr);
+
+  ScopedObjectAccess soa(Thread::Current());
+
+  ObjPtr<mirror::Class> klass = soa.Decode<mirror::Class>(c);
+  if (com::android::art::rw::flags::jfield_id_change()) {
+    EXPECT_TRUE(jni::IsDirectFieldPointer(fid));
+    uintptr_t untagged_fid_val = jni::DecodeDirectFieldPointer(fid);
+    uintptr_t klass_start = reinterpret_cast<uintptr_t>(klass.Ptr());
+    uintptr_t klass_end = klass_start + klass->SizeOf();
+    EXPECT_GE(untagged_fid_val, klass_start);
+    EXPECT_LT(untagged_fid_val, klass_end);
+  }
+
+  jobject obj = env_->GetStaticObjectField(c, fid);
+  EXPECT_NE(obj, nullptr);
 }
 
 TEST_F(JniInternalTest, GetMethodID) {
@@ -2012,6 +2035,34 @@ TEST_F(JniInternalTest, GetPrimitiveField_SetPrimitiveField) {
 TEST_F(JniInternalTest, GetPrimitiveField_SetPrimitiveField_Subclass) {
   TEST_PRIMITIVE_FIELD_FOR_CLASS("AllFieldsSub");
 }
+
+#define TEST_VOLATILE_PRIMITIVE_FIELD_FOR_CLASS(cname) \
+  do {  \
+    Thread::Current()->TransitionFromSuspendedToRunnable(); \
+    LoadDex("AllFields"); \
+    bool started = runtime_->Start(); \
+    ASSERT_TRUE(started); \
+    jclass c = env_->FindClass(cname); \
+    ASSERT_NE(c, nullptr); \
+    \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_EQ, Boolean, "sVolatileZ", "Z", JNI_TRUE, JNI_FALSE); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_EQ, Byte, "sVolatileB", "B", 1, 2); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_EQ, Char, "sVolatileC", "C", 'a', 'b'); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_DOUBLE_EQ, Double, "sVolatileD", "D", 1.0, 2.0); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_FLOAT_EQ, Float, "sVolatileF", "F", 1.0, 2.0); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_EQ, Int, "sVolatileI", "I", 1, 2); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_EQ, Long, "sVolatileJ", "J", 1, 2); \
+    EXPECT_STATIC_PRIMITIVE_FIELD(EXPECT_EQ, Short, "sVolatileS", "S", 1, 2); \
+  } while (false)
+
+TEST_F(JniInternalTest, GetPrimitiveField_SetPrimitiveField_Volatile) {
+  TEST_VOLATILE_PRIMITIVE_FIELD_FOR_CLASS("AllFields");
+}
+
+TEST_F(JniInternalTest, GetPrimitiveField_SetPrimitiveField_Volatile_Subclass) {
+  TEST_VOLATILE_PRIMITIVE_FIELD_FOR_CLASS("AllFieldsSub");
+}
+
 
 #define EXPECT_UNRELATED_FIELD_FAILURE(type, field_name, sig, value1) \
   do { \
