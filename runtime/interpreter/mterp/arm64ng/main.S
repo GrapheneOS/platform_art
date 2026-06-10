@@ -289,6 +289,16 @@
 %   pass
 .endm
 
+// Does not create global symbols, so branches to these local symbols can be resolved by the
+// assembler without emitting relocations.
+.macro LOCAL_NAME_START name
+    .type \name, #function
+    /* Cache alignment for function entry */
+    .balign 16
+\name:
+%   pass
+.endm
+
 .macro NAME_END name
   SIZE \name
 .endm
@@ -297,9 +307,9 @@
 // (we're not holding references there), but there is no
 // kDontSave runtime method. So just use the kSaveRefsOnly runtime method.
 .macro NTERP_TRAMPOLINE name, helper
-  ENTRY \name
+  LOCAL_ENTRY \name
     SETUP_SAVE_REFS_ONLY_FRAME
-    bl \helper
+    CALL_SYMBOL \helper
     RESTORE_SAVE_REFS_ONLY_FRAME
     REFRESH_MARKING_REGISTER
     ldr xIP0, [xSELF, # THREAD_EXCEPTION_OFFSET]   // Get exception field.
@@ -370,7 +380,7 @@
     tst wip, #THREAD_SUSPEND_OR_CHECKPOINT_REQUEST
     b.eq \continue_label
     EXPORT_PC
-    bl    art_quick_test_suspend
+    CALL_SYMBOL art_quick_test_suspend
 .endm
 
 // Setup the stack to start executing the method. Expects:
@@ -736,7 +746,7 @@
 #error Unexpected offsets, cannot use LDP.
 #endif
    ldp ${code_item}, ${entrypoint}, [x0, #ART_METHOD_DATA_OFFSET_64]
-   adr ip, ExecuteNterpImpl
+   adr ip, .LExecuteNterpImpl
    cmp ${entrypoint}, ip
    b.ne ${call_compiled_code}
 
@@ -861,7 +871,7 @@
      stp x0, x1, [sp, #-16]!
      ldr x0, [sp, #16]
      mov x1, xPC
-     bl NterpGetShortyFromInvokeCustom
+     CALL_SYMBOL NterpGetShortyFromInvokeCustom
      mov xSHORTY, x0
      mov wSHORTY_LEN, w1
      ldp x0, x1, [sp], #16
@@ -1017,9 +1027,9 @@
 %  invoke_code_units = 4 if is_polymorphic else 3
    FETCH_ADVANCE_INST ${invoke_code_units}
 %  if is_polymorphic:
-     bl art_quick_invoke_polymorphic
+     CALL_SYMBOL art_quick_invoke_polymorphic
 %  elif is_custom:
-     bl art_quick_invoke_custom
+     CALL_SYMBOL art_quick_invoke_custom
 %  else:
      blr lr
    PREPARE_OPCODE_DISPATCH
@@ -1141,7 +1151,7 @@
      stp x0, x1, [sp, #-16]!
      ldr x0, [sp, #16]
      mov x1, xPC
-     bl NterpGetShortyFromInvokeCustom
+     CALL_SYMBOL NterpGetShortyFromInvokeCustom
      mov xSHORTY, x0
      mov wSHORTY_LEN, w1
      ldp x0, x1, [sp], #16
@@ -1285,9 +1295,9 @@
 %  invoke_code_units = 4 if is_polymorphic else 3
    FETCH_ADVANCE_INST ${invoke_code_units}
 %  if is_polymorphic:
-     bl art_quick_invoke_polymorphic
+     CALL_SYMBOL art_quick_invoke_polymorphic
 %  elif is_custom:
-     bl art_quick_invoke_custom
+     CALL_SYMBOL art_quick_invoke_custom
 %  else:
      blr lr
    PREPARE_OPCODE_DISPATCH
@@ -1470,20 +1480,20 @@
     ldr wip2, [ip, #MIRROR_CLASS_STATUS_OFFSET]
     lsr wip2, wip2, #MIRROR_CLASS_STATUS_SHIFT
     cmp wip2, #MIRROR_CLASS_STATUS_VISIBLY_INITIALIZED
-    b.hs ExecuteNterpImpl
+    b.hs .LExecuteNterpImpl
     cmp wip2, #MIRROR_CLASS_STATUS_INITIALIZED
     b.lo .Linitializing_check
     dmb ish
-    b ExecuteNterpImpl
+    b .LExecuteNterpImpl
 .Linitializing_check:
     cmp wip2, #MIRROR_CLASS_STATUS_INITIALIZING
     b.lo .Lresolution_trampoline
     ldr wip2, [ip, #MIRROR_CLASS_CLINIT_THREAD_ID_OFFSET]
     ldr wip, [xSELF, #THREAD_TID_OFFSET]
     cmp wip, wip2
-    b.eq ExecuteNterpImpl
+    b.eq .LExecuteNterpImpl
 .Lresolution_trampoline:
-    b art_quick_resolution_trampoline
+    BRANCH_SYMBOL art_quick_resolution_trampoline
     .cfi_endproc
     .type EndExecuteNterpWithClinitImpl, #function
     .hidden EndExecuteNterpWithClinitImpl
@@ -1492,6 +1502,7 @@ EndExecuteNterpWithClinitImpl:
 %   pass
 
   OAT_ENTRY ExecuteNterpImpl
+.LExecuteNterpImpl:
     .cfi_startproc
     sub x16, sp, #STACK_OVERFLOW_RESERVED_BYTES
     ldr wzr, [x16]
@@ -1642,18 +1653,18 @@ EndExecuteNterpWithClinitImpl:
 // as the assembler compiled each interpreter separately.
 common_errDivideByZero:
     EXPORT_PC
-    bl art_quick_throw_div_zero
+    CALL_SYMBOL art_quick_throw_div_zero
 
 // Expect index in w1, length in w3.
 common_errArrayIndex:
     EXPORT_PC
     mov x0, x1
     mov x1, x3
-    bl art_quick_throw_array_bounds
+    CALL_SYMBOL art_quick_throw_array_bounds
 
 common_errNullObject:
     EXPORT_PC
-    bl art_quick_throw_null_pointer_exception
+    CALL_SYMBOL art_quick_throw_null_pointer_exception
 
 NterpCommonInvokeStatic:
 %   common_invoke_non_range(is_static=True, suffix="invokeStatic")
@@ -1815,7 +1826,7 @@ NterpHotnessCheck:
     ldr xFP, [x0, #OSR_DATA_NATIVE_PC]
 
     // Free the memory holding OSR Data.
-    bl free
+    CALL_SYMBOL NterpFree
 
     // Jump to the compiled code.
     br xFP
@@ -1869,7 +1880,7 @@ nterp_to_nterp_instance_range:
   NTERP_TRAMPOLINE nterp_hot_method, NterpHotMethod
   NTERP_TRAMPOLINE nterp_load_object, NterpLoadObject
 
-  ENTRY nterp_deliver_pending_exception
+  LOCAL_ENTRY nterp_deliver_pending_exception
     DELIVER_PENDING_EXCEPTION
   END nterp_deliver_pending_exception
 
@@ -1918,7 +1929,7 @@ artNterpAsmInstructionEnd:
   // Advance to the end of this handler. Causes error if we are past that point.
   .org ${opcode} + NTERP_HANDLER_SIZE  // ${opcode} handler is too big!
 %def opcode_slow_path_start(name):
-  NAME_START ${name}
+  LOCAL_NAME_START ${name}
 %   pass
 %def opcode_slow_path_end(name):
   NAME_END ${name}

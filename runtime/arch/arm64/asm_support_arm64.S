@@ -97,7 +97,7 @@ reloc_addr\@:
     br xIP0
 .endm
 
-// Branch to a symbol if register is not equal to zero (e.g: "cbz reg, symbol").
+// Branch to a symbol if register is equal to zero (e.g: "cbz reg, symbol").
 .macro BRANCH_SYMBOL_CBZ reg, symbol
     cbnz \reg, .Lbranch_not_zero\@
     BRANCH_SYMBOL \symbol
@@ -115,7 +115,7 @@ reloc_addr\@:
     nop
 .endm
 
-// Branch to a symbol if not equal (e.g: "b.eq symbol").
+// Branch to a symbol if equal (e.g: "b.eq symbol").
 .macro BRANCH_SYMBOL_EQ symbol
     b.ne .Lbranch_not_equal\@
     BRANCH_SYMBOL \symbol
@@ -123,6 +123,15 @@ reloc_addr\@:
 .Lbranch_not_equal\@:
     nop
 .endm
+
+.macro TEST_BRANCH_ZERO reg, bit, label
+    // The macros used by the restricted mode can inflate code size, causing branches to fall out
+    // of range. For example: tbz has a range of +/- 32KB. Therefore replace this with tst and b.eq
+    // which has a larger range of +/- 1MB.
+    tst \reg, #(1 << \bit)
+    b.eq \label
+.endm
+
 #else
 .macro CALL_SYMBOL symbol
     bl \symbol
@@ -143,6 +152,11 @@ reloc_addr\@:
 .macro BRANCH_SYMBOL_EQ symbol
     b.eq \symbol
 .endm
+
+.macro TEST_BRANCH_ZERO reg, bit, label
+   tbz     \reg, #\bit, \label
+.endm
+
 #endif    // ART_USE_RESTRICTED_MODE
 
 .macro CFI_EXPRESSION_BREG n, b, offset
@@ -192,8 +206,21 @@ reloc_addr\@:
     .cfi_startproc
 .endm
 
+// Does not create global symbols, so branches to these local symbols can be resolved by the
+// assembler without emitting relocations.
+.macro LOCAL_ENTRY_ALIGNED name, alignment
+    .type \name, #function
+    .balign \alignment
+\name:
+    .cfi_startproc
+.endm
+
 .macro ENTRY name
     ENTRY_ALIGNED \name, 16
+.endm
+
+.macro LOCAL_ENTRY name
+    LOCAL_ENTRY_ALIGNED \name, 16
 .endm
 
 .macro END name

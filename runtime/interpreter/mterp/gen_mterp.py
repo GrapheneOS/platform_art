@@ -52,7 +52,8 @@ line_re = re.compile(r"(?:%| |)(?P<indent>\s*)(?P<code>.*?)\s*")
 indent_re = [
   re.compile(r"%\s*(?P<name>\w*).*:\s*(?:#.*)?"),
   re.compile(r"\s*(?P<name>\.macro|\.if|\.ifnc|\.else|\.elseif)\b.*"),
-  re.compile(r"\s*(?P<name>OAT_ENTRY|ENTRY|DEFINE_FUNCTION|NAME_START).*"),
+  re.compile(r"\s*(?P<name>"
+             r"OAT_ENTRY|ENTRY|LOCAL_ENTRY|DEFINE_FUNCTION|NAME_START|LOCAL_NAME_START).*"),
 ]
 
 # Exceptions. The following lines will just use the current indentation.

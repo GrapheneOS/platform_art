@@ -41,7 +41,7 @@
 %  if is_super:
      b .L${opcode}_resume
 %  else:
-     tbz x0, #0, .L${opcode}_resume
+     TEST_BRANCH_ZERO x0, 0, .L${opcode}_resume
      FETCH wARGS, 2
      and x0, x0, #-2 // Remove the extra bit that marks it's a String.<init> method.
 %    if range:

@@ -33,6 +33,7 @@
 #include "handle_scope-inl.h"
 #include "imt_conflict_table.h"
 #include "imtable-inl.h"
+#include "interpreter/mterp/nterp_entrypoints.h"
 #include "mirror/array-alloc-inl.h"
 #include "mirror/class-alloc-inl.h"
 #include "mirror/class-inl.h"
@@ -513,10 +514,6 @@ static inline bool IsStringInit(const Instruction& instr, ArtMethod* caller)
   }
   return false;
 }
-
-LIBART_PROTECTED
-extern "C" size_t NterpGetMethod(
-    Thread* self, ArtMethod* caller, const uint16_t* dex_pc_ptr, uint32_t* registers);
 
 inline ArtMethod* FindMethodToCall(Thread* self,
                                    ArtMethod* caller,

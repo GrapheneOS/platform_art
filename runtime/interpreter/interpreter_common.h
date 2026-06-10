@@ -42,6 +42,7 @@
 #include "handle_scope-inl.h"
 #include "instrumentation.h"
 #include "interpreter.h"
+#include "interpreter/mterp/nterp_entrypoints.h"
 #include "interpreter/shadow_frame.h"
 #include "interpreter_cache-inl.h"
 #include "interpreter_switch_impl.h"
@@ -288,18 +289,6 @@ ALWAYS_INLINE static JValue GetFieldValue(const ShadowFrame& shadow_frame, uint3
   }
   return field_value;
 }
-
-LIBART_PROTECTED
-extern "C" uint64_t NterpGetStaticField(Thread* self,
-                                        ArtMethod* caller,
-                                        const uint16_t* dex_pc_ptr,
-                                        size_t resolve_field_type);
-
-LIBART_PROTECTED
-extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
-                                                ArtMethod* caller,
-                                                const uint16_t* dex_pc_ptr,
-                                                uint32_t* registers);
 
 static inline void GetFieldInfo(Thread* self,
                                 ShadowFrame& shadow_frame,

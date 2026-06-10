@@ -263,12 +263,6 @@ extern "C" void NterpSetupArm32Fprs(const char* shorty,
 
 #endif
 
-extern "C" const dex::CodeItem* NterpGetCodeItem(ArtMethod* method)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
-  ScopedAssertNoThreadSuspension sants("In nterp");
-  return method->GetCodeItem();
-}
-
 extern "C" const char* NterpGetShorty(ArtMethod* method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedAssertNoThreadSuspension sants("In nterp");
@@ -1145,8 +1139,22 @@ extern "C" ssize_t NterpDoSparseSwitch(const uint16_t* switchData, int32_t testV
   return kInstrLen;
 }
 
+// Tiny native-ABI wrappers that nterp may call directly from .S assembly.
+//
+// For restricted mode, calls to the native ABI use a specific relocation type which cannot be used
+// for symbols external to libart, e.g.: to libc. These wrappers provide local libart symbols that
+// the assembly can call instead.
+
 extern "C" void NterpFree(void* val) {
   free(val);
+}
+
+extern "C" double NterpFmod(double x, double y) {
+  return fmod(x, y);
+}
+
+extern "C" float NterpFmodF(float x, float y) {
+  return fmodf(x, y);
 }
 
 }  // namespace interpreter

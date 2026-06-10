@@ -92,7 +92,7 @@
 %   if wide:
       $store  x2, [x0, #$data_offset]   // vBB[vCC]<- x2
 %   elif is_object:
-      bl art_quick_aput_obj
+      CALL_SYMBOL art_quick_aput_obj
 %   else:
       $store  w2, [x0, #$data_offset]   // vBB[vCC]<- w2
     PREPARE_OPCODE_DISPATCH             // insert opcode to xIBASE
@@ -139,7 +139,7 @@
     orr     x0, x0, x1, lsl #16         // x0<- ssssssssBBBBbbbb
     GET_VREG w1, w3                     // w1<- vAA (array object)
     add     x0, xPC, x0, lsl #1         // x0<- PC + ssssssssBBBBbbbb*2 (array data off.)
-    bl      art_quick_handle_fill_data
+    CALL_SYMBOL art_quick_handle_fill_data
     FETCH_ADVANCE_INST 3                // advance rPC, load rINST
     PREPARE_OPCODE_DISPATCH             // insert opcode to xIBASE
     GOTO_OPCODE                         // jump to next instruction
@@ -190,5 +190,5 @@
    bl nterp_get_class
    b .L${opcode}_resume
 .L${opcode}_slow_path_read_barrier:
-   bl art_quick_read_barrier_mark_reg00
+   CALL_SYMBOL art_quick_read_barrier_mark_reg00
    b .L${opcode}_resume

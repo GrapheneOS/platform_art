@@ -48,10 +48,10 @@
    TEST_IF_MARKING 4f
 3:
    EXPORT_PC
-   bl      art_quick_check_instance_of
+   CALL_SYMBOL art_quick_check_instance_of
    b       .L${opcode}_next
 4:
-   bl      art_quick_read_barrier_mark_reg01
+   CALL_SYMBOL art_quick_read_barrier_mark_reg01
    b       3b
 5:
    // Class in w1 is an array, w3 is the component type.
@@ -141,10 +141,10 @@
    cset    w0, eq
    b       .L${opcode}_check_hierarchy_store_result
 4:
-   bl      art_quick_read_barrier_mark_reg01
+   CALL_SYMBOL art_quick_read_barrier_mark_reg01
 5:
    EXPORT_PC
-   bl      artInstanceOfFromCode
+   CALL_SYMBOL artInstanceOfFromCode
 .L${opcode}_check_hierarchy_store_result:
    ubfx    w1, wINST, #8, #4           // w1<- A
    SET_VREG w0, w1
@@ -206,8 +206,8 @@
    // See comment in `NterpGetLocalInstanceFieldInternal`.
    ldr     w0, [x0, ART_METHOD_DECLARING_CLASS_OFFSET]
    mov     x1, xPC
-   bl      NterpGetLocalInstanceField
-   tbz     w0, #31, .L${opcode}_resume
+   CALL_SYMBOL NterpGetLocalInstanceField
+   TEST_BRANCH_ZERO w0, 31, .L${opcode}_resume
 .L${opcode}_slow_path_continue:
    mov     x0, xSELF
    ldr     x1, [sp]
@@ -219,7 +219,7 @@
    // needed as the value is used below via wider X0 register - AARCH64 AAPCS specifies that
    // "... any unused bits in the register have unspecified value" (see 6.8.2, 6.9).
    mov     w0, w0
-   tbz     w0, #31, .L${opcode}_resume
+   TEST_BRANCH_ZERO w0, 31, .L${opcode}_resume
    CLEAR_VOLATILE_MARKER w0
    lsr     w2, wINST, #12              // w2<- B
    GET_VREG w3, w2                     // w3<- object we're operating on
@@ -248,7 +248,7 @@
 %  if is_object:
      // `aget-object` handler jumps here when marking to shorten the code.
 .L${opcode}_slow_path_mark_and_store_r0_to_vreg_r2_fetch_advance_2_dispatch:
-     bl      art_quick_read_barrier_mark_reg00
+     CALL_SYMBOL art_quick_read_barrier_mark_reg00
      b       .L${opcode}_slow_path_store_r0_to_vreg_r2_fetch_advance_2_dispatch
 
 %def op_iget_wide():
@@ -303,10 +303,10 @@
    ldr     w0, [x0, ART_METHOD_DECLARING_CLASS_OFFSET]
    mov     x1, xPC
 %  if is_object:
-     bl      NterpGetLocalInstanceFieldForIPutObject
+     CALL_SYMBOL NterpGetLocalInstanceFieldForIPutObject
 %  else:
-     bl      NterpGetLocalInstanceField
-   tbz     w0, #31, .L${opcode}_resume
+     CALL_SYMBOL NterpGetLocalInstanceField
+   TEST_BRANCH_ZERO w0, 31, .L${opcode}_resume
 .L${opcode}_slow_path_continue:
    mov     x0, xSELF
    ldr     x1, [sp]
@@ -318,7 +318,7 @@
    // needed as the value is used below via wider X0 register - AARCH64 AAPCS specifies that
    // "... any unused bits in the register have unspecified value" (see 6.8.2, 6.9).
    mov     w0, w0
-   tbz     w0, #31, .L${opcode}_resume
+   TEST_BRANCH_ZERO w0, 31, .L${opcode}_resume
    CLEAR_VOLATILE_MARKER w0
    lsr     w2, wINST, #12              // w2<- B
    ubfx    w1, wINST, #8, #4           // w1<- A
@@ -397,7 +397,7 @@
    // See comment in `NterpGetLocalStaticFieldInternal`.
    ldr     w0, [x0, ART_METHOD_DECLARING_CLASS_OFFSET]
    mov     x1, xPC
-   bl      NterpGetLocalStaticField
+   CALL_SYMBOL NterpGetLocalStaticField
    cbnz    x0, .L${opcode}_resume
 .L${opcode}_slow_path_continue:
    mov     x0, xSELF
@@ -406,7 +406,7 @@
    mov     x3, #0
    EXPORT_PC
    bl      nterp_get_static_field
-   tbz     x0, #31, .L${opcode}_resume
+   TEST_BRANCH_ZERO x0, 31, .L${opcode}_resume
    sxtw    x1, w0
    lsr     x0, x0, #32
    CLEAR_VOLATILE_MARKER w1
@@ -431,16 +431,16 @@
    PREPARE_OPCODE_DISPATCH
    GOTO_OPCODE
 .L${opcode}_slow_path_read_barrier:
-   bl      art_quick_read_barrier_mark_reg00
+   CALL_SYMBOL art_quick_read_barrier_mark_reg00
    b       .L${opcode}_slow_path_resume_after_read_barrier
 .L${opcode}_read_barrier:
-   bl      art_quick_read_barrier_mark_reg00
+   CALL_SYMBOL art_quick_read_barrier_mark_reg00
 %  if is_object:
      $load   w0, [x0, x1]
      UNPOISON_HEAP_REF w0
 .L${opcode}_mark_after_load:
      // Here, we know the marking register is set.
-     bl      art_quick_read_barrier_mark_reg00
+     CALL_SYMBOL art_quick_read_barrier_mark_reg00
      b       .L${opcode}_after_reference_load
 %  else:
      b       .L${opcode}_resume_after_read_barrier
@@ -489,7 +489,7 @@
    GOTO_OPCODE
 %  if not wide and not is_object:
 .L${opcode}_read_barrier:
-     bl      art_quick_read_barrier_mark_reg00
+     CALL_SYMBOL art_quick_read_barrier_mark_reg00
      b       .L${opcode}_resume_after_read_barrier
 
 %def op_sput_slow_path(volatile_store, wide, is_object):
@@ -501,9 +501,9 @@
    ldr     w0, [x0, ART_METHOD_DECLARING_CLASS_OFFSET]
    mov     x1, xPC
 %  if is_object:
-     bl      NterpGetLocalStaticFieldForSPutObject
+     CALL_SYMBOL NterpGetLocalStaticFieldForSPutObject
 %  else:
-     bl      NterpGetLocalStaticField
+     CALL_SYMBOL NterpGetLocalStaticField
    cbnz    x0, .L${opcode}_resume
 .L${opcode}_slow_path_continue:
    mov     x0, xSELF
@@ -515,7 +515,7 @@
      mov     x3, #0
    EXPORT_PC
    bl      nterp_get_static_field
-   tbz     x0, #31, .L${opcode}_resume
+   TEST_BRANCH_ZERO x0, 31, .L${opcode}_resume
    sxtw    x1, w0
    lsr     x0, x0, #32
    CLEAR_VOLATILE_MARKER w1
@@ -541,11 +541,11 @@
    PREPARE_OPCODE_DISPATCH
    GOTO_OPCODE
 .L${opcode}_slow_path_read_barrier:
-   bl      art_quick_read_barrier_mark_reg00
+   CALL_SYMBOL art_quick_read_barrier_mark_reg00
    b       .L${opcode}_slow_path_resume_after_read_barrier
 %  if wide or is_object:
 .L${opcode}_read_barrier:
-     bl      art_quick_read_barrier_mark_reg00
+     CALL_SYMBOL art_quick_read_barrier_mark_reg00
      b       .L${opcode}_resume_after_read_barrier
 
 %def op_sput_wide():
@@ -583,6 +583,6 @@
 .L${opcode}_slow_path_store_and_dispatch:
 %  op_new_instance_store_and_dispatch()
 .L${opcode}_slow_path_read_barrier:
-   bl      art_quick_read_barrier_mark_reg00
+   CALL_SYMBOL art_quick_read_barrier_mark_reg00
 %  op_new_instance_allocate()
    b       .L${opcode}_slow_path_store_and_dispatch
