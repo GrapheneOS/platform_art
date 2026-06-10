@@ -81,50 +81,50 @@ class InstructionSimplifierVisitor final : public CRTPGraphVisitor<InstructionSi
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward shifts to `HandleShift()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShl*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShl*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShl);
     return &InstructionSimplifierVisitor::HandleShift;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShr);
     return &InstructionSimplifierVisitor::HandleShift;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUShr);
     return &InstructionSimplifierVisitor::HandleShift;
   }
 
   // Forward inequality conditions to `VisitCondition`.
   // (Note: `HEqual` and `HNotEqual` have some additional handling.)
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThan);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThanOrEqual);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLessThan);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLessThanOrEqual);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelow*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelow*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitBelow);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelowOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelowOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitBelowOrEqual);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAbove*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAbove*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAbove);
     return &InstructionSimplifierVisitor::VisitCondition;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAboveOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAboveOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAboveOrEqual);
     return &InstructionSimplifierVisitor::VisitCondition;
   }

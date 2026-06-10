@@ -45,61 +45,61 @@ class PCRelativeHandlerVisitor final : public CRTPGraphVisitor<PCRelativeHandler
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward binary operations that can process FP args to `BinaryFP()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAdd*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAdd*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAdd);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSub*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSub*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitSub);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMul*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMul*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitMul);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDiv*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDiv*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitDiv);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitEqual);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNotEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNotEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitNotEqual);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLessThan);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLessThanOrEqual);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThan);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThanOrEqual);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HCompare*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HCompare*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitCompare);
     return &PCRelativeHandlerVisitor::BinaryFP;
   }
 
   // Forward normal invokes to `HandleInvoke()` (excluding custom and polymorphic).
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeStaticOrDirect*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeStaticOrDirect*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvokeStaticOrDirect);
     return &PCRelativeHandlerVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeVirtual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeVirtual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvokeVirtual);
     return &PCRelativeHandlerVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeInterface*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeInterface*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvokeInterface);
     return &PCRelativeHandlerVisitor::HandleInvoke;
   }

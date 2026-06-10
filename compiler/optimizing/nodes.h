@@ -8006,12 +8006,12 @@ class CRTPGraphVisitor {
   // functions that return member pointers to arbitrary visit functions that can take
   // relevant instructions by pointer (no need to call them `Visit*()`).
   template <typename U, typename I>
-  static constexpr auto ForwardVisit(void (U::*visit)(I*)) {
+  static consteval auto ForwardVisit(void (U::*visit)(I*)) {
     return visit;
   }
 
 #define DEFINE_FORWARD_VISIT(name, super)                                             \
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor<T>::*visit)(H##name*)) {  \
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor<T>::*visit)(H##name*)) {  \
     DCHECK(visit == &CRTPGraphVisitor::Visit##name);                                  \
     return T::ForwardVisit(&T::Visit##super);                                         \
   }

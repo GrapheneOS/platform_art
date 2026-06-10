@@ -51,45 +51,45 @@ class CFREVisitor final : public CRTPGraphVisitor<CFREVisitor> {
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward all invokes to `HandleInvoke()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvoke*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvoke*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvoke);
     return &CFREVisitor::HandleInvoke;
   }
   // Class initialization check can result in class initializer calling arbitrary methods.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HClinitCheck*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HClinitCheck*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitClinitCheck);
     return &CFREVisitor::HandleInvoke;
   }
   // Conservatively treat unresolved field getters and setters as invocations.
-  static constexpr auto ForwardVisit(
+  static consteval auto ForwardVisit(
       void (CRTPGraphVisitor::*visit)(HUnresolvedInstanceFieldGet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedInstanceFieldGet);
     return &CFREVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(
+  static consteval auto ForwardVisit(
       void (CRTPGraphVisitor::*visit)(HUnresolvedInstanceFieldSet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedInstanceFieldSet);
     return &CFREVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldGet*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldGet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedStaticFieldGet);
     return &CFREVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldSet*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldSet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedStaticFieldSet);
     return &CFREVisitor::HandleInvoke;
   }
 
   // Forward `BoundType`, `NullCheck` and `Select` to `HandleAlias()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBoundType*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBoundType*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitBoundType);
     return &CFREVisitor::HandleAlias;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNullCheck*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNullCheck*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitNullCheck);
     return &CFREVisitor::HandleAlias;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSelect*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSelect*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitSelect);
     return &CFREVisitor::HandleAlias;
   }

@@ -52,11 +52,11 @@ class ProfilingInfoBuilder final : public CRTPGraphVisitor<ProfilingInfoBuilder>
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward `InvokeVirtual` and `InvokeInterface` to `HandleInvoke()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeVirtual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeVirtual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvokeVirtual);
     return &ProfilingInfoBuilder::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeInterface*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvokeInterface*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvokeInterface);
     return &ProfilingInfoBuilder::HandleInvoke;
   }
