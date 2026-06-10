@@ -41,14 +41,11 @@ namespace jni {
 class ScopedEnableSuspendAllJniIdQueries;
 class JniIdManager {
  public:
-  static constexpr size_t kNumFlagBits = 2;
-  static constexpr uintptr_t kFlagMask = (1u << kNumFlagBits) - 1;
-
   template <typename T,
             typename = typename std::enable_if<std::is_same_v<T, jmethodID> ||
                                                std::is_same_v<T, jfieldID>>>
   static constexpr bool IsIndexId(T val) {
-    return val == nullptr || (reinterpret_cast<uintptr_t>(val) & kFlagMask) == 1;
+    return val == nullptr || reinterpret_cast<uintptr_t>(val) % 2 == 1;
   }
 
   void Init(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_);
