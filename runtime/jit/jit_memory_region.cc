@@ -421,7 +421,7 @@ const uint8_t* JitMemoryRegion::CommitCode(ArrayRef<const uint8_t> reserved_code
   // based TLB shootdown. The sync-core flavor of membarrier was introduced in Linux 4.16 to
   // address this (see mbarrier(2)). The membarrier here will fail on prior kernels and on
   // platforms lacking the appropriate support.
-  art::membarrier(art::MembarrierCommand::kPrivateExpeditedSyncCore);
+  art::membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE);
 
   return result;
 }

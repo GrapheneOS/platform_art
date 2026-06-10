@@ -450,7 +450,7 @@ class MarkSweep::MarkObjectSlowPath {
       oss << "Tried to mark " << obj << " not contained by any spaces" << std::endl;
       if (holder_ != nullptr) {
         size_t holder_size = holder_->SizeOf();
-        ArtField* field = holder_->FindFieldByOffset(offset_).second;
+        ArtField* field = holder_->FindFieldByOffset(offset_);
         oss << "Field info: "
             << " holder=" << holder_
             << " holder is "

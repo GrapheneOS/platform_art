@@ -47,25 +47,72 @@ struct NativeBridgeRuntimeValues;
 // to the chain.
 typedef bool (*NativeBridgeSignalHandlerFn)(int, siginfo_t*, void*);  // NOLINT
 
-// Open the native bridge, if any. Should be called by Runtime::Init(). A null library filename
-// signals that we do not want to load a native bridge.
+// Opens and loads the native bridge shared library.
+//
+// This function must be called to load the native bridge implementation. It loads the library,
+// checks compatibility, and prepares it for initialization.
+//
+// Should be called by Runtime::Init() during runtime startup when the process is single-threaded.
+//
+// Parameters:
+//   native_bridge_library_filename: The filename (or path) of the native bridge library to load.
+//   runtime_callbacks: A pointer to the runtime callbacks provided by the environment.
+//                      These callbacks allow the bridge to interact with the runtime.
+//
+// Returns:
+//   true if the native bridge library was successfully loaded and is compatible.
+//   false if no library was specified, loading failed, or the bridge is incompatible.
 bool LoadNativeBridge(const char* native_bridge_library_filename,
                       const struct NativeBridgeRuntimeCallbacks* runtime_callbacks);
 
-// Quick check whether a native bridge will be needed. This is based off of the instruction set
-// of the process.
+// Checks whether a native bridge is needed for the given instruction set.
+//
+// This is determined by comparing the given instruction set with the native ISA of the process.
+//
+// Parameters:
+//   instruction_set: The instruction set to check. Supported values are AOSP instruction set
+//                    names: "arm", "arm64", "riscv64", "x86", or "x86_64".
+//
+// Returns:
+//   true if the given instruction set differs from the process's native ISA (meaning translation is
+//   needed). false otherwise.
 bool NeedsNativeBridge(const char* instruction_set);
 
-// Do the early initialization part of the native bridge, if necessary. This should be done under
-// high privileges.
+// Performs early initialization of the native bridge under high privileges.
+//
+// This function sets up the application code cache directory path based on the app data directory
+// and instruction set.
+//
+// Parameters:
+//   app_data_dir: The private data directory of the application.
+//   instruction_set: The target instruction set of the app. Supported values are AOSP instruction
+//                    set names: "arm", "arm64", "riscv64", "x86", or "x86_64".
+//
+// Returns:
+//   true if pre-initialization was successful.
+//   false if the bridge is not in the opened state.
 bool PreInitializeNativeBridge(const char* app_data_dir, const char* instruction_set);
 
 // Prepare to fork from zygote. May be required to clean-up the enviroment, e.g.
 // close emulated file descriptors, after doPreload() in app-zygote.
 void PreZygoteForkNativeBridge();
 
-// Initialize the native bridge, if any. Should be called by Runtime::DidForkFromZygote. The JNIEnv*
-// will be used to modify the app environment for the bridge.
+// Initializes the loaded native bridge.
+//
+// This function completes the initialization of the native bridge. It calls the bridge's internal
+// initialization callback and sets up the environment (e.g., system properties) for the bridged
+// app.
+//
+// Should be called by Runtime::DidForkFromZygote() after the process has forked.
+//
+// Parameters:
+//   env: The JNIEnv pointer for the current thread, used to set up the app environment.
+//   instruction_set: The target instruction set of the app. Supported values are AOSP instruction
+//                    set names: "arm", "arm64", "riscv64", "x86", or "x86_64".
+//
+// Returns:
+//   true if the native bridge was successfully initialized.
+//   false if the bridge was not pre-initialized, or initialization failed.
 bool InitializeNativeBridge(JNIEnv* env, const char* instruction_set);
 
 // Unload the native bridge, if any. Should be called by Runtime::DidForkFromZygote.
@@ -155,16 +202,33 @@ struct native_bridge_namespace_t;
 // Use NativeBridgeIsSupported() instead in non-namespace scenario.
 bool NativeBridgeIsPathSupported(const char* path);
 
-// Create new namespace in which native libraries will be loaded.
-// NativeBridge's peer of android_create_namespace() of dynamic linker.
+// Creates a new linker namespace for loading native libraries via the native bridge.
 //
-// The libraries in the namespace are searched by folowing order:
+// This is the native bridge equivalent of the dynamic linker's android_create_namespace().
+// It allows grouping libraries into namespaces with specific search paths and isolation rules.
+//
+// The libraries in the namespace are searched by following order:
 // 1. ld_library_path (Think of this as namespace-local LD_LIBRARY_PATH)
 // 2. In directories specified by DT_RUNPATH of the "needed by" binary.
 // 3. deault_library_path (This of this as namespace-local default library path)
 //
-// Starting with v3, NativeBridge has two scenarios: with/without namespace.
-// Should not use in non-namespace scenario.
+// Starting with v3, the native bridge supports namespace-based library loading. This function
+// should only be used in namespace-aware scenarios.
+//
+// Parameters:
+//   name: The name of the namespace to create.
+//   ld_library_path: The search paths for libraries in this namespace (colon-separated).
+//   default_library_path: The default search paths for this namespace.
+//   type: The type of the namespace (e.g., shared, isolated), matching the flags for
+//   android_create_namespace().
+//   permitted_when_isolated_path: Permitted paths for loading libraries if the namespace is
+//   isolated.
+//   parent_ns: The parent namespace to inherit libraries from.
+//
+// Returns:
+//   A pointer to the created namespace handle (native_bridge_namespace_t*) on success,
+//   or nullptr if the bridge is not initialized, not compatible with namespace version (v3),
+//   or namespace creation failed.
 struct native_bridge_namespace_t* NativeBridgeCreateNamespace(
     const char* name, const char* ld_library_path, const char* default_library_path, uint64_t type,
     const char* permitted_when_isolated_path, struct native_bridge_namespace_t* parent_ns);
@@ -178,12 +242,24 @@ bool NativeBridgeLinkNamespaces(struct native_bridge_namespace_t* from,
                                 struct native_bridge_namespace_t* to,
                                 const char* shared_libs_sonames);
 
-// Load a shared library with namespace key that is supported by the native bridge.
-// NativeBridge's peer of android_dlopen_ext() of dynamic linker, only supports namespace
-// extension.
+// Loads a shared library within a specific linker namespace.
 //
-// Starting with v3, NativeBridge has two scenarios: with/without namespace.
-// Use NativeBridgeLoadLibrary() instead in non-namespace scenario.
+// This is the native bridge peer of the dynamic linker's android_dlopen_ext() when used
+// with ANDROID_DLEXT_USE_NAMESPACE. However, unlike android_dlopen_ext() which takes an
+// extension info struct (android_dlextinfo), this function takes the namespace handle directly
+// and does not support other extension features (e.g., loading from a file descriptor).
+//
+// Starting with v3, the native bridge supports namespace-based library loading.
+// Use NativeBridgeLoadLibrary() instead in non-namespace scenarios.
+//
+// Parameters:
+//   libpath: The path to the shared library to load.
+//   flag: The dlopen flags (e.g., RTLD_LAZY, RTLD_NOW) as defined in bionic dlfcn.h.
+//   ns: The namespace in which the library should be loaded.
+//
+// Returns:
+//   An opaque handle to the loaded library if successful, or nullptr if loading failed,
+//   the bridge is not initialized, or the bridge is not compatible with namespace version (v3).
 void* NativeBridgeLoadLibraryExt(const char* libpath, int flag,
                                  struct native_bridge_namespace_t* ns);
 

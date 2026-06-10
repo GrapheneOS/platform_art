@@ -17,34 +17,16 @@
 #ifndef ART_LIBARTBASE_BASE_MEMBARRIER_H_
 #define ART_LIBARTBASE_BASE_MEMBARRIER_H_
 
-namespace art {
-  // Command types for the linux membarrier system call. Different Linux installation may include
-  // different subsets of these commands (at the same codepoints).
-  //
-  // Hardcoding these values is temporary until bionic and prebuilts glibc have an up to date
-  // linux/membarrier.h. The order and values follow the current linux definitions.
-  enum class MembarrierCommand : int  {
-    // MEMBARRIER_CMD_QUERY
-    kQuery = 0,
-    // MEMBARRIER_CMD_GLOBAL
-    kGlobal = (1 << 0),
-    // MEMBARRIER_CMD_GLOBAL_EXPEDITED
-    kGlobalExpedited = (1 << 1),
-    // MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED
-    kRegisterGlobalExpedited = (1 << 2),
-    // MEMBARRIER_CMD_PRIVATE_EXPEDITED
-    kPrivateExpedited = (1 << 3),
-    // MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED
-    kRegisterPrivateExpedited = (1 << 4),
-    // MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE
-    kPrivateExpeditedSyncCore = (1 << 5),
-    // MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE
-    kRegisterPrivateExpeditedSyncCore = (1 << 6)
-  };
+#if __has_include(<linux/membarrier.h>)
 
+#include <linux/membarrier.h>
+
+#endif  // __has_include(<linux/membarrier.h>)
+
+namespace art {
   // Call membarrier(2) if available on platform and return result. This method can fail if the
   // command is not supported by the kernel. The underlying system call is linux specific.
-  int membarrier(MembarrierCommand command);
+  int membarrier(int command);
 
 }  // namespace art
 

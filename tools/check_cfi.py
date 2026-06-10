@@ -91,6 +91,7 @@ def get_inst_semantics(arch: str) -> List[Any]:
 @dataclass(frozen=True)
 class Error(Exception):
   address: int
+  symbol: str
   message: str
 
 def get_arch(lib: pathlib.Path) -> str:
@@ -180,14 +181,14 @@ def get_asm(lib: pathlib.Path) -> List[Asm]:
       results.append(Asm(int(sym[1], 16), sym[2], section))
   return sorted(results)
 
-Inst = collections.namedtuple("Inst", ["pc", "inst"])
+Inst = collections.namedtuple("Inst", ["pc", "inst", "sym"])
 
 def get_instructions(asm: Asm) -> List[Inst]:
   """ Extract individual instructions from disassembled code block """
 
   data = re.sub(r"[ \t]+", " ", asm.data)
   inst_re = re.compile(r"([0-9a-f]+): +(?:[0-9a-f]{2} +)*(.*)")
-  return [Inst(int(pc, 16), inst) for pc, inst in inst_re.findall(data)]
+  return [Inst(int(pc, 16), inst, asm.name) for pc, inst in inst_re.findall(data)]
 
 # PC -> CFA offset (stack size at given PC; None if it not just trivial SP+<integer>)
 CfaOffsets = Dict[int, Optional[int]]
@@ -201,12 +202,12 @@ def get_dwarf_cfa_offsets(insts: List[Inst], fde: Fde) -> CfaOffsets:
   cfa = collections.deque([(int(a, 0), int(o or "0") if r == sp else None) for a, r, o in m])
   if all(offset is None for add, offset in cfa):
     # This would create result that never checks anything.
-    raise Error(insts[0].pc, "No trivial CFA offsets. Add function to IGNORE list?")
+    raise Error(insts[0].pc, insts[0].sym, "No trivial CFA offsets. Add function to IGNORE list?")
 
   # Create map from instruction PCs to corresponding CFA offsets.
   offset: Optional[int] = INITIAL_OFFSET.get(arch, 0)
   result: CfaOffsets = {}
-  for pc, inst in insts:
+  for pc, inst, _ in insts:
     while cfa and cfa[0][0] <= pc:
       offset = cfa.popleft()[1]
     result[pc] = offset
@@ -218,7 +219,7 @@ def get_inferred_cfa_offsets(insts: List[Inst]) -> CfaOffsets:
   rexprs = get_inst_semantics(arch)
   offset: Optional[int] = INITIAL_OFFSET.get(arch, 0)
   result: CfaOffsets = {}
-  for pc, inst in insts:
+  for pc, inst, sym in insts:
     # Set current offset for PC, unless branch already set it.
     offset = result.setdefault(pc, offset)
 
@@ -231,8 +232,8 @@ def get_inferred_cfa_offsets(insts: List[Inst]) -> CfaOffsets:
           new_pc = adjust_pc(m)
           if insts[0].pc <= new_pc <= insts[-1].pc:
             if new_pc in result and result[new_pc] != new_offset:
-              raise Error(pc, "Inconsistent branch (old={} new={})"
-                              .format(result[new_pc], new_offset))
+              raise Error(pc, sym, "Inconsistent branch (old={} new={})"
+                                   .format(result[new_pc], new_offset))
             result[new_pc] = new_offset
         else:
           offset = new_offset
@@ -245,15 +246,16 @@ def check_fde(fde: Fde, insts: List[Inst], srcs) -> None:
   dwarf_cfa_offsets = get_dwarf_cfa_offsets(insts, fde)
   inferred_cfa_offsets = get_inferred_cfa_offsets(insts)
 
-  for pc, inst in insts:
+  for pc, inst, sym in insts:
     if dwarf_cfa_offsets[pc] is not None and dwarf_cfa_offsets[pc] != inferred_cfa_offsets[pc]:
       if pc in srcs:  # Only report if it maps to source code (not padding or literals).
         for inst2 in insts:
-          print("0x{:08x} [{}]: dwarf={} inferred={} {}".format(
-                    inst2.pc, srcs.get(inst2.pc, ""),
-                    str(dwarf_cfa_offsets[inst2.pc]), str(inferred_cfa_offsets[inst2.pc]),
-                    inst2.inst.strip()))
-        raise Error(pc, "DWARF offset does not match inferred offset")
+          if inst2.sym == sym:
+            print("0x{:08x} [{}]: dwarf={} inferred={} {}".format(
+                      inst2.pc, srcs.get(inst2.pc, ""),
+                      str(dwarf_cfa_offsets[inst2.pc]), str(inferred_cfa_offsets[inst2.pc]),
+                      inst2.inst.strip()))
+        raise Error(pc, sym, "DWARF offset does not match inferred offset")
 
 def check_lib(lib: pathlib.Path) -> int:
   global arch
@@ -272,7 +274,7 @@ def check_lib(lib: pathlib.Path) -> int:
       continue  # Ignore if it is not hand-written assembly.
 
     # Assembly instructions (one FDE can cover several assembly chunks).
-    all_insts, name = [], ""
+    all_insts = []
     while asms and asms[0].pc < fde.end:
       asm = asms.popleft()
       if asm.pc < fde.pc:
@@ -282,7 +284,6 @@ def check_lib(lib: pathlib.Path) -> int:
         seen.update([inst.pc for inst in insts])
         continue
       all_insts.extend(insts)
-      name = name or asm.name
     if not all_insts:
       continue  # No assembly
 
@@ -291,7 +292,7 @@ def check_lib(lib: pathlib.Path) -> int:
       check_fde(fde, all_insts, srcs)
     except Error as e:
       print("0x{:08x} [{}]: ERROR in {}: {}\n"
-            .format(e.address, srcs.get(e.address, ""), name, e.message))
+            .format(e.address, srcs.get(e.address, ""), e.symbol, e.message))
       fail += 1
     seen.update([inst.pc for inst in all_insts])
   for pc in sorted(set(srcs.keys()) - seen):

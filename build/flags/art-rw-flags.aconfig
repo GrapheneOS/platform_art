@@ -111,14 +111,6 @@ flag {
     bug: "408070506"
 }
 
-
-flag {
-  name: "dynamic_instrumentation_method_entry_hook"
-  namespace: "responsible_apis"
-  description: "Flag to inject the method entry hook when dynamic instrumentation is requested"
-  bug: "408255571"
-}
-
 flag {
   name: "packed_switch_simplification"
   namespace: "art_performance"
@@ -203,4 +195,11 @@ flag {
   namespace: "art_performance"
   description: "Reduce the size of object header to 32-bit by maintaining lock word in a hash table"
   bug: "484909677"
+}
+
+flag {
+  name: "reject_ddm_packets_in_jdwp"
+  namespace: "adb"
+  description: "Disable DDM in JDWP"
+  bug: "333926583"
 }

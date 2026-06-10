@@ -283,7 +283,7 @@ class ClassLinker::VisiblyInitializedCallback final
   void MakeVisible(Thread* self) {
     if (class_linker_->visibly_initialize_classes_with_membarier_) {
       // If the associated register command succeeded, this command should never fail.
-      int membarrier_result = art::membarrier(MembarrierCommand::kPrivateExpedited);
+      int membarrier_result = art::membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED);
       CHECK_EQ(membarrier_result, 0) << strerror(errno);
       MarkVisiblyInitialized(self);
     } else {
@@ -627,7 +627,7 @@ static bool RegisterMemBarrierForClassInitialization() {
     // to use `membarrier()` or other synchronization for marking classes visibly initialized.
     return false;
   }
-  int membarrier_result = art::membarrier(MembarrierCommand::kRegisterPrivateExpedited);
+  int membarrier_result = art::membarrier(MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED);
   return membarrier_result == 0;
 }
 

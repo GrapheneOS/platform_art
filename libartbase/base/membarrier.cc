@@ -31,15 +31,6 @@
 
 #include <linux/membarrier.h>
 
-#define CHECK_MEMBARRIER_CMD(art_value, membarrier_value) \
-  static_assert(static_cast<int>(art_value) == (membarrier_value), "Bad value for " # art_value)
-CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kQuery, MEMBARRIER_CMD_QUERY);
-CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kGlobal, MEMBARRIER_CMD_SHARED);
-CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kPrivateExpedited, MEMBARRIER_CMD_PRIVATE_EXPEDITED);
-CHECK_MEMBARRIER_CMD(art::MembarrierCommand::kRegisterPrivateExpedited,
-                     MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED);
-#undef CHECK_MEMBARRIER_CMD
-
 #endif  // __has_include(<linux/membarrier.h>)
 
 namespace art {
@@ -55,18 +46,18 @@ static bool IsMemBarrierSupported() {
   return IsKernelVersionAtLeast(4, 14);
 }
 
-int membarrier(MembarrierCommand command) {
+int membarrier(int command) {
   static const bool membarrier_supported = IsMemBarrierSupported();
   if (UNLIKELY(!membarrier_supported)) {
     errno = ENOSYS;
     return -1;
   }
-  return syscall(__NR_membarrier, static_cast<int>(command), 0);
+  return syscall(__NR_membarrier, command, 0);
 }
 
 #else  // __linux__
 
-int membarrier([[maybe_unused]] MembarrierCommand command) {
+int membarrier([[maybe_unused]] int command) {
   errno = ENOSYS;
   return -1;
 }
