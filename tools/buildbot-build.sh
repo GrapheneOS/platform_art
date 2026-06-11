@@ -129,7 +129,7 @@ if [[ $build_host == "no" ]] && [[ $build_target == "no" ]]; then
   build_target="yes"
 fi
 
-if [ -d frameworks/base ]; then
+if [ -f frameworks/base/Android.bp ]; then
   # In full manifest branches, build the implementation libraries from source
   # instead of using prebuilts.
   common_targets="$common_targets"

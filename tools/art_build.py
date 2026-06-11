@@ -144,7 +144,8 @@ def copy_legacy_test_jars_action(build_vars: BuildVarsDict):
 
 def using_thin_manifest():
   """Returns true if the source tree is checked out from a thin manifest."""
-  return not os.path.isdir("frameworks/base")
+  # Check file, since it is possible to get empty or semi-empty directory.
+  return not os.path.isfile("frameworks/base/Android.bp")
 
 
 def run_subprocess(
