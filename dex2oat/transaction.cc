@@ -19,6 +19,7 @@
 #include <android-base/logging.h>
 
 #include "aot_class_linker.h"
+#include "base/casts.h"
 #include "base/mutex-inl.h"
 #include "base/stl_util.h"
 #include "common_throws.h"
@@ -767,7 +768,7 @@ void Transaction::ArrayLog::UndoArrayWrite(mirror::Array* array,
       break;
     case Primitive::kPrimFloat:
       array->AsFloatArray()->SetWithoutChecks<false, kCheckTransaction>(
-          index, static_cast<float>(value));
+          index, bit_cast<float, uint32_t>(static_cast<uint32_t>(value)));
       break;
     case Primitive::kPrimLong:
       array->AsLongArray()->SetWithoutChecks<false, kCheckTransaction>(
@@ -775,7 +776,7 @@ void Transaction::ArrayLog::UndoArrayWrite(mirror::Array* array,
       break;
     case Primitive::kPrimDouble:
       array->AsDoubleArray()->SetWithoutChecks<false, kCheckTransaction>(
-          index, static_cast<double>(value));
+          index, bit_cast<double, uint64_t>(value));
       break;
     case Primitive::kPrimNot:
       LOG(FATAL) << "ObjectArray should be treated as Object";

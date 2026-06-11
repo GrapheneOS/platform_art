@@ -530,6 +530,49 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   EXPECT_EQ(objectArray->GetWithoutChecks(0), nullptr);
 }
 
+// Tests static float and double array fields are restored correctly with non-zero initial values.
+TEST_F(TransactionTest, StaticArrayFieldsNonZeroDoubleAndFloatTest) {
+  ScopedObjectAccess soa(Thread::Current());
+  StackHandleScope<4> hs(soa.Self());
+  Handle<mirror::ClassLoader> class_loader(
+      hs.NewHandle(soa.Decode<mirror::ClassLoader>(LoadDex("Transaction"))));
+  ASSERT_TRUE(class_loader != nullptr);
+
+  Handle<mirror::Class> h_klass = hs.NewHandle(FindClass("LStaticArrayFieldsTest;", class_loader));
+  ASSERT_TRUE(h_klass != nullptr);
+  bool success = class_linker_->EnsureInitialized(soa.Self(), h_klass, true, true);
+  ASSERT_TRUE(success);
+  ASSERT_TRUE(h_klass->IsInitialized());
+  ASSERT_FALSE(soa.Self()->IsExceptionPending());
+
+  // Lookup fields.
+  ArtField* floatArrayField = h_klass->FindDeclaredStaticField("floatArrayField", "[F");
+  ASSERT_TRUE(floatArrayField != nullptr);
+  Handle<mirror::FloatArray> floatArray =
+      hs.NewHandle(floatArrayField->GetObject(h_klass.Get())->AsFloatArray());
+  ASSERT_TRUE(floatArray != nullptr);
+  ASSERT_EQ(floatArray->GetLength(), 1);
+  floatArray->SetWithoutChecks<false>(0, 42.0f);
+
+  ArtField* doubleArrayField = h_klass->FindDeclaredStaticField("doubleArrayField", "[D");
+  ASSERT_TRUE(doubleArrayField != nullptr);
+  Handle<mirror::DoubleArray> doubleArray =
+      hs.NewHandle(doubleArrayField->GetObject(h_klass.Get())->AsDoubleArray());
+  ASSERT_TRUE(doubleArray != nullptr);
+  ASSERT_EQ(doubleArray->GetLength(), 1);
+  doubleArray->SetWithoutChecks<false>(0, 123.0);
+
+  // Modify fields inside transaction then rollback changes.
+  EnterTransactionMode();
+  floatArray->SetWithoutChecks<true>(0, 1.0f);
+  doubleArray->SetWithoutChecks<true>(0, 1.0);
+  RollbackAndExitTransactionMode();
+
+  // Check values have properly been restored to their original non-zero value.
+  EXPECT_FLOAT_EQ(floatArray->GetWithoutChecks(0), 42.0f);
+  EXPECT_DOUBLE_EQ(doubleArray->GetWithoutChecks(0), 123.0);
+}
+
 // Tests rolling back interned strings and resolved strings.
 TEST_F(TransactionTest, ResolveString) {
   ScopedObjectAccess soa(Thread::Current());

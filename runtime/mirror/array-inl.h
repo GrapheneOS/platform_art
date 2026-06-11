@@ -102,7 +102,15 @@ inline void PrimitiveArray<T>::SetWithoutChecks(int32_t i, T value) {
     DCHECK_EQ(kTransactionActive, Runtime::Current()->IsActiveTransaction());
   }
   if (kTransactionActive) {
-    Runtime::Current()->GetClassLinker()->RecordWriteArray(this, i, GetWithoutChecks(i));
+    uint64_t raw_value;
+    if constexpr (std::is_same_v<T, float>) {
+      raw_value = bit_cast<uint32_t>(GetWithoutChecks(i));
+    } else if constexpr (std::is_same_v<T, double>) {
+      raw_value = bit_cast<uint64_t>(GetWithoutChecks(i));
+    } else {
+      raw_value = static_cast<uint64_t>(GetWithoutChecks(i));
+    }
+    Runtime::Current()->GetClassLinker()->RecordWriteArray(this, i, raw_value);
   }
   DCHECK(CheckIsValidIndex<kVerifyFlags>(i)) << i << " " << GetLength<kVerifyFlags>();
   GetData()[i] = value;
