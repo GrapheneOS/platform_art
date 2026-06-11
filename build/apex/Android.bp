@@ -327,7 +327,6 @@ apex_test {
     defaults: ["com.android.art-devel-defaults"],
     file_contexts: ":com.android.art.debug-file_contexts",
     tests: art_gtests,
-    binaries: ["signal_dumper"], // Need signal_dumper for run-tests.
     // Use a different manifest for this APEX (which has no prebuilts and is
     // thus always built from sources), with a high version number that ensures
     // that these packages can be installed on virtually all Android dessert
@@ -359,6 +358,9 @@ apex_test {
         "art_fake_libstatspull",
     ],
     multilib: {
+        both: {
+            binaries: ["signal_dumper"], // Need signal_dumper for run-tests.
+        },
         first: {
             tests: art_gtests_first,
             binaries: ["odrefresh"],

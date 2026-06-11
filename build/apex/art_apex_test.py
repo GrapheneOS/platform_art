@@ -617,7 +617,7 @@ class TestingChecker:
     self._checker.ignore_path('lib*/com.android.art/lib*')
 
     # Check ART test tools.
-    self._checker.check_executable('signal_dumper')
+    self._checker.check_symlinked_multilib_executable('signal_dumper')
 
     # Check ART jar files which are needed for gtests.
     self._checker.check_art_test_data('art-gtest-jars-AbstractMethod.jar')
