@@ -636,6 +636,21 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldJNI(const ScopedObjectAcces
 }
 
 
+namespace jni {
+bool CanEncodeAsDirectFieldPointer(ObjPtr<mirror::Class> declaring_class, ArtField* field) {
+  if (field == nullptr) {
+    return false;
+  }
+  if (field->IsStatic() &&
+      !Runtime::Current()->GetHeap()->ObjectMayMove(declaring_class)) {
+    uintptr_t addr = reinterpret_cast<uintptr_t>(declaring_class.Ptr()) +
+                     field->GetOffset().Uint32Value();
+    return (addr & (kDirectPointerTag | kVolatilePointerTag)) == 0;
+  }
+  return false;
+}
+}  // namespace jni
+
 jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField* field) {
   if (!com::android::art::rw::flags::jfield_id_change()) {
     return reinterpret_cast<jfieldID>(field);
@@ -649,18 +664,15 @@ jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField*
   // 2. The declaring class is guaranteed non-moving (so the physical address is stable).
   // 3. The address does not overlap with tag bits, meaning we can safely tag it with
   //    `kDirectPointerTag` and `kVolatilePointerTag` without losing address information.
-  if (field->IsStatic() &&
-      !Runtime::Current()->GetHeap()->ObjectMayMove(declaring_class)) {
+  if (jni::CanEncodeAsDirectFieldPointer(declaring_class, field)) {
     uintptr_t addr = reinterpret_cast<uintptr_t>(declaring_class.Ptr()) +
                      field->GetOffset().Uint32Value();
-    if ((addr & (jni::kDirectPointerTag | jni::kVolatilePointerTag)) == 0) {
-      uintptr_t encoded = addr | jni::kDirectPointerTag;
-      // Tag volatile fields so JNI fast path accessors know to use atomic acquire/release.
-      if (field->IsVolatile()) {
-        encoded |= jni::kVolatilePointerTag;
-      }
-      return reinterpret_cast<jfieldID>(encoded);
+    uintptr_t encoded = addr | jni::kDirectPointerTag;
+    // Tag volatile fields so JNI fast path accessors know to use atomic acquire/release.
+    if (field->IsVolatile()) {
+      encoded |= jni::kVolatilePointerTag;
     }
+    return reinterpret_cast<jfieldID>(encoded);
   }
   if (!field->IsStatic()) {
     return jni::EncodeOffsetId(field->GetOffset().Uint32Value(), field->IsVolatile());

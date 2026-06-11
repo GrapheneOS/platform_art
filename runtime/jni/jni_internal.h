@@ -253,6 +253,9 @@ static inline ArtMethod* DecodeArtMethod(jmethodID method_id) {
   }
 }
 
+EXPORT bool CanEncodeAsDirectFieldPointer(ObjPtr<mirror::Class> declaring_class, ArtField* field)
+    REQUIRES_SHARED(Locks::mutator_lock_);
+
 }  // namespace jni
 }  // namespace art
 
