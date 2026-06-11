@@ -437,6 +437,14 @@ public class Test1974 {
     Object[] obsolete_tagged_obj = GetObjectsWithTag(globalID + 1);
     System.out.println("val is: " + Arrays.deepToString(GetObjectsWithTag(globalID)));
     EndAssignObsoleteIncrementedId();
+    // If we did not find the obsolete_tagged_obj, it may have already been freed.
+    // The spec does not guarantee that we receive the ObjectFree callback before
+    // the object is removed from the tag table. We only ensure that the
+    // ObjectFree callback will eventually be invoked. See the comment in
+    // ObjectTagTable::Allow for why it is not possible to enforce a strict ordering.
+    if (obsolete_tagged_obj.length == 0) {
+        WaitForFree(globalID + 1);
+    }
     long[] obsoletes_freed = CollectFreedTags();
     DbgPrintln("Post hash: " + after_tagged_obj[0].hashCode());
     System.out.println("Same value? " + (after_tagged_obj[0] == arr));
@@ -529,6 +537,8 @@ public class Test1974 {
   public static native void StartAssignObsoleteIncrementedId();
 
   public static native void EndAssignObsoleteIncrementedId();
+
+  public static native void WaitForFree(long tag);
 
   public static native long[] CollectFreedTags();
 }
