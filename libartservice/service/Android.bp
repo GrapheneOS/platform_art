@@ -169,11 +169,11 @@ java_library {
     ],
 }
 
-java_library {
+java_stats_log_library {
     name: "art-statslog-art-java",
-    srcs: [
-        ":art-statslog-art-java-gen",
-    ],
+    module_name: "art",
+    package_name: "com.android.server.art",
+    class_name: "ArtStatsLog",
     libs: [
         "framework-statsd.stubs.module_lib",
     ],
@@ -183,13 +183,6 @@ java_library {
         "com.android.art",
         "com.android.art.debug",
     ],
-}
-
-genrule {
-    name: "art-statslog-art-java-gen",
-    tools: ["stats-log-api-gen"],
-    cmd: "$(location stats-log-api-gen) --java $(out) --module art --javaPackage com.android.server.art --javaClass ArtStatsLog",
-    out: ["java/com/android/server/art/ArtStatsLog.java"],
 }
 
 art_cc_defaults {
