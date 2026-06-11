@@ -549,7 +549,6 @@ void* NativeLoaderGetJniTrampoline(struct NativeLoaderNamespace* ns,
   }
 #else
   UNUSED(ns);
-#endif
   // If the library is not in a namespace (e.g. on host), but native bridge
   // is initialized, use it to get the trampoline.
   if (android::NativeBridgeInitialized()) {
@@ -559,6 +558,7 @@ void* NativeLoaderGetJniTrampoline(struct NativeLoaderNamespace* ns,
       return trampoline;
     }
   }
+#endif
   return dlsym(handle, name);
 }
 
@@ -572,7 +572,6 @@ void* NativeLoaderGetGenericTrampoline(struct NativeLoaderNamespace* ns,
   }
 #else
   UNUSED(ns);
-#endif
   // If the library is not in a namespace (e.g. on host), but native bridge
   // is initialized, use it to get the trampoline.
   if (android::NativeBridgeInitialized()) {
@@ -581,6 +580,7 @@ void* NativeLoaderGetGenericTrampoline(struct NativeLoaderNamespace* ns,
       return trampoline;
     }
   }
+#endif
   return dlsym(handle, name);
 }
 
