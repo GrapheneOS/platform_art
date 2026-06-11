@@ -38,6 +38,7 @@ enum class FailureKind {
   kTypeChecksFailure,
   kSoftFailure,
   kHardFailure,
+  kLast = kHardFailure
 };
 std::ostream& operator<<(std::ostream& os, FailureKind rhs);
 

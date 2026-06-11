@@ -3447,7 +3447,10 @@ void ImageWriter::FixupClass(mirror::Class* orig, mirror::Class* copy) {
   // resolved and the class will therefore be re-verified at runtime.
   if (orig->ShouldVerifyAtRuntime()) {
     copy->SetStatusInternal(ClassStatus::kResolved);
-    copy->ClearHasTypeChecksFailure();
+    // Clear the `verifier::FailureKind` from the class flags.
+    static constexpr uint32_t kClearFlags =
+        static_cast<uint32_t>(-1) << mirror::kClassFlagsAOTReVerifyFailureKindShift;
+    copy->AddRemoveClassFlags(/*new_flags=*/ 0u, kClearFlags);
   }
 }
 
