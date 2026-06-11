@@ -37,10 +37,6 @@
 namespace art HIDDEN {
 namespace mirror {
 
-// Whether to allocate full dex cache arrays during startup. Currently disabled
-// while debugging b/283632504.
-static constexpr bool kEnableFullArraysAtStartup = false;
-
 void DexCache::Initialize(const DexFile* dex_file, ObjPtr<ClassLoader> class_loader) {
   DCHECK(GetDexFile() == nullptr || GetDexFile() == dex_file);
   DCHECK(GetStrings() == nullptr);
@@ -126,56 +122,6 @@ void DexCache::SetClassLoader(ObjPtr<ClassLoader> class_loader) {
 
 ObjPtr<ClassLoader> DexCache::GetClassLoader() {
   return GetFieldObject<ClassLoader>(OFFSET_OF_OBJECT_MEMBER(DexCache, class_loader_));
-}
-
-bool DexCache::ShouldAllocateFullArrayAtStartup() {
-  if (!kEnableFullArraysAtStartup) {
-    return false;
-  }
-  Runtime* runtime = Runtime::Current();
-  if (runtime->IsAotCompiler()) {
-    // To save on memory in dex2oat, we don't allocate full arrays by default.
-    return false;
-  }
-
-  if (runtime->IsZygote()) {
-    // Zygote doesn't have a notion of startup.
-    return false;
-  }
-
-  if (runtime->GetStartupCompleted()) {
-    // We only allocate full arrays during app startup.
-    return false;
-  }
-
-  if (GetClassLoader() == nullptr) {
-    // Only allocate full array for app dex files (also note that for
-    // multi-image, the `GetCompilerFilter` call below does not work for
-    // non-primary oat files).
-    return false;
-  }
-
-  const OatDexFile* oat_dex_file = GetDexFile()->GetOatDexFile();
-  if (oat_dex_file != nullptr &&
-      CompilerFilter::IsAotCompilationEnabled(oat_dex_file->GetOatFile()->GetCompilerFilter())) {
-    // We only allocate full arrays for dex files where we do not have
-    // compilation.
-    return false;
-  }
-
-  return true;
-}
-
-void DexCache::UnlinkStartupCaches() {
-  if (GetDexFile() == nullptr) {
-    // Unused dex cache.
-    return;
-  }
-  UnlinkStringsArrayIfStartup();
-
-  UnlinkResolvedMethodsArrayIfStartup();
-  UnlinkResolvedTypesArrayIfStartup();
-  UnlinkResolvedMethodTypesArrayIfStartup();
 }
 
 void DexCache::SetResolvedType(dex::TypeIndex type_idx, ObjPtr<Class> resolved) {

@@ -596,7 +596,6 @@ Runtime::~Runtime() {
   // Destroy allocators before shutting down the MemMap because they may use it.
   java_vm_.reset();
   linear_alloc_.reset();
-  delete ReleaseStartupLinearAlloc();
   linear_alloc_arena_pool_.reset();
   arena_pool_.reset();
   jit_arena_pool_.reset();
@@ -2023,7 +2022,6 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
     linear_alloc_arena_pool_.reset(new MemMapArenaPool(low_4gb));
   }
   linear_alloc_.reset(CreateLinearAlloc());
-  startup_linear_alloc_.store(CreateLinearAlloc(), std::memory_order_relaxed);
 
   small_lrt_allocator_ = new jni::SmallLrtAllocator();
 
@@ -3284,9 +3282,6 @@ void Runtime::SetupLinearAllocForPostZygoteFork(Thread* self) {
     // visited space.
     if (GetLinearAlloc() != nullptr) {
       GetLinearAlloc()->SetupForPostZygoteFork(self);
-    }
-    if (GetStartupLinearAlloc() != nullptr) {
-      GetStartupLinearAlloc()->SetupForPostZygoteFork(self);
     }
     {
       Locks::mutator_lock_->AssertNotHeld(self);

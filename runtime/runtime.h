@@ -814,10 +814,6 @@ class Runtime {
     return linear_alloc_.get();
   }
 
-  LinearAlloc* GetStartupLinearAlloc() {
-    return startup_linear_alloc_.load(std::memory_order_relaxed);
-  }
-
   jit::JitOptions* GetJITOptions() {
     return jit_options_.get();
   }
@@ -1064,10 +1060,6 @@ class Runtime {
    private:
     ThreadPool* const thread_pool_;
   };
-
-  LinearAlloc* ReleaseStartupLinearAlloc() {
-    return startup_linear_alloc_.exchange(nullptr, std::memory_order_relaxed);
-  }
 
   bool LoadAppImageStartupCache() const {
     return load_app_image_startup_cache_;
@@ -1347,10 +1339,6 @@ class Runtime {
 
   // Shared linear alloc for now.
   std::unique_ptr<LinearAlloc> linear_alloc_;
-
-  // Linear alloc used for allocations during startup. Will be deleted after
-  // startup. Atomic because the pointer can be concurrently updated to null.
-  std::atomic<LinearAlloc*> startup_linear_alloc_;
 
   // The number of spins that are done before thread suspension is used to forcibly inflate.
   size_t max_spins_before_thin_lock_inflation_;
