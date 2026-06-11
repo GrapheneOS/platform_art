@@ -119,8 +119,8 @@ namespace jni {
 constexpr uintptr_t kDirectPointerTag = 1ULL << 63;
 constexpr uintptr_t kVolatilePointerTag = 1ULL << 62;
 #else
-constexpr uintptr_t kDirectPointerTag = 3;            // low bits 11
-constexpr uintptr_t kVolatilePointerTag = 1ULL << 31; // Bit 31 for volatile
+constexpr uintptr_t kDirectPointerTag = 3;             // low bits 11
+constexpr uintptr_t kVolatilePointerTag = 1ULL << 31;  // Bit 31 for volatile
 #endif
 
 

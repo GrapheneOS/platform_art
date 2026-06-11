@@ -791,7 +791,8 @@ TEST_F(JniInternalTest, GetStaticFieldID_NonMoving) {
   ScopedObjectAccess soa(Thread::Current());
 
   ObjPtr<mirror::Class> klass = soa.Decode<mirror::Class>(c);
-  if (com::android::art::rw::flags::jfield_id_change()) {
+  if (com::android::art::rw::flags::jfield_id_change() &&
+      !Runtime::Current()->GetHeap()->ObjectMayMove(klass.Ptr())) {
     EXPECT_TRUE(jni::IsDirectFieldPointer(fid));
     uintptr_t untagged_fid_val = jni::DecodeDirectFieldPointer(fid);
     uintptr_t klass_start = reinterpret_cast<uintptr_t>(klass.Ptr());
