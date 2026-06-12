@@ -572,8 +572,6 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
 
   HGraphVisitor* GetLocationBuilder() override { return &location_builder_; }
 
-  HGraphVisitor* GetInstructionVisitor() override { return &instruction_visitor_; }
-
   ArmVIXLAssembler* GetAssembler() override { return &assembler_; }
 
   const ArmVIXLAssembler& GetAssembler() const override { return assembler_; }
@@ -664,6 +662,7 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
     block_labels_.resize(GetGraph()->GetBlocks().size());
   }
 
+  void EmitInstructions() override;
   void Finalize() override;
 
   void ComputeSpillMask() override;
@@ -1041,7 +1040,6 @@ class CodeGeneratorARMVIXL : public CodeGenerator {
 
   ArenaVector<std::unique_ptr<JumpTableARMVIXL>> jump_tables_;
   LocationsBuilderARMVIXL location_builder_;
-  InstructionCodeGeneratorARMVIXL instruction_visitor_;
   ParallelMoveResolverARMVIXL move_resolver_;
 
   ArmVIXLAssembler assembler_;

@@ -2073,7 +2073,6 @@ CodeGeneratorARMVIXL::CodeGeneratorARMVIXL(HGraph* graph,
       block_labels_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       jump_tables_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       location_builder_(graph, this),
-      instruction_visitor_(graph, this),
       move_resolver_(graph->GetAllocator(), this),
       assembler_(graph->GetAllocator()),
       boot_image_method_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
@@ -2155,6 +2154,11 @@ void CodeGeneratorARMVIXL::FixJumpTables() {
 }
 
 #define __ reinterpret_cast<ArmVIXLAssembler*>(GetAssembler())->GetVIXLAssembler()->  // NOLINT
+
+void CodeGeneratorARMVIXL::EmitInstructions() {
+  InstructionCodeGeneratorARMVIXL instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
+}
 
 void CodeGeneratorARMVIXL::Finalize() {
   FixJumpTables();

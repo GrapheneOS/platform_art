@@ -219,6 +219,7 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   }
 
   virtual void Initialize() = 0;
+  virtual void EmitInstructions() = 0;
   virtual void Finalize();
   virtual void EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* linker_patches);
   virtual bool NeedsThunkCode(const linker::LinkerPatch& patch) const;
@@ -398,6 +399,7 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   void RecordCatchBlockInfo();
 
   const CompilerOptions& GetCompilerOptions() const { return compiler_options_; }
+  bool IsNativeDebuggable() const;
   bool EmitReadBarrier() const;
   bool EmitBakerReadBarrier() const;
   bool EmitNonBakerReadBarrier() const;
@@ -806,7 +808,6 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   }
 
   virtual HGraphVisitor* GetLocationBuilder() = 0;
-  virtual HGraphVisitor* GetInstructionVisitor() = 0;
 
   // Returns true if `invoke` is an intrinsic with code generation that it is truly there and
   // call-free (not unimplemented, no bail on instruction features, or call on slow path).
@@ -920,6 +921,81 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   LabelType* CommonGetLabelOf(LabelType* raw_pointer_to_labels_array, HBasicBlock* block) const {
     block = FirstNonEmptyBlock(block);
     return raw_pointer_to_labels_array + block->GetBlockId();
+  }
+
+  template <bool kFast, typename Visitor>
+  void DoEmitInstructions(Visitor* visitor) ALWAYS_INLINE {
+    DCHECK_IMPLIES(kFast, !IsNativeDebuggable());
+    DCHECK_IMPLIES(kFast, GetDisassemblyInformation() == nullptr);
+    DisassemblyInformation* disasm_info = kFast ? nullptr : GetDisassemblyInformation();
+
+    size_t frame_start = disasm_info != nullptr ? GetAssembler()->CodeSize() : 0u;
+    GenerateFrameEntry();
+    DCHECK_EQ(GetAssembler()->cfi().GetCurrentCFAOffset(), static_cast<int>(frame_size_));
+    if (disasm_info_ != nullptr) {
+      disasm_info_->SetFrameEntryInterval(frame_start, GetAssembler()->CodeSize());
+    }
+
+    for (size_t e = block_order_->size(); current_block_index_ < e; ++current_block_index_) {
+      HBasicBlock* block = (*block_order_)[current_block_index_];
+      // Don't generate code for an empty block. Its predecessors will branch to its successor
+      // directly. Also, the label of that block will not be emitted, so this helps catch
+      // errors where we reference that label.
+      if (IsSingleJump(block)) {
+        continue;
+      }
+      Bind(block);
+
+      // This ensures that we have correct native line mapping for all native instructions.
+      // It is necessary to make stepping over a statement work. Otherwise, any initial
+      // instructions (e.g. moves) would be assumed to be the start of next statement.
+      if (!kFast) {
+        MaybeRecordNativeDebugInfoForBlockEntry(block->GetDexPc());
+      }
+      for (HInstructionIteratorPrefetchNext it(block->GetInstructions());
+           !it.Done();
+           it.Advance()) {
+        HInstruction* current = it.Current();
+        if (!kFast && current->HasEnvironment()) {
+          // Catch StackMaps are dealt with later on in `RecordCatchBlockInfo`.
+          if (block->IsCatchBlock() && block->GetFirstInstruction() == current) {
+            DCHECK(current->IsNop());
+            // Note: If `kFast` is true, we shall dispatch the `HNop` below because this code
+            // is guarded above. Code generators do not emit any instruction in `VisitNop()`.
+            continue;
+          }
+
+          // Create stackmap for HNop or any instruction which calls native code.
+          // Note that we need correct mapping for the native PC of the call instruction,
+          // so the runtime's stackmap is not sufficient since it is at PC after the call.
+          MaybeRecordNativeDebugInfo(current, block->GetDexPc());
+        }
+        size_t start_offset = disasm_info != nullptr ? GetAssembler()->CodeSize() : 0u;
+        DCHECK(CheckTypeConsistency(current));
+        visitor->Dispatch(current);
+        if (disasm_info != nullptr) {
+          disasm_info->AddInstructionInterval(
+              current, start_offset, GetAssembler()->CodeSize());
+        }
+      }
+    }
+  }
+
+  template <typename Visitor>
+  void DoEmitInstructions(Visitor* visitor) ALWAYS_INLINE {
+    if (LIKELY(!IsNativeDebuggable()) && LIKELY(GetDisassemblyInformation() == nullptr)) {
+      DoEmitInstructions</*kFast=*/ true>(visitor);
+    } else {
+      DoEmitInstructions</*kFast=*/ false>(visitor);
+    }
+  }
+
+  // Returns true if the `block` emits nothing but a jump.
+  static bool IsSingleJump(HBasicBlock* block) {
+    HLoopInformation* loop_info = block->GetLoopInformation();
+    return (block->IsSingleGoto() || block->IsSingleTryBoundary())
+           // Back edges generate a suspend check.
+           && (loop_info == nullptr || !loop_info->IsBackEdge(*block));
   }
 
   SlowPathCode* GetCurrentSlowPath() {

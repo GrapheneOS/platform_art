@@ -1895,7 +1895,6 @@ CodeGeneratorX86_64::CodeGeneratorX86_64(HGraph* graph,
                     ArrayRef<const bool>(detail::kIsIntrinsicUnimplemented)),
       block_labels_(nullptr),
       location_builder_(graph, this),
-      instruction_visitor_(graph, this),
       move_resolver_(graph->GetAllocator(), this),
       assembler_(graph->GetAllocator(),
                  compiler_options.GetInstructionSetFeatures()->AsX86_64InstructionSetFeatures()),
@@ -8766,6 +8765,11 @@ class JumpTableRIPFixup : public RIPFixup {
  private:
   const HPackedSwitch* switch_instr_;
 };
+
+void CodeGeneratorX86_64::EmitInstructions() {
+  InstructionCodeGeneratorX86_64 instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
+}
 
 void CodeGeneratorX86_64::Finalize() {
   // Generate the constant area if needed.

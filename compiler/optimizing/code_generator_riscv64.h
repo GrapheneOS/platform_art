@@ -440,10 +440,6 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
 
   HGraphVisitor* GetLocationBuilder() override { return &location_builder_; }
 
-  InstructionCodeGeneratorRISCV64* GetInstructionVisitor() override {
-    return &instruction_visitor_;
-  }
-
   void MaybeGenerateInlineCacheCheck(HInstruction* instruction, XRegister klass);
 
   size_t SaveCoreRegister(size_t stack_index, uint32_t reg_id) override;
@@ -463,6 +459,7 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
     return static_cast<uint32_t>(kRiscv64PointerSize);
   }
 
+  void EmitInstructions() override;
   void Finalize() override;
 
   // Generate code to invoke a runtime entry point.
@@ -813,7 +810,6 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
 
   Riscv64Assembler assembler_;
   LocationsBuilderRISCV64 location_builder_;
-  InstructionCodeGeneratorRISCV64 instruction_visitor_;
   Riscv64Label frame_entry_label_;
 
   // Labels for each block that will be compiled.

@@ -451,10 +451,6 @@ class CodeGeneratorX86 : public CodeGenerator {
     return &location_builder_;
   }
 
-  HGraphVisitor* GetInstructionVisitor() override {
-    return &instruction_visitor_;
-  }
-
   X86Assembler* GetAssembler() override {
     return &assembler_;
   }
@@ -626,6 +622,7 @@ class CodeGeneratorX86 : public CodeGenerator {
 
   Address LiteralCaseTable(HPackedSwitch* switch_instr, Register reg, Register value);
 
+  void EmitInstructions() override;
   void Finalize() override;
 
   // Fast path implementation of ReadBarrier::Barrier for a heap
@@ -782,7 +779,6 @@ class CodeGeneratorX86 : public CodeGenerator {
   Label* block_labels_;  // Indexed by block id.
   Label frame_entry_label_;
   LocationsBuilderX86 location_builder_;
-  InstructionCodeGeneratorX86 instruction_visitor_;
   ParallelMoveResolverX86 move_resolver_;
   X86Assembler assembler_;
 

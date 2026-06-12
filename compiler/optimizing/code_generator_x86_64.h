@@ -443,10 +443,6 @@ class CodeGeneratorX86_64 : public CodeGenerator {
     return &location_builder_;
   }
 
-  HGraphVisitor* GetInstructionVisitor() override {
-    return &instruction_visitor_;
-  }
-
   X86_64Assembler* GetAssembler() override {
     return &assembler_;
   }
@@ -465,6 +461,8 @@ class CodeGeneratorX86_64 : public CodeGenerator {
 
   void DumpCoreRegister(std::ostream& stream, int reg) const override;
   void DumpFloatingPointRegister(std::ostream& stream, int reg) const override;
+
+  void EmitInstructions() override;
   void Finalize() override;
 
   InstructionSet GetInstructionSet() const override {
@@ -763,7 +761,6 @@ class CodeGeneratorX86_64 : public CodeGenerator {
   Label* block_labels_;  // Indexed by block id.
   Label frame_entry_label_;
   LocationsBuilderX86_64 location_builder_;
-  InstructionCodeGeneratorX86_64 instruction_visitor_;
   ParallelMoveResolverX86_64 move_resolver_;
   X86_64Assembler assembler_;
 

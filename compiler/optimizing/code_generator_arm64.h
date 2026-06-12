@@ -728,7 +728,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
   InstructionCodeGeneratorARM64* GetInstructionCodeGeneratorArm64() {
     return instruction_visitor_;
   }
-  HGraphVisitor* GetInstructionVisitor() override { return GetInstructionCodeGeneratorArm64(); }
   Arm64Assembler* GetAssembler() override { return &assembler_; }
   const Arm64Assembler& GetAssembler() const override { return assembler_; }
   vixl::aarch64::MacroAssembler* GetVIXLAssembler() { return GetAssembler()->GetVIXLAssembler(); }
@@ -789,6 +788,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
     return jump_tables_.back().get();
   }
 
+  void EmitInstructions() override;
   void Finalize() override;
 
   // Code generation helpers.

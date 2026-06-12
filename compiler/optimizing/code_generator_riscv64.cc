@@ -6255,7 +6255,6 @@ CodeGeneratorRISCV64::CodeGeneratorRISCV64(HGraph* graph,
       assembler_(graph->GetAllocator(),
                  compiler_options.GetInstructionSetFeatures()->AsRiscv64InstructionSetFeatures()),
       location_builder_(graph, this),
-      instruction_visitor_(graph, this),
       block_labels_(nullptr),
       move_resolver_(graph->GetAllocator(), this),
       uint32_literals_(std::less<uint32_t>(),
@@ -6763,6 +6762,11 @@ void CodeGeneratorRISCV64::DumpVectorRegister(std::ostream& stream, int reg) con
 
 const Riscv64InstructionSetFeatures& CodeGeneratorRISCV64::GetInstructionSetFeatures() const {
   return *GetCompilerOptions().GetInstructionSetFeatures()->AsRiscv64InstructionSetFeatures();
+}
+
+void CodeGeneratorRISCV64::EmitInstructions() {
+  InstructionCodeGeneratorRISCV64 instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
 }
 
 void CodeGeneratorRISCV64::Finalize() {
