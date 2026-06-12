@@ -1823,8 +1823,7 @@ TEST_F(StubTest, DISABLED_IMT) {
   result = Invoke3WithReferrer(static_cast<size_t>(inf_contains->GetDexMethodIndex()),
                                reinterpret_cast<size_t>(array_list.Get()),
                                reinterpret_cast<size_t>(obj.Get()),
-                               StubTest::GetEntrypoint(self,
-                                   kQuickInvokeInterfaceTrampolineWithAccessCheck),
+                               StubTest::GetEntrypoint(self, kQuickInvokeWithAccessCheck),
                                self, contains_amethod);
 
   ASSERT_FALSE(self->IsExceptionPending());
@@ -1833,7 +1832,7 @@ TEST_F(StubTest, DISABLED_IMT) {
   result = Invoke3WithReferrer(
       static_cast<size_t>(inf_contains->GetDexMethodIndex()),
       reinterpret_cast<size_t>(array_list.Get()), reinterpret_cast<size_t>(array_list.Get()),
-      StubTest::GetEntrypoint(self, kQuickInvokeInterfaceTrampolineWithAccessCheck), self,
+      StubTest::GetEntrypoint(self, kQuickInvokeWithAccessCheck), self,
       contains_amethod);
 
   ASSERT_FALSE(self->IsExceptionPending());

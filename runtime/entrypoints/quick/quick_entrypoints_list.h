@@ -128,11 +128,7 @@
   V(QuickImtConflictTrampoline, void, ArtMethod*) \
   V(QuickResolutionTrampoline, void, ArtMethod*) \
   V(QuickToInterpreterBridge, void, ArtMethod*) \
-  V(InvokeDirectTrampolineWithAccessCheck, void, uint32_t, void*) \
-  V(InvokeInterfaceTrampolineWithAccessCheck, void, uint32_t, void*) \
-  V(InvokeStaticTrampolineWithAccessCheck, void, uint32_t, void*) \
-  V(InvokeSuperTrampolineWithAccessCheck, void, uint32_t, void*) \
-  V(InvokeVirtualTrampolineWithAccessCheck, void, uint32_t, void*) \
+  V(InvokeWithAccessCheck, void, uint32_t, void*) \
   V(InvokePolymorphic, void, uint32_t, void*) \
   V(InvokePolymorphicWithHiddenReceiver, void, uint32_t, void*) \
   V(InvokeCustom, void, uint32_t, void*) \

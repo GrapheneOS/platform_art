@@ -300,6 +300,7 @@ class EXPORT MANAGED Class final : public Object {
 
   ALWAYS_INLINE void SetHasTypeChecksFailure() REQUIRES_SHARED(Locks::mutator_lock_);
   ALWAYS_INLINE bool HasTypeChecksFailure() REQUIRES_SHARED(Locks::mutator_lock_);
+  ALWAYS_INLINE void ClearHasTypeChecksFailure() REQUIRES_SHARED(Locks::mutator_lock_);
 
   ALWAYS_INLINE void SetHasDuplicateMethods() REQUIRES_SHARED(Locks::mutator_lock_);
   ALWAYS_INLINE bool HasDuplicateMethods() REQUIRES_SHARED(Locks::mutator_lock_);

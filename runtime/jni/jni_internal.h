@@ -92,6 +92,50 @@ EXPORT jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, Ar
 
 namespace jni {
 
+// Direct JNI Static Field ID Pointer Encoding
+//
+// When `jfield_id_change` flag is enabled, we optimize JNI static field accesses by
+// directly encoding the memory address of the static field in the jfieldID pointer
+// itself, bypassing the O(N) DecodeArtField lookup.
+//
+// To distinguish direct pointers from standard Index/Offset IDs, we use tags:
+//
+// - On 64-bit:
+//   - Bit 63 is `kDirectPointerTag` (0x8000000000000000ULL). If set, this indicates
+//     the jfieldID is a direct pointer.
+//   - Bit 62 is `kVolatilePointerTag` (0x4000000000000000ULL). If set (along with the
+//     direct tag), it indicates that the field is volatile, prompting JNI fast-path
+//     accessors to use atomic operations.
+//
+// - On 32-bit:
+//   - The lowest 2 bits are `kDirectPointerTag` (tag value 3, binary 11). If they are 11,
+//     this indicates the jfieldID is a direct pointer. This requires the static field's
+//     physical address to be 4-byte aligned (which may not be the case for byte,
+//     boolean, short, or char fields, causing them to fall back to standard JNI encoding).
+//   - Bit 31 is `kVolatilePointerTag` (0x80000000). If set, it indicates the field is volatile,
+//     requiring atomic operations. This requires the static field's physical address to
+//     be below 2GB so that bit 31 is naturally 0.
+#ifdef __LP64__
+constexpr uintptr_t kDirectPointerTag = 1ULL << 63;
+constexpr uintptr_t kVolatilePointerTag = 1ULL << 62;
+#else
+constexpr uintptr_t kDirectPointerTag = 3;             // low bits 11
+constexpr uintptr_t kVolatilePointerTag = 1ULL << 31;  // Bit 31 for volatile
+#endif
+
+
+static inline bool IsDirectFieldPointer(jfieldID fid) {
+  return (reinterpret_cast<uintptr_t>(fid) & kDirectPointerTag) == kDirectPointerTag;
+}
+
+static inline bool IsDirectFieldPointerVolatile(jfieldID fid) {
+  return (reinterpret_cast<uintptr_t>(fid) & kVolatilePointerTag) != 0;
+}
+
+static inline uintptr_t DecodeDirectFieldPointer(jfieldID fid) {
+  return reinterpret_cast<uintptr_t>(fid) & ~kDirectPointerTag & ~kVolatilePointerTag;
+}
+
 constexpr uintptr_t kOffsetIdTag = 2;       // binary 010
 constexpr uintptr_t kOffsetIdMask = 3;      // binary 011 (checks lowest 2 bits)
 constexpr uintptr_t kOffsetShift = 3;       // shift by 3 to leave 3 bits
@@ -125,13 +169,18 @@ static inline uint32_t DecodeOffsetId(jfieldID fid) {
 template <bool kEnableIndexIds>
 ALWAYS_INLINE
 static bool IsIndexId(jmethodID mid) {
-  return kEnableIndexIds && ((reinterpret_cast<uintptr_t>(mid) % 2) != 0);
+  return kEnableIndexIds && ((reinterpret_cast<uintptr_t>(mid) & JniIdManager::kFlagMask) == 1);
 }
 
+// We check !IsDirectFieldPointer(fid) because on 64-bit, a direct pointer (bit 63 set)
+// can naturally have an address where (addr & kFlagMask) == 1, which would make it collide
+// with the IsIndexId check.
 template <bool kEnableIndexIds>
 ALWAYS_INLINE
 static bool IsIndexId(jfieldID fid) {
-  return kEnableIndexIds && ((reinterpret_cast<uintptr_t>(fid) % 2) != 0);
+  return kEnableIndexIds &&
+         ((reinterpret_cast<uintptr_t>(fid) & JniIdManager::kFlagMask) == 1) &&
+         !IsDirectFieldPointer(fid);
 }
 
 template <bool kEnableIndexIds = true>

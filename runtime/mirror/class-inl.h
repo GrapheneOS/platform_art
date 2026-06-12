@@ -1358,6 +1358,11 @@ inline bool Class::HasTypeChecksFailure() {
   return (flags & kAccHasTypeChecksFailure) != 0u;
 }
 
+inline void Class::ClearHasTypeChecksFailure() {
+  uint32_t flags = GetField32(OFFSET_OF_OBJECT_MEMBER(Class, access_flags_));
+  SetAccessFlags(flags & ~kAccHasTypeChecksFailure);
+}
+
 inline void Class::SetHasDuplicateMethods() {
   uint32_t flags = GetField32(OFFSET_OF_OBJECT_MEMBER(Class, access_flags_));
   SetAccessFlags(flags | kAccHasDuplicateMethods);

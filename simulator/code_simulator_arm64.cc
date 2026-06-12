@@ -121,77 +121,10 @@ class ARTSimulator final : public Simulator {
   ARTSimulator(Decoder* decoder, FILE* stream, SimStack::Allocated stack)
       : Simulator(decoder, stream, std::move(stack)) {
     // Setup C++ entrypoint functions to be intercepted. This list should include C++ entrypoint
-    // functions from runtime_entrypoints_list.h which are called from quick assembly code. These
-    // functions are part of the runtime and so branch interceptions are needed to perform an ISA
-    // transition from the quick code ISA to the runtime ISA.
-    RegisterBranchInterception(artQuickResolutionTrampoline);
-    RegisterBranchInterception(artQuickToInterpreterBridge);
-    RegisterBranchInterception(artQuickGenericJniTrampoline);
-    RegisterBranchInterception(artThrowDivZeroFromCode);
-    RegisterBranchInterception(artDeliverPendingExceptionFromCode);
-    RegisterBranchInterception(artContextCopyForLongJump);
-    RegisterBranchInterception(artQuickProxyInvokeHandler);
-    RegisterBranchInterception(artInvokeObsoleteMethod);
-    RegisterBranchInterception(artMethodExitHook);
-    RegisterBranchInterception(artAllocArrayFromCodeResolvedRosAlloc);
-    RegisterBranchInterception(artTestSuspendFromCode);
-    RegisterBranchInterception(artAllocObjectFromCodeInitializedRosAlloc);
-    RegisterBranchInterception(artAllocObjectFromCodeResolvedRosAlloc);
-    RegisterBranchInterception(artResolveTypeFromCode);
-    RegisterBranchInterception(artThrowClassCastExceptionForObject);
-    RegisterBranchInterception(artInstanceOfFromCode);
-    RegisterBranchInterception(artThrowArrayBoundsFromCode);
-    RegisterBranchInterception(artThrowNullPointerExceptionFromCode);
-    RegisterBranchInterception(artThrowStringBoundsFromCode);
-    RegisterBranchInterception(artDeoptimizeFromCompiledCode);
-    RegisterBranchInterception(artResolveTypeAndVerifyAccessFromCode);
-    RegisterBranchInterception(artIsAssignableFromCode);
-    RegisterBranchInterception(artThrowArrayStoreException);
-    RegisterBranchInterception(artInitializeStaticStorageFromCode);
-    RegisterBranchInterception(artResolveStringFromCode);
-    RegisterBranchInterception(artResolveMethodTypeFromCode);
-    RegisterBranchInterception(artAllocObjectFromCodeWithChecksRosAlloc);
-    RegisterBranchInterception(artInvokePolymorphic);
-    RegisterBranchInterception(artLockObjectFromCode);
-    RegisterBranchInterception(artUnlockObjectFromCode);
-    RegisterBranchInterception(artDeliverExceptionFromCode);
-    RegisterBranchInterception(artStringBuilderAppend);
-    RegisterBranchInterception(fmodf);
-    RegisterBranchInterception(fmod);
-    RegisterBranchInterception(artAllocArrayFromCodeResolvedRosAllocInstrumented);
-    RegisterBranchInterception(artAllocObjectFromCodeInitializedRosAllocInstrumented);
-    RegisterBranchInterception(artAllocObjectFromCodeWithChecksRosAllocInstrumented);
-    RegisterBranchInterception(artAllocObjectFromCodeResolvedRosAllocInstrumented);
-    RegisterBranchInterception(artAllocStringFromBytesFromCodeRosAlloc);
-    RegisterBranchInterception(artAllocStringFromCharsFromCodeRosAlloc);
-    RegisterBranchInterception(artAllocStringFromStringFromCodeRosAlloc);
-    RegisterBranchInterception(artGetByteStaticFromCompiledCode);
-    RegisterBranchInterception(artGetCharStaticFromCompiledCode);
-    RegisterBranchInterception(artGet32StaticFromCompiledCode);
-    RegisterBranchInterception(artGet64StaticFromCompiledCode);
-    RegisterBranchInterception(artGetObjStaticFromCompiledCode);
-    RegisterBranchInterception(artGetByteInstanceFromCompiledCode);
-    RegisterBranchInterception(artGetCharInstanceFromCompiledCode);
-    RegisterBranchInterception(artGet32InstanceFromCompiledCode);
-    RegisterBranchInterception(artGet64InstanceFromCompiledCode);
-    RegisterBranchInterception(artGetObjInstanceFromCompiledCode);
-    RegisterBranchInterception(artSet8StaticFromCompiledCode);
-    RegisterBranchInterception(artSet16StaticFromCompiledCode);
-    RegisterBranchInterception(artSet32StaticFromCompiledCode);
-    RegisterBranchInterception(artSet64StaticFromCompiledCode);
-    RegisterBranchInterception(artSetObjStaticFromCompiledCode);
-    RegisterBranchInterception(artSet8InstanceFromCompiledCode);
-    RegisterBranchInterception(artSet16InstanceFromCompiledCode);
-    RegisterBranchInterception(artSet32InstanceFromCompiledCode);
-    RegisterBranchInterception(artSet64InstanceFromCompiledCode);
-    RegisterBranchInterception(artSetObjInstanceFromCompiledCode);
-    RegisterBranchInterception(artResolveMethodHandleFromCode);
-    RegisterBranchInterception(artAllocStringObjectRosAlloc);
-    RegisterBranchInterception(artDeoptimizeIfNeeded);
-    RegisterBranchInterception(artInvokeCustom);
-    RegisterBranchInterception(artThrowNullPointerExceptionFromSignal);
-    RegisterBranchInterception(artThrowStackOverflowFromCode);
-    RegisterBranchInterception(artImplicitSuspendFromCode);
+    // functions which are called from quick assembly code. These functions are part of the runtime
+    // and so branch interceptions are needed to perform an ISA transition from the quick code ISA
+    // to the runtime ISA.
+    RegisterBranchInterception(free);
 
     // ART has a number of math entrypoints which operate on double type (see
     // quick_entrypoints_list.h, entrypoints_init_arm64.cc); we need to intercept C functions
@@ -218,13 +151,6 @@ class ARTSimulator final : public Simulator {
     RegisterBranchInterception<double, double>(tan);
     RegisterBranchInterception<double, double>(tanh);
 
-    RegisterTwoWordReturnInterception(artInvokeSuperTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeStaticTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeInterfaceTrampoline);
-    RegisterTwoWordReturnInterception(artInvokeVirtualTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeDirectTrampolineWithAccessCheck);
-    RegisterTwoWordReturnInterception(artInvokeInterfaceTrampolineWithAccessCheck);
-
     RegisterBranchInterception(
         artArm64SimulatorGenericJNIPlaceholder,
         [this]([[maybe_unused]] uint64_t addr) REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -245,6 +171,16 @@ class ARTSimulator final : public Simulator {
           WriteXRegister(0, result_end);
           WriteDRegister(0, bit_cast<double>(result_end));
         });
+
+    // Define a macro that will extract information from RUNTIME_ENTRYPOINT_LIST to create an
+    // interception. Already-registered interceptions (e.g.:
+    // artArm64SimulatorGenericJNIPlaceholder) above will not be registered again as only one
+    // interception for each function can be registered.
+#define ENTRYPOINT_ENUM(name, attr, rettype, ...) RegisterRuntimeEntrypoint(&name);
+
+    // Register all C++ quick entrypoints.
+    RUNTIME_ENTRYPOINT_LIST(ENTRYPOINT_ENUM)
+#undef ENTRYPOINT_ENUM
   }
 
   virtual ~ARTSimulator() {}
@@ -282,6 +218,16 @@ class ARTSimulator final : public Simulator {
       WriteXRegister(0, res.lo);
       WriteXRegister(1, res.hi);
     });
+  }
+
+  // Register an interception to a runtime entrypoint.
+  template <typename R, typename... P>
+  ALWAYS_INLINE void RegisterRuntimeEntrypoint(R (*fn)(P...)) {
+    if constexpr (std::is_same_v<R, TwoWordReturn>) {
+      RegisterTwoWordReturnInterception(fn);
+    } else {
+      RegisterBranchInterception(fn);
+    }
   }
 
   void VisitLoadStoreExclusive(const vixl::aarch64::Instruction* instr) override {

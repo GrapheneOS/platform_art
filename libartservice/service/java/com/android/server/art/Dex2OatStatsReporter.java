@@ -166,6 +166,7 @@ public class Dex2OatStatsReporter {
         private final List<Abi> mAbis;
 
         private boolean mIsEnabled = true;
+        private boolean mUseCompOS = false;
         private final Map<Abi, Result> mResultsToRecord = new HashMap<>();
 
         public Session(int appId, @NonNull DexMetadataHelper.DexMetadataInfo dmInfo,
@@ -184,6 +185,10 @@ public class Dex2OatStatsReporter {
                         new Result(
                                 Dex2OatResult.notRun(), 0L /* sizeBytes */, 0L /* wallTimeMs */));
             }
+        }
+
+        public void setUseCompOS(boolean useCompOS) {
+            mUseCompOS = useCompOS;
         }
 
         public void disable() {
@@ -222,7 +227,7 @@ public class Dex2OatStatsReporter {
                         translateDexMetadataType(mDmInfo.type()), getApkType(mDexInfo),
                         translateIsa(abi.isa()), result.dex2OatResult.status,
                         result.dex2OatResult.exitCode, result.dex2OatResult.signal,
-                        (int) (result.sizeBytes / 1024), (int) result.wallTimeMs);
+                        (int) (result.sizeBytes / 1024), (int) result.wallTimeMs, mUseCompOS);
             }
         }
 

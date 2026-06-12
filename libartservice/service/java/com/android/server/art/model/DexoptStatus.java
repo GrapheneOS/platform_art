@@ -141,7 +141,7 @@ public abstract class DexoptStatus {
          */
         public abstract @NonNull String getLocationDebugString();
 
-        /** @hide */
+        @Hide
         public abstract @NonNull String getImageLocationDebugString();
     }
 }

@@ -38,9 +38,10 @@
 #include "mirror/dex_cache.h"
 #include "runtime.h"
 #include "thread.h"
-#include "verifier_compiler_binding.h"
 #include "verifier/method_verifier.h"
 #include "verifier/reg_type_cache.h"
+#include "verifier_compiler_binding.h"
+#include "verifier_deps.h"
 
 namespace art HIDDEN {
 namespace verifier {
@@ -186,6 +187,9 @@ FailureKind ClassVerifier::VerifyClass(Thread* self,
     ClassReference ref(dex_file, dex_file->GetIndexForClassDef(class_def));
     callbacks->ClassRejected(ref);
   }
+
+  verifier::VerifierDeps::MaybeRecordVerificationStatus(
+      verifier_deps, *dex_file, class_def, failure_data.kind);
 
   return failure_data.kind;
 }

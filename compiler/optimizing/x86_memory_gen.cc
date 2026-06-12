@@ -36,23 +36,23 @@ class MemoryOperandVisitor final : public CRTPGraphVisitor<MemoryOperandVisitor>
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward covered binary operations to `HandleBinaryOperation()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAdd*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAdd*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAdd);
     return &MemoryOperandVisitor::HandleBinaryOperation;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSub*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HSub*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitSub);
     return &MemoryOperandVisitor::HandleBinaryOperation;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAnd*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAnd*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAnd);
     return &MemoryOperandVisitor::HandleBinaryOperation;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitOr);
     return &MemoryOperandVisitor::HandleBinaryOperation;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitXor);
     return &MemoryOperandVisitor::HandleBinaryOperation;
   }

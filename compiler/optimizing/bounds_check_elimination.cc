@@ -588,15 +588,15 @@ class BCEVisitor final : public CRTPGraphVisitor<BCEVisitor> {
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward `Div`, `Shr` and `UShr` to `FindAndHandlePartialArrayLength()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDiv*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDiv*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitDiv);
     return &BCEVisitor::FindAndHandlePartialArrayLength;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShr);
     return &BCEVisitor::FindAndHandlePartialArrayLength;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUShr);
     return &BCEVisitor::FindAndHandlePartialArrayLength;
   }

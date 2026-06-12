@@ -24,6 +24,16 @@ LIBNATIVEBRIDGE_1 {
     PreInitializeNativeBridge; # apex
     NativeBridgeAvailable; # apex
     NeedsNativeBridge; # apex
+    LoadNativeBridge; # apex
+    PreZygoteForkNativeBridge; # apex
+    InitializeNativeBridge; # apex
+    NativeBridgeCreateNamespace; # apex
+    NativeBridgeLinkNamespaces; # apex
+    NativeBridgeGetExportedNamespace; # apex
+    NativeBridgeLoadLibraryExt; # apex
+    NativeBridgeUnloadLibrary; # apex
+    NativeBridgeIsPathSupported; # apex
+    NativeBridgeGetTrampolineGeneric; # apex
   local:
     *;
 };

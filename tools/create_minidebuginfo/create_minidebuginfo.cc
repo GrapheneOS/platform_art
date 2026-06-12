@@ -92,14 +92,15 @@ static void WriteMinidebugInfo(const std::vector<uint8_t>& input, std::vector<ui
 
       // Exclude symbols with the same offset as a previous symbol.
       if (funcs_by_offset.contains(sym.st_value)) {
-        const std::string_view& previous_name = funcs_by_offset[sym.st_value];
+        std::string_view previous_name = funcs_by_offset[sym.st_value];
 
         // Find the previous symbol entry.
-        auto it = syms.find(previous_name);
-        while (it != syms.end() && it->second.st_value != sym.st_value) {
+        auto range = syms.equal_range(previous_name);
+        auto it = range.first;
+        while (it != range.second && it->second.st_value != sym.st_value) {
           ++it;
         }
-        CHECK(it != syms.end());
+        CHECK(it != range.second);
 
         // When there is a duplicate, always choose the symbol with the
         // largest size.

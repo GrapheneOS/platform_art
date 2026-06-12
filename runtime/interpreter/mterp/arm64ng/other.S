@@ -55,7 +55,7 @@
    SET_VREG_OBJECT w0, w1              // vAA <- value
    GOTO_OPCODE                         // jump to next instruction
 1:
-   bl art_quick_read_barrier_mark_reg00
+   CALL_SYMBOL art_quick_read_barrier_mark_reg00
    b .L${opcode}_resume
 
 %def op_const_object_slow_path(helper):
@@ -136,7 +136,7 @@
     EXPORT_PC
     lsr      w2, wINST, #8               // w2<- AA
     GET_VREG w0, w2
-    bl art_quick_lock_object
+    CALL_SYMBOL art_quick_lock_object
     FETCH_ADVANCE_INST 1
     PREPARE_OPCODE_DISPATCH              // insert opcode to xIBASE
     GOTO_OPCODE                          // jump to next instruction
@@ -153,7 +153,7 @@
     EXPORT_PC
     lsr      w2, wINST, #8               // w2<- AA
     GET_VREG w0, w2
-    bl art_quick_unlock_object
+    CALL_SYMBOL art_quick_unlock_object
     FETCH_ADVANCE_INST 1
     PREPARE_OPCODE_DISPATCH              // insert opcode to xIBASE
     GOTO_OPCODE                          // jump to next instruction

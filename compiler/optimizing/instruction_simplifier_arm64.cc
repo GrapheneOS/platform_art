@@ -78,29 +78,29 @@ class InstructionSimplifierArm64Visitor final
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward `Shl`, `Shr` and `UShr` to `HandleShiftForShifterOperand()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShl*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShl*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShl);
     return &InstructionSimplifierArm64Visitor::HandleShiftForShifterOperand;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShr);
     return &InstructionSimplifierArm64Visitor::HandleShiftForShifterOperand;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUShr);
     return &InstructionSimplifierArm64Visitor::HandleShiftForShifterOperand;
   }
 
   // Forward `And`, `Or` and `Xor` to `HandleBitwiseOp()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAnd*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAnd*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAnd);
     return &InstructionSimplifierArm64Visitor::HandleBitwiseOp;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitOr);
     return &InstructionSimplifierArm64Visitor::HandleBitwiseOp;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitXor);
     return &InstructionSimplifierArm64Visitor::HandleBitwiseOp;
   }

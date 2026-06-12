@@ -57,13 +57,13 @@ class HConstantFoldingVisitor final : public CRTPGraphVisitor<HConstantFoldingVi
  private:
   // Forward visit functions using the base class forwarding except for those we forward below.
   template <typename U, typename I>
-  static constexpr auto ForwardVisit(void (U::*visit)(I*)) {
+  static consteval auto ForwardVisit(void (U::*visit)(I*)) {
     return CRTPGraphVisitor::ForwardVisit(visit);
   }
 
   template <typename I,
             typename = std::enable_if_t<std::is_base_of_v<HBinaryOperation, I>>>
-  static constexpr auto ForwardVisit([[maybe_unused]] void (CRTPGraphVisitor::*visit)(I*)) {
+  static consteval auto ForwardVisit([[maybe_unused]] void (CRTPGraphVisitor::*visit)(I*)) {
     return &HConstantFoldingVisitor::HandleBinaryOperation<I>;
   }
 
@@ -139,61 +139,61 @@ class InstructionWithAbsorbingInputSimplifier final
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward shifts to `HandleShift()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShl*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShl*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShl);
     return &InstructionWithAbsorbingInputSimplifier::HandleShift;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitShr);
     return &InstructionWithAbsorbingInputSimplifier::HandleShift;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUShr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUShr);
     return &InstructionWithAbsorbingInputSimplifier::HandleShift;
   }
 
   // Forward `Equal` and `NotEqual` to `HandleEquality()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitEqual);
     return &InstructionWithAbsorbingInputSimplifier::HandleEquality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNotEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNotEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitNotEqual);
     return &InstructionWithAbsorbingInputSimplifier::HandleEquality;
   }
 
   // Forward `{Above,Below}{,OrEqual}` to `HandleUnsignedInequality()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAbove*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAbove*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAbove);
     return &InstructionWithAbsorbingInputSimplifier::HandleUnsignedInequality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAboveOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HAboveOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitAboveOrEqual);
     return &InstructionWithAbsorbingInputSimplifier::HandleUnsignedInequality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelow*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelow*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitBelow);
     return &InstructionWithAbsorbingInputSimplifier::HandleUnsignedInequality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelowOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBelowOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitBelowOrEqual);
     return &InstructionWithAbsorbingInputSimplifier::HandleUnsignedInequality;
   }
 
   // Forward `{GreaterThan,LessThan}{,OrEqual}` to `HandleInequality()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThan*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThan);
     return &InstructionWithAbsorbingInputSimplifier::HandleInequality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HGreaterThanOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitGreaterThanOrEqual);
     return &InstructionWithAbsorbingInputSimplifier::HandleInequality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThan*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLessThan);
     return &InstructionWithAbsorbingInputSimplifier::HandleInequality;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLessThanOrEqual*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLessThanOrEqual);
     return &InstructionWithAbsorbingInputSimplifier::HandleInequality;
   }

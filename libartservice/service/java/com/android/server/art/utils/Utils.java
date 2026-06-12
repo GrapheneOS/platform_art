@@ -619,9 +619,8 @@ public final class Utils {
 
     /**
      * Information about declared processes for a package.
-     *
-     * @hide
      */
+    @Hide
     public record ProcessMetrics(int totalProcessCount, int nonUiProcessCount) {}
 
     /**
@@ -637,8 +636,8 @@ public final class Utils {
      * @param context context to use to query the package manager
      * @param packageName package name to query
      * @return process metrics for the package (or empty metrics if the package is unavailable)
-     * @hide
      */
+    @Hide
     // TODO(b/493255920): Switch to using {@code AndroidPackage.getProcesses()} after adding that to
     // {@code SystemApi}.
     public static @NonNull ProcessMetrics getProcessMetrics(
@@ -699,23 +698,6 @@ public final class Utils {
         int totalCount = allProcesses.size();
         int nonUiCount = totalCount - uiProcesses.size();
         return new ProcessMetrics(totalCount, nonUiCount);
-    }
-
-    public static boolean isVmSupported() {
-        String primaryAbi = Constants.getPreferredAbi();
-        if (!primaryAbi.startsWith("arm64") && !primaryAbi.startsWith("x86_64")) {
-            return false;
-        }
-
-        if (!SystemProperties.getBoolean("ro.boot.hypervisor.protected_vm.supported", false)) {
-            return false;
-        }
-
-        if (!new File("/apex/com.android.virt").exists()) {
-            return false;
-        }
-
-        return true;
     }
 
     @AutoValue

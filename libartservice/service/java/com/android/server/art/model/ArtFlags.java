@@ -298,32 +298,28 @@ public class ArtFlags {
 
     /**
      * Explicitly forced via command-line flags (`--force-app-image-optional`).
-     *
-     * @hide
      */
+    @Hide
     public static final int OPTIONAL_IMAGE_REASON_FORCE = 1 << 0;
 
     /**
      * Shared package app images are good candidates for allowing optional loads, as the images
      * aren't necessarily tuned to client-specific usage.
-     *
-     * @hide
      */
+    @Hide
     public static final int OPTIONAL_IMAGE_REASON_SHARED = 1 << 1;
 
     /**
      * Multi-process packages are good candidates for allowing optional loads, as the images
      * are based on aggregated *package* profiles, with excess costs multiplied in each process.
-     *
-     * @hide
      */
+    @Hide
     public static final int OPTIONAL_IMAGE_REASON_MULTI_PROCESS = 1 << 2;
 
     /**
      * Reasons for allowing optional loads of app images.
-     *
-     * @hide
      */
+    @Hide
     // clang-format off
     @IntDef(flag = true, prefix = "OPTIONAL_IMAGE_REASON_", value = {
         OPTIONAL_IMAGE_REASON_FORCE,
@@ -336,9 +332,8 @@ public class ArtFlags {
 
     /**
      * Helper to stringify {@link OptionalImageReason} flags.
-     *
-     * @hide
      */
+    @Hide
     public static @NonNull String optionalImageReasonToString(@OptionalImageReason int reason) {
         if (reason == 0) {
             return "";

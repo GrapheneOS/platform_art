@@ -62,6 +62,11 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
   return GetCalleeSaveMethodCallerAndOuterMethod(self, CalleeSaveType::kSaveRefsOnly).caller;
 }
 
+// Macro used to define this set of functions:
+//
+//   art{Get,Set}<Kind>{Static,Instance}FromCode
+//   art{Get,Set}<Kind>{Static,Instance}FromCompiledCode
+//
 #define ART_GET_FIELD_FROM_CODE(Kind, RetType, SetType, PrimitiveOrObject,     \
                                 IsObject, Ptr)                                 \
   extern "C" RetType artGet ## Kind ## StaticFromCode(uint32_t field_idx,      \

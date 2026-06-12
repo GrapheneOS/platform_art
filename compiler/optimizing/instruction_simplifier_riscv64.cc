@@ -79,11 +79,11 @@ class InstructionSimplifierRiscv64Visitor final
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward `Or` and `Xor` to `HandleOrXor()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HOr*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitOr);
     return &InstructionSimplifierRiscv64Visitor::HandleOrXor;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HXor*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitXor);
     return &InstructionSimplifierRiscv64Visitor::HandleOrXor;
   }

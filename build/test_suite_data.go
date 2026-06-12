@@ -246,7 +246,9 @@ func artHostUnzipFileFactory() android.Module {
 	return module
 }
 
-func (m *artHostUnzipFile) DepsMutator(ctx android.BottomUpMutatorContext) {}
+func (m *artHostUnzipFile) DepsMutator(ctx android.BottomUpMutatorContext) {
+	ctx.AddHostToolDependencies("zipsync")
+}
 
 func (m *artHostUnzipFile) GenerateAndroidBuildActions(ctx android.ModuleContext) {
 	if m.properties.Src == nil {
@@ -261,29 +263,28 @@ func (m *artHostUnzipFile) GenerateAndroidBuildActions(ctx android.ModuleContext
 	zipFile := android.PathForModuleSrc(ctx, *m.properties.Src)
 	installDir := android.PathForModuleInstall(ctx, m.properties.Install_path...)
 	timestampFile := android.PathForModuleOut(ctx, m.Name()+".timestamp")
+	unzipDir := android.PathForModuleOut(ctx, "unzip")
 
 	rule := android.NewRuleBuilder(pctx, ctx)
-	rule.SandboxDisabled() // Need to write to host install dir
 
-	// Ensure the parent install directory exists
-	rule.Command().Text("mkdir").Flag("-p").Text(installDir.String())
+	// Ensure the unzip directory in soong intermediates exists
+	rule.Command().BuiltTool("mkdir").Flag("-p").Text(unzipDir.String())
 
 	cmd := rule.Command()
-	// Unzip overwriting any existing files (-o) quietly (-q), avoiding rm -rf
-	// which can race with parallel installation actions under $(HOST_OUT).
-	cmd.Text("unzip").Flag("-o").Flag("-q").
-		Input(zipFile).
-		FlagWithArg("-d ", installDir.String())
+	cmd.BuiltTool("zipsync").
+		FlagWithArg("-d ", unzipDir.String()).
+		Input(zipFile)
 
 	// Declare outputs for tracking
 	for _, out := range m.properties.Outs {
-		outPath := android.PathForModuleInstall(ctx, append(m.properties.Install_path, out)...)
+		outPath := unzipDir.Join(ctx, out)
 		cmd.ImplicitOutput(outPath)
+		ctx.InstallFile(installDir, out, outPath)
 	}
 
-	rule.Command().Text("touch").Output(timestampFile)
+	rule.Command().BuiltTool("touch").Output(timestampFile)
 
-	rule.Build("unzip_"+m.Name(), "Unzip "+zipFile.String()+" to "+installDir.String())
+	rule.Build("unzip_"+m.Name(), "Unzip "+zipFile.String()+" to "+unzipDir.String())
 
 	m.outputFile = timestampFile
 	ctx.SetOutputFiles(android.Paths{m.outputFile}, "")

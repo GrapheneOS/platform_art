@@ -42,6 +42,13 @@ FuncPtr GetFuncPtr(const char* function_name) {
 
 #define GET_FUNC_PTR(name) GetFuncPtr<decltype(&(name))>(#name)
 
+template <typename FuncPtr>
+FuncPtr GetFuncPtrQuietly(const char* function_name) {
+  return reinterpret_cast<FuncPtr>(dlsym(GetLibHandle(), function_name));
+}
+
+#define GET_FUNC_PTR_QUIETLY(name) GetFuncPtrQuietly<decltype(&(name))>(#name)
+
 }  // namespace
 
 bool NeedsNativeBridge(const char* instruction_set) {
@@ -79,6 +86,100 @@ const char* NativeBridgeGetError() {
   return f();
 }
 
+bool LoadNativeBridge(const char* native_bridge_library_filename,
+                      const struct NativeBridgeRuntimeCallbacks* runtime_callbacks) {
+  static auto f = GET_FUNC_PTR_QUIETLY(LoadNativeBridge);
+  if (f == nullptr) {
+    ALOGE("LoadNativeBridge is not supported by the loaded libnativebridge.so");
+    return false;
+  }
+  return f(native_bridge_library_filename, runtime_callbacks);
+}
+
+void PreZygoteForkNativeBridge() {
+  static auto f = GET_FUNC_PTR_QUIETLY(PreZygoteForkNativeBridge);
+  if (f == nullptr) {
+    ALOGE("PreZygoteForkNativeBridge is not supported by the loaded libnativebridge.so");
+    return;
+  }
+  f();
+}
+
+bool InitializeNativeBridge(JNIEnv* env, const char* instruction_set) {
+  static auto f = GET_FUNC_PTR_QUIETLY(InitializeNativeBridge);
+  if (f == nullptr) {
+    ALOGE("InitializeNativeBridge is not supported by the loaded libnativebridge.so");
+    return false;
+  }
+  return f(env, instruction_set);
+}
+
+struct native_bridge_namespace_t* NativeBridgeCreateNamespace(
+    const char* name,
+    const char* ld_library_path,
+    const char* default_library_path,
+    uint64_t type,
+    const char* permitted_when_isolated_path,
+    struct native_bridge_namespace_t* parent_ns) {
+  static auto f = GET_FUNC_PTR_QUIETLY(NativeBridgeCreateNamespace);
+  if (f == nullptr) {
+    ALOGE("NativeBridgeCreateNamespace is not supported by the loaded libnativebridge.so");
+    return nullptr;
+  }
+  return f(
+      name, ld_library_path, default_library_path, type, permitted_when_isolated_path, parent_ns);
+}
+
+bool NativeBridgeLinkNamespaces(struct native_bridge_namespace_t* from,
+                                struct native_bridge_namespace_t* to,
+                                const char* shared_libs_sonames) {
+  static auto f = GET_FUNC_PTR_QUIETLY(NativeBridgeLinkNamespaces);
+  if (f == nullptr) {
+    ALOGE("NativeBridgeLinkNamespaces is not supported by the loaded libnativebridge.so");
+    return false;
+  }
+  return f(from, to, shared_libs_sonames);
+}
+
+struct native_bridge_namespace_t* NativeBridgeGetExportedNamespace(const char* name) {
+  static auto f = GET_FUNC_PTR_QUIETLY(NativeBridgeGetExportedNamespace);
+  if (f == nullptr) {
+    ALOGE("NativeBridgeGetExportedNamespace is not supported by the loaded libnativebridge.so");
+    return nullptr;
+  }
+  return f(name);
+}
+
+void* NativeBridgeLoadLibraryExt(const char* libpath,
+                                 int flag,
+                                 struct native_bridge_namespace_t* ns) {
+  static auto f = GET_FUNC_PTR_QUIETLY(NativeBridgeLoadLibraryExt);
+  if (f == nullptr) {
+    ALOGE("NativeBridgeLoadLibraryExt is not supported by the loaded libnativebridge.so");
+    return nullptr;
+  }
+  return f(libpath, flag, ns);
+}
+
+int NativeBridgeUnloadLibrary(void* handle) {
+  static auto f = GET_FUNC_PTR_QUIETLY(NativeBridgeUnloadLibrary);
+  if (f == nullptr) {
+    ALOGE("NativeBridgeUnloadLibrary is not supported by the loaded libnativebridge.so");
+    return -1;
+  }
+  return f(handle);
+}
+
+bool NativeBridgeIsPathSupported(const char* path) {
+  static auto f = GET_FUNC_PTR_QUIETLY(NativeBridgeIsPathSupported);
+  if (f == nullptr) {
+    ALOGE("NativeBridgeIsPathSupported is not supported by the loaded libnativebridge.so");
+    return false;
+  }
+  return f(path);
+}
+
 #undef GET_FUNC_PTR
+#undef GET_FUNC_PTR_QUIETLY
 
 }  // namespace android

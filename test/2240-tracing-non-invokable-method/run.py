@@ -17,4 +17,4 @@
 
 def run(ctx, args):
   ctx.default_run(
-      args, runtime_option=["-Xmethod-trace", "-Xmethod-trace-file:/dev/null"])
+      args, runtime_option=["-Xmethod-trace", f"-Xmethod-trace-file:{ctx.dex_location}/trace.bin"])

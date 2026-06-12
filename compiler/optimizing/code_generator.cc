@@ -534,56 +534,13 @@ void CodeGenerator::GenerateInvokeStaticOrDirectRuntimeCall(
   // extra entrypoints for the codegens that do not support some
   // invoke type and fall back to the runtime call.
 
-  // Initialize to anything to silent compiler warnings.
-  QuickEntrypointEnum entrypoint = kQuickInvokeStaticTrampolineWithAccessCheck;
-  switch (invoke->GetInvokeType()) {
-    case kStatic:
-      entrypoint = kQuickInvokeStaticTrampolineWithAccessCheck;
-      break;
-    case kDirect:
-      entrypoint = kQuickInvokeDirectTrampolineWithAccessCheck;
-      break;
-    case kSuper:
-      entrypoint = kQuickInvokeSuperTrampolineWithAccessCheck;
-      break;
-    case kVirtual:
-    case kInterface:
-    case kPolymorphic:
-    case kCustom:
-      LOG(FATAL) << "Unexpected invoke type: " << invoke->GetInvokeType();
-      UNREACHABLE();
-  }
-
-  InvokeRuntime(entrypoint, invoke, slow_path);
+  InvokeRuntime(kQuickInvokeWithAccessCheck, invoke, slow_path);
 }
 void CodeGenerator::GenerateInvokeUnresolvedRuntimeCall(HInvokeUnresolved* invoke) {
   MethodReference method_reference(invoke->GetMethodReference());
   MoveConstant(invoke->GetLocations()->GetTemp(0), method_reference.index);
 
-  // Initialize to anything to silent compiler warnings.
-  QuickEntrypointEnum entrypoint = kQuickInvokeStaticTrampolineWithAccessCheck;
-  switch (invoke->GetInvokeType()) {
-    case kStatic:
-      entrypoint = kQuickInvokeStaticTrampolineWithAccessCheck;
-      break;
-    case kDirect:
-      entrypoint = kQuickInvokeDirectTrampolineWithAccessCheck;
-      break;
-    case kVirtual:
-      entrypoint = kQuickInvokeVirtualTrampolineWithAccessCheck;
-      break;
-    case kSuper:
-      entrypoint = kQuickInvokeSuperTrampolineWithAccessCheck;
-      break;
-    case kInterface:
-      entrypoint = kQuickInvokeInterfaceTrampolineWithAccessCheck;
-      break;
-    case kPolymorphic:
-    case kCustom:
-      LOG(FATAL) << "Unexpected invoke type: " << invoke->GetInvokeType();
-      UNREACHABLE();
-  }
-  InvokeRuntime(entrypoint, invoke);
+  InvokeRuntime(kQuickInvokeWithAccessCheck, invoke);
 }
 
 void CodeGenerator::GenerateInvokePolymorphicCall(HInvokePolymorphic* invoke,

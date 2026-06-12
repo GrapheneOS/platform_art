@@ -126,31 +126,7 @@ enum class DeoptimizationKind;
       Thread* self,                                                                               \
       jvalue result,                                                                              \
       uint64_t result_fp)                                                                         \
-  V(artInvokeInterfaceTrampolineWithAccessCheck, REQUIRES_SHARED(Locks::mutator_lock_),           \
-      TwoWordReturn,                                                                              \
-      uint32_t method_idx,                                                                        \
-      mirror::Object* this_object,                                                                \
-      Thread* self,                                                                               \
-      ArtMethod** sp)                                                                             \
-  V(artInvokeDirectTrampolineWithAccessCheck, REQUIRES_SHARED(Locks::mutator_lock_),              \
-      TwoWordReturn,                                                                              \
-      uint32_t method_idx,                                                                        \
-      mirror::Object* this_object,                                                                \
-      Thread* self,                                                                               \
-      ArtMethod** sp)                                                                             \
-  V(artInvokeStaticTrampolineWithAccessCheck, REQUIRES_SHARED(Locks::mutator_lock_),              \
-      TwoWordReturn,                                                                              \
-      uint32_t method_idx,                                                                        \
-      [[maybe_unused]] mirror::Object* this_object,                                               \
-      Thread* self,                                                                               \
-      ArtMethod** sp)                                                                             \
-  V(artInvokeSuperTrampolineWithAccessCheck, REQUIRES_SHARED(Locks::mutator_lock_),               \
-      TwoWordReturn,                                                                              \
-      uint32_t method_idx,                                                                        \
-      mirror::Object* this_object,                                                                \
-      Thread* self,                                                                               \
-      ArtMethod** sp)                                                                             \
-  V(artInvokeVirtualTrampolineWithAccessCheck, REQUIRES_SHARED(Locks::mutator_lock_),             \
+  V(artInvokeWithAccessCheck, REQUIRES_SHARED(Locks::mutator_lock_),                              \
       TwoWordReturn,                                                                              \
       uint32_t method_idx,                                                                        \
       mirror::Object* this_object,                                                                \
@@ -185,6 +161,14 @@ enum class DeoptimizationKind;
       uint64_t* gpr_result,                                                                       \
       uint64_t* fpr_result,                                                                       \
       uint32_t frame_size)                                                                        \
+  V(artRecordLongRunningMethodTraceEvent, REQUIRES_SHARED(Locks::mutator_lock_), void,            \
+      ArtMethod* method,                                                                          \
+      Thread* self,                                                                               \
+      bool is_entry)                                                                              \
+  V(artRecordMethodTraceEvent, REQUIRES_SHARED(Locks::mutator_lock_), void,                       \
+      ArtMethod* method,                                                                          \
+      Thread* self,                                                                               \
+      bool is_entry)                                                                              \
                                                                                                   \
   V(artIsAssignableFromCode, REQUIRES_SHARED(Locks::mutator_lock_), size_t,                       \
       mirror::Class* klass,                                                                       \

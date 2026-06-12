@@ -57,11 +57,11 @@ constexpr bool kTraceIds = false;
 namespace {
 
 static constexpr size_t IdToIndex(uintptr_t id) {
-  return id >> 1;
+  return id >> JniIdManager::kNumFlagBits;
 }
 
 static constexpr uintptr_t IndexToId(size_t index) {
-  return (index << 1) + 1;
+  return (index << JniIdManager::kNumFlagBits) + 1;
 }
 
 static bool CanUseIdArrays(ArtMethod* t) {
@@ -233,14 +233,14 @@ ArtMethod* Canonicalize(ReflectiveHandle<ArtMethod> t) {
 
 };  // namespace
 
-// We increment the id by 2 each time to allow us to use the LSB as a flag that the ID is an index
-// and not a pointer. This gives us 2**31 unique methods that can be addressed on 32-bit art, which
+// We increment the id by (1u << kNumFlagBits) each time to allow us to use the lowest bits as flags.
+// This gives us 2**30 unique methods/fields that can be addressed on 32-bit art, which
 // should be more than enough.
 template <>
 uintptr_t JniIdManager::GetNextId<ArtField>(JniIdType type) {
   DCHECK_EQ(type, JniIdType::kIndices);
   uintptr_t res = next_field_id_;
-  next_field_id_ += 2;
+  next_field_id_ += (1u << kNumFlagBits);
   CHECK_GT(next_field_id_, res) << "jfieldID Overflow";
   return res;
 }
@@ -249,7 +249,7 @@ template <>
 uintptr_t JniIdManager::GetNextId<ArtMethod>(JniIdType type) {
   DCHECK_EQ(type, JniIdType::kIndices);
   uintptr_t res = next_method_id_;
-  next_method_id_ += 2;
+  next_method_id_ += (1u << kNumFlagBits);
   CHECK_GT(next_method_id_, res) << "jmethodID Overflow";
   return res;
 }
@@ -380,7 +380,7 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
     }
   }
   cur_id = GetNextId<ArtType>(id_type);
-  DCHECK_EQ(cur_id % 2, 1u);
+  DCHECK_EQ(cur_id & kFlagMask, 1u);
   size_t cur_index = IdToIndex(cur_id);
   std::vector<ArtType*>& vec = GetGenericMap<ArtType>();
   vec.reserve(cur_index + 1);
@@ -503,7 +503,7 @@ void JniIdManager::VisitReflectiveTargets(ReflectiveValueVisitor* rvv) {
 }
 
 template <typename ArtType> ArtType* JniIdManager::DecodeGenericId(uintptr_t t) {
-  if (Runtime::Current()->GetJniIdType() == JniIdType::kIndices && (t % 2) == 1) {
+  if (Runtime::Current()->GetJniIdType() == JniIdType::kIndices && (t & kFlagMask) == 1) {
     ReaderMutexLock mu(Thread::Current(), *Locks::jni_id_lock_);
     size_t index = IdToIndex(t);
     DCHECK_GT(GetGenericMap<ArtType>().size(), index);

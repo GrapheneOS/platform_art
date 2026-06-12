@@ -781,6 +781,47 @@ TEST_F(ObjectTest, FindStaticField) {
   // TODO: test that interfaces trump superclasses.
 }
 
+TEST_F(ObjectTest, FindFieldByOffset) {
+  ScopedObjectAccess soa(Thread::Current());
+  StackHandleScope<3> hs(soa.Self());
+
+  // 1. Test instance field lookup by offset.
+  // We use StringBuilder which inherits the 'count' field from AbstractStringBuilder
+  // to verify that the correct declaring class is returned.
+  Handle<Class> sb_class = hs.NewHandle(
+      class_linker_->FindSystemClass(soa.Self(), "Ljava/lang/StringBuilder;"));
+  ASSERT_TRUE(sb_class != nullptr);
+  Handle<Object> sb_obj = hs.NewHandle(sb_class->AllocObject(soa.Self()));
+  ASSERT_TRUE(sb_obj != nullptr);
+
+  auto [expected_declaring_class, expected_field] = sb_class->FindInstanceField("count", "I");
+  ASSERT_TRUE(expected_field != nullptr);
+  ASSERT_TRUE(expected_declaring_class != nullptr);
+  EXPECT_TRUE(expected_declaring_class != sb_class.Get());  // Declared in superclass
+
+  MemberOffset offset = expected_field->GetOffset();
+  auto [declaring_class, field] = sb_obj->FindFieldByOffset(offset);
+  EXPECT_OBJ_PTR_EQ(expected_declaring_class, declaring_class);
+  EXPECT_EQ(expected_field, field);
+
+  // 2. Test static field lookup by offset.
+  // We use String's CASE_INSENSITIVE_ORDER static field.
+  Handle<Class> string_class = hs.NewHandle(
+      class_linker_->FindSystemClass(soa.Self(), "Ljava/lang/String;"));
+  ASSERT_TRUE(string_class != nullptr);
+
+  auto [expected_static_declaring_class, expected_static_field] =
+      string_class->FindStaticField("CASE_INSENSITIVE_ORDER", "Ljava/util/Comparator;");
+  ASSERT_TRUE(expected_static_field != nullptr);
+  ASSERT_TRUE(expected_static_declaring_class != nullptr);
+
+  MemberOffset static_offset = expected_static_field->GetOffset();
+  // Call FindFieldByOffset on the class object itself to look up a static field.
+  auto [static_declaring_class, static_field] = string_class->FindFieldByOffset(static_offset);
+  EXPECT_OBJ_PTR_EQ(expected_static_declaring_class, static_declaring_class);
+  EXPECT_EQ(expected_static_field, static_field);
+}
+
 TEST_F(ObjectTest, IdentityHashCode) {
   // Regression test for b/19046417 which had an infinite loop if the
   // (seed & LockWord::kHashMask) == 0. seed 0 triggered the infinite loop since we did the check

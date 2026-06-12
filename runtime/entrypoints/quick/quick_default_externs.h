@@ -107,12 +107,7 @@ extern "C" void* art_quick_memcpy(void*, const void*, size_t);
 extern "C" void art_quick_imt_conflict_trampoline(art::ArtMethod*);
 extern "C" void art_quick_resolution_trampoline(art::ArtMethod*);
 extern "C" void art_quick_to_interpreter_bridge(art::ArtMethod*);
-extern "C" void art_quick_invoke_direct_trampoline_with_access_check(uint32_t, void*);
-extern "C" void art_quick_invoke_interface_trampoline_with_access_check(uint32_t, void*);
-extern "C" void art_quick_invoke_static_trampoline_with_access_check(uint32_t, void*);
-extern "C" void art_quick_invoke_super_trampoline_with_access_check(uint32_t, void*);
-
-extern "C" void art_quick_invoke_virtual_trampoline_with_access_check(uint32_t, void*);
+extern "C" void art_quick_invoke_trampoline_with_access_check(uint32_t, void*);
 
 // JNI read barrier entrypoint. Note: Preserves all registers.
 extern "C" void art_jni_read_barrier(art::ArtMethod* method);

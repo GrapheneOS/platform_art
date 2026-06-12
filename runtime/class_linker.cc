@@ -5441,7 +5441,12 @@ verifier::FailureKind ClassLinker::VerifyClass(Thread* self,
     // verify at runtime.
     if (klass->ShouldVerifyAtRuntime()) {
       CHECK(Runtime::Current()->IsAotCompiler());
-      return verifier::FailureKind::kSoftFailure;
+      // `ClassLinker::VerifyClass()` must return the same failure kind on a retry.
+      // This assumption was previously broken by turning a `kTypeChecksFailure` to
+      // a `kSoftFailure` on retry which can, for example, make the `VerifierDeps`
+      // collection non-deterministic for multi-threaded verification. b/516486104
+      return klass->HasTypeChecksFailure() ? verifier::FailureKind::kTypeChecksFailure
+                                           : verifier::FailureKind::kSoftFailure;
     }
 
     DCHECK_EQ(klass->GetStatus(), ClassStatus::kResolved);
@@ -5551,6 +5556,12 @@ verifier::FailureKind ClassLinker::VerifyClass(Thread* self,
   // Make sure all classes referenced by catch blocks are resolved.
   ResolveClassExceptionHandlerTypes(klass);
 
+  // Record type checks failure. For AOT, this helps return the exact verification failure kind
+  // on re-verification attempts but `ImageWriter` shall not propagate it to the image.
+  if (verifier_failure == verifier::FailureKind::kTypeChecksFailure) {
+    klass->SetHasTypeChecksFailure();
+  }
+
   if (Runtime::Current()->IsAotCompiler()) {
     if (supertype != nullptr && supertype->ShouldVerifyAtRuntime()) {
       // Regardless of our own verification result, we need to verify the class
@@ -5572,9 +5583,6 @@ verifier::FailureKind ClassLinker::VerifyClass(Thread* self,
     Runtime::Current()->GetCompilerCallbacks()->UpdateClassState(
         ClassReference(&klass->GetDexFile(), klass->GetDexClassDefIndex()), klass->GetStatus());
   } else {
-    if (verifier_failure == verifier::FailureKind::kTypeChecksFailure) {
-      klass->SetHasTypeChecksFailure();
-    }
     mirror::Class::SetStatus(klass, ClassStatus::kVerified, self);
   }
 
@@ -5681,10 +5689,15 @@ void ClassLinker::ResolveMethodExceptionHandlerTypes(ArtMethod* method) {
     return;  // nothing to process
   }
   const uint8_t* handlers_ptr = accessor.GetCatchHandlerData(0);
+  const dex::CodeItem* code_item = method->GetCodeItem();
   CHECK(method->GetDexFile()->IsInDataSection(handlers_ptr))
       << method->PrettyMethod()
       << "@" << method->GetDexFile()->GetLocation()
-      << "@" << reinterpret_cast<const void*>(handlers_ptr);
+      << " DataSection=" << reinterpret_cast<const void*>(method->GetDexFile()->DataBegin())
+      << "+" << method->GetDexFile()->DataSize()
+      << " handlers_ptr=" << reinterpret_cast<const void*>(handlers_ptr)
+      << " code_item=" << reinterpret_cast<const void*>(code_item)
+      << " is_copied=" << method->IsCopied();
 
   uint32_t handlers_size = DecodeUnsignedLeb128(&handlers_ptr);
   for (uint32_t idx = 0; idx < handlers_size; idx++) {

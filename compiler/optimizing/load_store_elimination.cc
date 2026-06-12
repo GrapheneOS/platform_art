@@ -926,84 +926,84 @@ class LSEVisitor final : public CRTPGraphVisitor<LSEVisitor> {
   using CRTPGraphVisitor::ForwardVisit;
 
   // Forward `HReturn` and `HReturnVoid` to `HandleReturn`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HReturn*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HReturn*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitReturn);
     return &LSEVisitor::HandleReturn;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HReturnVoid*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HReturnVoid*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitReturnVoid);
     return &LSEVisitor::HandleReturn;
   }
 
 
   // Forward always-throwing instructions with no other processing to `HandleThrowingInstruction`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMethodEntryHook*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMethodEntryHook*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitMethodEntryHook);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMethodExitHook*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HMethodExitHook*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitMethodExitHook);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDivZeroCheck*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HDivZeroCheck*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitDivZeroCheck);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNullCheck*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HNullCheck*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitNullCheck);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBoundsCheck*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HBoundsCheck*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitBoundsCheck);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLoadMethodHandle*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLoadMethodHandle*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLoadMethodHandle);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLoadMethodType*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HLoadMethodType*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitLoadMethodType);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HStringBuilderAppend*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HStringBuilderAppend*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitStringBuilderAppend);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HThrow*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HThrow*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitThrow);
     return &LSEVisitor::HandleThrowingInstruction;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HCheckCast*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HCheckCast*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitCheckCast);
     return &LSEVisitor::HandleThrowingInstruction;
   }
 
   // Forward invokes to `HandleInvoke()`.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvoke*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HInvoke*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitInvoke);
     return &LSEVisitor::HandleInvoke;
   }
   // Class initialization check can result in class initializer calling arbitrary methods.
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HClinitCheck*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HClinitCheck*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitClinitCheck);
     return &LSEVisitor::HandleInvoke;
   }
   // Conservatively treat unresolved field getters and setters as invocations.
-  static constexpr auto ForwardVisit(
+  static consteval auto ForwardVisit(
       void (CRTPGraphVisitor::*visit)(HUnresolvedInstanceFieldGet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedInstanceFieldGet);
     return &LSEVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(
+  static consteval auto ForwardVisit(
       void (CRTPGraphVisitor::*visit)(HUnresolvedInstanceFieldSet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedInstanceFieldSet);
     return &LSEVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldGet*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldGet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedStaticFieldGet);
     return &LSEVisitor::HandleInvoke;
   }
-  static constexpr auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldSet*)) {
+  static consteval auto ForwardVisit(void (CRTPGraphVisitor::*visit)(HUnresolvedStaticFieldSet*)) {
     DCHECK(visit == &CRTPGraphVisitor::VisitUnresolvedStaticFieldSet);
     return &LSEVisitor::HandleInvoke;
   }

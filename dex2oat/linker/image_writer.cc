@@ -209,11 +209,11 @@ class ReferenceFieldVisitor {
     // field = obj->FindFieldByOffset(offset);
     if (is_static) {
       CHECK(obj->IsClass());
-      field = ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value());
+      field = ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value()).second;
     } else {
       field = ArtField::
           FindInstanceFieldWithOffset</*kExactOffset*/ true, kVerifyNone, kWithoutReadBarrier>(
-              obj->GetClass<kVerifyNone, kWithoutReadBarrier>(), offset.Uint32Value());
+              obj->GetClass<kVerifyNone, kWithoutReadBarrier>(), offset.Uint32Value()).second;
     }
     DCHECK(field != nullptr);
     visit_func_(*field_obj, *field);
@@ -3447,6 +3447,7 @@ void ImageWriter::FixupClass(mirror::Class* orig, mirror::Class* copy) {
   // resolved and the class will therefore be re-verified at runtime.
   if (orig->ShouldVerifyAtRuntime()) {
     copy->SetStatusInternal(ClassStatus::kResolved);
+    copy->ClearHasTypeChecksFailure();
   }
 }
 

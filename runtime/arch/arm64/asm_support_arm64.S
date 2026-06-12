@@ -43,16 +43,14 @@
 #define xSUSPEND x21
 
 #ifdef ART_USE_RESTRICTED_MODE
-// Load the absolute address of a symbol using the R_X86_64_PC64 (PC relative)
-// relocation type into the register "reg".
-//
-// Clobbers xIP1.
-//
-.macro LOAD_PC_REL_ADDRESS reg, symbol
+// Load the absolute address of a symbol using the R_X86_64_PC64 (PC relative) relocation type into
+// the register "reg". Uses the given scratch register to calculate the symbol address; the scratch
+// register is clobbered.
+.macro LOAD_PC_REL_ADDRESS reg, scratch, symbol
     // Load address of reloc_addr following R_X86_64_PC64 relocation type.
     adr \reg, reloc_addr\@
-    ldr xIP1, reloc_addr\@
-    add \reg, \reg, xIP1
+    ldr \scratch, reloc_addr\@
+    add \reg, \reg, \scratch
 
     // Jump over the literal.
     b .Lload_pc_rel_address_done\@
@@ -69,22 +67,37 @@ reloc_addr\@:
 .Lload_pc_rel_address_done\@:
 .endm
 
-// Note: xIP0 and xIP1 will be clobbered and shouldn't ever be expected to retain values pre/post
-// branch to symbol as the Arm AAPCS prohibts it.
+.macro LOAD_PC_REL_ADDRESS_SAVE_IP1 reg, symbol
+    // Some entrypoints use IP1 as part of a custom calling convention so preserve it while it is
+    // used as a scratch register for computing the symbol address. Increase frame 8 bytes for IP1
+    // and 8 bytes padding to keep 16 byte alignment.
+    INCREASE_FRAME 16
+    SAVE_REG xIP1, 0
+
+    LOAD_PC_REL_ADDRESS \reg, xIP1, \symbol
+
+    RESTORE_REG xIP1, 0
+    DECREASE_FRAME 16
+.endm
+
+// Note: Under the Arm AAPCS, xIP0 and xIP1 are scratch registers and must not be expected to
+// retain their values across a branch to a symbol. We take advantage of this to clobber xIP0.
+// However, some entrypoints do not fully follow the AAPCS and use xIP1 as part of a custom calling
+// convention. Preserve xIP1 here even though AAPCS would allow it to be clobbered.
 
 // Call a symbol (e.g: "bl symbol").
 .macro CALL_SYMBOL symbol
-    LOAD_PC_REL_ADDRESS xIP0, \symbol
+    LOAD_PC_REL_ADDRESS xIP0, xLR, \symbol
     blr xIP0
 .endm
 
 // Branch to a symbol without link (e.g: "b symbol")
 .macro BRANCH_SYMBOL symbol
-    LOAD_PC_REL_ADDRESS xIP0, \symbol
+    LOAD_PC_REL_ADDRESS_SAVE_IP1 xIP0, \symbol
     br xIP0
 .endm
 
-// Branch to a symbol if register is not equal to zero (e.g: "cbz reg, symbol").
+// Branch to a symbol if register is equal to zero (e.g: "cbz reg, symbol").
 .macro BRANCH_SYMBOL_CBZ reg, symbol
     cbnz \reg, .Lbranch_not_zero\@
     BRANCH_SYMBOL \symbol
@@ -102,7 +115,7 @@ reloc_addr\@:
     nop
 .endm
 
-// Branch to a symbol if not equal (e.g: "b.eq symbol").
+// Branch to a symbol if equal (e.g: "b.eq symbol").
 .macro BRANCH_SYMBOL_EQ symbol
     b.ne .Lbranch_not_equal\@
     BRANCH_SYMBOL \symbol
@@ -110,11 +123,16 @@ reloc_addr\@:
 .Lbranch_not_equal\@:
     nop
 .endm
-#else
-.macro LOAD_PC_REL_ADDRESS reg, symbol
-    adr \reg, \symbol
+
+.macro TEST_BRANCH_ZERO reg, bit, label
+    // The macros used by the restricted mode can inflate code size, causing branches to fall out
+    // of range. For example: tbz has a range of +/- 32KB. Therefore replace this with tst and b.eq
+    // which has a larger range of +/- 1MB.
+    tst \reg, #(1 << \bit)
+    b.eq \label
 .endm
 
+#else
 .macro CALL_SYMBOL symbol
     bl \symbol
 .endm
@@ -134,6 +152,11 @@ reloc_addr\@:
 .macro BRANCH_SYMBOL_EQ symbol
     b.eq \symbol
 .endm
+
+.macro TEST_BRANCH_ZERO reg, bit, label
+   tbz     \reg, #\bit, \label
+.endm
+
 #endif    // ART_USE_RESTRICTED_MODE
 
 .macro CFI_EXPRESSION_BREG n, b, offset
@@ -183,8 +206,21 @@ reloc_addr\@:
     .cfi_startproc
 .endm
 
+// Does not create global symbols, so branches to these local symbols can be resolved by the
+// assembler without emitting relocations.
+.macro LOCAL_ENTRY_ALIGNED name, alignment
+    .type \name, #function
+    .balign \alignment
+\name:
+    .cfi_startproc
+.endm
+
 .macro ENTRY name
     ENTRY_ALIGNED \name, 16
+.endm
+
+.macro LOCAL_ENTRY name
+    LOCAL_ENTRY_ALIGNED \name, 16
 .endm
 
 .macro END name
@@ -299,7 +335,7 @@ reloc_addr\@:
 
 #ifdef ART_USE_RESTRICTED_MODE
 .macro LOAD_RUNTIME_INSTANCE reg
-    LOAD_PC_REL_ADDRESS \reg, _ZN3art7Runtime9instance_E
+    LOAD_PC_REL_ADDRESS_SAVE_IP1 \reg, _ZN3art7Runtime9instance_E
 
     // _ZN3art7Runtime9instance_E is a pointer to the runtime instance so
     // dereference it.
