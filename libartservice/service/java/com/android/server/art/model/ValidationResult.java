@@ -16,14 +16,12 @@
 
 package com.android.server.art.model;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 
-import com.android.art.flags.Flags;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.art.ArtManagedInstallFileHelper;
 
@@ -34,10 +32,8 @@ import java.lang.annotation.RetentionPolicy;
  * The result of {@link ArtManagedInstallFileHelper#validateFiles}.
  */
 @SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
-@FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
 public class ValidationResult {
     /** The file is accepted and should be installed. */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public static final int RESULT_ACCEPTED = 0;
 
     /**
@@ -47,18 +43,15 @@ public class ValidationResult {
      * I/O. It indicates that the caller has passed the wrong argument, and it should not occur
      * during normal usage.
      */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public static final int RESULT_UNRECOGNIZED = 1;
 
     /**
      * The file is denied, but it shouldn’t fail the installation. Package Manager should delete
      * this file and continue.
      */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public static final int RESULT_SHOULD_DELETE_AND_CONTINUE = 2;
 
     /** The file is denied and should fail the installation. */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public static final int RESULT_SHOULD_FAIL = 3;
 
     @Hide
@@ -115,13 +108,11 @@ public class ValidationResult {
     }
 
     /** The path to the ART-managed install file. */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public @NonNull String getPath() {
         return mPath;
     }
 
     /** The action that Package Manager should perform. */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public @ValidationResultCode int getCode() {
         return mCode;
     }
@@ -133,7 +124,6 @@ public class ValidationResult {
      * @return a string in the format of "[CODE] message", where CODE is a machine-readable
      *         string representing the error code.
      */
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     public @Nullable String getMessage() {
         return mMessage;
     }
