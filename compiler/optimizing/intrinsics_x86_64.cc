@@ -261,7 +261,7 @@ void IntrinsicLocationsBuilderX86_64::VisitIntegerReverseBytes(HInvoke* invoke) 
 }
 
 void IntrinsicCodeGeneratorX86_64::VisitIntegerReverseBytes(HInvoke* invoke) {
-  codegen_->GetInstructionCodegen()->Bswap(invoke->GetLocations()->Out(), DataType::Type::kInt32);
+  codegen_->Bswap(invoke->GetLocations()->Out(), DataType::Type::kInt32);
 }
 
 void IntrinsicLocationsBuilderX86_64::VisitLongReverseBytes(HInvoke* invoke) {
@@ -269,7 +269,7 @@ void IntrinsicLocationsBuilderX86_64::VisitLongReverseBytes(HInvoke* invoke) {
 }
 
 void IntrinsicCodeGeneratorX86_64::VisitLongReverseBytes(HInvoke* invoke) {
-  codegen_->GetInstructionCodegen()->Bswap(invoke->GetLocations()->Out(), DataType::Type::kInt64);
+  codegen_->Bswap(invoke->GetLocations()->Out(), DataType::Type::kInt64);
 }
 
 void IntrinsicLocationsBuilderX86_64::VisitShortReverseBytes(HInvoke* invoke) {
@@ -277,7 +277,7 @@ void IntrinsicLocationsBuilderX86_64::VisitShortReverseBytes(HInvoke* invoke) {
 }
 
 void IntrinsicCodeGeneratorX86_64::VisitShortReverseBytes(HInvoke* invoke) {
-  codegen_->GetInstructionCodegen()->Bswap(invoke->GetLocations()->Out(), DataType::Type::kInt16);
+  codegen_->Bswap(invoke->GetLocations()->Out(), DataType::Type::kInt16);
 }
 
 static void GenIsInfinite(LocationSummary* locations,
@@ -2358,11 +2358,10 @@ static void GenCompareAndSetOrExchangeInt(CodeGeneratorX86_64* codegen,
                                           bool is_cmpxchg,
                                           bool byte_swap) {
   X86_64Assembler* assembler = down_cast<X86_64Assembler*>(codegen->GetAssembler());
-  InstructionCodeGeneratorX86_64* instr_codegen = codegen->GetInstructionCodegen();
 
   if (byte_swap) {
-    instr_codegen->Bswap(Location::CoreRegister(RAX), type);
-    instr_codegen->Bswap(value, type);
+    codegen->Bswap(Location::CoreRegister(RAX), type);
+    codegen->Bswap(value, type);
   }
 
   switch (type) {
@@ -2389,13 +2388,13 @@ static void GenCompareAndSetOrExchangeInt(CodeGeneratorX86_64* codegen,
 
   if (byte_swap) {
     // Restore byte order for value.
-    instr_codegen->Bswap(value, type);
+    codegen->Bswap(value, type);
   }
 
   CpuRegister rax(RAX);
   if (is_cmpxchg) {
     if (byte_swap) {
-      instr_codegen->Bswap(Location::CoreRegister(RAX), type);
+      codegen->Bswap(Location::CoreRegister(RAX), type);
     }
     // Sign-extend or zero-extend the result as necessary.
     switch (type) {
@@ -2429,7 +2428,6 @@ static void GenCompareAndSetOrExchangeFP(CodeGeneratorX86_64* codegen,
                                          bool is_cmpxchg,
                                          bool byte_swap) {
   X86_64Assembler* assembler = down_cast<X86_64Assembler*>(codegen->GetAssembler());
-  InstructionCodeGeneratorX86_64* instr_codegen = codegen->GetInstructionCodegen();
 
   Location rax_loc = Location::CoreRegister(RAX);
   Location temp_loc = Location::CoreRegister(temp.AsRegister());
@@ -2444,8 +2442,8 @@ static void GenCompareAndSetOrExchangeFP(CodeGeneratorX86_64* codegen,
   codegen->Move(temp_loc, value);
 
   if (byte_swap) {
-    instr_codegen->Bswap(rax_loc, type);
-    instr_codegen->Bswap(temp_loc, type);
+    codegen->Bswap(rax_loc, type);
+    codegen->Bswap(temp_loc, type);
   }
 
   if (is64bit) {
@@ -2458,7 +2456,7 @@ static void GenCompareAndSetOrExchangeFP(CodeGeneratorX86_64* codegen,
 
   if (is_cmpxchg) {
     if (byte_swap) {
-      instr_codegen->Bswap(rax_loc, type);
+      codegen->Bswap(rax_loc, type);
     }
     MoveIntToFP(out.AsFpuRegister<XmmRegister>(), CpuRegister(RAX), is64bit, assembler);
   } else {
@@ -4025,12 +4023,11 @@ static void GenerateVarHandleTarget(HInvoke* invoke,
       __ movq(field, Address(varhandle, art_field_offset));
       __ movl(CpuRegister(target.offset), Address(field, offset_offset));
       if (expected_coordinates_count == 0u) {
-        InstructionCodeGeneratorX86_64* instr_codegen = codegen->GetInstructionCodegen();
-        instr_codegen->GenerateGcRootFieldLoad(invoke,
-                                               Location::CoreRegister(target.object),
-                                               Address(field, ArtField::DeclaringClassOffset()),
-                                               /*fixup_label=*/nullptr,
-                                               codegen->GetCompilerReadBarrierOption());
+        codegen->GenerateGcRootFieldLoad(invoke,
+                                         Location::CoreRegister(target.object),
+                                         Address(field, ArtField::DeclaringClassOffset()),
+                                         /*fixup_label=*/nullptr,
+                                         codegen->GetCompilerReadBarrierOption());
       }
     }
   } else {
@@ -4149,7 +4146,7 @@ static void GenerateVarHandleGet(HInvoke* invoke,
     codegen->LoadFromMemoryNoReference(type, out, src);
     if (byte_swap) {
       CpuRegister temp = locations->GetTemp(0).AsCoreRegister<CpuRegister>();
-      codegen->GetInstructionCodegen()->Bswap(out, type, &temp);
+      codegen->Bswap(out, type, &temp);
     }
   }
 
@@ -4427,7 +4424,7 @@ static void GenerateVarHandleSet(HInvoke* invoke,
   Address dst(CpuRegister(target.object), CpuRegister(target.offset), TIMES_1, 0);
 
   // Store the value to the field.
-  codegen->GetInstructionCodegen()->HandleFieldSet(
+  codegen->HandleFieldSet(
       invoke,
       value_index,
       last_temp_index,
@@ -4707,7 +4704,7 @@ static void GenerateVarHandleGetAndSet(HInvoke* invoke,
     bool is64bit = (type == DataType::Type::kFloat64);
     DataType::Type bswap_type = is64bit ? DataType::Type::kUint64 : DataType::Type::kUint32;
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(temp, bswap_type);
+      codegen->Bswap(temp, bswap_type);
     }
     if (is64bit) {
       __ xchgq(temp.AsCoreRegister<CpuRegister>(), field_addr);
@@ -4715,7 +4712,7 @@ static void GenerateVarHandleGetAndSet(HInvoke* invoke,
       __ xchgl(temp.AsCoreRegister<CpuRegister>(), field_addr);
     }
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(temp, bswap_type);
+      codegen->Bswap(temp, bswap_type);
     }
     if (!is_void) {
       MoveIntToFP(
@@ -4769,7 +4766,7 @@ static void GenerateVarHandleGetAndSet(HInvoke* invoke,
     // `getAndSet` for integral types: atomically exchange the new value with the field. Output
     // register is the same as the one holding new value. Do sign extend / zero extend as needed.
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(value, type);
+      codegen->Bswap(value, type);
     }
     CpuRegister valreg = value.AsCoreRegister<CpuRegister>();
     DCHECK_IMPLIES(!is_void, valreg == out.AsCoreRegister<CpuRegister>());
@@ -4812,7 +4809,7 @@ static void GenerateVarHandleGetAndSet(HInvoke* invoke,
         UNREACHABLE();
     }
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(value, type);
+      codegen->Bswap(value, type);
     }
   }
 }
@@ -4884,7 +4881,7 @@ static void GenerateVarHandleGetAndOp(HInvoke* invoke,
   codegen->Move(temp_loc, rax_loc);
   if (byte_swap) {
     // Byte swap the temporary, since we need to perform operation in native endianness.
-    codegen->GetInstructionCodegen()->Bswap(temp_loc, type);
+    codegen->Bswap(temp_loc, type);
   }
 
   DCHECK_IMPLIES(value.IsConstant(), !is64Bit);
@@ -4938,7 +4935,7 @@ static void GenerateVarHandleGetAndOp(HInvoke* invoke,
 
   if (byte_swap) {
     // RAX still contains the original value, but we need to byte swap the temporary back.
-    codegen->GetInstructionCodegen()->Bswap(temp_loc, type);
+    codegen->Bswap(temp_loc, type);
   }
 
   switch (type) {
@@ -4969,7 +4966,7 @@ static void GenerateVarHandleGetAndOp(HInvoke* invoke,
   // The result is in RAX after CMPXCHG. Byte swap if necessary, but do not sign/zero extend,
   // as it has already been done by `LoadFromMemoryNoReference` above (and not altered by CMPXCHG).
   if (byte_swap) {
-    codegen->GetInstructionCodegen()->Bswap(rax_loc, type);
+    codegen->Bswap(rax_loc, type);
   }
 }
 
@@ -5075,7 +5072,7 @@ static void GenerateVarHandleGetAndAdd(HInvoke* invoke,
     MoveFPToInt(CpuRegister(RAX), fptemp, is64bit, assembler);
     // If necessary, byte swap RAX and update the value in FP register to also be byte-swapped.
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(rax_loc, bswap_type);
+      codegen->Bswap(rax_loc, bswap_type);
       MoveIntToFP(fptemp, CpuRegister(RAX), is64bit, assembler);
     }
     // Perform the FP addition and move it to a temporary register to prepare for CMPXCHG.
@@ -5087,8 +5084,8 @@ static void GenerateVarHandleGetAndAdd(HInvoke* invoke,
     MoveFPToInt(temp, fptemp, is64bit, assembler);
     // If necessary, byte swap RAX before CMPXCHG and the temporary before copying to FP register.
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(temp_loc, bswap_type);
-      codegen->GetInstructionCodegen()->Bswap(rax_loc, bswap_type);
+      codegen->Bswap(temp_loc, bswap_type);
+      codegen->Bswap(rax_loc, bswap_type);
     }
     if (is64bit) {
       __ LockCmpxchgq(field_addr, temp);
@@ -5100,7 +5097,7 @@ static void GenerateVarHandleGetAndAdd(HInvoke* invoke,
 
     // The old value is in RAX, byte swap if necessary.
     if (byte_swap) {
-      codegen->GetInstructionCodegen()->Bswap(rax_loc, bswap_type);
+      codegen->Bswap(rax_loc, bswap_type);
     }
     if (!is_void) {
       MoveIntToFP(out.AsFpuRegister<XmmRegister>(), CpuRegister(RAX), is64bit, assembler);

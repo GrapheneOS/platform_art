@@ -286,23 +286,6 @@ class InstructionCodeGeneratorRISCV64 : public InstructionCodeGenerator {
 
   void GenerateMemoryBarrier(MemBarrierKind kind);
 
-  void FAdd(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FClass(XRegister rd, FRegister rs1, DataType::Type type);
-
-  void Load(Location out, XRegister rs1, int32_t offset, DataType::Type type);
-  void Store(Location value, XRegister rs1, int32_t offset, DataType::Type type);
-
-  // Sequentially consistent store. Used for volatile fields and intrinsics.
-  // The `instruction` argument is for recording an implicit null check stack map with the
-  // store instruction which may not be the last instruction emitted by `StoreSeqCst()`.
-  void StoreSeqCst(Location value,
-                   XRegister rs1,
-                   int32_t offset,
-                   DataType::Type type,
-                   HInstruction* instruction = nullptr);
-
-  void ShNAdd(XRegister rd, XRegister rs1, XRegister rs2, DataType::Type type);
-
  protected:
   void GenerateClassInitializationCheck(SlowPathCodeRISCV64* slow_path, XRegister class_reg);
   void GenerateBitstringTypeCheckCompare(HTypeCheckInstruction* check, XRegister temp);
@@ -389,28 +372,6 @@ class InstructionCodeGeneratorRISCV64 : public InstructionCodeGenerator {
   int32_t VecAddress(LocationSummary* locations,
                      size_t size,
                      /*out*/ XRegister* adjusted_base);
-
-  template <typename Reg,
-            void (Riscv64Assembler::*opS)(Reg, FRegister, FRegister),
-            void (Riscv64Assembler::*opD)(Reg, FRegister, FRegister)>
-  void FpBinOp(Reg rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FSub(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FDiv(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FMul(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FMin(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FMax(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FEq(XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FLt(XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-  void FLe(XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
-
-  template <typename Reg,
-            void (Riscv64Assembler::*opS)(Reg, FRegister),
-            void (Riscv64Assembler::*opD)(Reg, FRegister)>
-  void FpUnOp(Reg rd, FRegister rs1, DataType::Type type);
-  void FAbs(FRegister rd, FRegister rs1, DataType::Type type);
-  void FNeg(FRegister rd, FRegister rs1, DataType::Type type);
-  void FMv(FRegister rd, FRegister rs1, DataType::Type type);
-  void FMvX(XRegister rd, FRegister rs1, DataType::Type type);
 
   Riscv64Assembler* const assembler_;
   CodeGeneratorRISCV64* const codegen_;
@@ -788,7 +749,47 @@ class CodeGeneratorRISCV64 : public CodeGenerator {
 
   void SwapLocations(Location loc1, Location loc2, DataType::Type type);
 
+  void FAdd(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FSub(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FDiv(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FMul(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FMin(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FMax(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FEq(XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FLt(XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FLe(XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type);
+  void FClass(XRegister rd, FRegister rs1, DataType::Type type);
+
+  void FAbs(FRegister rd, FRegister rs1, DataType::Type type);
+  void FNeg(FRegister rd, FRegister rs1, DataType::Type type);
+  void FMv(FRegister rd, FRegister rs1, DataType::Type type);
+  void FMvX(XRegister rd, FRegister rs1, DataType::Type type);
+
+  void Load(Location out, XRegister rs1, int32_t offset, DataType::Type type);
+  void Store(Location value, XRegister rs1, int32_t offset, DataType::Type type);
+
+  // Sequentially consistent store. Used for volatile fields and intrinsics.
+  // The `instruction` argument is for recording an implicit null check stack map with the
+  // store instruction which may not be the last instruction emitted by `StoreSeqCst()`.
+  void StoreSeqCst(Location value,
+                   XRegister rs1,
+                   int32_t offset,
+                   DataType::Type type,
+                   HInstruction* instruction = nullptr);
+
+  void ShNAdd(XRegister rd, XRegister rs1, XRegister rs2, DataType::Type type);
+
  private:
+  template <typename Reg,
+            void (Riscv64Assembler::*opS)(Reg, FRegister, FRegister),
+            void (Riscv64Assembler::*opD)(Reg, FRegister, FRegister)>
+  void FpBinOp(Reg rd, FRegister rs1, FRegister rs2, DataType::Type type);
+
+  template <typename Reg,
+            void (Riscv64Assembler::*opS)(Reg, FRegister),
+            void (Riscv64Assembler::*opD)(Reg, FRegister)>
+  void FpUnOp(Reg rd, FRegister rs1, DataType::Type type);
+
   static RegisterSet ComputeCalleeSaves();
   static RegisterSet ComputeBlockedRegisters(HGraph* graph);
 

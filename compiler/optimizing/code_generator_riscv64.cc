@@ -924,9 +924,9 @@ class ConstantTableRISCV64 : public SlowPathCodeRISCV64 {
 template <typename Reg,
           void (Riscv64Assembler::*opS)(Reg, FRegister, FRegister),
           void (Riscv64Assembler::*opD)(Reg, FRegister, FRegister)>
-inline void InstructionCodeGeneratorRISCV64::FpBinOp(
+inline void CodeGeneratorRISCV64::FpBinOp(
     Reg rd, FRegister rs1, FRegister rs2, DataType::Type type) {
-  Riscv64Assembler* assembler = down_cast<CodeGeneratorRISCV64*>(codegen_)->GetAssembler();
+  Riscv64Assembler* assembler = GetAssembler();
   if (type == DataType::Type::kFloat32) {
     (assembler->*opS)(rd, rs1, rs2);
   } else {
@@ -935,47 +935,46 @@ inline void InstructionCodeGeneratorRISCV64::FpBinOp(
   }
 }
 
-void InstructionCodeGeneratorRISCV64::FAdd(
-    FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
+void CodeGeneratorRISCV64::FAdd(FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<FRegister, &Riscv64Assembler::FAddS, &Riscv64Assembler::FAddD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FSub(
+inline void CodeGeneratorRISCV64::FSub(
     FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<FRegister, &Riscv64Assembler::FSubS, &Riscv64Assembler::FSubD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FDiv(
+inline void CodeGeneratorRISCV64::FDiv(
     FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<FRegister, &Riscv64Assembler::FDivS, &Riscv64Assembler::FDivD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FMul(
+inline void CodeGeneratorRISCV64::FMul(
     FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<FRegister, &Riscv64Assembler::FMulS, &Riscv64Assembler::FMulD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FMin(
+inline void CodeGeneratorRISCV64::FMin(
     FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<FRegister, &Riscv64Assembler::FMinS, &Riscv64Assembler::FMinD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FMax(
+inline void CodeGeneratorRISCV64::FMax(
     FRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<FRegister, &Riscv64Assembler::FMaxS, &Riscv64Assembler::FMaxD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FEq(
+inline void CodeGeneratorRISCV64::FEq(
     XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<XRegister, &Riscv64Assembler::FEqS, &Riscv64Assembler::FEqD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FLt(
+inline void CodeGeneratorRISCV64::FLt(
     XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<XRegister, &Riscv64Assembler::FLtS, &Riscv64Assembler::FLtD>(rd, rs1, rs2, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FLe(
+inline void CodeGeneratorRISCV64::FLe(
     XRegister rd, FRegister rs1, FRegister rs2, DataType::Type type) {
   FpBinOp<XRegister, &Riscv64Assembler::FLeS, &Riscv64Assembler::FLeD>(rd, rs1, rs2, type);
 }
@@ -983,9 +982,8 @@ inline void InstructionCodeGeneratorRISCV64::FLe(
 template <typename Reg,
           void (Riscv64Assembler::*opS)(Reg, FRegister),
           void (Riscv64Assembler::*opD)(Reg, FRegister)>
-inline void InstructionCodeGeneratorRISCV64::FpUnOp(
-    Reg rd, FRegister rs1, DataType::Type type) {
-  Riscv64Assembler* assembler = down_cast<CodeGeneratorRISCV64*>(codegen_)->GetAssembler();
+inline void CodeGeneratorRISCV64::FpUnOp(Reg rd, FRegister rs1, DataType::Type type) {
+  Riscv64Assembler* assembler = GetAssembler();
   if (type == DataType::Type::kFloat32) {
     (assembler->*opS)(rd, rs1);
   } else {
@@ -994,33 +992,27 @@ inline void InstructionCodeGeneratorRISCV64::FpUnOp(
   }
 }
 
-inline void InstructionCodeGeneratorRISCV64::FAbs(
-    FRegister rd, FRegister rs1, DataType::Type type) {
+inline void CodeGeneratorRISCV64::FAbs(FRegister rd, FRegister rs1, DataType::Type type) {
   FpUnOp<FRegister, &Riscv64Assembler::FAbsS, &Riscv64Assembler::FAbsD>(rd, rs1, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FNeg(
-    FRegister rd, FRegister rs1, DataType::Type type) {
+inline void CodeGeneratorRISCV64::FNeg(FRegister rd, FRegister rs1, DataType::Type type) {
   FpUnOp<FRegister, &Riscv64Assembler::FNegS, &Riscv64Assembler::FNegD>(rd, rs1, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FMv(
-    FRegister rd, FRegister rs1, DataType::Type type) {
+inline void CodeGeneratorRISCV64::FMv(FRegister rd, FRegister rs1, DataType::Type type) {
   FpUnOp<FRegister, &Riscv64Assembler::FMvS, &Riscv64Assembler::FMvD>(rd, rs1, type);
 }
 
-inline void InstructionCodeGeneratorRISCV64::FMvX(
-    XRegister rd, FRegister rs1, DataType::Type type) {
+inline void CodeGeneratorRISCV64::FMvX(XRegister rd, FRegister rs1, DataType::Type type) {
   FpUnOp<XRegister, &Riscv64Assembler::FMvXW, &Riscv64Assembler::FMvXD>(rd, rs1, type);
 }
 
-void InstructionCodeGeneratorRISCV64::FClass(
-    XRegister rd, FRegister rs1, DataType::Type type) {
+void CodeGeneratorRISCV64::FClass(XRegister rd, FRegister rs1, DataType::Type type) {
   FpUnOp<XRegister, &Riscv64Assembler::FClassS, &Riscv64Assembler::FClassD>(rd, rs1, type);
 }
 
-void InstructionCodeGeneratorRISCV64::Load(
-    Location out, XRegister rs1, int32_t offset, DataType::Type type) {
+void CodeGeneratorRISCV64::Load(Location out, XRegister rs1, int32_t offset, DataType::Type type) {
   switch (type) {
     case DataType::Type::kBool:
     case DataType::Type::kUint8:
@@ -1058,14 +1050,14 @@ void InstructionCodeGeneratorRISCV64::Load(
   }
 }
 
-void InstructionCodeGeneratorRISCV64::Store(
+void CodeGeneratorRISCV64::Store(
     Location value, XRegister rs1, int32_t offset, DataType::Type type) {
   DCHECK_IMPLIES(value.IsConstant(), IsZeroBitPattern(value.GetConstant()));
   if (kPoisonHeapReferences && type == DataType::Type::kReference && !value.IsConstant()) {
     riscv64::ScratchRegisterScope srs(GetAssembler());
     XRegister tmp = srs.AllocateXRegister();
     __ Mv(tmp, value.AsCoreRegister<XRegister>());
-    codegen_->PoisonHeapReference(tmp);
+    PoisonHeapReference(tmp);
     __ Storew(tmp, rs1, offset);
     return;
   }
@@ -1106,11 +1098,11 @@ void InstructionCodeGeneratorRISCV64::Store(
   }
 }
 
-void InstructionCodeGeneratorRISCV64::StoreSeqCst(Location value,
-                                                  XRegister rs1,
-                                                  int32_t offset,
-                                                  DataType::Type type,
-                                                  HInstruction* instruction) {
+void CodeGeneratorRISCV64::StoreSeqCst(Location value,
+                                       XRegister rs1,
+                                       int32_t offset,
+                                       DataType::Type type,
+                                       HInstruction* instruction) {
   if (DataType::Size(type) >= 4u) {
     // Use AMOSWAP for 32-bit and 64-bit data types.
     ScratchRegisterScope srs(GetAssembler());
@@ -1118,7 +1110,7 @@ void InstructionCodeGeneratorRISCV64::StoreSeqCst(Location value,
     if (kPoisonHeapReferences && type == DataType::Type::kReference && !value.IsConstant()) {
       swap_src = srs.AllocateXRegister();
       __ Mv(swap_src, value.AsCoreRegister<XRegister>());
-      codegen_->PoisonHeapReference(swap_src);
+      PoisonHeapReference(swap_src);
     } else if (DataType::IsFloatingPointType(type) && !value.IsConstant()) {
       swap_src = srs.AllocateXRegister();
       FMvX(swap_src, value.AsFpuRegister<FRegister>(), type);
@@ -1136,21 +1128,20 @@ void InstructionCodeGeneratorRISCV64::StoreSeqCst(Location value,
       __ AmoSwapW(Zero, swap_src, addr, AqRl::kRelease);
     }
     if (instruction != nullptr) {
-      codegen_->MaybeRecordImplicitNullCheck(instruction);
+      MaybeRecordImplicitNullCheck(instruction);
     }
   } else {
     // Use fences for smaller data types.
-    codegen_->GenerateMemoryBarrier(MemBarrierKind::kAnyStore);
+    GenerateMemoryBarrier(MemBarrierKind::kAnyStore);
     Store(value, rs1, offset, type);
     if (instruction != nullptr) {
-      codegen_->MaybeRecordImplicitNullCheck(instruction);
+      MaybeRecordImplicitNullCheck(instruction);
     }
-    codegen_->GenerateMemoryBarrier(MemBarrierKind::kAnyAny);
+    GenerateMemoryBarrier(MemBarrierKind::kAnyAny);
   }
 }
 
-void InstructionCodeGeneratorRISCV64::ShNAdd(
-    XRegister rd, XRegister rs1, XRegister rs2, DataType::Type type) {
+void CodeGeneratorRISCV64::ShNAdd(XRegister rd, XRegister rs1, XRegister rs2, DataType::Type type) {
   switch (type) {
     case DataType::Type::kBool:
     case DataType::Type::kUint8:
@@ -1934,42 +1925,42 @@ void InstructionCodeGeneratorRISCV64::GenerateFpCondition(IfCondition cond,
   bool reverse_condition = false;
   switch (cond) {
     case kCondEQ:
-      FEq(rd, rs1, rs2, type);
+      codegen_->FEq(rd, rs1, rs2, type);
       break;
     case kCondNE:
-      FEq(rd, rs1, rs2, type);
+      codegen_->FEq(rd, rs1, rs2, type);
       reverse_condition = true;
       break;
     case kCondLT:
       if (gt_bias) {
-        FLt(rd, rs1, rs2, type);
+        codegen_->FLt(rd, rs1, rs2, type);
       } else {
-        FLe(rd, rs2, rs1, type);
+        codegen_->FLe(rd, rs2, rs1, type);
         reverse_condition = true;
       }
       break;
     case kCondLE:
       if (gt_bias) {
-        FLe(rd, rs1, rs2, type);
+        codegen_->FLe(rd, rs1, rs2, type);
       } else {
-        FLt(rd, rs2, rs1, type);
+        codegen_->FLt(rd, rs2, rs1, type);
         reverse_condition = true;
       }
       break;
     case kCondGT:
       if (gt_bias) {
-        FLe(rd, rs1, rs2, type);
+        codegen_->FLe(rd, rs1, rs2, type);
         reverse_condition = true;
       } else {
-        FLt(rd, rs2, rs1, type);
+        codegen_->FLt(rd, rs2, rs1, type);
       }
       break;
     case kCondGE:
       if (gt_bias) {
-        FLt(rd, rs1, rs2, type);
+        codegen_->FLt(rd, rs1, rs2, type);
         reverse_condition = true;
       } else {
-        FLe(rd, rs2, rs1, type);
+        codegen_->FLe(rd, rs2, rs1, type);
       }
       break;
     default:
@@ -2038,7 +2029,7 @@ void CodeGeneratorRISCV64::GenerateReferenceLoadWithBakerReadBarrier(HInstructio
     DCHECK_EQ(type, instruction->GetType());
     if (instruction->IsArrayGet()) {
       // /* HeapReference<Object> */ ref = *(obj + index * element_size + offset)
-      instruction_visitor_.ShNAdd(reg, index.AsCoreRegister<XRegister>(), obj, type);
+      ShNAdd(reg, index.AsCoreRegister<XRegister>(), obj, type);
     } else {
       // /* HeapReference<Object> */ ref = *(obj + index + offset)
       DCHECK(instruction->IsInvoke());
@@ -2346,9 +2337,9 @@ void InstructionCodeGeneratorRISCV64::HandleBinaryOp(HBinaryOperation* instructi
       FRegister rs1 = locations->InAt(0).AsFpuRegister<FRegister>();
       FRegister rs2 = locations->InAt(1).AsFpuRegister<FRegister>();
       if (instruction->IsAdd()) {
-        FAdd(rd, rs1, rs2, type);
+        codegen_->FAdd(rd, rs1, rs2, type);
       } else if (instruction->IsSub()) {
-        FSub(rd, rs1, rs2, type);
+        codegen_->FSub(rd, rs1, rs2, type);
       } else {
         DCHECK(instruction->IsMin() || instruction->IsMax());
         // If one of the operands is NaN and the other is not, riscv64 instructions FMIN/FMAX
@@ -2360,19 +2351,19 @@ void InstructionCodeGeneratorRISCV64::HandleBinaryOp(HBinaryOperation* instructi
         XRegister tmp2 = srs.AllocateXRegister();
         Riscv64Label done;
         // Return `rs1` if it's NaN.
-        FClass(tmp, rs1, type);
+        codegen_->FClass(tmp, rs1, type);
         __ Li(tmp2, kFClassNaNMinValue);
-        FMv(rd, rs1, type);
+        codegen_->FMv(rd, rs1, type);
         __ Bgeu(tmp, tmp2, &done);
         // Return `rs2` if it's NaN.
-        FClass(tmp, rs2, type);
-        FMv(rd, rs2, type);
+        codegen_->FClass(tmp, rs2, type);
+        codegen_->FMv(rd, rs2, type);
         __ Bgeu(tmp, tmp2, &done);
         // Calculate Min/Max for non-NaN arguments.
         if (instruction->IsMin()) {
-          FMin(rd, rs1, rs2, type);
+          codegen_->FMin(rd, rs1, rs2, type);
         } else {
-          FMax(rd, rs1, rs2, type);
+          codegen_->FMax(rd, rs1, rs2, type);
         }
         __ Bind(&done);
       }
@@ -2651,9 +2642,9 @@ void InstructionCodeGeneratorRISCV64::HandleFieldSet(HInstruction* instruction,
   uint32_t offset = field_info.GetFieldOffset().Uint32Value();
 
   if (is_volatile) {
-    StoreSeqCst(value, obj, offset, type, instruction);
+    codegen_->StoreSeqCst(value, obj, offset, type, instruction);
   } else {
-    Store(value, obj, offset, type);
+    codegen_->Store(value, obj, offset, type);
     codegen_->MaybeRecordImplicitNullCheck(instruction);
   }
 
@@ -2735,7 +2726,7 @@ void InstructionCodeGeneratorRISCV64::HandleFieldGet(HInstruction* instruction,
                                                     temp_loc,
                                                     /* needs_null_check= */ true);
   } else {
-    Load(dst_loc, obj, offset, type);
+    codegen_->Load(dst_loc, obj, offset, type);
     codegen_->MaybeRecordImplicitNullCheck(instruction);
   }
 
@@ -2891,7 +2882,7 @@ void InstructionCodeGeneratorRISCV64::VisitAbs(HAbs* abs) {
     }
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64:
-      FAbs(locations->Out().AsFpuRegister<FRegister>(),
+      codegen_->FAbs(locations->Out().AsFpuRegister<FRegister>(),
            locations->InAt(0).AsFpuRegister<FRegister>(),
            abs->GetResultType());
       break;
@@ -3015,7 +3006,7 @@ void InstructionCodeGeneratorRISCV64::VisitArrayGet(HArrayGet* instruction) {
   } else if (index.IsConstant()) {
     int32_t const_index = index.GetConstant()->AsIntConstant()->GetValue();
     int32_t offset = data_offset + (const_index << DataType::SizeShift(type));
-    Load(out_loc, obj, offset, type);
+    codegen_->Load(out_loc, obj, offset, type);
     if (!maybe_compressed_char_at) {
       codegen_->MaybeRecordImplicitNullCheck(instruction);
     }
@@ -3028,8 +3019,8 @@ void InstructionCodeGeneratorRISCV64::VisitArrayGet(HArrayGet* instruction) {
   } else {
     ScratchRegisterScope srs(GetAssembler());
     XRegister tmp = srs.AllocateXRegister();
-    ShNAdd(tmp, index.AsCoreRegister<XRegister>(), obj, type);
-    Load(out_loc, tmp, data_offset, type);
+    codegen_->ShNAdd(tmp, index.AsCoreRegister<XRegister>(), obj, type);
+    codegen_->Load(out_loc, tmp, data_offset, type);
     if (!maybe_compressed_char_at) {
       codegen_->MaybeRecordImplicitNullCheck(instruction);
     }
@@ -3189,7 +3180,7 @@ void InstructionCodeGeneratorRISCV64::VisitArraySet(HArraySet* instruction) {
   if (index.IsConstant()) {
     int32_t const_index = index.GetConstant()->AsIntConstant()->GetValue();
     int32_t offset = data_offset + (const_index << DataType::SizeShift(value_type));
-    Store(value, array, offset, value_type);
+    codegen_->Store(value, array, offset, value_type);
   } else {
     ScratchRegisterScope srs(GetAssembler());
     // Heap poisoning needs two scratch registers in `Store()`, except for null constants.
@@ -3197,8 +3188,8 @@ void InstructionCodeGeneratorRISCV64::VisitArraySet(HArraySet* instruction) {
         (kPoisonHeapReferences && value_type == DataType::Type::kReference && !value.IsConstant())
             ? locations->GetTemp(0).AsCoreRegister<XRegister>()
             : srs.AllocateXRegister();
-    ShNAdd(tmp, index.AsCoreRegister<XRegister>(), array, value_type);
-    Store(value, tmp, data_offset, value_type);
+    codegen_->ShNAdd(tmp, index.AsCoreRegister<XRegister>(), array, value_type);
+    codegen_->Store(value, tmp, data_offset, value_type);
   }
   // There must be no instructions between the `Store()` and the `MaybeRecordImplicitNullCheck()`.
   // We can avoid this if the type check makes the null check unconditionally.
@@ -3707,14 +3698,14 @@ void InstructionCodeGeneratorRISCV64::VisitCompare(HCompare* instruction) {
       XRegister tmp = srs.AllocateXRegister();
       if (instruction->IsGtBias()) {
         // ((FLE l,r) ^ 1) - (FLT l,r); see `GenerateFpCondition()`.
-        FLe(tmp, left, right, in_type);
-        FLt(result, left, right, in_type);
+        codegen_->FLe(tmp, left, right, in_type);
+        codegen_->FLt(result, left, right, in_type);
         __ Xori(tmp, tmp, 1);
         __ Sub(result, tmp, result);
       } else {
         // ((FLE r,l) - 1) + (FLT r,l); see `GenerateFpCondition()`.
-        FLe(tmp, right, left, in_type);
-        FLt(result, right, left, in_type);
+        codegen_->FLe(tmp, right, left, in_type);
+        codegen_->FLt(result, right, left, in_type);
         __ Addi(tmp, tmp, -1);
         __ Add(result, result, tmp);
       }
@@ -3815,7 +3806,7 @@ void InstructionCodeGeneratorRISCV64::VisitDiv(HDiv* instruction) {
       FRegister dst = locations->Out().AsFpuRegister<FRegister>();
       FRegister lhs = locations->InAt(0).AsFpuRegister<FRegister>();
       FRegister rhs = locations->InAt(1).AsFpuRegister<FRegister>();
-      FDiv(dst, lhs, rhs, type);
+      codegen_->FDiv(dst, lhs, rhs, type);
       break;
     }
     default:
@@ -4890,10 +4881,10 @@ void InstructionCodeGeneratorRISCV64::VisitMul(HMul* instruction) {
 
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64:
-      FMul(locations->Out().AsFpuRegister<FRegister>(),
-           locations->InAt(0).AsFpuRegister<FRegister>(),
-           locations->InAt(1).AsFpuRegister<FRegister>(),
-           instruction->GetResultType());
+      codegen_->FMul(locations->Out().AsFpuRegister<FRegister>(),
+                     locations->InAt(0).AsFpuRegister<FRegister>(),
+                     locations->InAt(1).AsFpuRegister<FRegister>(),
+                     instruction->GetResultType());
       break;
 
     default:
@@ -4937,9 +4928,9 @@ void InstructionCodeGeneratorRISCV64::VisitNeg(HNeg* instruction) {
 
     case DataType::Type::kFloat32:
     case DataType::Type::kFloat64:
-      FNeg(locations->Out().AsFpuRegister<FRegister>(),
-           locations->InAt(0).AsFpuRegister<FRegister>(),
-           instruction->GetResultType());
+      codegen_->FNeg(locations->Out().AsFpuRegister<FRegister>(),
+                     locations->InAt(0).AsFpuRegister<FRegister>(),
+                     instruction->GetResultType());
       break;
 
     default:
@@ -5104,9 +5095,9 @@ void InstructionCodeGeneratorRISCV64::VisitLoadConstantTableEntry(HLoadConstantT
 
   __ Bind(data->GetAuipcLabel());
   __ Auipc(tmp, /*imm20=*/ kLinkTimeOffsetPlaceholderHigh);
-  ShNAdd(tmp, index, tmp, load->GetType());
+  codegen_->ShNAdd(tmp, index, tmp, load->GetType());
   __ Bind(data->GetLoadLabel());
-  Load(locations->Out(), tmp, /*imm12=*/ kLinkTimeOffsetPlaceholderLow, load->GetType());
+  codegen_->Load(locations->Out(), tmp, /*imm12=*/ kLinkTimeOffsetPlaceholderLow, load->GetType());
 }
 
 void LocationsBuilderRISCV64::VisitParallelMove([[maybe_unused]] HParallelMove* instruction) {
@@ -5222,7 +5213,7 @@ void InstructionCodeGeneratorRISCV64::VisitReturn(HReturn* instruction) {
     // in both floating point and core return registers.
     DataType::Type type = instruction->InputAt(0)->GetType();
     if (DataType::IsFloatingPointType(type)) {
-      FMvX(A0, FA0, type);
+      codegen_->FMvX(A0, FA0, type);
     }
   }
   codegen_->GenerateFrameExit();
@@ -5414,7 +5405,7 @@ void InstructionCodeGeneratorRISCV64::VisitSelect(HSelect* instruction) {
       false_reg = Zero;
     } else {
       false_reg = srs.AllocateXRegister();
-      FMvX(false_reg, locations->InAt(0).AsFpuRegister<FRegister>(), type);
+      codegen_->FMvX(false_reg, locations->InAt(0).AsFpuRegister<FRegister>(), type);
     }
     if (locations->InAt(1).IsConstant()) {
       DCHECK(locations->InAt(1).GetConstant()->IsZeroBitPattern());
@@ -5422,7 +5413,7 @@ void InstructionCodeGeneratorRISCV64::VisitSelect(HSelect* instruction) {
     } else {
       true_reg = (false_reg == Zero) ? srs.AllocateXRegister()
                                      : locations->GetTemp(0).AsCoreRegister<XRegister>();
-      FMvX(true_reg, locations->InAt(1).AsFpuRegister<FRegister>(), type);
+      codegen_->FMvX(true_reg, locations->InAt(1).AsFpuRegister<FRegister>(), type);
     }
     // We can clobber the "true value" with the XOR result.
     // Note: The XOR is not emitted if `true_reg == Zero`, see below.
@@ -5611,7 +5602,7 @@ void InstructionCodeGeneratorRISCV64::VisitTypeConversion(HTypeConversion* instr
     // For NaN inputs we need to return 0.
     ScratchRegisterScope srs(GetAssembler());
     XRegister tmp = srs.AllocateXRegister();
-    FClass(tmp, src, input_type);
+    codegen_->FClass(tmp, src, input_type);
     __ Sltiu(tmp, tmp, kFClassNaNMinValue);  // 0 for NaN, 1 otherwise.
     __ Neg(tmp, tmp);  // 0 for NaN, -1 otherwise.
     __ And(dst, dst, tmp);  // Cleared for NaN.
