@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -23,7 +26,6 @@
 #include "android-base/logging.h"
 #include "android-base/macros.h"
 #include "android-base/stringprintf.h"
-
 #include "jni.h"
 #include "jvmti.h"
 #include "scoped_local_ref.h"
@@ -177,6 +179,7 @@ extern "C" JNIEXPORT void JNICALL Java_art_Test1974_runNativeTest(JNIEnv* env,
 
 struct JvmtiInfo {
   std::mutex mu_;
+  std::condition_variable cv_;
   std::vector<jlong> freed_tags_;
 };
 
@@ -190,6 +193,7 @@ extern "C" JNIEXPORT void JNICALL Java_art_Test1974_StartCollectFrees(JNIEnv* en
                    JVMTI_ERROR_NONE);
           std::lock_guard<std::mutex> mu(dat->mu_);
           dat->freed_tags_.push_back(tag);
+          dat->cv_.notify_all();
         },
   };
   JvmtiInfo* info = new JvmtiInfo;
@@ -264,5 +268,26 @@ Java_art_Test1974_CollectFreedTags(JNIEnv* env, [[maybe_unused]] jclass k) {
   }
   return arr.release();
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_art_Test1974_WaitForFree(JNIEnv* env, [[maybe_unused]] jclass k, jlong tag) {
+  JvmtiInfo* info = nullptr;
+  if (JvmtiErrorToException(
+          env, jvmti_env, jvmti_env->GetEnvironmentLocalStorage(reinterpret_cast<void**>(&info)))) {
+    return;
+  }
+  if (info == nullptr) {
+    return;
+  }
+  std::unique_lock<std::mutex> lk(info->mu_);
+  // If the object free callback doesn't happen in 5 seconds, we just return and
+  // the test fails when it fails to find the tag in the freed_tags_. 5 seconds
+  // is usually long enough for the callback to happen.
+  info->cv_.wait_for(lk, std::chrono::seconds(5), [info, tag] {
+    return std::find(info->freed_tags_.begin(), info->freed_tags_.end(), tag) !=
+           info->freed_tags_.end();
+  });
+}
+
 }  // namespace Test1974ResizeArray
 }  // namespace art

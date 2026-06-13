@@ -44,13 +44,21 @@ namespace openjdkjvmti {
 template class JvmtiWeakTable<jlong>;
 
 void ObjectTagTable::Allow() {
-  // Send the ObjectFree events before allowing access to ObjectTagTable. If
-  // not, the users might see that object is collected (since it is no longer
-  // there in the ObjectTable) but the ObjectFree callback is called later. It
-  // is safe for ObjectFree callbacks here since they aren't expected to use any
-  // object tag related functionality.
-  SendDelayedFreeEvents();
+  // Allow access to ObjectTagTable first.
+  //
+  // We must enable access before sending events to avoid deadlocks (b/521216504).
+  // JDWP acquires its global refLock whenever it accesses the ObjectTagTable (e.g.,
+  // in GetTag/SetTag). If we send events first, the GC thread (dispatching events)
+  // can block trying to acquire refLock, which might be held by a JDWP thread that
+  // is blocked on GetTag/SetTag (waiting for GC to enable access).
+  //
+  // Note that this reverses the order introduced for b/462512951, where we sent
+  // events first so agents wouldn't see empty tags before receiving free events.
+  // Since we cannot enforce that order without deadlocking, agents/tests must
+  // be robust against seeing empty tags before the corresponding ObjectFree
+  // event is delivered (e.g. by waiting/polling for the event).
   JvmtiWeakTable<jlong>::Allow();
+  SendDelayedFreeEvents();
 }
 
 void ObjectTagTable::Broadcast(bool broadcast_for_checkpoint) {

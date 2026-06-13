@@ -443,6 +443,12 @@ def default_run(ctx, args, **kwargs):
     # Simulation has some overhead so give an extra 50 mins.
     TIME_OUT_EXTRA += 3000
 
+  if not HOST:
+    if args.is64:
+      TIMEOUT_DUMPER = "signal_dumper64"
+    else:
+      TIMEOUT_DUMPER = "signal_dumper32"
+
 # HACK: Force the use of `signal_dumper` on host.
   if HOST or ON_VM or ON_SBC:
     TIME_OUT = "timeout"
