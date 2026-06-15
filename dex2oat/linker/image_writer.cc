@@ -38,6 +38,7 @@
 #include "base/unix_file/fd_file.h"
 #include "class_linker-inl.h"
 #include "class_root-inl.h"
+#include "com_android_art_rw_flags.h"
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_types.h"
 #include "driver/compiler_options.h"
@@ -680,9 +681,14 @@ void ImageWriter::SetImageBinSlot(mirror::Object* object, BinSlot bin_slot) {
       LOG(FATAL) << "UNREACHABLE";
       UNREACHABLE();
   }
-  object->SetLockWord(LockWord::FromForwardingAddress(bin_slot.Uint32Value()),
-                      /*as_volatile=*/ false);
-  DCHECK_EQ(object->GetLockWord(false).ReadBarrierState(), 0u);
+
+  if (UseCompactObjectHeader()) {
+    bin_slots_.insert(std::make_pair(object, bin_slot.Uint32Value()));
+  } else {
+    object->SetLockWord(LockWord::FromForwardingAddress(bin_slot.Uint32Value()),
+                        /*as_volatile=*/false);
+    DCHECK_EQ(object->GetLockWord(false).ReadBarrierState(), 0u);
+  }
   DCHECK(IsImageBinSlotAssigned(object));
 }
 
@@ -806,7 +812,9 @@ bool ImageWriter::WillMethodBeDirty(ArtMethod* m) const {
 
 bool ImageWriter::IsImageBinSlotAssigned(mirror::Object* object) const {
   DCHECK(object != nullptr);
-
+  if (UseCompactObjectHeader()) {
+    return bin_slots_.find(object) != bin_slots_.end();
+  }
   // We always stash the bin slot into a lockword, in the 'forwarding address' state.
   // If it's in some other state, then we haven't yet assigned an image bin slot.
   if (object->GetLockWord(false).GetState() != LockWord::kForwardingAddress) {
@@ -827,8 +835,16 @@ ImageWriter::BinSlot ImageWriter::GetImageBinSlot(mirror::Object* object, size_t
   DCHECK(object != nullptr);
   DCHECK(IsImageBinSlotAssigned(object));
 
-  LockWord lock_word = object->GetLockWord(false);
-  size_t offset = lock_word.ForwardingAddress();  // TODO: ForwardingAddress should be uint32_t
+  size_t offset = 0;
+  if (UseCompactObjectHeader()) {
+    auto it = bin_slots_.find(object);
+    DCHECK(it != bin_slots_.end());
+    offset = it->second;
+  } else {
+    LockWord lock_word = object->GetLockWord(false);
+    offset = lock_word.ForwardingAddress();  // TODO: ForwardingAddress should be uint32_t
+  }
+
   DCHECK_LE(offset, std::numeric_limits<uint32_t>::max());
 
   BinSlot bin_slot(static_cast<uint32_t>(offset));
@@ -843,9 +859,17 @@ void ImageWriter::UpdateImageBinSlotOffset(mirror::Object* object,
   BinSlot old_bin_slot = GetImageBinSlot(object, oat_index);
   DCHECK_LT(new_offset, GetImageInfo(oat_index).GetBinSlotSize(old_bin_slot.GetBin()));
   BinSlot new_bin_slot(old_bin_slot.GetBin(), new_offset);
-  object->SetLockWord(LockWord::FromForwardingAddress(new_bin_slot.Uint32Value()),
-                      /*as_volatile=*/ false);
-  DCHECK_EQ(object->GetLockWord(false).ReadBarrierState(), 0u);
+
+  if (UseCompactObjectHeader()) {
+    auto it = bin_slots_.find(object);
+    DCHECK(it != bin_slots_.end());
+    it->second = new_bin_slot.Uint32Value();
+  } else {
+    object->SetLockWord(LockWord::FromForwardingAddress(new_bin_slot.Uint32Value()),
+                        /*as_volatile=*/false);
+    DCHECK_EQ(object->GetLockWord(false).ReadBarrierState(), 0u);
+  }
+
   DCHECK(IsImageBinSlotAssigned(object));
 }
 
