@@ -90,7 +90,8 @@ SemiSpace::SemiSpace(Heap* heap, const std::string& name_prefix)
       objects_moved_(0U),
       saved_bytes_(0U),
       collector_name_(name_),
-      swap_semi_spaces_(true) {
+      swap_semi_spaces_(true),
+      use_compact_object_header_(UseCompactObjectHeader()) {
 }
 
 void SemiSpace::RunPhases() {
