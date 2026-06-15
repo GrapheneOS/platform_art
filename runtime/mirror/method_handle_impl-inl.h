@@ -52,6 +52,10 @@ inline ArtMethod* MethodHandle::GetTargetMethod() REQUIRES_SHARED(Locks::mutator
       GetField64(OFFSET_OF_OBJECT_MEMBER(MethodHandle, art_field_or_method_)));
 }
 
+inline ObjPtr<mirror::Field> MethodHandleImpl::GetField() {
+  return GetFieldObject<mirror::Field>(OFFSET_OF_OBJECT_MEMBER(MethodHandleImpl, field_));
+}
+
 }  // namespace mirror
 }  // namespace art
 
