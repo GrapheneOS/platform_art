@@ -27,8 +27,13 @@
 #include "mirror/object_reference.h"
 #include "mirror/reference.h"
 #include "runtime.h"
+#include "com_android_art_rw_flags.h"
 
 namespace art HIDDEN {
+
+inline bool UseCompactObjectHeader() {
+  return gUseUserfaultfd && com::android::art::rw::flags::compact_object_header();
+}
 
 template <typename MirrorType, bool kIsVolatile, ReadBarrierOption kReadBarrierOption,
           bool kAlwaysUpdateField>
