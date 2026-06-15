@@ -1089,7 +1089,7 @@ static std::tuple<bool, ArtField*> FindFieldByNameAndType(ObjPtr<mirror::Class> 
       field = &fields->At(--temp);
     }
     DCHECK(field->GetDexFile(declaring_class) == &dex_file);
-    return dex_file.GetFieldId(field->GetDexFieldIndex());
+    return dex_file.GetFieldId(field->GetDexFieldIndex(declaring_class));
   };
   auto name_cmp = [&](uint32_t mid) REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE {
     const dex::FieldId& field_id = get_field_id(mid);
@@ -1389,7 +1389,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldImpl(ObjPtr<mirror::Class> 
       // the type index differs, so compare the name index and type index.
       for (ArtField& field : k->GetFields()) {
         if (field.IsValid()) {
-          const dex::FieldId& other_field_id = dex_file.GetFieldId(field.GetDexFieldIndex());
+          const dex::FieldId& other_field_id = dex_file.GetFieldId(field.GetDexFieldIndex(k));
           if (other_field_id.name_idx_ == field_id.name_idx_ &&
               other_field_id.type_idx_ == field_id.type_idx_) {
             return std::make_pair(k, &field);

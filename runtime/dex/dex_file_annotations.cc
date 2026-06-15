@@ -219,8 +219,9 @@ static const AnnotationSetItem* FindAnnotationSetForField(Handle<mirror::Class> 
     DCHECK(declaring_class->IsProxyClass());
     return nullptr;
   }
-  return FindAnnotationSetForField(
-      *field->GetDexFile(declaring_class.Get()), *class_def, field->GetDexFieldIndex());
+  return FindAnnotationSetForField(*field->GetDexFile(declaring_class.Get()),
+                                   *class_def,
+                                   field->GetDexFieldIndex(declaring_class.Get()));
 }
 
 const AnnotationItem* SearchAnnotationSet(const DexFile& dex_file,
@@ -1136,9 +1137,10 @@ bool IsFieldAnnotationPresent(const DexFile& dex_file,
   DCHECK(!declaring_class->IsProxyClass());
   const dex::ClassDef* class_def = declaring_class->GetClassDef();
   DCHECK(class_def != nullptr);
-  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(dex_file,
-                                                                      *class_def,
-                                                                      field->GetDexFieldIndex());
+  const AnnotationSetItem* annotation_set =
+      FindAnnotationSetForField(dex_file,
+                                *class_def,
+                                field->GetDexFieldIndex(declaring_class.Get()));
 
   if (annotation_set == nullptr) {
     return false;

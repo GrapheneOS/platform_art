@@ -2567,7 +2567,7 @@ void Redefiner::ClassRedefinition::UpdateMethods(art::ObjPtr<art::mirror::Class>
   }
 }
 
-static uint32_t SetNewDexFieldIndex(const art::DexFile& dex_file,
+static uint32_t GetNewDexFieldIndex(const art::DexFile& dex_file,
                                     art::ArtField* field,
                                     art::ObjPtr<art::mirror::Class> declaring_class)
     REQUIRES_SHARED(art::Locks::mutator_lock_) {
@@ -2580,10 +2580,7 @@ static uint32_t SetNewDexFieldIndex(const art::DexFile& dex_file,
   const art::dex::FieldId* new_field_id =
       dex_file.FindFieldId(*new_declaring_id, *new_name_id, *new_type_id);
   CHECK(new_field_id != nullptr);
-  uint32_t new_field_index = dex_file.GetIndexForFieldId(*new_field_id);
-  // We only need to update the index since the other data in the ArtField cannot be updated.
-  field->SetDexFieldIndex(new_field_index);
-  return new_field_index;
+  return dex_file.GetIndexForFieldId(*new_field_id);
 }
 
 void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> mclass) {
@@ -2592,27 +2589,41 @@ void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> 
     return;
   }
 
-  bool has_invalid_entry = false;
-  DCHECK(fields->At(0).IsValid());
-  uint32_t index_start = SetNewDexFieldIndex(*dex_file_, &fields->At(0), mclass);
-  uint32_t last_dex_field_index = index_start;
-
-  for (uint32_t i = 1; i < fields->size(); ++i) {
+  uint32_t min_dex_field_index = std::numeric_limits<uint32_t>::max();
+  uint32_t max_dex_field_index = 0;
+  std::vector<uint32_t> new_indices(fields->size());
+  for (size_t i = 0; i < fields->size(); ++i) {
     art::ArtField* field = &fields->At(i);
-    if (!field->IsValid()) {
-      has_invalid_entry = true;
-      continue;
+    if (field->IsValid()) {
+      uint32_t next_index = GetNewDexFieldIndex(*dex_file_, field, mclass);
+      new_indices[i] = next_index;
+      min_dex_field_index = std::min(min_dex_field_index, next_index);
+      max_dex_field_index = std::max(max_dex_field_index, next_index);
     }
-    uint32_t next_index = SetNewDexFieldIndex(*dex_file_, field, mclass);
-    if (next_index != last_dex_field_index + 1) {
-      has_invalid_entry = true;
-    }
-    last_dex_field_index = next_index;
   }
 
-  size_t expected_size = last_dex_field_index - index_start + 1;
-  if (!has_invalid_entry) {
-    DCHECK_EQ(expected_size, fields->size());
+  if (min_dex_field_index == std::numeric_limits<uint32_t>::max()) {
+    // All fields were invalid.
+    return;
+  }
+
+  size_t expected_size = max_dex_field_index - min_dex_field_index + 1;
+  bool needs_reallocate = false;
+  if (expected_size != fields->size()) {
+    needs_reallocate = true;
+  } else {
+    for (size_t i = 0; i < fields->size(); ++i) {
+      art::ArtField* field = &fields->At(i);
+      if (!field->IsValid() || new_indices[i] != min_dex_field_index + i) {
+        needs_reallocate = true;
+        break;
+      }
+    }
+  }
+
+  mclass->SetFirstFieldIdx(min_dex_field_index);
+
+  if (!needs_reallocate) {
     return;
   }
 
@@ -2631,7 +2642,7 @@ void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> 
   }
   for (size_t i = 0; i < fields->size(); ++i) {
     if (fields->At(i).IsValid()) {
-      new_fields->At(fields->At(i).GetDexFieldIndex() - index_start) = fields->At(i);
+      new_fields->At(new_indices[i] - min_dex_field_index) = fields->At(i);
     }
   }
   mclass->SetFieldsPtrUnchecked(new_fields);

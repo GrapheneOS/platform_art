@@ -372,8 +372,25 @@ inline void ArtField::SetObject(ObjPtr<mirror::Class> declaring_class,
   SetObj<kTransactionActive>(declaring_class, object, l);
 }
 
+inline uint32_t ArtField::GetDexFieldIndex(ObjPtr<mirror::Class> declaring_class) {
+  ArtField* fields_start = &declaring_class->GetFieldsPtrUnchecked()->At(0);
+  // Proxy classes have synthetic fields ("interfaces" and "throws") without real
+  // dex field IDs. Return their 0-based array offset within the declared fields.
+  if (UNLIKELY(declaring_class->IsProxyClass())) {
+    return this - fields_start;
+  }
+  // Declared fields of a class are stored contiguously in the order of their DEX field index.
+  // We can reconstruct the field's DEX index dynamically using the class's first field index
+  // plus the offset of this ArtField within the class's fields array, avoiding the need to
+  // store field_dex_idx_ on every ArtField instance.
+  uint32_t first_field_idx = declaring_class->GetFirstFieldIdx();
+  DCHECK_NE(first_field_idx, dex::kDexNoIndex);
+  size_t index = this - fields_start;
+  return first_field_idx + index;
+}
+
 inline const char* ArtField::GetName(ObjPtr<mirror::Class> declaring_class) {
-  uint32_t field_index = GetDexFieldIndex();
+  uint32_t field_index = GetDexFieldIndex(declaring_class);
   if (UNLIKELY(IsProxyField(declaring_class))) {
     DCHECK(IsStatic());
     DCHECK_LT(field_index, 2U);
@@ -383,7 +400,7 @@ inline const char* ArtField::GetName(ObjPtr<mirror::Class> declaring_class) {
 }
 
 inline std::string_view ArtField::GetNameView(ObjPtr<mirror::Class> declaring_class) {
-  uint32_t field_index = GetDexFieldIndex();
+  uint32_t field_index = GetDexFieldIndex(declaring_class);
   if (UNLIKELY(IsProxyField(declaring_class))) {
     DCHECK(IsStatic());
     DCHECK_LT(field_index, 2U);
@@ -393,7 +410,7 @@ inline std::string_view ArtField::GetNameView(ObjPtr<mirror::Class> declaring_cl
 }
 
 inline const char* ArtField::GetTypeDescriptor(ObjPtr<mirror::Class> declaring_class) {
-  uint32_t field_index = GetDexFieldIndex();
+  uint32_t field_index = GetDexFieldIndex(declaring_class);
   if (UNLIKELY(IsProxyField(declaring_class))) {
     DCHECK(IsStatic());
     DCHECK_LT(field_index, 2U);
@@ -404,7 +421,7 @@ inline const char* ArtField::GetTypeDescriptor(ObjPtr<mirror::Class> declaring_c
 }
 
 inline std::string_view ArtField::GetTypeDescriptorView(ObjPtr<mirror::Class> declaring_class) {
-  uint32_t field_index = GetDexFieldIndex();
+  uint32_t field_index = GetDexFieldIndex(declaring_class);
   if (UNLIKELY(IsProxyField(declaring_class))) {
     DCHECK(IsStatic());
     DCHECK_LT(field_index, 2U);
@@ -428,7 +445,8 @@ inline ObjPtr<mirror::Class> ArtField::LookupResolvedType(ObjPtr<mirror::Class> 
     return ProxyFindSystemClass(declaring_class, GetTypeDescriptorView(declaring_class));
   }
   ObjPtr<mirror::Class> type = Runtime::Current()->GetClassLinker()->LookupResolvedType(
-      GetDexFile(declaring_class)->GetFieldId(GetDexFieldIndex()).type_idx_, declaring_class);
+      GetDexFile(declaring_class)->GetFieldId(GetDexFieldIndex(declaring_class)).type_idx_,
+      declaring_class);
   DCHECK(!Thread::Current()->IsExceptionPending());
   return type;
 }
@@ -438,7 +456,8 @@ inline ObjPtr<mirror::Class> ArtField::ResolveType(ObjPtr<mirror::Class> declari
     return ProxyFindSystemClass(declaring_class, GetTypeDescriptorView(declaring_class));
   }
   ObjPtr<mirror::Class> type = Runtime::Current()->GetClassLinker()->ResolveType(
-      GetDexFile(declaring_class)->GetFieldId(GetDexFieldIndex()).type_idx_, declaring_class);
+      GetDexFile(declaring_class)->GetFieldId(GetDexFieldIndex(declaring_class)).type_idx_,
+      declaring_class);
   DCHECK_EQ(type == nullptr, Thread::Current()->IsExceptionPending());
   return type;
 }
@@ -458,17 +477,19 @@ inline const DexFile* ArtField::GetDexFile(ObjPtr<mirror::Class> declaring_class
 
 inline const char* ArtField::GetDeclaringClassDescriptor(ObjPtr<mirror::Class> declaring_class) {
   DCHECK(!IsProxyField(declaring_class));
-  return GetDexFile(declaring_class)->GetFieldDeclaringClassDescriptor(GetDexFieldIndex());
+  return GetDexFile(declaring_class)->GetFieldDeclaringClassDescriptor(
+      GetDexFieldIndex(declaring_class));
 }
 
 inline std::string_view ArtField::GetDeclaringClassDescriptorView(
     ObjPtr<mirror::Class> declaring_class) {
   DCHECK(!IsProxyField(declaring_class));
-  return GetDexFile(declaring_class)->GetFieldDeclaringClassDescriptorView(GetDexFieldIndex());
+  return GetDexFile(declaring_class)->GetFieldDeclaringClassDescriptorView(
+      GetDexFieldIndex(declaring_class));
 }
 
 inline ObjPtr<mirror::String> ArtField::ResolveNameString(ObjPtr<mirror::Class> declaring_class) {
-  uint32_t dex_field_index = GetDexFieldIndex();
+  uint32_t dex_field_index = GetDexFieldIndex(declaring_class);
   CHECK_NE(dex_field_index, dex::kDexNoIndex);
   const dex::FieldId& field_id = GetDexFile(declaring_class)->GetFieldId(dex_field_index);
   Thread* self = Thread::Current();

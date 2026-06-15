@@ -1229,6 +1229,15 @@ class EXPORT MANAGED Class final : public Object {
         OFFSET_OF_OBJECT_MEMBER(Class, dex_type_idx_), type_idx.index_);
   }
 
+  uint32_t GetFirstFieldIdx() REQUIRES_SHARED(Locks::mutator_lock_) {
+    return GetField32(OFFSET_OF_OBJECT_MEMBER(Class, first_field_idx_));
+  }
+
+  void SetFirstFieldIdx(uint32_t first_field_idx) REQUIRES_SHARED(Locks::mutator_lock_) {
+    SetField32</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(
+        OFFSET_OF_OBJECT_MEMBER(Class, first_field_idx_), first_field_idx);
+  }
+
   dex::TypeIndex FindTypeIndexInOtherDexFile(const DexFile& dex_file)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -1630,6 +1639,10 @@ class EXPORT MANAGED Class final : public Object {
   // Type index in dex file.
   // TODO: really 16bits
   int32_t dex_type_idx_;
+
+  // The lowest dex field index of all fields declared by this class in the dex file.
+  // Used to compute field dex indexes dynamically using pointer arithmetic on ArtField.
+  uint32_t first_field_idx_;
 
   // Number of instance fields that are object refs. Does not count object refs
   // in any super classes.

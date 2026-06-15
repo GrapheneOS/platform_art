@@ -1410,11 +1410,11 @@ ALWAYS_INLINE FLATTEN inline ArtField* Class::FindDeclaredField(uint32_t dex_fie
   if (size == 0) {
     return nullptr;
   }
-  uint32_t index = dex_field_idx - array->At(0).GetDexFieldIndex();
+  uint32_t index = dex_field_idx - array->At(0).GetDexFieldIndex(this);
   if (index < size) {
     ArtField& field = array->At(index);
     if (field.IsValid()) {
-      DCHECK_EQ(field.GetDexFieldIndex(), dex_field_idx) << field.PrettyField(this);
+      DCHECK_EQ(field.GetDexFieldIndex(this), dex_field_idx) << field.PrettyField(this);
       return &field;
     }
   }

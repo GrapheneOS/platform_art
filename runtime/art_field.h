@@ -104,14 +104,8 @@ class EXPORT ArtField final {
     return (GetAccessFlags() & kAccStable) != 0;
   }
 
-  uint32_t GetDexFieldIndex() {
-    return field_dex_idx_;
-  }
-
-  void SetDexFieldIndex(uint32_t new_idx) {
-    // Not called within a transaction.
-    field_dex_idx_ = new_idx;
-  }
+  uint32_t GetDexFieldIndex(ObjPtr<mirror::Class> declaring_class)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Offset to field within an Object.
   MemberOffset GetOffset() {
@@ -353,8 +347,7 @@ class EXPORT ArtField final {
 
   uint32_t access_flags_ = 0;
 
-  // Dex cache index of field id
-  uint32_t field_dex_idx_ = 0;
+  [[maybe_unused]] uint32_t padding_ = 0;
 
   // Offset of field within an instance or in the Class' static fields
   uint32_t offset_ = 0;

@@ -4203,7 +4203,8 @@ class ClassLinker::LoadClassHelper {
         allocator_(&stack_),
         num_direct_methods_(0u),
         has_finalizer_(false),
-        has_duplicate_methods_(false) {}
+        has_duplicate_methods_(false),
+        first_field_idx_(dex::kDexNoIndex) {}
 
   // Note: This function can take a long time and therefore it should not be called while holding
   // the mutator lock. Otherwise we can experience an occasional suspend request timeout.
@@ -4276,6 +4277,7 @@ class ClassLinker::LoadClassHelper {
   uint32_t num_direct_methods_;
   bool has_finalizer_;
   bool has_duplicate_methods_;
+  uint32_t first_field_idx_;
 };
 
 inline void ClassLinker::LoadClassHelper::LoadField(const ClassAccessor::Field& field,
@@ -4520,6 +4522,7 @@ void ClassLinker::LoadClassHelper::Load(const ClassAccessor& accessor,
                 return lhs.dex_field_index < rhs.dex_field_index;
               });
     size_t index_start = fields[0].dex_field_index;
+    first_field_idx_ = index_start;
     size_t expected_size = fields[fields.size() - 1].dex_field_index - index_start + 1;
     // If the size doesn't match the range of our dex_field_indices, re-allocate
     // the array.
@@ -4559,7 +4562,6 @@ void ClassLinker::LoadClassHelper::FillFields(ObjPtr<mirror::Class> klass,
     if (src.access_flags != static_cast<uint32_t>(-1)) {
       dst->SetDeclaringClass(klass);
       dst->SetAccessFlags(src.access_flags);
-      dst->SetDexFieldIndex(src.dex_field_index);
       // The `ArtField::offset_` shall be set in `LinkFields()`.
     } else {
       dst->SetInvalid();
@@ -4620,6 +4622,7 @@ void ClassLinker::LoadClassHelper::Commit(Handle<mirror::Class> klass,
                                           LengthPrefixedArray<ArtField>* fields,
                                           LengthPrefixedArray<ArtMethod>* methods) {
   FillFields(klass.Get(), fields);
+  klass->SetFirstFieldIdx(first_field_idx_);
   if (pointer_size == PointerSize::k64) {
     FillMethods<PointerSize::k64>(klass.Get(), methods);
   } else {
@@ -5795,13 +5798,11 @@ ObjPtr<mirror::Class> ClassLinker::CreateProxyClass(ScopedObjectAccessAlreadyRun
   // 1. Create a static field 'interfaces' that holds the _declared_ interfaces implemented by
   // our proxy, so Class.getInterfaces doesn't return the flattened set.
   ArtField& interfaces_sfield = fields->At(0);
-  interfaces_sfield.SetDexFieldIndex(0);
   interfaces_sfield.SetDeclaringClass(temp_klass.Get());
   interfaces_sfield.SetAccessFlags(kAccStatic | kAccPublic | kAccFinal);
 
   // 2. Create a static field 'throws' that holds exceptions thrown by our methods.
   ArtField& throws_sfield = fields->At(1);
-  throws_sfield.SetDexFieldIndex(1);
   throws_sfield.SetDeclaringClass(temp_klass.Get());
   throws_sfield.SetAccessFlags(kAccStatic | kAccPublic | kAccFinal);
 
@@ -10020,9 +10021,10 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
         ArtField* rhs_field = &fields->At(rhs.field_index);
         CHECK_EQ(lhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
         CHECK_EQ(rhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
-        CHECK_EQ(lhs_field->GetDexFieldIndex() < rhs_field->GetDexFieldIndex(),
-                 lhs.field_index < rhs.field_index);
-        return lhs_field->GetDexFieldIndex() < rhs_field->GetDexFieldIndex();
+        uint32_t lhs_idx = lhs_field->GetDexFieldIndex(klass.Get());
+        uint32_t rhs_idx = rhs_field->GetDexFieldIndex(klass.Get());
+        CHECK_EQ(lhs_idx < rhs_idx, lhs.field_index < rhs.field_index);
+        return lhs_idx < rhs_idx;
       }));
   // Primitive fields were stored in reverse order of their field index (and dex field index).
   DCHECK(std::is_sorted(
@@ -10033,8 +10035,9 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
         ArtField* rhs_field = &fields->At(rhs.field_index);
         CHECK_NE(lhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
         CHECK_NE(rhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
-        CHECK_EQ(lhs_field->GetDexFieldIndex() > rhs_field->GetDexFieldIndex(),
-                 lhs.field_index > rhs.field_index);
+        uint32_t lhs_idx = lhs_field->GetDexFieldIndex(klass.Get());
+        uint32_t rhs_idx = rhs_field->GetDexFieldIndex(klass.Get());
+        CHECK_EQ(lhs_idx > rhs_idx, lhs.field_index > rhs.field_index);
         return lhs.field_index > rhs.field_index;
       }));
   // Sort the primitive fields by the field type order, then field index.
@@ -10063,7 +10066,8 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
           size_t rhs_size = Primitive::ComponentSize(rhs_type);
           return (lhs_size != rhs_size) ? (lhs_size > rhs_size) : (lhs_type < rhs_type);
         } else {
-          return lhs_field->GetDexFieldIndex() < rhs_field->GetDexFieldIndex();
+          return lhs_field->GetDexFieldIndex(klass.Get()) <
+                 rhs_field->GetDexFieldIndex(klass.Get());
         }
       }));
 
