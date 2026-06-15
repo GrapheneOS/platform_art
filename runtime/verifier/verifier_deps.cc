@@ -346,26 +346,22 @@ void VerifierDeps::MaybeRecordVerificationStatus(VerifierDeps* verifier_deps,
                                                  const DexFile& dex_file,
                                                  const dex::ClassDef& class_def,
                                                  FailureKind failure_kind) {
-  if (verifier_deps == nullptr) {
-    return;
-  }
-  DexFileDeps* dex_deps = verifier_deps->GetDexFileDeps(dex_file);
-  if (dex_deps == nullptr) {
-    return;
-  }
-  switch (failure_kind) {
-    case verifier::FailureKind::kHardFailure:
-    case verifier::FailureKind::kSoftFailure: {
-      // Class will be verified at runtime.
-      uint16_t index = dex_file.GetIndexForClassDef(class_def);
-      dex_deps->assignable_types_[index].clear();
-      break;
-    }
-    case verifier::FailureKind::kAccessChecksFailure:
-    case verifier::FailureKind::kTypeChecksFailure:
-    case verifier::FailureKind::kNoFailure: {
-      verifier_deps->RecordClassVerified(dex_file, class_def);
-      break;
+  if (verifier_deps != nullptr) {
+    switch (failure_kind) {
+      case verifier::FailureKind::kHardFailure:
+      case verifier::FailureKind::kSoftFailure: {
+        // Class will be verified at runtime.
+        DexFileDeps* dex_deps = verifier_deps->GetDexFileDeps(dex_file);
+        uint16_t index = dex_file.GetIndexForClassDef(class_def);
+        dex_deps->assignable_types_[index].clear();
+        break;
+      }
+      case verifier::FailureKind::kAccessChecksFailure:
+      case verifier::FailureKind::kTypeChecksFailure:
+      case verifier::FailureKind::kNoFailure: {
+        verifier_deps->RecordClassVerified(dex_file, class_def);
+        break;
+      }
     }
   }
 }

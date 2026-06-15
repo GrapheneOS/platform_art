@@ -2203,6 +2203,10 @@ class VerifyClassVisitor : public CompilationVisitor {
         }
       }
     }
+    verifier::VerifierDeps::MaybeRecordVerificationStatus(soa.Self()->GetVerifierDeps(),
+                                                          dex_file,
+                                                          class_def,
+                                                          failure_kind);
     soa.Self()->AssertNoPendingException();
   }
 
