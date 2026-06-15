@@ -107,7 +107,7 @@ inline void Bitmap::VisitSetBits(uintptr_t bit_start, uintptr_t bit_end, const V
 
     // Right edge is unique.
     // But maybe we don't have anything to do: visit_end starts in a new word...
-    if (bit_end == 0) {
+    if (bit_end % kBitsPerBitmapWord == 0) {
       // Do not read memory, as it could be after the end of the bitmap.
       right_edge = 0;
     } else {
