@@ -2128,10 +2128,18 @@ TEST_F(JniInternalTest, GetField_SetField_unrelated) {
     env_->SetStaticObjectField(c, s_fid, s2); \
     ASSERT_TRUE(env_->IsSameObject(s2, env_->GetStaticObjectField(c, s_fid))); \
     \
+    /* Test setting static object field to null */ \
+    env_->SetStaticObjectField(c, s_fid, nullptr); \
+    ASSERT_TRUE(env_->IsSameObject(nullptr, env_->GetStaticObjectField(c, s_fid))); \
+    \
     env_->SetObjectField(o, i_fid, s1); \
     ASSERT_TRUE(env_->IsSameObject(s1, env_->GetObjectField(o, i_fid))); \
     env_->SetObjectField(o, i_fid, s2); \
     ASSERT_TRUE(env_->IsSameObject(s2, env_->GetObjectField(o, i_fid))); \
+    \
+    /* Test setting instance object field to null (exercises fast path with null) */ \
+    env_->SetObjectField(o, i_fid, nullptr); \
+    ASSERT_TRUE(env_->IsSameObject(nullptr, env_->GetObjectField(o, i_fid))); \
   } while (false)
 
 TEST_F(JniInternalTest, GetObjectField_SetObjectField) {
