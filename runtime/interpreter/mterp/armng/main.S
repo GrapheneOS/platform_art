@@ -170,9 +170,11 @@
 .endm
 
 /*
- * Insert the instruction's opcode field into the rIBASE register.
+ * Prepare the opcode dispatch so that GOTO_OPCODE can jump to the correct opcode handler. See
+ * nterp.h for more details.
  */
 .macro PREPARE_OPCODE_DISPATCH
+    // Insert the instruction's opcode field into the rIBASE register.
     bfi     rIBASE, rINST, #NTERP_HANDLER_SIZE_LOG2, #8
 .endm
 
@@ -180,6 +182,7 @@
  * Begin executing the opcode.
  */
 .macro GOTO_OPCODE
+    // Branch to the handler address loaded by PREPARE_OPCODE_DISPATCH.
     bx      rIBASE
 .endm
 
@@ -1705,18 +1708,7 @@ OAT_ENTRY ExecuteNterpImpl
     // r8 was used for setting up the frame, restore it now.
     REFRESH_MARKING_REGISTER
 .Lexecute_instructions:
-    // Prepare rIBASE.
-    //
-    // A full set of opcode handlers has 20KiB. We can quickly construct the handler address by
-    // inserting the opcode from the low 8 bits of the 16-bit instruction into bits 13:6 of a
-    // register holding a 16KiB-aligned start of the handlers. However, with 4KiB pages,
-    // `libart.so` is loaded only on a 4KiB-aligned address. Therefore we emit four sets of nterp
-    // handlers, 20KiB apart, and one of them starts at a 20KiB-aligned address. We fill the 4KiB
-    // gaps with slow-path code. The bits 13:12 of the last handler set address tell us how many
-    // times we need to subtract the 20KiB distance to get the address of the aligned handler set,
-    //     nterp3_op_nop - ((nterp3_op_nop >> 12) & 3) * 20KiB .
-    // To shorten the initialization sequence, we subtract only 16KiB per handler set as the
-    // remaining 4KiB only clears bits 13:12 which shall be replaced by the opcode anyway.
+    // Prepare rIBASE. See nterp.h for more details.
 #if NTERP_HANDLER_SIZE_LOG2 != 6
 #error "Unexpected handler size."
 #endif
@@ -2054,10 +2046,11 @@ artNterpAsmInstructionEnd:
       .global artNterpAsmInstructionStart
       artNterpAsmInstructionStart = nterp0_op_nop
       .text
-      .balign 4096
+      .balign NTERP_HANDLER_SET_ALIGNMENT
 %   else:
 %     prev_op_nop = "nterp{}_op_nop".format(int(prefix_number) - 1)
-      .org ${prev_op_nop} + 20480
+      // Handler set size + gap between sets.
+      .org ${prev_op_nop} + (NTERP_HANDLER_SET_SIZE + NTERP_HANDLER_SET_GAP)
 
 %def add_slow_path_for_last_prefix(write_fn, *write_args, suffix="_slow_path"):
 %   if opcode_name_prefix != "nterp3_":
