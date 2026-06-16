@@ -51,6 +51,10 @@
 #include "scoped_thread_state_change.h"
 #include "verify_object.h"
 
+#ifdef ART_TARGET_ANDROID
+#include "com_android_art_rw_flags.h"
+#endif
+
 namespace art HIDDEN {
 
 class ConditionVariable;
@@ -69,6 +73,14 @@ namespace mirror {
 class Class;
 class Object;
 }  // namespace mirror
+
+#ifdef ART_TARGET_ANDROID
+inline bool ReduceImmuneSpaceZramReads() {
+  return com::android::art::rw::flags::reduce_immune_space_zram_reads();
+}
+#else
+constexpr bool ReduceImmuneSpaceZramReads() { return true; }
+#endif
 
 namespace gc {
 

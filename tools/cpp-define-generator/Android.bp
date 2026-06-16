@@ -37,6 +37,7 @@ cc_object {
     ],
     shared_libs: [
         "art-aconfig-flags-lib", // For thread.h. Only the headers are needed.
+        "art-aconfig-rw-flags-lib", // For heap.h
     ],
     cflags: [
         // Produce text file rather than binary.

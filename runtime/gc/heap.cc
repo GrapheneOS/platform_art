@@ -143,7 +143,6 @@ void DisableHeapSamplerCallback(void* disable_ptr,
 
 }  // namespace
 #endif
-extern bool ReduceImmuneSpaceZramReads();
 
 namespace gc {
 
