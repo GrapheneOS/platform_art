@@ -51,8 +51,6 @@ class Compiler {
   EXPORT static Compiler* Create(const CompilerOptions& compiler_options,
                                  CompiledCodeStorage* storage);
 
-  virtual bool CanCompileMethod(uint32_t method_idx, const DexFile& dex_file) const = 0;
-
   virtual CompiledMethod* Compile(const dex::CodeItem* code_item,
                                   uint32_t access_flags,
                                   uint16_t class_def_idx,

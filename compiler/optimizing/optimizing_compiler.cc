@@ -254,8 +254,6 @@ class OptimizingCompiler final : public Compiler {
                               CompiledCodeStorage* storage);
   ~OptimizingCompiler() override;
 
-  bool CanCompileMethod(uint32_t method_idx, const DexFile& dex_file) const override;
-
   CompiledMethod* Compile(const dex::CodeItem* code_item,
                           uint32_t access_flags,
                           uint16_t class_def_idx,
@@ -432,11 +430,6 @@ void OptimizingCompiler::DumpInstructionSetFeaturesToCfg() const {
   // file.
   *visualizer_output_ << HGraphVisualizer::InsertMetaDataAsCompilationBlock(
       isa_string + ' ' + features_string + ' ' + read_barrier_string);
-}
-
-bool OptimizingCompiler::CanCompileMethod([[maybe_unused]] uint32_t method_idx,
-                                          [[maybe_unused]] const DexFile& dex_file) const {
-  return true;
 }
 
 static bool IsInstructionSetSupported(InstructionSet instruction_set) {
