@@ -2053,6 +2053,7 @@ bool HInstructionBuilder::HandleInvoke(HInvoke* invoke,
         method_handle_type = new (allocator_) HInstanceFieldGet(
           receiver,
           WellKnownClasses::java_lang_invoke_MethodHandle_type,
+          WellKnownClasses::java_lang_invoke_MethodHandle.Get(),
           DataType::Type::kReference,
           WellKnownClasses::java_lang_invoke_MethodHandle_type->GetOffset(),
           /*is_volatile=*/ false,
@@ -2362,14 +2363,14 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
-      uint16_t class_def_index = cls->GetDexClassDefIndex();
       field_get = new (allocator_) HInstanceFieldGet(object,
                                                      resolved_field,
+                                                     cls,
                                                      field_type,
                                                      resolved_field->GetOffset(),
                                                      resolved_field->IsVolatile(),
                                                      field_index,
-                                                     class_def_index,
+                                                     cls->GetDexClassDefIndex(),
                                                      *dex_file_,
                                                      dex_pc);
     }

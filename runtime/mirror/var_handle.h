@@ -273,6 +273,10 @@ class MANAGED StaticFieldVarHandle : public FieldVarHandle {
     return MemberOffset(OFFSETOF_MEMBER(StaticFieldVarHandle, declaring_class_));
   }
 
+  ObjPtr<Class> GetDeclaringClass() REQUIRES_SHARED(Locks::mutator_lock_) {
+    return GetFieldObject<Class>(DeclaringClassOffset());
+  }
+
  private:
   HeapReference<mirror::Class> declaring_class_;
 

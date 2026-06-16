@@ -900,7 +900,8 @@ void HConstantFoldingVisitor::VisitStaticFieldGet(HStaticFieldGet* instruction) 
   }
 
   ScopedObjectAccess soa(Thread::Current());
-  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
+  HLoadClass* load_class = instruction->GetLoadClass();
+  ObjPtr<mirror::Class> declaring_class = load_class->GetClass().Get();
 
   if (!IsUnmodifiableAndInitialized(declaring_class, field, compiler_options_)) {
     return;
@@ -953,10 +954,11 @@ void HConstantFoldingVisitor::VisitLoadConstantTableEntry(HLoadConstantTableEntr
 void HConstantFoldingVisitor::FoldFieldValue(HFieldAccess* instruction,
                                              ObjPtr<mirror::Object> receiver) {
   ArtField* field = instruction->GetFieldInfo().GetField();
-  DCHECK_IMPLIES(field->IsStatic(),
-                 IsUnmodifiableAndInitialized(
-                     field->GetDeclaringClassDeprecated(), field, compiler_options_))
-      << field->PrettyField();
+  if (kIsDebugBuild && field->IsStatic()) {
+    HLoadClass* load_class = instruction->AsStaticFieldGet()->GetLoadClass();
+    CHECK(IsUnmodifiableAndInitialized(load_class->GetClass().Get(), field, compiler_options_))
+        << field->PrettyField();
+  }
   DCHECK_IMPLIES(!field->IsStatic(), field->IsMonotonic()) << field->PrettyField();
   DCHECK(!receiver.IsNull());
   HConstant* constant = nullptr;

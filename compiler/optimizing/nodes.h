@@ -948,16 +948,20 @@ class SideEffects final : public ValueObject {
     return SideEffects(TypeFlag(type, kArrayWriteOffset));
   }
 
-  static SideEffects FieldRead(ArtField* field, DataType::Type type, bool is_volatile) {
+  static SideEffects FieldRead(ArtField* field,
+                               ObjPtr<mirror::Class> declaring_class,
+                               DataType::Type type,
+                               bool is_volatile) {
     // Once a monotonic field is initialized, a read will always return the same value. The only
     // instruction which can affect monotonic field read is its initializer in constructor.
     // Currently it is allowed for the record's constructor to read uninitialized fields, hence
     // record field read instructions are considered effectful.
     if (field != nullptr && field->IsMonotonic()) {
       ScopedObjectAccess soa(Thread::Current());
-      if (!field->GetDeclaringClassDeprecated()->IsRecordClass()) {
+      DCHECK(declaring_class != nullptr);
+      if (!declaring_class->IsRecordClass()) {
         // Currently we only support non-record monotonic fields in BCP.
-        DCHECK(field->GetDeclaringClassDeprecated()->IsBootStrapClassLoaded())
+        DCHECK(declaring_class->IsBootStrapClassLoaded())
             << field->PrettyField();
         return SideEffects::None();
       }
@@ -5480,6 +5484,7 @@ class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
  public:
   HInstanceFieldGet(HInstruction* object,
                     ArtField* field,
+                    ObjPtr<mirror::Class> declaring_class,
                     DataType::Type field_type,
                     MemberOffset field_offset,
                     bool is_volatile,
@@ -5488,7 +5493,7 @@ class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
                     const DexFile& dex_file,
                     uint32_t dex_pc)
       : HExpression(kInstanceFieldGet,
-                    SideEffects::FieldRead(field, field_type, is_volatile),
+                    SideEffects::FieldRead(field, declaring_class, field_type, is_volatile),
                     field,
                     field_type,
                     field_offset,
@@ -6638,8 +6643,11 @@ class HStaticFieldGet final : public HExpression<1, HFieldAccess> {
   }
 
   HLoadClass* GetLoadClass() const {
-    DCHECK(InputAt(0)->IsLoadClass());
-    return InputAt(0)->AsLoadClass();
+    HInstruction* input = InputAt(0);
+    DCHECK(input->IsLoadClass() || input->IsClinitCheck());
+    return input->IsLoadClass()
+        ? input->AsLoadClass()
+        : input->AsClinitCheck()->GetLoadClass();
   }
 
   DECLARE_INSTRUCTION(StaticFieldGet);
