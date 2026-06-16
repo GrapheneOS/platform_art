@@ -3398,13 +3398,8 @@ class ImageWriter::NativeLocationVisitor {
       : image_writer_(image_writer) {}
 
   template <typename T>
-  T* operator()(T* ptr, void** dest_addr) const REQUIRES_SHARED(Locks::mutator_lock_) {
-    if (ptr != nullptr) {
-      image_writer_->CopyAndFixupPointer(dest_addr, ptr);
-    }
-    // TODO: The caller shall overwrite the value stored by CopyAndFixupPointer()
-    // with the value we return here. We should try to avoid the duplicate work.
-    return image_writer_->NativeLocationInImage(ptr);
+  T* operator()(T* ptr) const REQUIRES_SHARED(Locks::mutator_lock_) {
+    return (ptr != nullptr) ? image_writer_->NativeLocationInImage(ptr) : nullptr;
   }
 
  private:

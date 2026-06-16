@@ -1575,25 +1575,6 @@ class EXPORT MANAGED Class final : public Object {
   //
   // ArtFields are allocated as a length prefixed ArtField array, and not an array of pointers to
   // ArtFields.
-  uint64_t fields_;
-
-  // Pointer to an ArtMethod length-prefixed array. All the methods where this class is the place
-  // where they are logically defined. This includes all private, static, final and virtual methods
-  // as well as inherited default methods and miranda methods.
-  //
-  // The slice methods_ [0, virtual_methods_offset_) are the direct (static, private, init) methods
-  // declared by this class.
-  //
-  // The slice methods_ [virtual_methods_offset_, copied_methods_offset_) are the virtual methods
-  // declared by this class.
-  //
-  // The slice methods_ [copied_methods_offset_, |methods_|) are the methods that are copied from
-  // interfaces such as miranda or default methods. These are copied for resolution purposes as this
-  // class is where they are (logically) declared as far as the virtual dispatch is concerned.
-  //
-  // Note that this field is used by the native debugger as the unique identifier for the type.
-  uint64_t methods_;
-
   // Access flags; low 16 bits are defined by VM spec.
   uint32_t access_flags_;
 
@@ -1630,6 +1611,27 @@ class EXPORT MANAGED Class final : public Object {
   // Type index in dex file.
   // TODO: really 16bits
   int32_t dex_type_idx_;
+
+  uint32_t fields_;
+
+  // Pointer to an ArtMethod length-prefixed array. All the methods where this class is the place
+  // where they are logically defined. This includes all private, static, final and virtual methods
+  // as well as inherited default methods and miranda methods.
+  //
+  // The slice methods_ [0, virtual_methods_offset_) are the direct (static, private, init) methods
+  // declared by this class.
+  //
+  // The slice methods_ [virtual_methods_offset_, copied_methods_offset_) are the virtual methods
+  // declared by this class.
+  //
+  // The slice methods_ [copied_methods_offset_, |methods_|) are the methods that are copied from
+  // interfaces such as miranda or default methods. These are copied for resolution purposes as this
+  // class is where they are (logically) declared as far as the virtual dispatch is concerned.
+  //
+  // Note that this field is used by the native debugger as the unique identifier for the type.
+  //
+  // This is 32-bit because LinearAlloc allocates in low 32 bits on 64-bit platforms.
+  uint32_t methods_;
 
   // Number of instance fields that are object refs. Does not count object refs
   // in any super classes.
