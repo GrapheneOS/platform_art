@@ -1,0 +1,28 @@
+{
+  "extensions": [
+    {
+      "scope": "perfetto.protos.TracePacket",
+      "ranges": [
+        [
+          56,
+          56
+        ]
+      ],
+      "allocations": [
+        {
+          "name": "art_heap_graph",
+          "comment": [
+            "ART Java heap graph (field 56, OOT)."
+          ],
+          "ranges": [
+            [
+              56,
+              56
+            ]
+          ],
+          "proto": "art/perfetto_hprof/proto/heap_graph.proto"
+        }
+      ]
+    }
+  ]
+}

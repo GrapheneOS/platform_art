@@ -16,7 +16,6 @@
 
 package com.android.server.art;
 
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.StringDef;
@@ -94,7 +93,6 @@ public class ReasonMapping {
      * Dexopting apps before the reboot for an OTA or a mainline update <b>synchronously</b>, known
      * as Synchronous Pre-reboot Dexopt.
      */
-    @FlaggedApi(com.android.libcore.Flags.FLAG_OPENJDK_25_V1_APIS)
     public static final String REASON_PRE_REBOOT_DEXOPT_SYNC = "ab-ota-sync";
 
     /**

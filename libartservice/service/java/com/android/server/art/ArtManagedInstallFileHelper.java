@@ -28,7 +28,6 @@ import static com.android.server.art.model.ValidationResult.RESULT_UNRECOGNIZED;
 import static com.android.server.art.model.ValidationResult.UNRECOGNIZED_PATH;
 
 import android.annotation.CheckResult;
-import android.annotation.FlaggedApi;
 import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -39,7 +38,6 @@ import android.os.Build;
 
 import androidx.annotation.RequiresApi;
 
-import com.android.art.flags.Flags;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.art.model.ValidationResult;
 import com.android.server.art.utils.AsLog;
@@ -180,7 +178,6 @@ public final class ArtManagedInstallFileHelper {
      *         .sdm file), they must be in the same directory as the file itself.
      */
     @CheckResult
-    @FlaggedApi(Flags.FLAG_ART_MANAGED_INSTALL_FILES_VALIDATION_API)
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     public static @NonNull List<ValidationResult> validateFiles(@NonNull List<String> paths) {
         List<ValidationResult> results = new ArrayList<>();

@@ -83,6 +83,11 @@ static constexpr uint32_t kClassFlagValue             = 0x00008000;
 // for size shift of different types.
 static constexpr uint32_t kArrayComponentSizeShiftShift = 30;
 
+// The most significant two bits are used during AOT compilation for classes with status
+// `ClassStatus::kRetryVerificationAtRuntime` to record the actual `verifier::FailureKind`.
+// Arrays never get in this state, so there's no clash with their component size shift.
+static constexpr uint32_t kClassFlagsAOTReVerifyFailureKindShift = 30;
+
 // Combination of flags to figure out if the class is either the weak/soft/phantom/finalizer
 // reference class.
 static constexpr uint32_t kClassFlagReference =

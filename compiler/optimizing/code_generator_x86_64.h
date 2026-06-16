@@ -298,30 +298,6 @@ class InstructionCodeGeneratorX86_64 : public InstructionCodeGenerator {
 
   X86_64Assembler* GetAssembler() const { return assembler_; }
 
-  // Generate a GC root reference load:
-  //
-  //   root <- *address
-  //
-  // while honoring read barriers based on read_barrier_option.
-  void GenerateGcRootFieldLoad(HInstruction* instruction,
-                               Location root,
-                               const Address& address,
-                               Label* fixup_label,
-                               ReadBarrierOption read_barrier_option);
-  void HandleFieldSet(HInstruction* instruction,
-                      uint32_t value_index,
-                      uint32_t extra_temp_index,
-                      DataType::Type field_type,
-                      Address field_addr,
-                      CpuRegister base,
-                      bool is_volatile,
-                      bool is_atomic,
-                      bool value_can_be_null,
-                      bool byte_swap,
-                      WriteBarrierKind write_barrier_kind);
-
-  void Bswap(Location value, DataType::Type type, CpuRegister* temp = nullptr);
-
  private:
   // Generate code for the given suspend check. If not null, `successor`
   // is the block to branch to if the suspend check is not needed, and after
@@ -467,10 +443,6 @@ class CodeGeneratorX86_64 : public CodeGenerator {
     return &location_builder_;
   }
 
-  HGraphVisitor* GetInstructionVisitor() override {
-    return &instruction_visitor_;
-  }
-
   X86_64Assembler* GetAssembler() override {
     return &assembler_;
   }
@@ -489,14 +461,12 @@ class CodeGeneratorX86_64 : public CodeGenerator {
 
   void DumpCoreRegister(std::ostream& stream, int reg) const override;
   void DumpFloatingPointRegister(std::ostream& stream, int reg) const override;
+
+  void EmitInstructions() override;
   void Finalize() override;
 
   InstructionSet GetInstructionSet() const override {
     return InstructionSet::kX86_64;
-  }
-
-  InstructionCodeGeneratorX86_64* GetInstructionCodegen() {
-    return down_cast<InstructionCodeGeneratorX86_64*>(GetInstructionVisitor());
   }
 
   const X86_64InstructionSetFeatures& GetInstructionSetFeatures() const;
@@ -677,6 +647,29 @@ class CodeGeneratorX86_64 : public CodeGenerator {
   // artReadBarrierForRootSlow.
   void GenerateReadBarrierForRootSlow(HInstruction* instruction, Location out, Location root);
 
+  // Generate a GC root reference load:
+  //
+  //   root <- *address
+  //
+  // while honoring read barriers based on read_barrier_option.
+  void GenerateGcRootFieldLoad(HInstruction* instruction,
+                               Location root,
+                               const Address& address,
+                               Label* fixup_label,
+                               ReadBarrierOption read_barrier_option);
+
+  void HandleFieldSet(HInstruction* instruction,
+                      uint32_t value_index,
+                      uint32_t extra_temp_index,
+                      DataType::Type field_type,
+                      Address field_addr,
+                      CpuRegister base,
+                      bool is_volatile,
+                      bool is_atomic,
+                      bool value_can_be_null,
+                      bool byte_swap,
+                      WriteBarrierKind write_barrier_kind);
+
   int ConstantAreaStart() const {
     return constant_area_start_;
   }
@@ -754,6 +747,8 @@ class CodeGeneratorX86_64 : public CodeGenerator {
 
   bool IsIntrinsicCallFree(HInvoke* invoke) const override;
 
+  void Bswap(Location value, DataType::Type type, CpuRegister* temp = nullptr);
+
  private:
   static RegisterSet ComputeCalleeSaves();
   static RegisterSet ComputeBlockedRegisters();
@@ -766,7 +761,6 @@ class CodeGeneratorX86_64 : public CodeGenerator {
   Label* block_labels_;  // Indexed by block id.
   Label frame_entry_label_;
   LocationsBuilderX86_64 location_builder_;
-  InstructionCodeGeneratorX86_64 instruction_visitor_;
   ParallelMoveResolverX86_64 move_resolver_;
   X86_64Assembler assembler_;
 

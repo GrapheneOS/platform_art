@@ -5442,11 +5442,12 @@ verifier::FailureKind ClassLinker::VerifyClass(Thread* self,
     if (klass->ShouldVerifyAtRuntime()) {
       CHECK(Runtime::Current()->IsAotCompiler());
       // `ClassLinker::VerifyClass()` must return the same failure kind on a retry.
-      // This assumption was previously broken by turning a `kTypeChecksFailure` to
+      // This assumption was previously broken by turning different failure kinds to
       // a `kSoftFailure` on retry which can, for example, make the `VerifierDeps`
-      // collection non-deterministic for multi-threaded verification. b/516486104
-      return klass->HasTypeChecksFailure() ? verifier::FailureKind::kTypeChecksFailure
-                                           : verifier::FailureKind::kSoftFailure;
+      // collection non-deterministic for multi-threaded verification. Therefore we
+      // record the failure kind in the top two bits of the class flags. b/516486104
+      return enum_cast<verifier::FailureKind>(
+          klass->GetClassFlags() >> mirror::kClassFlagsAOTReVerifyFailureKindShift);
     }
 
     DCHECK_EQ(klass->GetStatus(), ClassStatus::kResolved);
@@ -5556,26 +5557,36 @@ verifier::FailureKind ClassLinker::VerifyClass(Thread* self,
   // Make sure all classes referenced by catch blocks are resolved.
   ResolveClassExceptionHandlerTypes(klass);
 
-  // Record type checks failure. For AOT, this helps return the exact verification failure kind
-  // on re-verification attempts but `ImageWriter` shall not propagate it to the image.
-  if (verifier_failure == verifier::FailureKind::kTypeChecksFailure) {
-    klass->SetHasTypeChecksFailure();
-  }
-
   if (Runtime::Current()->IsAotCompiler()) {
+    ClassStatus status = ClassStatus::kVerified;
     if (supertype != nullptr && supertype->ShouldVerifyAtRuntime()) {
       // Regardless of our own verification result, we need to verify the class
       // at runtime if the super class is not verified. This is required in case
       // we generate an app/boot image.
-      mirror::Class::SetStatus(klass, ClassStatus::kRetryVerificationAtRuntime, self);
+      status = ClassStatus::kRetryVerificationAtRuntime;
     } else if (verifier_failure == verifier::FailureKind::kNoFailure) {
-      mirror::Class::SetStatus(klass, ClassStatus::kVerified, self);
+      DCHECK_EQ(status, ClassStatus::kVerified);
     } else if (verifier_failure == verifier::FailureKind::kSoftFailure ||
                verifier_failure == verifier::FailureKind::kTypeChecksFailure) {
-      mirror::Class::SetStatus(klass, ClassStatus::kRetryVerificationAtRuntime, self);
+      status = ClassStatus::kRetryVerificationAtRuntime;
     } else {
-      mirror::Class::SetStatus(klass, ClassStatus::kVerifiedNeedsAccessChecks, self);
+      DCHECK_EQ(verifier_failure, verifier::FailureKind::kAccessChecksFailure);
+      status = ClassStatus::kVerifiedNeedsAccessChecks;
     }
+    if (status == ClassStatus::kRetryVerificationAtRuntime) {
+      // Record the failure kind in the top two bits of the class flags, see the
+      // `if (klass->ShouldVerifyAtRuntime())` code path above.
+      DCHECK_EQ(klass->GetClassFlags() >> mirror::kClassFlagsAOTReVerifyFailureKindShift, 0u);
+      static_assert(verifier::FailureKind::kLast == verifier::FailureKind::kHardFailure);
+      static constexpr size_t kBitsNeeded = MinimumBitsToStore(
+          static_cast<uint32_t>(verifier::FailureKind::kLast) - 1u);
+      static_assert(
+          mirror::kClassFlagsAOTReVerifyFailureKindShift + kBitsNeeded <= BitSizeOf<uint32_t>());
+      DCHECK_LE(enum_cast<uint32_t>(verifier_failure), MaxInt<uint32_t>(kBitsNeeded));
+      klass->AddRemoveClassFlags(
+          enum_cast<uint32_t>(verifier_failure) << mirror::kClassFlagsAOTReVerifyFailureKindShift);
+    }
+    mirror::Class::SetStatus(klass, status, self);
     // Notify the compiler about the verification status, in case the class
     // was verified implicitly (eg super class of a compiled class). When the
     // compiler unloads dex file after compilation, we still want to keep
@@ -5583,6 +5594,9 @@ verifier::FailureKind ClassLinker::VerifyClass(Thread* self,
     Runtime::Current()->GetCompilerCallbacks()->UpdateClassState(
         ClassReference(&klass->GetDexFile(), klass->GetDexClassDefIndex()), klass->GetStatus());
   } else {
+    if (verifier_failure == verifier::FailureKind::kTypeChecksFailure) {
+      klass->SetHasTypeChecksFailure();
+    }
     mirror::Class::SetStatus(klass, ClassStatus::kVerified, self);
   }
 

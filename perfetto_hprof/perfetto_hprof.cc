@@ -42,6 +42,7 @@
 #include "android-base/file.h"
 #include "android-base/logging.h"
 #include "android-base/properties.h"
+#include "art/perfetto_hprof/proto/heap_graph.pbzero.h"
 #include "art_method-inl.h"
 #include "base/fast_exit.h"
 #include "base/systrace.h"
@@ -61,7 +62,6 @@
 #include "perfetto/protozero/scattered_heap_buffer.h"
 #include "perfetto/trace/interned_data/interned_data.pbzero.h"
 #include "perfetto/trace/profiling/art_process_metadata.pbzero.h"
-#include "perfetto/trace/profiling/heap_graph.pbzero.h"
 #include "perfetto/trace/profiling/profile_common.pbzero.h"
 #include "perfetto/trace/profiling/smaps.pbzero.h"
 #include "perfetto/tracing.h"
@@ -394,7 +394,7 @@ class Writer {
     return !heap_graph_ || ctx_->written() - last_written_ > kPacketSizeThreshold;
   }
 
-  perfetto::protos::pbzero::HeapGraph* GetHeapGraph() {
+  com::android::art::tracing::pbzero::HeapGraph* GetHeapGraph() {
     if (will_create_new_packet()) {
       CreateNewHeapGraph();
     }
@@ -426,7 +426,9 @@ class Writer {
 
     trace_packet_ = ctx_->NewTracePacket();
     trace_packet_->set_timestamp(timestamp_);
-    heap_graph_ = trace_packet_->set_heap_graph();
+    heap_graph_ = static_cast<com::android::art::tracing::pbzero::ArtHeapGraphTracePacket*>(
+                      trace_packet_.get())
+                      ->set_heap_graph();
     heap_graph_->set_pid(pid_);
     heap_graph_->set_index(index_++);
 
@@ -441,7 +443,7 @@ class Writer {
 
   perfetto::DataSource<JavaHprofDataSource>::TraceContext::TracePacketHandle
       trace_packet_;
-  perfetto::protos::pbzero::HeapGraph* heap_graph_ = nullptr;
+  com::android::art::tracing::pbzero::HeapGraph* heap_graph_ = nullptr;
 
   uint64_t index_ = 0;
 };
@@ -506,8 +508,8 @@ class RootFinder : public art::SingleRootVisitor {
   std::map<art::RootType, std::vector<art::mirror::Object*>>* root_objects_;
 };
 
-perfetto::protos::pbzero::HeapGraphRoot::Type ToProtoType(art::RootType art_type) {
-  using perfetto::protos::pbzero::HeapGraphRoot;
+com::android::art::tracing::pbzero::HeapGraphRoot::Type ToProtoType(art::RootType art_type) {
+  using com::android::art::tracing::pbzero::HeapGraphRoot;
   switch (art_type) {
     case art::kRootUnknown:
       return HeapGraphRoot::ROOT_UNKNOWN;
@@ -542,8 +544,8 @@ perfetto::protos::pbzero::HeapGraphRoot::Type ToProtoType(art::RootType art_type
   }
 }
 
-perfetto::protos::pbzero::HeapGraphType::Kind ProtoClassKind(uint32_t class_flags) {
-  using perfetto::protos::pbzero::HeapGraphType;
+com::android::art::tracing::pbzero::HeapGraphType::Kind ProtoClassKind(uint32_t class_flags) {
+  using com::android::art::tracing::pbzero::HeapGraphType;
   class_flags &= ~art::mirror::kClassFlagPerfettoIgnoredFlags;
   switch (class_flags) {
     case art::mirror::kClassFlagNormal:
@@ -750,7 +752,8 @@ class HeapGraphDumper {
     for (const auto& p : root_objects) {
       const art::RootType root_type = p.first;
       const std::vector<art::mirror::Object*>& children = p.second;
-      perfetto::protos::pbzero::HeapGraphRoot* root_proto = writer.GetHeapGraph()->add_roots();
+      com::android::art::tracing::pbzero::HeapGraphRoot* root_proto =
+          writer.GetHeapGraph()->add_roots();
       root_proto->set_root_type(ToProtoType(root_type));
       for (art::mirror::Object* obj : children) {
         if (writer.will_create_new_packet()) {
@@ -819,7 +822,8 @@ class HeapGraphDumper {
     auto class_id = FindOrAppend(&interned_classes_, class_ptr);
 
     uint64_t object_id = GetObjectId(obj);
-    perfetto::protos::pbzero::HeapGraphObject* object_proto = writer.GetHeapGraph()->add_objects();
+    com::android::art::tracing::pbzero::HeapGraphObject* object_proto =
+        writer.GetHeapGraph()->add_objects();
     if (prev_object_id_ && prev_object_id_ < object_id) {
       object_proto->set_id_delta(object_id - prev_object_id_);
     } else {
@@ -835,15 +839,15 @@ class HeapGraphDumper {
 
     const art::gc::Heap* heap = art::Runtime::Current()->GetHeap();
     const auto* space = heap->FindContinuousSpaceFromObject(obj, /*fail_ok=*/true);
-    auto heap_type = perfetto::protos::pbzero::HeapGraphObject::HEAP_TYPE_APP;
+    auto heap_type = com::android::art::tracing::pbzero::HeapGraphObject::HEAP_TYPE_APP;
     if (space != nullptr) {
       if (space->IsZygoteSpace()) {
-        heap_type = perfetto::protos::pbzero::HeapGraphObject::HEAP_TYPE_ZYGOTE;
+        heap_type = com::android::art::tracing::pbzero::HeapGraphObject::HEAP_TYPE_ZYGOTE;
       } else if (space->IsImageSpace() && heap->ObjectIsInBootImageSpace(obj)) {
-        heap_type = perfetto::protos::pbzero::HeapGraphObject::HEAP_TYPE_BOOT_IMAGE;
+        heap_type = com::android::art::tracing::pbzero::HeapGraphObject::HEAP_TYPE_BOOT_IMAGE;
       }
     } else if (heap->IsZygoteLargeObject(obj)) {
-      heap_type = perfetto::protos::pbzero::HeapGraphObject::HEAP_TYPE_ZYGOTE;
+      heap_type = com::android::art::tracing::pbzero::HeapGraphObject::HEAP_TYPE_ZYGOTE;
     }
     if (heap_type != prev_heap_type_) {
       object_proto->set_heap_type_delta(heap_type);
@@ -860,7 +864,8 @@ class HeapGraphDumper {
   // Writes `*klass` into `writer`.
   void WriteClass(art::mirror::Class* klass, Writer& writer)
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
-    perfetto::protos::pbzero::HeapGraphType* type_proto = writer.GetHeapGraph()->add_types();
+    com::android::art::tracing::pbzero::HeapGraphType* type_proto =
+        writer.GetHeapGraph()->add_types();
     type_proto->set_id(FindOrAppend(&interned_classes_, reinterpret_cast<uintptr_t>(klass)));
     type_proto->set_class_name(PrettyType(klass));
     type_proto->set_location_id(FindOrAppend(&interned_locations_, klass->GetLocation()));
@@ -886,7 +891,8 @@ class HeapGraphDumper {
   uintptr_t WriteSyntheticClassFromObj(art::mirror::Object* obj, Writer& writer)
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
     CHECK(obj->IsClass());
-    perfetto::protos::pbzero::HeapGraphType* type_proto = writer.GetHeapGraph()->add_types();
+    com::android::art::tracing::pbzero::HeapGraphType* type_proto =
+        writer.GetHeapGraph()->add_types();
     // All pointers are at least multiples of two, so this way we can make sure
     // we are not colliding with a real class.
     uintptr_t class_ptr = reinterpret_cast<uintptr_t>(obj) | 1;
@@ -900,7 +906,7 @@ class HeapGraphDumper {
   // Fills `*object_proto` with all the references held by `*obj` (an object of type `*klass`).
   void FillReferences(art::mirror::Object* obj,
                       art::mirror::Class* klass,
-                      perfetto::protos::pbzero::HeapGraphObject* object_proto)
+                      com::android::art::tracing::pbzero::HeapGraphObject* object_proto)
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
     const uint32_t klass_flags =
         klass->GetClassFlags() & ~art::mirror::kClassFlagPerfettoIgnoredFlags;
@@ -960,7 +966,7 @@ class HeapGraphDumper {
   // `*klass`).
   void FillRuntimeInternalObjects(art::mirror::Object* obj,
                                   art::mirror::Class* klass,
-                                  perfetto::protos::pbzero::HeapGraphObject* object_proto)
+                                  com::android::art::tracing::pbzero::HeapGraphObject* object_proto)
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
     if (obj->IsClass()) {
       return;
@@ -1033,8 +1039,8 @@ class HeapGraphDumper {
 
   void FillBitmapFieldValues(art::mirror::Object* obj,
                              art::mirror::Class* cls,
-                             perfetto::protos::pbzero::HeapGraphObject* object_proto) const
-      REQUIRES_SHARED(art::Locks::mutator_lock_) {
+                             com::android::art::tracing::pbzero::HeapGraphObject* object_proto)
+      const REQUIRES_SHARED(art::Locks::mutator_lock_) {
     art::ArtField* id_field = cls->FindDeclaredInstanceField(
         "mId", art::Primitive::Descriptor(art::Primitive::kPrimLong));
     if (id_field) {
@@ -1059,7 +1065,7 @@ class HeapGraphDumper {
   // (an object of type `*klass`).
   void FillFieldValues(art::mirror::Object* obj,
                        art::mirror::Class* klass,
-                       perfetto::protos::pbzero::HeapGraphObject* object_proto) const
+                       com::android::art::tracing::pbzero::HeapGraphObject* object_proto) const
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
     if (obj->IsClass() || klass->IsClassClass()) {
       return;
@@ -1121,8 +1127,8 @@ class HeapGraphDumper {
   // Id of the previous object that was dumped. Used for delta encoding.
   uint64_t prev_object_id_ = 0;
   // Heap type of the previous object that was dumped. Used for delta encoding.
-  perfetto::protos::pbzero::HeapGraphObject::HeapType prev_heap_type_ =
-      perfetto::protos::pbzero::HeapGraphObject::HEAP_TYPE_UNKNOWN;
+  com::android::art::tracing::pbzero::HeapGraphObject::HeapType prev_heap_type_ =
+      com::android::art::tracing::pbzero::HeapGraphObject::HEAP_TYPE_UNKNOWN;
 };
 
 // waitpid with a timeout implemented by ~busy-waiting

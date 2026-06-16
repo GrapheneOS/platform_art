@@ -1338,6 +1338,10 @@ void CodeGeneratorARM64::FixJumpTables() {
   }
 }
 
+void CodeGeneratorARM64::EmitInstructions() {
+  DoEmitInstructions(instruction_visitor_);
+}
+
 void CodeGeneratorARM64::Finalize() {
   FixJumpTables();
 

@@ -1895,7 +1895,6 @@ CodeGeneratorX86_64::CodeGeneratorX86_64(HGraph* graph,
                     ArrayRef<const bool>(detail::kIsIntrinsicUnimplemented)),
       block_labels_(nullptr),
       location_builder_(graph, this),
-      instruction_visitor_(graph, this),
       move_resolver_(graph->GetAllocator(), this),
       assembler_(graph->GetAllocator(),
                  compiler_options.GetInstructionSetFeatures()->AsX86_64InstructionSetFeatures()),
@@ -5656,9 +5655,7 @@ void LocationsBuilderX86_64::HandleFieldSet(HInstruction* instruction,
   }
 }
 
-void InstructionCodeGeneratorX86_64::Bswap(Location value,
-                                           DataType::Type type,
-                                           CpuRegister* temp) {
+void CodeGeneratorX86_64::Bswap(Location value, DataType::Type type, CpuRegister* temp) {
   switch (type) {
     case DataType::Type::kInt16:
       // This should sign-extend, even if reimplemented with an XCHG of 8-bit registers.
@@ -5698,22 +5695,22 @@ void InstructionCodeGeneratorX86_64::Bswap(Location value,
   }
 }
 
-void InstructionCodeGeneratorX86_64::HandleFieldSet(HInstruction* instruction,
-                                                    uint32_t value_index,
-                                                    uint32_t extra_temp_index,
-                                                    DataType::Type field_type,
-                                                    Address field_addr,
-                                                    CpuRegister base,
-                                                    bool is_volatile,
-                                                    bool is_atomic,
-                                                    bool value_can_be_null,
-                                                    bool byte_swap,
-                                                    WriteBarrierKind write_barrier_kind) {
+void CodeGeneratorX86_64::HandleFieldSet(HInstruction* instruction,
+                                         uint32_t value_index,
+                                         uint32_t extra_temp_index,
+                                         DataType::Type field_type,
+                                         Address field_addr,
+                                         CpuRegister base,
+                                         bool is_volatile,
+                                         bool is_atomic,
+                                         bool value_can_be_null,
+                                         bool byte_swap,
+                                         WriteBarrierKind write_barrier_kind) {
   LocationSummary* locations = instruction->GetLocations();
   Location value = locations->InAt(value_index);
 
   if (is_volatile) {
-    codegen_->GenerateMemoryBarrier(MemBarrierKind::kAnyStore);
+    GenerateMemoryBarrier(MemBarrierKind::kAnyStore);
   }
 
   bool maybe_record_implicit_null_check_done = false;
@@ -5762,7 +5759,7 @@ void InstructionCodeGeneratorX86_64::HandleFieldSet(HInstruction* instruction,
           __ movq(field_addr, temp);
         } else {
           Address field_addr2 = Address::displace(field_addr, sizeof(int32_t));
-          codegen_->MoveInt64ToAddress(field_addr, field_addr2, v, instruction);
+          MoveInt64ToAddress(field_addr, field_addr2, v, instruction);
         }
         maybe_record_implicit_null_check_done = true;
         break;
@@ -5823,11 +5820,11 @@ void InstructionCodeGeneratorX86_64::HandleFieldSet(HInstruction* instruction,
   }
 
   if (!maybe_record_implicit_null_check_done) {
-    codegen_->MaybeRecordImplicitNullCheck(instruction);
+    MaybeRecordImplicitNullCheck(instruction);
   }
 
   bool needs_write_barrier =
-      codegen_->StoreNeedsWriteBarrier(field_type, instruction->InputAt(1), write_barrier_kind);
+      StoreNeedsWriteBarrier(field_type, instruction->InputAt(1), write_barrier_kind);
   if (needs_write_barrier) {
     if (value.IsConstant()) {
       DCHECK(value.GetConstant()->IsNullConstant());
@@ -5835,30 +5832,29 @@ void InstructionCodeGeneratorX86_64::HandleFieldSet(HInstruction* instruction,
         DCHECK_NE(extra_temp_index, 0u);
         CpuRegister temp = locations->GetTemp(0).AsCoreRegister<CpuRegister>();
         CpuRegister card = locations->GetTemp(extra_temp_index).AsCoreRegister<CpuRegister>();
-        codegen_->MarkGCCard(temp, card, base);
+        MarkGCCard(temp, card, base);
       }
     } else {
       DCHECK_NE(extra_temp_index, 0u);
       CpuRegister temp = locations->GetTemp(0).AsCoreRegister<CpuRegister>();
       CpuRegister card = locations->GetTemp(extra_temp_index).AsCoreRegister<CpuRegister>();
-      codegen_->MaybeMarkGCCard(
+      MaybeMarkGCCard(
           temp,
           card,
           base,
           value.AsCoreRegister<CpuRegister>(),
           value_can_be_null && write_barrier_kind == WriteBarrierKind::kEmitNotBeingReliedOn);
     }
-  } else if (codegen_->ShouldCheckGCCard(
-                 field_type, instruction->InputAt(value_index), write_barrier_kind)) {
+  } else if (ShouldCheckGCCard(field_type, instruction->InputAt(value_index), write_barrier_kind)) {
     DCHECK_NE(extra_temp_index, 0u);
     DCHECK(value.IsCoreRegister());
     CpuRegister temp = locations->GetTemp(0).AsCoreRegister<CpuRegister>();
     CpuRegister card = locations->GetTemp(extra_temp_index).AsCoreRegister<CpuRegister>();
-    codegen_->CheckGCCardIsValid(temp, card, base);
+    CheckGCCardIsValid(temp, card, base);
   }
 
   if (is_volatile) {
-    codegen_->GenerateMemoryBarrier(MemBarrierKind::kAnyAny);
+    GenerateMemoryBarrier(MemBarrierKind::kAnyAny);
   }
 }
 
@@ -5874,17 +5870,17 @@ void InstructionCodeGeneratorX86_64::HandleFieldSet(HInstruction* instruction,
   DataType::Type field_type = field_info.GetFieldType();
   uint32_t offset = field_info.GetFieldOffset().Uint32Value();
 
-  HandleFieldSet(instruction,
-                 /*value_index=*/ 1,
-                 /*extra_temp_index=*/ 1,
-                 field_type,
-                 Address(base, offset),
-                 base,
-                 is_volatile,
-                 /*is_atomic=*/ false,
-                 value_can_be_null,
-                 /*byte_swap=*/ false,
-                 write_barrier_kind);
+  codegen_->HandleFieldSet(instruction,
+                           /*value_index=*/ 1,
+                           /*extra_temp_index=*/ 1,
+                           field_type,
+                           Address(base, offset),
+                           base,
+                           is_volatile,
+                           /*is_atomic=*/ false,
+                           value_can_be_null,
+                           /*byte_swap=*/ false,
+                           write_barrier_kind);
 }
 
 void LocationsBuilderX86_64::VisitInstanceFieldSet(HInstanceFieldSet* instruction) {
@@ -7061,7 +7057,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadClass(HLoadClass* cls) NO_THREAD_S
       DCHECK(!cls->MustGenerateClinitCheck());
       // /* GcRoot<mirror::Class> */ out = current_method->declaring_class_
       CpuRegister current_method = locations->InAt(0).AsCoreRegister<CpuRegister>();
-      GenerateGcRootFieldLoad(
+      codegen_->GenerateGcRootFieldLoad(
           cls,
           out_loc,
           Address(current_method, ArtMethod::DeclaringClassOffset().Int32Value()),
@@ -7099,7 +7095,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadClass(HLoadClass* cls) NO_THREAD_S
                                           /* no_rip= */ false);
       Label* fixup_label = codegen_->NewTypeBssEntryPatch(cls);
       // /* GcRoot<mirror::Class> */ out = *address  /* PC-relative */
-      GenerateGcRootFieldLoad(cls, out_loc, address, fixup_label, read_barrier_option);
+      codegen_->GenerateGcRootFieldLoad(cls, out_loc, address, fixup_label, read_barrier_option);
       // No need for memory fence, thanks to the x86-64 memory model.
       generate_null_check = true;
       break;
@@ -7117,7 +7113,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadClass(HLoadClass* cls) NO_THREAD_S
       Label* fixup_label =
           codegen_->NewJitRootClassPatch(cls->GetDexFile(), cls->GetTypeIndex(), cls->GetClass());
       // /* GcRoot<mirror::Class> */ out = *address
-      GenerateGcRootFieldLoad(cls, out_loc, address, fixup_label, read_barrier_option);
+      codegen_->GenerateGcRootFieldLoad(cls, out_loc, address, fixup_label, read_barrier_option);
       break;
     }
     default:
@@ -7203,7 +7199,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadMethodType(HLoadMethodType* load) 
                                           /* no_rip= */ false);
       Label* fixup_label = codegen_->NewMethodTypeBssEntryPatch(load);
       // /* GcRoot<mirror::MethodType> */ out = *address  /* PC-relative */
-      GenerateGcRootFieldLoad(
+      codegen_->GenerateGcRootFieldLoad(
           load, out_loc, address, fixup_label, codegen_->GetCompilerReadBarrierOption());
       // No need for memory fence, thanks to the x86-64 memory model.
       SlowPathCodeX86_64* slow_path =
@@ -7221,7 +7217,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadMethodType(HLoadMethodType* load) 
       DCHECK(method_type != nullptr);
       Label* fixup_label = codegen_->NewJitRootMethodTypePatch(
           load->GetDexFile(), load->GetProtoIndex(), method_type);
-      GenerateGcRootFieldLoad(
+      codegen_->GenerateGcRootFieldLoad(
           load, out_loc, address, fixup_label, codegen_->GetCompilerReadBarrierOption());
       return;
     }
@@ -7323,7 +7319,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadString(HLoadString* load) NO_THREA
                                           /* no_rip= */ false);
       Label* fixup_label = codegen_->NewStringBssEntryPatch(load);
       // /* GcRoot<mirror::Class> */ out = *address  /* PC-relative */
-      GenerateGcRootFieldLoad(
+      codegen_->GenerateGcRootFieldLoad(
           load, out_loc, address, fixup_label, codegen_->GetCompilerReadBarrierOption());
       // No need for memory fence, thanks to the x86-64 memory model.
       SlowPathCodeX86_64* slow_path =
@@ -7346,7 +7342,7 @@ void InstructionCodeGeneratorX86_64::VisitLoadString(HLoadString* load) NO_THREA
       Label* fixup_label = codegen_->NewJitRootStringPatch(
           load->GetDexFile(), load->GetStringIndex(), load->GetString());
       // /* GcRoot<mirror::String> */ out = *address
-      GenerateGcRootFieldLoad(
+      codegen_->GenerateGcRootFieldLoad(
           load, out_loc, address, fixup_label, codegen_->GetCompilerReadBarrierOption());
       return;
     }
@@ -8215,7 +8211,7 @@ void InstructionCodeGeneratorX86_64::GenerateReferenceLoadTwoRegisters(
   }
 }
 
-void InstructionCodeGeneratorX86_64::GenerateGcRootFieldLoad(
+void CodeGeneratorX86_64::GenerateGcRootFieldLoad(
     HInstruction* instruction,
     Location root,
     const Address& address,
@@ -8223,7 +8219,7 @@ void InstructionCodeGeneratorX86_64::GenerateGcRootFieldLoad(
     ReadBarrierOption read_barrier_option) {
   CpuRegister root_reg = root.AsCoreRegister<CpuRegister>();
   if (read_barrier_option == kWithReadBarrier) {
-    DCHECK(codegen_->EmitReadBarrier());
+    DCHECK(EmitReadBarrier());
     if (kUseBakerReadBarrier) {
       // Fast path implementation of art::ReadBarrier::BarrierForRoot when
       // Baker's read barrier are used:
@@ -8248,10 +8244,9 @@ void InstructionCodeGeneratorX86_64::GenerateGcRootFieldLoad(
                     "have different sizes.");
 
       // Slow path marking the GC root `root`.
-      SlowPathCodeX86_64* slow_path =
-          new (codegen_->GetScopedAllocator()) ReadBarrierMarkSlowPathX86_64(
-              instruction, root, /* unpoison_ref_before_marking= */ false);
-      codegen_->AddSlowPath(slow_path);
+      SlowPathCodeX86_64* slow_path = new (GetScopedAllocator()) ReadBarrierMarkSlowPathX86_64(
+          instruction, root, /* unpoison_ref_before_marking= */ false);
+      AddSlowPath(slow_path);
 
       // Test the `Thread::Current()->pReadBarrierMarkReg ## root.reg()` entrypoint.
       const int32_t entry_point_offset =
@@ -8269,7 +8264,7 @@ void InstructionCodeGeneratorX86_64::GenerateGcRootFieldLoad(
         __ Bind(fixup_label);
       }
       // /* mirror::Object* */ root = root->Read()
-      codegen_->GenerateReadBarrierForRootSlow(instruction, root, root);
+      GenerateReadBarrierForRootSlow(instruction, root, root);
     }
   } else {
     // Plain GC root load with no read barrier.
@@ -8770,6 +8765,11 @@ class JumpTableRIPFixup : public RIPFixup {
  private:
   const HPackedSwitch* switch_instr_;
 };
+
+void CodeGeneratorX86_64::EmitInstructions() {
+  InstructionCodeGeneratorX86_64 instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
+}
 
 void CodeGeneratorX86_64::Finalize() {
   // Generate the constant area if needed.

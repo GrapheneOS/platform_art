@@ -4008,13 +4008,11 @@ static Register GenerateVarHandleFieldReference(HInvoke* invoke,
   size_t expected_coordinates_count = GetExpectedVarHandleCoordinatesCount(invoke);
   if (expected_coordinates_count == 0) {
     // For static fields, load the declaring class
-    InstructionCodeGeneratorX86* instr_codegen =
-        down_cast<InstructionCodeGeneratorX86*>(codegen->GetInstructionVisitor());
-    instr_codegen->GenerateGcRootFieldLoad(invoke,
-                                           Location::CoreRegister(temp),
-                                           Address(temp, declaring_class_offset),
-                                           /* fixup_label= */ nullptr,
-                                           codegen->GetCompilerReadBarrierOption());
+    codegen->GenerateGcRootFieldLoad(invoke,
+                                     Location::CoreRegister(temp),
+                                     Address(temp, declaring_class_offset),
+                                     /* fixup_label= */ nullptr,
+                                     codegen->GetCompilerReadBarrierOption());
     return temp;
   }
 
@@ -4272,10 +4270,8 @@ static void GenerateVarHandleSet(HInvoke* invoke, CodeGeneratorX86* codegen) {
       LOG(FATAL) << "GenerateVarHandleSet received non-set intrinsic " << invoke->GetIntrinsic();
   }
 
-  InstructionCodeGeneratorX86* instr_codegen =
-        down_cast<InstructionCodeGeneratorX86*>(codegen->GetInstructionVisitor());
   // Store the value to the field
-  instr_codegen->HandleFieldSet(
+  codegen->HandleFieldSet(
       invoke,
       value_index,
       value_type,

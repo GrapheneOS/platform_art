@@ -292,26 +292,6 @@ class InstructionCodeGeneratorX86 : public InstructionCodeGenerator {
   // generates less code/data with a small num_entries.
   static constexpr uint32_t kPackedSwitchJumpTableThreshold = 5;
 
-  // Generate a GC root reference load:
-  //
-  //   root <- *address
-  //
-  // while honoring read barriers based on read_barrier_option.
-  void GenerateGcRootFieldLoad(HInstruction* instruction,
-                               Location root,
-                               const Address& address,
-                               Label* fixup_label,
-                               ReadBarrierOption read_barrier_option);
-
-  void HandleFieldSet(HInstruction* instruction,
-                      uint32_t value_index,
-                      DataType::Type type,
-                      Address field_addr,
-                      Register base,
-                      bool is_volatile,
-                      bool value_can_be_null,
-                      WriteBarrierKind write_barrier_kind);
-
  private:
   // Generate code for the given suspend check. If not null, `successor`
   // is the block to branch to if the suspend check is not needed, and after
@@ -469,10 +449,6 @@ class CodeGeneratorX86 : public CodeGenerator {
 
   HGraphVisitor* GetLocationBuilder() override {
     return &location_builder_;
-  }
-
-  HGraphVisitor* GetInstructionVisitor() override {
-    return &instruction_visitor_;
   }
 
   X86Assembler* GetAssembler() override {
@@ -646,6 +622,7 @@ class CodeGeneratorX86 : public CodeGenerator {
 
   Address LiteralCaseTable(HPackedSwitch* switch_instr, Register reg, Register value);
 
+  void EmitInstructions() override;
   void Finalize() override;
 
   // Fast path implementation of ReadBarrier::Barrier for a heap
@@ -730,6 +707,26 @@ class CodeGeneratorX86 : public CodeGenerator {
   // artReadBarrierForRootSlow.
   void GenerateReadBarrierForRootSlow(HInstruction* instruction, Location out, Location root);
 
+  // Generate a GC root reference load:
+  //
+  //   root <- *address
+  //
+  // while honoring read barriers based on read_barrier_option.
+  void GenerateGcRootFieldLoad(HInstruction* instruction,
+                               Location root,
+                               const Address& address,
+                               Label* fixup_label,
+                               ReadBarrierOption read_barrier_option);
+
+  void HandleFieldSet(HInstruction* instruction,
+                      uint32_t value_index,
+                      DataType::Type type,
+                      Address field_addr,
+                      Register base,
+                      bool is_volatile,
+                      bool value_can_be_null,
+                      WriteBarrierKind write_barrier_kind);
+
   // Ensure that prior stores complete to memory before subsequent loads.
   // The locked add implementation will avoid serializing device memory, but will
   // touch (but not change) the top of the stack.
@@ -782,7 +779,6 @@ class CodeGeneratorX86 : public CodeGenerator {
   Label* block_labels_;  // Indexed by block id.
   Label frame_entry_label_;
   LocationsBuilderX86 location_builder_;
-  InstructionCodeGeneratorX86 instruction_visitor_;
   ParallelMoveResolverX86 move_resolver_;
   X86Assembler assembler_;
 

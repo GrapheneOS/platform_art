@@ -469,6 +469,7 @@ bool DexFileLoader::Open(const std::string& base_location,
     }
     DCHECK(root_storage_ != nullptr);
     size_t header_offset = 0;
+    std::optional<uint32_t> container_size;
     for (size_t i = 0;; i++) {
       std::string multidex_location = GetMultiDexLocation(base_location.c_str(), i);
       std::unique_ptr<const DexFile> dex_file =
@@ -485,8 +486,22 @@ bool DexFileLoader::Open(const std::string& base_location,
       if (dex_file == nullptr) {
         return false;
       }
+      container_size = container_size.value_or(dex_file->GetHeader().ContainerSize());
+      if (dex_file->GetHeader().HeaderOffset() != header_offset ||
+          dex_file->GetHeader().ContainerSize() != *container_size) {
+        *error_msg = StringPrintf(
+            "Inconsistent container header for %s: HeaderOffset()=%u (expected %zu), "
+            "ContainerSize()=%u (expected %u)",
+            dex_file->GetLocation().c_str(),
+            dex_file->GetHeader().HeaderOffset(),
+            header_offset,
+            dex_file->GetHeader().ContainerSize(),
+            *container_size);
+        *error_code = DexFileLoaderErrorCode::kDexFileError;
+        return false;
+      }
+      size_t file_size = dex_file->GetHeader().file_size_;
       dex_files->push_back(std::move(dex_file));
-      size_t file_size = dex_files->back()->GetHeader().file_size_;
       CHECK_LE(file_size, root_storage_->Size() - header_offset);
       header_offset += file_size;
       if (dex_files->back()->IsDexContainerLastEntry()) {
@@ -615,6 +630,7 @@ bool DexFileLoader::OpenFromZipEntry(const ZipArchive& zip_archive,
   }
 
   size_t header_offset = 0;
+  std::optional<uint32_t> container_size;
   while (true) {
     std::string multidex_location = GetMultiDexLocation(location.c_str(), *multidex_count);
     ++(*multidex_count);
@@ -632,9 +648,23 @@ bool DexFileLoader::OpenFromZipEntry(const ZipArchive& zip_archive,
     if (dex_file == nullptr) {
       return false;
     }
+    container_size = container_size.value_or(dex_file->GetHeader().ContainerSize());
+    if (dex_file->GetHeader().HeaderOffset() != header_offset ||
+        dex_file->GetHeader().ContainerSize() != *container_size) {
+      *error_msg = StringPrintf(
+          "Inconsistent container header for %s: HeaderOffset()=%u (expected %zu), "
+          "ContainerSize()=%u (expected %u)",
+          dex_file->GetLocation().c_str(),
+          dex_file->GetHeader().HeaderOffset(),
+          header_offset,
+          dex_file->GetHeader().ContainerSize(),
+          *container_size);
+      *error_code = DexFileLoaderErrorCode::kDexFileError;
+      return false;
+    }
     CHECK(dex_file->IsReadOnly()) << multidex_location;
+    size_t file_size = dex_file->GetHeader().file_size_;
     dex_files->push_back(std::move(dex_file));
-    size_t file_size = dex_files->back()->GetHeader().file_size_;
     CHECK_LE(file_size, storage->Size() - header_offset);
     header_offset += file_size;
     if (dex_files->back()->IsDexContainerLastEntry()) {

@@ -768,7 +768,7 @@ static bool WaitOnceForSuspendBarrier(AtomicInteger* barrier,
                                       [[maybe_unused]] int32_t cur_val,
                                       uint64_t timeout_ns) {
   // In the normal case, aim for a couple of hundred milliseconds.
-  static const unsigned innerIters =
+  const unsigned innerIters =
       kShortSuspendTimeouts ? 1'000 : (timeout_ns / 1000) / kSuspendBarrierIters;
   DCHECK_GE(innerIters, 1'000u);
   for (unsigned i = 0; i < innerIters; ++i) {

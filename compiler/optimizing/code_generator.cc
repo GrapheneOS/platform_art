@@ -142,6 +142,10 @@ bool CodeGenerator::CheckTypeConsistency(HInstruction* instruction) {
   return true;
 }
 
+bool CodeGenerator::IsNativeDebuggable() const {
+  return GetCompilerOptions().GetNativeDebuggable();
+}
+
 bool CodeGenerator::EmitReadBarrier() const {
   return GetCompilerOptions().EmitReadBarrier();
 }
@@ -247,14 +251,6 @@ bool CodeGenerator::GoesToNextBlock(HBasicBlock* current, HBasicBlock* next) con
   return GetNextBlockToEmit() == FirstNonEmptyBlock(next);
 }
 
-// Returns true if the `block` emits nothing but a jump.
-inline bool IsSingleJump(HBasicBlock* block) {
-  HLoopInformation* loop_info = block->GetLoopInformation();
-  return (block->IsSingleGoto() || block->IsSingleTryBoundary())
-         // Back edges generate a suspend check.
-         && (loop_info == nullptr || !loop_info->IsBackEdge(*block));
-}
-
 HBasicBlock* CodeGenerator::GetNextBlockToEmit() const {
   for (size_t i = current_block_index_ + 1; i < block_order_->size(); ++i) {
     HBasicBlock* block = (*block_order_)[i];
@@ -271,30 +267,6 @@ HBasicBlock* CodeGenerator::FirstNonEmptyBlock(HBasicBlock* block) const {
   }
   return block;
 }
-
-class DisassemblyScope {
- public:
-  DisassemblyScope(HInstruction* instruction, const CodeGenerator& codegen)
-      : codegen_(codegen), instruction_(instruction), start_offset_(static_cast<size_t>(-1)) {
-    if (codegen_.GetDisassemblyInformation() != nullptr) {
-      start_offset_ = codegen_.GetAssembler().CodeSize();
-    }
-  }
-
-  ~DisassemblyScope() {
-    // We avoid building this data when we know it will not be used.
-    if (codegen_.GetDisassemblyInformation() != nullptr) {
-      codegen_.GetDisassemblyInformation()->AddInstructionInterval(
-          instruction_, start_offset_, codegen_.GetAssembler().CodeSize());
-    }
-  }
-
- private:
-  const CodeGenerator& codegen_;
-  HInstruction* instruction_;
-  size_t start_offset_;
-};
-
 
 void CodeGenerator::GenerateSlowPaths() {
   DCHECK(code_generation_data_ != nullptr);
@@ -333,8 +305,6 @@ void CodeGenerator::Compile() {
   // where the frame size has been computed.
   DCHECK(block_order_ != nullptr);
   Initialize();
-
-  HGraphVisitor* instruction_visitor = GetInstructionVisitor();
   DCHECK_EQ(current_block_index_, 0u);
 
   GetStackMapStream()->BeginMethod(HasEmptyFrame() ? 0 : frame_size_,
@@ -345,45 +315,7 @@ void CodeGenerator::Compile() {
                                    GetGraph()->IsDebuggable(),
                                    GetGraph()->HasShouldDeoptimizeFlag());
 
-  size_t frame_start = GetAssembler()->CodeSize();
-  GenerateFrameEntry();
-  DCHECK_EQ(GetAssembler()->cfi().GetCurrentCFAOffset(), static_cast<int>(frame_size_));
-  if (disasm_info_ != nullptr) {
-    disasm_info_->SetFrameEntryInterval(frame_start, GetAssembler()->CodeSize());
-  }
-
-  for (size_t e = block_order_->size(); current_block_index_ < e; ++current_block_index_) {
-    HBasicBlock* block = (*block_order_)[current_block_index_];
-    // Don't generate code for an empty block. Its predecessors will branch to its successor
-    // directly. Also, the label of that block will not be emitted, so this helps catch
-    // errors where we reference that label.
-    if (IsSingleJump(block)) {
-      continue;
-    }
-    Bind(block);
-    // This ensures that we have correct native line mapping for all native instructions.
-    // It is necessary to make stepping over a statement work. Otherwise, any initial
-    // instructions (e.g. moves) would be assumed to be the start of next statement.
-    MaybeRecordNativeDebugInfoForBlockEntry(block->GetDexPc());
-    for (HInstructionIteratorPrefetchNext it(block->GetInstructions()); !it.Done(); it.Advance()) {
-      HInstruction* current = it.Current();
-      if (current->HasEnvironment()) {
-        // Catch StackMaps are dealt with later on in `RecordCatchBlockInfo`.
-        if (block->IsCatchBlock() && block->GetFirstInstruction() == current) {
-          DCHECK(current->IsNop());
-          continue;
-        }
-
-        // Create stackmap for HNop or any instruction which calls native code.
-        // Note that we need correct mapping for the native PC of the call instruction,
-        // so the runtime's stackmap is not sufficient since it is at PC after the call.
-        MaybeRecordNativeDebugInfo(current, block->GetDexPc());
-      }
-      DisassemblyScope disassembly_scope(current, *this);
-      DCHECK(CheckTypeConsistency(current));
-      instruction_visitor->Dispatch(current);
-    }
-  }
+  EmitInstructions();
 
   GenerateSlowPaths();
 
@@ -1042,7 +974,7 @@ void CodeGenerator::RecordPcInfo(HInstruction* instruction,
                                  bool native_debug_info) {
   // Only for native debuggable apps we take a look at the dex_pc from the instruction itself. For
   // the regular case, we retrieve the dex_pc from the instruction's environment.
-  DCHECK_IMPLIES(native_debug_info, GetCompilerOptions().GetNativeDebuggable());
+  DCHECK_IMPLIES(native_debug_info, IsNativeDebuggable());
   DCHECK_IMPLIES(!native_debug_info, instruction->HasEnvironment()) << *instruction;
   RecordPcInfo(instruction,
                native_debug_info ? instruction->GetDexPc() : kNoDexPc,
@@ -1059,7 +991,7 @@ void CodeGenerator::RecordPcInfo(HInstruction* instruction,
   DCHECK(instruction != nullptr);
   // Only for native debuggable apps we take a look at the dex_pc from the instruction itself. For
   // the regular case, we retrieve the dex_pc from the instruction's environment.
-  DCHECK_IMPLIES(native_debug_info, GetCompilerOptions().GetNativeDebuggable());
+  DCHECK_IMPLIES(native_debug_info, IsNativeDebuggable());
   DCHECK_IMPLIES(!native_debug_info, instruction->HasEnvironment()) << *instruction;
 
   LocationSummary* locations = instruction->GetLocations();
@@ -1146,7 +1078,7 @@ bool CodeGenerator::HasStackMapAtCurrentPc() {
 }
 
 void CodeGenerator::MaybeRecordNativeDebugInfoForBlockEntry(uint32_t dex_pc) {
-  if (GetCompilerOptions().GetNativeDebuggable() && dex_pc != kNoDexPc) {
+  if (IsNativeDebuggable() && dex_pc != kNoDexPc) {
     if (HasStackMapAtCurrentPc()) {
       // Ensure that we do not collide with the stack map of the previous instruction.
       GenerateNop();
@@ -1158,7 +1090,7 @@ void CodeGenerator::MaybeRecordNativeDebugInfoForBlockEntry(uint32_t dex_pc) {
 void CodeGenerator::MaybeRecordNativeDebugInfo(HInstruction* instruction,
                                                uint32_t dex_pc,
                                                SlowPathCode* slow_path) {
-  if (GetCompilerOptions().GetNativeDebuggable() && dex_pc != kNoDexPc) {
+  if (IsNativeDebuggable() && dex_pc != kNoDexPc) {
     if (HasStackMapAtCurrentPc()) {
       // Ensure that we do not collide with the stack map of the previous instruction.
       GenerateNop();

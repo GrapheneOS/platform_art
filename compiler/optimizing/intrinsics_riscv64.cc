@@ -753,8 +753,7 @@ void IntrinsicCodeGeneratorRISCV64::HandleValueOf(HInvoke* invoke,
       // JIT object table.
       allocate_instance();
       __ Li(temp, value);
-      codegen_->GetInstructionVisitor()->Store(
-          Location::CoreRegister(temp), out, info.value_offset, type);
+      codegen_->Store(Location::CoreRegister(temp), out, info.value_offset, type);
       // Class pointer and `value` final field stores require a barrier before publication.
       codegen_->GenerateMemoryBarrier(MemBarrierKind::kStoreStore);
     }
@@ -775,8 +774,7 @@ void IntrinsicCodeGeneratorRISCV64::HandleValueOf(HInvoke* invoke,
     __ Bind(&allocate);
     // Otherwise allocate and initialize a new object.
     allocate_instance();
-    codegen_->GetInstructionVisitor()->Store(
-        Location::CoreRegister(in), out, info.value_offset, type);
+    codegen_->Store(Location::CoreRegister(in), out, info.value_offset, type);
     // Class pointer and `value` final field stores require a barrier before publication.
     codegen_->GenerateMemoryBarrier(MemBarrierKind::kStoreStore);
     __ Bind(&done);
@@ -835,7 +833,7 @@ void IntrinsicCodeGeneratorRISCV64::VisitReferenceGetReferent(HInvoke* invoke) {
                                                     /*temp=*/locations->GetTemp(0),
                                                     /*needs_null_check=*/false);
   } else {
-    codegen_->GetInstructionVisitor()->Load(
+    codegen_->Load(
         out, obj.AsCoreRegister<XRegister>(), referent_offset, DataType::Type::kReference);
     codegen_->MaybeGenerateReadBarrierSlow(invoke, out, out, obj, referent_offset);
   }
@@ -858,8 +856,7 @@ void IntrinsicCodeGeneratorRISCV64::VisitReferenceRefersTo(HInvoke* invoke) {
   uint32_t referent_offset = mirror::Reference::ReferentOffset().Uint32Value();
   uint32_t monitor_offset = mirror::Object::MonitorOffset().Int32Value();
 
-  codegen_->GetInstructionVisitor()->Load(
-      Location::CoreRegister(out), obj, referent_offset, DataType::Type::kReference);
+  codegen_->Load(Location::CoreRegister(out), obj, referent_offset, DataType::Type::kReference);
   codegen_->MaybeRecordImplicitNullCheck(invoke);
   codegen_->MaybeUnpoisonHeapReference(out);
 
@@ -1071,14 +1068,14 @@ static void GenerateSet(CodeGeneratorRISCV64* codegen,
                         int32_t offset,
                         DataType::Type type) {
   if (order == std::memory_order_seq_cst) {
-    codegen->GetInstructionVisitor()->StoreSeqCst(value, rs1, offset, type);
+    codegen->StoreSeqCst(value, rs1, offset, type);
   } else {
     if (order == std::memory_order_release) {
       codegen->GenerateMemoryBarrier(MemBarrierKind::kAnyStore);
     } else {
       DCHECK(order == std::memory_order_relaxed);
     }
-    codegen->GetInstructionVisitor()->Store(value, rs1, offset, type);
+    codegen->Store(value, rs1, offset, type);
   }
 }
 
@@ -1586,7 +1583,7 @@ static void GenArrayAddress(CodeGeneratorRISCV64* codegen,
     int32_t constant = pos.GetConstant()->AsIntConstant()->GetValue();
     __ AddConst64(dest, base, DataType::Size(type) * constant + data_offset);
   } else {
-    codegen->GetInstructionVisitor()->ShNAdd(dest, pos.AsCoreRegister<XRegister>(), base, type);
+    codegen->ShNAdd(dest, pos.AsCoreRegister<XRegister>(), base, type);
     if (data_offset != 0) {
       __ AddConst64(dest, dest, data_offset);
     }
@@ -2412,7 +2409,7 @@ static void GenUnsafeGet(HInvoke* invoke,
     // Other cases.
     Riscv64Assembler* assembler = codegen->GetAssembler();
     __ Add(out, object, offset);
-    codegen->GetInstructionVisitor()->Load(out_loc, out, /*offset=*/ 0, type);
+    codegen->Load(out_loc, out, /*offset=*/ 0, type);
 
     if (type == DataType::Type::kReference) {
       codegen->MaybeGenerateReadBarrierSlow(
@@ -2445,7 +2442,7 @@ static void GenUnsafeGetAbsolute(HInvoke* invoke,
     codegen->GenerateMemoryBarrier(MemBarrierKind::kAnyAny);
   }
 
-  codegen->GetInstructionVisitor()->Load(out_loc, address, /*offset=*/ 0, type);
+  codegen->Load(out_loc, address, /*offset=*/ 0, type);
 
   if (acquire_barrier) {
     codegen->GenerateMemoryBarrier(MemBarrierKind::kLoadAny);
@@ -3798,7 +3795,7 @@ static void GenerateVarHandleTarget(HInvoke* invoke,
 
     XRegister index = locations->InAt(2).AsCoreRegister<XRegister>();
     __ Li(target.offset, data_offset.Int32Value());
-    codegen->GetInstructionVisitor()->ShNAdd(target.offset, index, target.offset, value_type);
+    codegen->ShNAdd(target.offset, index, target.offset, value_type);
   }
 }
 
@@ -3930,7 +3927,7 @@ static void GenerateVarHandleGet(HInvoke* invoke,
       load_loc = Location::CoreRegister(target.offset);  // Load to the offset temporary.
       load_type = IntTypeForFloatingPointType(type);
     }
-    codegen->GetInstructionVisitor()->Load(load_loc, address, /*offset=*/ 0, load_type);
+    codegen->Load(load_loc, address, /*offset=*/ 0, load_type);
     if (type == DataType::Type::kReference) {
       DCHECK(!byte_swap);
       Location object_loc = Location::CoreRegister(target.object);
@@ -4776,8 +4773,7 @@ static void GenerateVarHandleGetAndUpdate(HInvoke* invoke,
 
     Riscv64Label retry;
     __ Bind(&retry);
-    codegen->GetInstructionVisitor()->Load(
-        Location::CoreRegister(old_value), tmp_ptr, /*offset=*/ 0, op_type);
+    codegen->Load(Location::CoreRegister(old_value), tmp_ptr, /*offset=*/ 0, op_type);
     if (byte_swap) {
       GenerateByteSwapAndExtract(codegen, out_or_temp, old_value, shift, value_type);
     } else {
@@ -4785,7 +4781,7 @@ static void GenerateVarHandleGetAndUpdate(HInvoke* invoke,
       codegen->MoveLocation(out_or_temp, Location::CoreRegister(old_value), value_type);
     }
     if (is_fp) {
-      codegen->GetInstructionVisitor()->FAdd(
+      codegen->FAdd(
           ftmp, out_or_temp.AsFpuRegister<FRegister>(), arg.AsFpuRegister<FRegister>(), value_type);
       codegen->MoveLocation(
           Location::CoreRegister(new_value), Location::FpuRegister(ftmp), op_type);
@@ -5385,7 +5381,7 @@ void GenMathRound(CodeGeneratorRISCV64* codegen, HInvoke* invoke, DataType::Type
   Riscv64Label done;
 
   // Check NaN
-  codegen->GetInstructionVisitor()->FClass(out, in, type);
+  codegen->FClass(out, in, type);
   __ Slti(out, out, kFClassNaNMinValue);
   __ Beqz(out, &done);
 
