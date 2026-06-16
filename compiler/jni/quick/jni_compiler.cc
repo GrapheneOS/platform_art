@@ -225,11 +225,16 @@ static JniCompiledMethod ArtJniCompileMethodInternal(const CompilerOptions& comp
   // TODO(mythria): Add support to call method entry / exit hooks for critical native methods too.
   std::unique_ptr<JNIMacroLabel> method_entry_hook_slow_path;
   std::unique_ptr<JNIMacroLabel> method_entry_hook_return;
+  std::unique_ptr<JNIMacroLabel> exception_return_method_entry;
   if (UNLIKELY(needs_entry_exit_hooks)) {
     uint64_t address = reinterpret_cast64<uint64_t>(Runtime::Current()->GetInstrumentation());
     int offset = instrumentation::Instrumentation::HaveMethodEntryListenersOffset().Int32Value();
     method_entry_hook_slow_path = __ CreateLabel();
     method_entry_hook_return = __ CreateLabel();
+    // We have not pushed the local reference frame yet. If a method entry hooks
+    // throws an exception we should just deliver the exception without popping
+    // this frame.
+    exception_return_method_entry = __ CreateLabel();
     __ TestByteAndJumpIfNotZero(address + offset, method_entry_hook_slow_path.get());
     __ Bind(method_entry_hook_return.get());
   }
@@ -652,6 +657,11 @@ static JniCompiledMethod ArtJniCompileMethodInternal(const CompilerOptions& comp
       __ StoreLocalReferenceTableStates(jni_env_reg, previous_state_reg, current_state_reg);
     }
     DCHECK_EQ(jni_asm->cfi().GetCurrentCFAOffset(), static_cast<int>(current_frame_size));
+    if (needs_entry_exit_hooks) {
+      // Method entry hooks are called before pushing the local reference frame. So we
+      // just need to deliver exception and don't need to pop the frame.
+      __ Bind(exception_return_method_entry.get());
+    }
     __ DeliverPendingException();
   }
 
@@ -698,7 +708,7 @@ static JniCompiledMethod ArtJniCompileMethodInternal(const CompilerOptions& comp
     // callee save registers at this point. So go through Jni specific stub that saves the rest
     // of the live registers.
     __ CallFromThread(QUICK_ENTRYPOINT_OFFSET(kPointerSize, pJniMethodEntryHook));
-    __ ExceptionPoll(exception_slow_path.get());
+    __ ExceptionPoll(exception_return_method_entry.get());
     __ Jump(method_entry_hook_return.get());
 
     __ Bind(method_exit_hook_slow_path.get());
