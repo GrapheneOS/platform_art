@@ -80,11 +80,12 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
   // bytes allocated for the (individual) object.
   size_t bytes_allocated;
   size_t usable_size;
-
-  // Bytes allocated that includes bulk thread-local buffer allocations in addition to direct
-  // non-TLAB object allocations. Only set for non-thread-local allocation,
-  size_t bytes_tl_bulk_allocated = 0u;
+  NeedGc need_gc = kNoNeedGc;
+  uint32_t starting_gc_num;  // o.w. GC number at which we observed need for GC.
   {
+    // Bytes allocated that includes bulk thread-local buffer allocations in addition to direct
+    // non-TLAB object allocations. Only set for non-thread-local allocation,
+    size_t bytes_tl_bulk_allocated = 0u;
     // Do the initial pre-alloc
     // TODO: Consider what happens if the allocator is switched while suspended here.
     pre_object_allocated();
@@ -189,25 +190,35 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
       no_suspend_pre_fence_visitor(obj, usable_size);
       QuasiAtomic::ThreadFenceForConstructor();
     }
-
-    if (kIsDebugBuild && Runtime::Current()->IsStarted()) {
-      CHECK_LE(obj->SizeOf(), usable_size);
-    }
-    // TODO: Deprecate.
-    if (kInstrumented) {
-      if (Runtime::Current()->HasStatsEnabled()) {
-        RuntimeStats* thread_stats = self->GetStats();
-        ++thread_stats->allocated_objects;
-        thread_stats->allocated_bytes += bytes_allocated;
-        RuntimeStats* global_stats = Runtime::Current()->GetStats();
-        ++global_stats->allocated_objects;
-        global_stats->allocated_bytes += bytes_allocated;
+    if (bytes_tl_bulk_allocated > 0) {
+      starting_gc_num = GetCurrentGcNum();
+      size_t new_num_bytes_allocated = UpdateAndReportBytesAllocated(bytes_tl_bulk_allocated);
+      // IsGcConcurrent() isn't known at compile time so we can optimize by not checking it for the
+      // BumpPointer or TLAB allocators. This is nice since it allows the entire if statement to be
+      // optimized out.
+      if (IsGcConcurrent()) {
+        need_gc = ShouldConcurrentGCForJava(new_num_bytes_allocated);
       }
-    } else {
-      DCHECK(!Runtime::Current()->HasStatsEnabled());
+      GetMetrics()->TotalBytesAllocated()->Add(bytes_tl_bulk_allocated);
+      GetMetrics()->TotalBytesAllocatedDelta()->Add(bytes_tl_bulk_allocated);
     }
-  }  // End ScopedAssertNoThreadSuspension
-
+  }
+  if (kIsDebugBuild && Runtime::Current()->IsStarted()) {
+    CHECK_LE(obj->SizeOf(), usable_size);
+  }
+  // TODO: Deprecate.
+  if (kInstrumented) {
+    if (Runtime::Current()->HasStatsEnabled()) {
+      RuntimeStats* thread_stats = self->GetStats();
+      ++thread_stats->allocated_objects;
+      thread_stats->allocated_bytes += bytes_allocated;
+      RuntimeStats* global_stats = Runtime::Current()->GetStats();
+      ++global_stats->allocated_objects;
+      global_stats->allocated_bytes += bytes_allocated;
+    }
+  } else {
+    DCHECK(!Runtime::Current()->HasStatsEnabled());
+  }
   if (kInstrumented) {
     if (IsAllocTrackingEnabled()) {
       // allocation_records_ is not null since it never becomes null after allocation tracking is
@@ -236,15 +247,19 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
   } else {
     DCHECK(!gc_stress_mode_);
   }
-
-  if (bytes_tl_bulk_allocated > 0) {
-    // TODO: consider getting rid of thread-suspension in TaskProcessor::AddTask()
-    // so that we can avoid handling move of 'obj' via stack-handle.
-    StackHandleScope<1> hs(self);
-    HandleWrapperObjPtr<mirror::Object> wrapper(hs.NewHandleWrapper(&obj));
-    OnBulkAllocation(self, bytes_tl_bulk_allocated);
+  // TODO: consider getting rid of thread-suspension in TaskProcessor::AddTask()
+  // so that we can avoid handling move of 'obj' via stack-handle.
+  if (UNLIKELY(need_gc == kNeedGc || need_gc == kNeedFullGc)) {
+    // Do this only once thread suspension is allowed again, and we're done with kInstrumented.
+    RequestConcurrentGCAndSaveObject(
+        self, /*force_full=*/need_gc == kNeedFullGc, starting_gc_num, &obj);
+  } else if (UNLIKELY(need_gc == kNeedGcThresholdCheck)) {
+    if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
+      StackHandleScope<1> hs(self);
+      HandleWrapperObjPtr<mirror::Object> wrapper(hs.NewHandleWrapper(&obj));
+      RequestTimeBasedGcThresholdCheck(self);
+    }
   }
-
   VerifyObject(obj);
   self->VerifyStack();
   return obj.Ptr();
@@ -454,10 +469,87 @@ inline bool Heap::IsOutOfMemoryOnAllocation([[maybe_unused]] AllocatorType alloc
   }
 }
 
+inline Heap::NeedGc Heap::ShouldConcurrentGCForJava(size_t new_num_bytes_allocated) {
+  if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
+    if (time_based_gc_threshold_ != 0) {
+      NeedGc need_gc = kNeedGc;
+      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+        need_gc = kNeedFullGc;
+      }
+
+      if (new_num_bytes_allocated >= concurrent_start_bytes_) {
+        // Time based gc triggering sets concurrent_start_bytes_ for use as a
+        // last resort to ensure we start GC before running out of heap
+        // entirely.
+        return need_gc;
+      }
+
+      uint64_t now = NanoTime();
+      uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
+
+      size_t bytes_allocated_since_last_gc_kb =
+          (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
+      uint64_t threshold_progress;
+      if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+        threshold_progress =
+            time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
+      } else {
+        threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+      }
+
+      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+        threshold_progress += time_since_last_gc_ms *
+                              ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+      }
+
+      if (threshold_progress >= time_based_gc_threshold_) {
+        return need_gc;
+      }
+
+      if (bytes_allocated_since_last_gc_kb > 0) {
+        // If the app stops allocating, GC will need to be triggered by the
+        // passage of time. Compute the time at which GC should be triggered
+        // in that case. We need to explicitly request a time-based GC
+        // threshold check if there isn't already one scheduled to run before
+        // then.
+        uint64_t gc_trigger_time;
+        if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+          uint64_t time_delta_ms =
+              (time_based_gc_threshold_ - threshold_progress) / bytes_allocated_since_last_gc_kb;
+          gc_trigger_time = now + MsToNs(time_delta_ms);
+        } else {
+          uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
+          gc_trigger_time = last_gc_start_time_ + MsToNs(time_delta_ms);
+        }
+        if (gc_trigger_time < next_time_based_gc_threshold_check_) {
+          return kNeedGcThresholdCheck;
+        }
+      }
+      return kNoNeedGc;
+    }
+  }
+
+  // For a Java allocation, we only check whether the number of Java allocated bytes excceeds a
+  // threshold. By not considering native allocation here, we (a) ensure that Java heap bounds are
+  // maintained, and (b) reduce the cost of the check here.
+  return new_num_bytes_allocated >= concurrent_start_bytes_ ? kNeedGc : kNoNeedGc;
+}
+
 inline void Heap::ReportAllocationForJavaHeapProf(mirror::Object* obj, size_t alloc_size) {
   if (heap_sampler_.IsEnabled()) {
     heap_sampler_.ReportAllocation(obj, alloc_size);
   }
+}
+
+inline uint64_t Heap::TimeIntegral::AddSample(uint64_t value) {
+  uint64_t before = time_.load(std::memory_order_relaxed);
+  uint64_t now = NanoTime();
+  uint64_t time_delta_ms = NsToMs(now - before);
+  if (time_delta_ms > 0 && time_.compare_exchange_weak(before, now, std::memory_order_relaxed)) {
+    uint64_t integral_delta = time_delta_ms * value;
+    return integral_.fetch_add(integral_delta, std::memory_order_relaxed) + integral_delta;
+  }
+  return integral_.load(std::memory_order_relaxed);
 }
 
 inline void Heap::RemoveStrayNonMovableObject(mirror::Object* obj) {
