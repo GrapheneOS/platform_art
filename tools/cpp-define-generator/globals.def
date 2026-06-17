@@ -71,18 +71,6 @@ ASM_DEFINE(NTERP_HANDLER_SIZE,
            art::interpreter::kNterpHandlerSize)
 ASM_DEFINE(NTERP_HANDLER_SIZE_LOG2,
            art::WhichPowerOf2(art::interpreter::kNterpHandlerSize))
-ASM_DEFINE(NTERP_HANDLER_SET_SIZE,
-           art::interpreter::kNterpHandlerSetSize)
-ASM_DEFINE(NTERP_HANDLER_SET_ALIGNMENT,
-           art::interpreter::kNterpHandlerSetAlignment)
-ASM_DEFINE(NTERP_HANDLER_SET_GAP,
-           art::interpreter::kNterpHandlerSetGap)
-#if defined(__aarch64__)
-ASM_DEFINE(NTERP_DEX_PC_REG,
-           art::interpreter::kNterpDexPcReg)
-ASM_DEFINE(NTERP_REFS_REG,
-           art::interpreter::kNterpRefsReg)
-#endif  // defined(__aarch64__)
 ASM_DEFINE(NTERP_HOTNESS_VALUE,
            art::interpreter::kNterpHotnessValue)
 ASM_DEFINE(OBJECT_ALIGNMENT_MASK,

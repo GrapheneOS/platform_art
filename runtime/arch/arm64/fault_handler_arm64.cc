@@ -68,6 +68,24 @@ uintptr_t FaultManager::GetFaultSp(void* context) {
   return mc->sp;
 }
 
+// Nterp details needed to check for `aget*`/`aput*` opcode handlers and export the dex PC.
+extern "C" HIDDEN void nterp3_op_nop();
+extern "C" HIDDEN void nterp3_op_aget();
+static constexpr size_t kNterpAgetAputHandlersSize =
+    (/* aget */ 7 + /* aput */ 7) * interpreter::kNterpHandlerSize;
+static constexpr size_t kNterpDexPcReg = 22;
+static constexpr size_t kNterpRefsReg = 25;
+static constexpr size_t kNterpExportedDexPcOffset = 16;  // Below refs.
+
+static uintptr_t nterp_op_aget_start() {
+  // There are four nterp handler sets, 20KiB apart, and we're using the one that's 16KiB-aligned.
+  uintptr_t op_nop = reinterpret_cast<uintptr_t>(nterp3_op_nop);
+  uintptr_t op_aget = reinterpret_cast<uintptr_t>(nterp3_op_aget);
+  uintptr_t num_sets_to_subtract = (op_nop >> 12) & 3u;
+  DCHECK_ALIGNED(op_nop - num_sets_to_subtract * 20 * KB, 16 * KB);
+  return op_aget - num_sets_to_subtract * 20 * KB;
+}
+
 bool NullPointerHandler::Action([[maybe_unused]] int sig, siginfo_t* info, void* context) {
   // If changing this function, also update CodeSimulatorArm64::HandleNullPointer as that should
   // stay in sync.
@@ -91,13 +109,13 @@ bool NullPointerHandler::Action([[maybe_unused]] int sig, siginfo_t* info, void*
     return false;
   }
 
-  if (return_pc - interpreter::nterp_op_aget_start() < interpreter::kNterpAgetAputHandlersSize) {
+  if (return_pc - nterp_op_aget_start() < kNterpAgetAputHandlersSize) {
     // Export the dex PC here, so that the nterp `aget*`/`aput*` opcode handlers do not need
     // to export it before doing implicit null checks. The `EXPORT_PC` in nterp expands to
     //     stur    x22, [x25, #-0x10]
-    uintptr_t* dex_pc_slot = reinterpret_cast<uintptr_t*>(mc->regs[interpreter::kNterpRefsReg] -
-                                                          interpreter::kNterpExportedDexPcOffset);
-    *dex_pc_slot = mc->regs[interpreter::kNterpDexPcReg];
+    uintptr_t* dex_pc_slot =
+        reinterpret_cast<uintptr_t*>(mc->regs[kNterpRefsReg] - kNterpExportedDexPcOffset);
+    *dex_pc_slot = mc->regs[kNterpDexPcReg];
   }
 
   // Push the return PC to the stack and pass the fault address in LR.
