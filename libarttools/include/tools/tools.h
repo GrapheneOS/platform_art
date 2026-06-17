@@ -54,7 +54,7 @@ android::base::Result<std::vector<android::fs_mgr::FstabEntry>> GetProcMountsDes
 
 // See `ArtJni.ensureNoProcessInDir`.
 android::base::Result<void> EnsureNoProcessInDir(const std::string& dir,
-                                                 uint32_t timeout_ms,
+                                                 int timeout_ms,
                                                  bool try_kill);
 
 }  // namespace tools

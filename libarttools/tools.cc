@@ -208,7 +208,11 @@ Result<std::vector<FstabEntry>> GetProcMountsDescendantsOfPath(std::string_view 
       [&](std::string_view mount_point) { return PathStartsWith(mount_point, path); });
 }
 
-Result<void> EnsureNoProcessInDir(const std::string& dir, uint32_t timeout_ms, bool try_kill) {
+Result<void> EnsureNoProcessInDir(const std::string& dir, int timeout_ms, bool try_kill) {
+  // The timeout is passed to the `poll` system call, which takes an `int`, and it must be
+  // non-negative, to avoid indefinite waiting. The caller of this method must ensure this.
+  DCHECK_GE(timeout_ms, 0);
+
   // Pairs of pid and process name, indexed by pidfd.
   std::unordered_map<int, std::pair<pid_t, std::string>> running_processes;
   std::vector<struct pollfd> pollfds;
@@ -254,9 +258,14 @@ Result<void> EnsureNoProcessInDir(const std::string& dir, uint32_t timeout_ms, b
 
   auto wait_for_processes = [&]() -> Result<void> {
     uint64_t start_time_ms = MilliTime();
-    uint64_t remaining_timeout_ms = timeout_ms;
-    while (!running_processes.empty() && remaining_timeout_ms > 0) {
-      int poll_ret = TEMP_FAILURE_RETRY(poll(pollfds.data(), pollfds.size(), remaining_timeout_ms));
+    uint64_t now_ms = start_time_ms;
+    uint64_t deadline_ms = start_time_ms + timeout_ms;
+    while (!running_processes.empty() && now_ms < deadline_ms) {
+      // This conversion is guaranteed to be safe because `deadline_ms` is greater than `now_ms`
+      // (ruling out underflow) and the difference is at most `timeout_ms`, which is a non-negative
+      // `int` (ruling out overflow).
+      int poll_timeout = static_cast<int>(deadline_ms - now_ms);
+      int poll_ret = TEMP_FAILURE_RETRY(poll(pollfds.data(), pollfds.size(), poll_timeout));
       if (poll_ret < 0) {
         return ErrnoErrorf("Failed to poll pidfd's");
       }
@@ -264,7 +273,7 @@ Result<void> EnsureNoProcessInDir(const std::string& dir, uint32_t timeout_ms, b
         // Timeout.
         break;
       }
-      uint64_t elapsed_time_ms = MilliTime() - start_time_ms;
+      now_ms = MilliTime();
       for (struct pollfd& pollfd : pollfds) {
         if (pollfd.fd < 0) {
           continue;
@@ -272,12 +281,11 @@ Result<void> EnsureNoProcessInDir(const std::string& dir, uint32_t timeout_ms, b
         if ((pollfd.revents & POLLIN) != 0) {
           const auto& [pid, name] = running_processes[pollfd.fd];
           LOG(INFO) << ART_FORMAT(
-              "Process '{}' (pid: {}) exited in {}ms", name, pid, elapsed_time_ms);
+              "Process '{}' (pid: {}) exited in {}ms", name, pid, now_ms - start_time_ms);
           running_processes.erase(pollfd.fd);
           pollfd.fd = -1;
         }
       }
-      remaining_timeout_ms = timeout_ms - elapsed_time_ms;
     }
     return {};
   };
