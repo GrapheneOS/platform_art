@@ -117,14 +117,14 @@ void AppInfo::GetPrimaryApkOptimizationStatus(
   *out_compilation_reason = kUnknownValue;
 }
 
-AppInfo::CodeType AppInfo::GetRegisteredCodeType(const std::string& code_path) {
+AppInfo::CodeType AppInfo::GetRegisteredCodeType(std::string_view code_path) {
   MutexLock mu(Thread::Current(), update_mutex_);
 
   const auto it = registered_code_locations_.find(code_path);
   return it != registered_code_locations_.end() ? it->second.code_type : CodeType::kUnknown;
 }
 
-std::string AppInfo::GetCompilerFilter(const std::string& code_path) {
+std::string AppInfo::GetCompilerFilter(std::string_view code_path) {
   MutexLock mu(Thread::Current(), update_mutex_);
   const auto it = registered_code_locations_.find(code_path);
   return it != registered_code_locations_.end()
@@ -164,7 +164,7 @@ std::string AppInfo::GetPrimaryApkReferenceProfile() {
   return "";
 }
 
-std::string AppInfo::GetPrimaryApkPath() {
+std::optional<std::string> AppInfo::GetPrimaryApkPath() {
   MutexLock mu(Thread::Current(), update_mutex_);
 
   for (const auto& it : registered_code_locations_) {
@@ -173,8 +173,7 @@ std::string AppInfo::GetPrimaryApkPath() {
       return it.first;
     }
   }
-  return kUnknownValue;
+  return std::nullopt;
 }
-
 
 }  // namespace art

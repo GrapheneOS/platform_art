@@ -923,11 +923,12 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
     return raw_pointer_to_labels_array + block->GetBlockId();
   }
 
-  template <bool kFast, typename Visitor>
+  template <bool kEmitExtraInformation, typename Visitor>
   void DoEmitInstructions(Visitor* visitor) ALWAYS_INLINE {
-    DCHECK_IMPLIES(kFast, !IsNativeDebuggable());
-    DCHECK_IMPLIES(kFast, GetDisassemblyInformation() == nullptr);
-    DisassemblyInformation* disasm_info = kFast ? nullptr : GetDisassemblyInformation();
+    DCHECK_IMPLIES(!kEmitExtraInformation, !IsNativeDebuggable());
+    DCHECK_IMPLIES(!kEmitExtraInformation, GetDisassemblyInformation() == nullptr);
+    DisassemblyInformation* disasm_info =
+        kEmitExtraInformation ? GetDisassemblyInformation() : nullptr;
 
     size_t frame_start = disasm_info != nullptr ? GetAssembler()->CodeSize() : 0u;
     GenerateFrameEntry();
@@ -949,19 +950,20 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
       // This ensures that we have correct native line mapping for all native instructions.
       // It is necessary to make stepping over a statement work. Otherwise, any initial
       // instructions (e.g. moves) would be assumed to be the start of next statement.
-      if (!kFast) {
+      if (kEmitExtraInformation) {
         MaybeRecordNativeDebugInfoForBlockEntry(block->GetDexPc());
       }
       for (HInstructionIteratorPrefetchNext it(block->GetInstructions());
            !it.Done();
            it.Advance()) {
         HInstruction* current = it.Current();
-        if (!kFast && current->HasEnvironment()) {
+        if (kEmitExtraInformation && current->HasEnvironment()) {
           // Catch StackMaps are dealt with later on in `RecordCatchBlockInfo`.
           if (block->IsCatchBlock() && block->GetFirstInstruction() == current) {
             DCHECK(current->IsNop());
-            // Note: If `kFast` is true, we shall dispatch the `HNop` below because this code
-            // is guarded above. Code generators do not emit any instruction in `VisitNop()`.
+            // Note: If `kEmitExtraInformation` is false, we shall dispatch the `HNop` below
+            // because this code is guarded above. Code generators do not emit any instruction
+            // in `VisitNop()`.
             continue;
           }
 
@@ -984,9 +986,9 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   template <typename Visitor>
   void DoEmitInstructions(Visitor* visitor) ALWAYS_INLINE {
     if (LIKELY(!IsNativeDebuggable()) && LIKELY(GetDisassemblyInformation() == nullptr)) {
-      DoEmitInstructions</*kFast=*/ true>(visitor);
+      DoEmitInstructions</*kEmitExtraInformation=*/ false>(visitor);
     } else {
-      DoEmitInstructions</*kFast=*/ false>(visitor);
+      DoEmitInstructions</*kEmitExtraInformation=*/ true>(visitor);
     }
   }
 

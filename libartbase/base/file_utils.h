@@ -266,8 +266,14 @@ bool ArtModuleRootDistinctFromAndroidRoot();
 // dup(2), except setting the O_CLOEXEC flag atomically, when possible.
 int DupCloexec(int fd);
 
+// Returns true if `path` starts with `prefix` (i.e., if `prefix` represents a directory that
+// contains a file/directory at `path`, or if `prefix` and `path` represents the same
+// file/directory).
+// If `prefix` or `path` is empty, or they are not both absolute or both relative, returns false.
+bool PathStartsWith(std::string_view path, std::string_view prefix);
+
 // Returns true if `path` begins with a slash.
-inline bool IsAbsoluteLocation(const std::string& path) { return !path.empty() && path[0] == '/'; }
+inline bool IsAbsoluteLocation(std::string_view path) { return !path.empty() && path[0] == '/'; }
 
 struct CompiledBootClasspathFds {
   std::vector<std::unique_ptr<File>> files;

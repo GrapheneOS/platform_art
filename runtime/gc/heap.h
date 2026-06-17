@@ -1144,7 +1144,14 @@ class Heap {
 
   // Checks whether we should garbage collect:
   enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
-  ALWAYS_INLINE NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
+  NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
+
+  // Called when new bytes are allocated for bulk thread-local buffer
+  // allocations and non-TLAB object allocations. Updates recorded bytes
+  // allocated and metrics, and checks for the need to trigger concurrent GC.
+  EXPORT void OnBulkAllocation(Thread* self, size_t bytes_tl_bulk_allocated)
+      REQUIRES(!pending_task_lock_);
+
   float NativeMemoryOverTarget(size_t current_native_bytes,
                                bool is_gc_concurrent,
                                /*out*/ bool* prefer_full);
@@ -1231,12 +1238,6 @@ class Heap {
 
   void RequestCollectorTransition(CollectorType desired_collector_type, uint64_t delta_time)
       REQUIRES(!*pending_task_lock_);
-
-  EXPORT void RequestConcurrentGCAndSaveObject(Thread* self,
-                                               bool force_full,
-                                               uint32_t observed_gc_num,
-                                               ObjPtr<mirror::Object>* obj)
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!*pending_task_lock_);
 
   static constexpr uint32_t GC_NUM_ANY = std::numeric_limits<uint32_t>::max();
 
@@ -1731,7 +1732,7 @@ class Heap {
 
     // Update the integral for now assuming 'value' is the current value.
     // Returns the updated integral.
-    ALWAYS_INLINE uint64_t AddSample(uint64_t value);
+    uint64_t AddSample(uint64_t value);
 
    private:
     // The total area integrated so far.

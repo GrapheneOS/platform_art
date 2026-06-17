@@ -45,6 +45,38 @@ class ScopedOverrideDalvikCacheSubDirectory {
 
 class FileUtilsTest : public CommonArtTest {};
 
+TEST_F(FileUtilsTest, PathStartsWith) {
+  EXPECT_TRUE(PathStartsWith("/a/b", "/a"));
+  EXPECT_TRUE(PathStartsWith("/a/b", "/a/"));
+
+  EXPECT_FALSE(PathStartsWith("/a/c", "/a/b"));
+  EXPECT_FALSE(PathStartsWith("/ab", "/a"));
+
+  EXPECT_TRUE(PathStartsWith("/a", "/a"));
+  EXPECT_TRUE(PathStartsWith("/a/", "/a"));
+  EXPECT_TRUE(PathStartsWith("/a", "/a/"));
+
+  EXPECT_TRUE(PathStartsWith("/a", "/"));
+  EXPECT_TRUE(PathStartsWith("/", "/"));
+  EXPECT_FALSE(PathStartsWith("/", "/a"));
+
+  // Empty paths.
+  EXPECT_FALSE(PathStartsWith("", "/a"));
+  EXPECT_FALSE(PathStartsWith("/a", ""));
+
+  // Mixed absolute vs relative paths.
+  EXPECT_FALSE(PathStartsWith("/a", "a"));
+  EXPECT_FALSE(PathStartsWith("a", "/a"));
+
+  // Relative paths.
+  EXPECT_TRUE(PathStartsWith("a/b", "a"));
+  EXPECT_TRUE(PathStartsWith("a/b", "a/"));
+  EXPECT_FALSE(PathStartsWith("a/c", "a/b"));
+  EXPECT_TRUE(PathStartsWith("a", "a"));
+  EXPECT_TRUE(PathStartsWith("a/", "a"));
+  EXPECT_TRUE(PathStartsWith("a", "a/"));
+}
+
 TEST_F(FileUtilsTest, GetDalvikCacheFilename) {
   std::string name;
   std::string error;

@@ -425,10 +425,11 @@ class ProfileSaver::GetClassesAndMethodsHelper {
 
   using DexFileRecordsMap = ScopedArenaHashMap<const DexFile*, DexFileRecords*>;
 
-  ALWAYS_INLINE static bool ShouldCollectClasses(bool startup) {
+  ALWAYS_INLINE bool ShouldCollectClasses(bool startup) const {
     // We only record classes for the startup case, if the process was ever jank perceptible. This
     // may change in the future.
-    return startup && (!com::android::art::rw::flags::skip_background_classes_in_profiles() ||
+    return startup && (profile_boot_class_path_ ||
+                       !com::android::art::rw::flags::skip_background_classes_in_profiles() ||
                        Runtime::Current()->WasEverJankPerceptible());
   }
 

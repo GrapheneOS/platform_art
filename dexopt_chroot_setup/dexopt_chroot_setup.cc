@@ -85,7 +85,7 @@ using ::art::tools::CmdlineBuilder;
 using ::art::tools::Fatal;
 using ::art::tools::GetProcMountsDescendantsOfPath;
 using ::art::tools::NonFatal;
-using ::art::tools::PathStartsWith;
+using ::art::PathStartsWith;
 using ::ndk::ScopedAStatus;
 
 constexpr const char* kServiceName = "dexopt_chroot_setup";

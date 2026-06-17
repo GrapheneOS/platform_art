@@ -3014,7 +3014,10 @@ class OptionalAppImageTest : public OatFileAssistantBaseTest {
     return false;
   }
 
-  void VerifyShouldLoadOptionalAppImage(bool expect_loaded) {
+  void VerifyShouldLoadOptionalAppImage(
+      bool expect_loaded,
+      std::optional<std::string> process_data_dir = std::nullopt,
+      std::optional<std::vector<std::string>> registered_dex_locations = std::nullopt) {
     std::string dex_location = GetScratchDir() + "/TestImage.jar";
     std::string oat_location = GetOdexDir() + "/TestImage.odex";
     std::string art_location = GetOdexDir() + "/TestImage.art";
@@ -3030,6 +3033,18 @@ class OptionalAppImageTest : public OatFileAssistantBaseTest {
 
     Thread::Current()->TransitionFromSuspendedToRunnable();
     runtime_->Start();
+
+    if (process_data_dir.has_value()) {
+      runtime_->SetProcessDataDirectory(process_data_dir->c_str());
+    }
+
+    if (registered_dex_locations.has_value()) {
+      runtime_->GetAppInfo()->RegisterAppInfo("package_name",
+                                              registered_dex_locations.value(),
+                                              /*profile_output_filename=*/"",
+                                              /*ref_profile_filename=*/"",
+                                              AppInfo::CodeType::kPrimaryApk);
+    }
 
     std::vector<std::string> error_msgs;
     const OatFile* oat_file = nullptr;
@@ -3065,6 +3080,83 @@ TEST_F_WITH_FLAGS(OptionalAppImageTest,
                                                        skip_background_optional_app_image))) {
   SetRuntimeJankPerceptible(false);
   VerifyShouldLoadOptionalAppImage(true);
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Ownership_SkipDisabled,
+                  REQUIRES_FLAGS_DISABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                       skip_nonowned_optional_app_image))) {
+  // Flag disabled: should load even if not owned.
+  std::string scratch_dir = GetScratchDir();
+  VerifyShouldLoadOptionalAppImage(
+      /*expect_loaded=*/true,
+      /*process_data_dir=*/scratch_dir + "/dummy_data_dir",
+      /*registered_dex_locations=*/std::vector<std::string>());
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Ownership_SkipEnabled_NotOwned,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      skip_nonowned_optional_app_image))) {
+  // Flag enabled, not owned: should NOT load.
+  std::string scratch_dir = GetScratchDir();
+  VerifyShouldLoadOptionalAppImage(
+      /*expect_loaded=*/false,
+      /*process_data_dir=*/scratch_dir + "/non_owning_data_dir",
+      /*registered_dex_locations=*/std::vector<std::string>());
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Ownership_SkipEnabled_OwnedViaAppInfo,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      skip_nonowned_optional_app_image))) {
+  // Flag enabled, owned via AppInfo: should load (even if data dir might differ).
+  std::string scratch_dir = GetScratchDir();
+  std::string dex_location = scratch_dir + "/TestImage.jar";
+  VerifyShouldLoadOptionalAppImage(
+      /*expect_loaded=*/true,
+      /*process_data_dir=*/scratch_dir + "/non_owning_data_dir",
+      /*registered_dex_locations=*/std::vector<std::string>({dex_location}));
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Ownership_SkipEnabled_OwnedViaDataDir,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      skip_nonowned_optional_app_image))) {
+  // Flag enabled, owned via DataDir: should load.
+  std::string scratch_dir = GetScratchDir();
+  VerifyShouldLoadOptionalAppImage(
+      /*expect_loaded=*/true,
+      /*process_data_dir=*/scratch_dir,
+      /*registered_dex_locations=*/std::vector<std::string>());
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Ownership_SkipEnabled_AppInfoNotYetRegistered,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      skip_nonowned_optional_app_image))) {
+  // Flag enabled, AppInfo not registered: should load (even if data dir might differ).
+  std::string scratch_dir = GetScratchDir();
+  VerifyShouldLoadOptionalAppImage(
+      /*expect_loaded=*/true,
+      /*process_data_dir=*/scratch_dir + "/dummy_data_dir",
+      /*registered_dex_locations=*/std::nullopt);
+}
+
+TEST_F_WITH_FLAGS(OptionalAppImageTest,
+                  Ownership_SkipEnabled_OwnedViaPrimaryApkDir,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      skip_nonowned_optional_app_image))) {
+  // Flag enabled.
+  // Primary APK is registered at /scratch/base.apk.
+  // We load /scratch/TestImage.jar.
+  // They are in the same directory, so it should be considered owned and loaded.
+  std::string scratch_dir = GetScratchDir();
+  std::string primary_apk = scratch_dir + "/base.apk";
+  VerifyShouldLoadOptionalAppImage(
+      /*expect_loaded=*/true,
+      /*process_data_dir=*/scratch_dir + "/non_owning_data_dir",
+      /*registered_dex_locations=*/std::vector<std::string>({primary_apk}));
 }
 
 TEST_P(OatFileAssistantTest, ShouldRecompileRequiredImage) {

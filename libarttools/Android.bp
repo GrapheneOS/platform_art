@@ -34,8 +34,8 @@ cc_library {
         "tools.cc",
     ],
     export_include_dirs: ["include"],
-    header_libs: ["art_libartbase_headers"],
     shared_libs: [
+        "libartbase",
         "libbase",
     ],
     export_shared_lib_headers: [

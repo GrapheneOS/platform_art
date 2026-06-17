@@ -69,6 +69,7 @@
 namespace art {
 
 using android::base::ConsumePrefix;
+using android::base::ConsumeSuffix;
 using android::base::GetBoolProperty;
 using android::base::GetProperty;
 using android::base::StringPrintf;
@@ -782,7 +783,7 @@ static bool PathStartsWith(std::string_view full_path, const char* prefix, const
     path_prefix.append(subdir);
   }
 
-  return full_path.starts_with(path_prefix);
+  return ::art::PathStartsWith(full_path, path_prefix);
 }
 
 bool LocationIsOnSystemFramework(std::string_view dex_location) {
@@ -973,6 +974,18 @@ bool OpenCompiledBootClasspathFdsIfAny(const std::vector<std::string>& bcp_jars,
     }
   }
   return true;
+}
+
+bool PathStartsWith(std::string_view path, std::string_view prefix) {
+  if (path.empty() || prefix.empty()) {
+    return false;
+  }
+  if (IsAbsoluteLocation(path) != IsAbsoluteLocation(prefix)) {
+    return false;
+  }
+  ConsumeSuffix(&prefix, "/");
+  return path.starts_with(prefix) &&
+         (path.length() == prefix.length() || path[prefix.length()] == '/');
 }
 
 }  // namespace art

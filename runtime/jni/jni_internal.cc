@@ -286,6 +286,68 @@ static inline T GetPrimitiveFieldValue(
   }
 }
 
+// Fast-path helper to write primitive values directly to an object at the
+// specified offset, bypassing the slow DecodeArtField lookup.
+// We handle both volatile and non-volatile writes based on the is_volatile tag.
+template <typename T>
+ALWAYS_INLINE
+static inline void SetPrimitiveFieldValue(
+    ObjPtr<mirror::Object> o, MemberOffset offset, T value, bool is_volatile)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  if constexpr (std::is_same_v<T, jboolean>) {
+    if (is_volatile) {
+      o->SetFieldBooleanVolatile<false>(offset, value);
+    } else {
+      o->SetFieldBoolean<false>(offset, value);
+    }
+  } else if constexpr (std::is_same_v<T, jbyte>) {
+    if (is_volatile) {
+      o->SetFieldByteVolatile<false>(offset, value);
+    } else {
+      o->SetFieldByte<false>(offset, value);
+    }
+  } else if constexpr (std::is_same_v<T, jchar>) {
+    if (is_volatile) {
+      o->SetFieldCharVolatile<false>(offset, value);
+    } else {
+      o->SetFieldChar<false>(offset, value);
+    }
+  } else if constexpr (std::is_same_v<T, jshort>) {
+    if (is_volatile) {
+      o->SetFieldShortVolatile<false>(offset, value);
+    } else {
+      o->SetFieldShort<false>(offset, value);
+    }
+  } else if constexpr (std::is_same_v<T, jint>) {
+    if (is_volatile) {
+      o->SetField32Volatile<false>(offset, value);
+    } else {
+      o->SetField32<false>(offset, value);
+    }
+  } else if constexpr (std::is_same_v<T, jlong>) {
+    if (is_volatile) {
+      o->SetField64Volatile<false>(offset, value);
+    } else {
+      o->SetField64<false>(offset, value);
+    }
+  } else if constexpr (std::is_same_v<T, jfloat>) {
+    if (is_volatile) {
+      o->SetField32Volatile<false>(offset, bit_cast<int32_t>(value));
+    } else {
+      o->SetField32<false>(offset, bit_cast<int32_t>(value));
+    }
+  } else if constexpr (std::is_same_v<T, jdouble>) {
+    if (is_volatile) {
+      o->SetField64Volatile<false>(offset, bit_cast<int64_t>(value));
+    } else {
+      o->SetField64<false>(offset, bit_cast<int64_t>(value));
+    }
+  } else {
+    static_assert(std::is_same_v<T, void>, "Invalid type for SetPrimitiveFieldValue");
+    UNREACHABLE();
+  }
+}
+
 }  // namespace
 
 // Consider turning this on when there is errors which could be related to JNI array copies such as
@@ -1835,6 +1897,18 @@ class JNI {
     CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid);
     ScopedObjectAccess soa(env);
     ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(java_object);
+    if (jni::IsOffsetId(fid) &&
+        !Runtime::Current()->GetInstrumentation()->HasFieldWriteListeners()) {
+      uint32_t offset = jni::DecodeOffsetId(fid);
+      bool is_volatile = jni::IsVolatileOffsetId(fid);
+      ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
+      if (is_volatile) {
+        o->SetFieldObjectVolatile<false>(MemberOffset(offset), v);
+      } else {
+        o->SetFieldObject<false>(MemberOffset(offset), v);
+      }
+      return;
+    }
     auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass());
     ObjPtr<mirror::Class> cls = pair.first;
     ArtField* f = pair.second;
@@ -1966,6 +2040,14 @@ class JNI {
   CHECK_NON_NULL_ARGUMENT_RETURN_VOID(fid); \
   ScopedObjectAccess soa(env); \
   ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(instance); \
+  if (jni::IsOffsetId(fid) && \
+      !Runtime::Current()->GetInstrumentation()->HasFieldWriteListeners()) { \
+    uint32_t offset = jni::DecodeOffsetId(fid); \
+    bool is_volatile = jni::IsVolatileOffsetId(fid); \
+    using FieldType = decltype(value); \
+    SetPrimitiveFieldValue<FieldType>(o, MemberOffset(offset), value, is_volatile); \
+    return; \
+  } \
   auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass()); \
   ObjPtr<mirror::Class> cls = pair.first; \
   ArtField* f = pair.second; \
