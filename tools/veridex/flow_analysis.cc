@@ -52,6 +52,10 @@ bool VeriFlowAnalysis::MergeRegisterValues(uint32_t dex_pc) {
   }
   // TODO: Do the merging. Right now, just return that we should continue
   // the iteration if the instruction has not been visited.
+  // Note: When implementing merging, we must also update VeriFlowAnalysis::AnalyzeCode()
+  // to allow re-visiting already visited blocks if the merged state changes.
+  // The check `instruction_infos_[dex_pc].has_been_visited` in AnalyzeCode()
+  // will need to be removed or modified to support fixed-point iteration.
   if (!instruction_infos_[dex_pc].has_been_visited) {
     dex_registers_[dex_pc]->assign(current_registers_.begin(), current_registers_.end());
     return true;
@@ -215,6 +219,12 @@ void VeriFlowAnalysis::AnalyzeCode() {
   while (!work_list.empty()) {
     uint32_t dex_pc = work_list.back();
     work_list.pop_back();
+    // TODO: When MergeRegisterValues is implemented to support actual merging,
+    // this check must be updated/removed to allow re-evaluation of blocks
+    // when their merged input state changes.
+    if (instruction_infos_[dex_pc].has_been_visited) {
+      continue;
+    }
     CHECK(IsBranchTarget(dex_pc));
     current_registers_ = *dex_registers_[dex_pc].get();
     const uint32_t max_pc = code_item_accessor_.InsnsSizeInCodeUnits();
