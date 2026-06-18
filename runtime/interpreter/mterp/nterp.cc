@@ -41,8 +41,13 @@ inline constexpr uintptr_t NterpEncodeMethodPointer(ArtMethod* method) {
   return (reinterpret_cast<uintptr_t>(method) >> 1) | (1ULL << (BitSizeOf<uintptr_t>() - 1));
 }
 
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(__aarch64__) || defined(__arm__) || defined(ART_USE_SIMULATOR)
 uintptr_t nterp_op_aget_start() {
+#ifdef ART_USE_RESTRICTED_MODE
+  // In restricted mode we always use the first nterp handler set to simplify dispatch, see
+  // nterp.h for details.
+  return reinterpret_cast<uintptr_t>(nterp0_op_aget);
+#else
   uintptr_t op_nop = reinterpret_cast<uintptr_t>(kNterpLastOpNop);
   uintptr_t op_aget = reinterpret_cast<uintptr_t>(kNterpLastOpAget);
   constexpr size_t num_of_sets_mask = kNterpNumOfSets - 1;
@@ -53,16 +58,11 @@ uintptr_t nterp_op_aget_start() {
       op_nop - num_sets_to_subtract * (kNterpHandlerSetSize + kNterpHandlerSetGap) - kThumbModeBit,
       kNterpHandlerSetSize);
   return op_aget - num_sets_to_subtract * (kNterpHandlerSetSize + kNterpHandlerSetGap);
+#endif
 }
 #endif
 
 bool IsNterpSupported() {
-#ifdef ART_USE_RESTRICTED_MODE
-  // TODO(Simulator): Support Nterp.
-  // Nterp uses the native stack and quick stack frame layout; this will be a complication
-  // for the simulator mode. We should use switch interpreter only for now.
-  return false;
-#else
   switch (kRuntimeQuickCodeISA) {
     case InstructionSet::kArm:
     case InstructionSet::kThumb2:
@@ -76,7 +76,6 @@ bool IsNterpSupported() {
     default:
       return false;
   }
-#endif  // #ifdef ART_USE_RESTRICTED_MODE
 }
 
 bool CanRuntimeUseNterp() REQUIRES_SHARED(Locks::mutator_lock_) {

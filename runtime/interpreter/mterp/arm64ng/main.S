@@ -192,8 +192,25 @@
  * nterp.h for more details.
  */
 .macro PREPARE_OPCODE_DISPATCH
+%   pass
+#ifdef ART_USE_RESTRICTED_MODE
+    // Compute handler address from the base and opcode bits. As performance isn't critical, simply
+    // unconditionally load the first handler set address instead of finding the aligned handler
+    // set and inserting opcode bits into it.
+    LOAD_PC_REL_ADDRESS_SAVE_IP1 xIBASE, nterp0_op_nop
+
+    // Extract the opcode bits from wINST and multiply by the handler size to get the offset to the
+    // opcode handler.
+    and     wip, wINST, #0xff
+    lsl     ip, ip, #NTERP_HANDLER_SIZE_LOG2
+
+    // Add the offset to the base of the handler set to get the handler address.
+    add     xIBASE, xIBASE, ip
+#else
     // Insert the instruction's opcode field into the xIBASE register.
     bfi     xIBASE, xINST, #NTERP_HANDLER_SIZE_LOG2, #8
+#endif  // ART_USE_RESTRICTED_MODE
+%   pass
 .endm
 
 /*
@@ -1601,6 +1618,10 @@ EndExecuteNterpWithClinitImpl:
     CFI_DEFINE_DEX_PC_WITH_OFFSET(CFI_TMP, CFI_DEX, 0)
 
     // Prepare xIBASE. See nterp.h for more details.
+    //
+    // The restricted mode has a different handler size so instead simply load the first handler
+    // address into xIBASE in PREPARE_OPCODE_DISPATCH.
+#ifndef ART_USE_RESTRICTED_MODE
 #if NTERP_HANDLER_SIZE_LOG2 != 6
 #error "Unexpected handler size."
 #endif
@@ -1609,6 +1630,7 @@ EndExecuteNterpWithClinitImpl:
     adr xIBASE, nterp3_op_nop
     ubfiz ip, xIBASE, #2, #14  // (nterp3_op_nop >> 12) & 3) * 16KiB
     sub xIBASE, xIBASE, ip
+#endif // ART_USE_RESTRICTED_MODE
 
     // Set xCACHE
     add xCACHE, xSELF, #THREAD_INTERPRETER_CACHE_OFFSET
