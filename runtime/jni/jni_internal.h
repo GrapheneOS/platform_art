@@ -101,9 +101,12 @@ namespace jni {
 // To distinguish direct pointers from standard Index/Offset IDs, we use tags:
 //
 // - On 64-bit:
-//   - Bit 63 is `kDirectPointerTag` (0x8000000000000000ULL). If set, this indicates
-//     the jfieldID is a direct pointer.
-//   - Bit 62 is `kVolatilePointerTag` (0x4000000000000000ULL). If set (along with the
+//   - Bit 55 is `kDirectPointerTag` (0x0080000000000000ULL). If set, this indicates
+//     the jfieldID is a direct pointer. We use bit 55 instead of bit 63 to avoid
+//     conflicting with AArch64 hardware pointer tagging (TBI/MTE) which utilizes the
+//     top byte (bits 56-63) of pointers. Since user-space addresses are at most 48-bit,
+//     bits 48-55 are guaranteed to be 0 for all standard pointers, preventing collisions.
+//   - Bit 54 is `kVolatilePointerTag` (0x0040000000000000ULL). If set (along with the
 //     direct tag), it indicates that the field is volatile, prompting JNI fast-path
 //     accessors to use atomic operations.
 //
@@ -116,8 +119,8 @@ namespace jni {
 //     requiring atomic operations. This requires the static field's physical address to
 //     be below 2GB so that bit 31 is naturally 0.
 #ifdef __LP64__
-constexpr uintptr_t kDirectPointerTag = 1ULL << 63;
-constexpr uintptr_t kVolatilePointerTag = 1ULL << 62;
+constexpr uintptr_t kDirectPointerTag = 1ULL << 55;
+constexpr uintptr_t kVolatilePointerTag = 1ULL << 54;
 #else
 constexpr uintptr_t kDirectPointerTag = 3;             // low bits 11
 constexpr uintptr_t kVolatilePointerTag = 1ULL << 31;  // Bit 31 for volatile
