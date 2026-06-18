@@ -27,6 +27,7 @@ import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
 import android.os.ParcelFileDescriptor.AutoCloseInputStream;
 import android.os.Process;
+import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -612,10 +613,10 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
             // from being impacted by this behavior.
             pw.println("Waiting for app processes to flush profiles...");
             pw.flush();
-            long startTimeMs = System.currentTimeMillis();
+            long startTimeMs = SystemClock.elapsedRealtime();
             if (mInjector.getArtManagerLocal().flushProfiles(snapshot, packageName)) {
                 pw.printf("App processes flushed profiles in %dms\n",
-                        System.currentTimeMillis() - startTimeMs);
+                        SystemClock.elapsedRealtime() - startTimeMs);
             } else {
                 pw.println("Timed out while waiting for app processes to flush profiles");
             }
