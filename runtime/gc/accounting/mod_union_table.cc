@@ -149,7 +149,14 @@ class ModUnionScanImageRootVisitor {
       REQUIRES(Locks::heap_bitmap_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(root != nullptr);
-    root->VisitReferences(ref_visitor_, VoidFunctor());
+    if (ReduceImmuneSpaceZramReads()) {
+      root->VisitReferences</*kVisitNativeRoots=*/true,
+                            kDefaultVerifyFlags,
+                            kWithReadBarrier,
+                            /*kVisitDeclaringClass=*/false>(ref_visitor_, VoidFunctor());
+    } else {
+      root->VisitReferences(ref_visitor_, VoidFunctor());
+    }
   }
 
  private:
@@ -216,7 +223,14 @@ class ModUnionReferenceVisitor {
     // We don't have an early exit since we use the visitor pattern, an early
     // exit should significantly speed this up.
     AddToReferenceArrayVisitor visitor(mod_union_table_, references_);
-    obj->VisitReferences(visitor, VoidFunctor());
+    if (ReduceImmuneSpaceZramReads()) {
+      obj->VisitReferences</*kVisitNativeRoots=*/true,
+                           kDefaultVerifyFlags,
+                           kWithReadBarrier,
+                           /*kVisitDeclaringClass=*/false>(visitor, VoidFunctor());
+    } else {
+      obj->VisitReferences(visitor, VoidFunctor());
+    }
   }
 
  private:

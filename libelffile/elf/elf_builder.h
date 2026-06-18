@@ -780,7 +780,7 @@ class ElfBuilder final {
         dynsym_.Add(oatdataimgrelroappimage,
                     &data_img_rel_ro_,
                     data_img_rel_ro_.GetAddress() + data_img_rel_ro_app_image_offset,
-                    data_img_rel_ro_app_image_offset,
+                    data_img_rel_ro_size - data_img_rel_ro_app_image_offset,
                     STB_GLOBAL,
                     STT_OBJECT);
       }

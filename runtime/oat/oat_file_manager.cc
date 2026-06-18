@@ -77,7 +77,6 @@ static const bool kEnableRuntimeAppImage = true;
 #if defined(__ANDROID__)
 static const char* kDisableAppImageKeyword = "_disable_art_image_";
 #endif
-extern bool ReduceImmuneSpaceZramReads();
 
 const OatFile* OatFileManager::RegisterOatFile(std::unique_ptr<const OatFile> oat_file,
                                                bool in_memory) {

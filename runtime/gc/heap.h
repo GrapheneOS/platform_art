@@ -51,6 +51,10 @@
 #include "scoped_thread_state_change.h"
 #include "verify_object.h"
 
+#ifdef ART_TARGET_ANDROID
+#include "com_android_art_rw_flags.h"
+#endif
+
 namespace art HIDDEN {
 
 class ConditionVariable;
@@ -69,6 +73,14 @@ namespace mirror {
 class Class;
 class Object;
 }  // namespace mirror
+
+#ifdef ART_TARGET_ANDROID
+inline bool ReduceImmuneSpaceZramReads() {
+  return com::android::art::rw::flags::reduce_immune_space_zram_reads();
+}
+#else
+constexpr bool ReduceImmuneSpaceZramReads() { return true; }
+#endif
 
 namespace gc {
 
@@ -1144,14 +1156,7 @@ class Heap {
 
   // Checks whether we should garbage collect:
   enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
-  NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
-
-  // Called when new bytes are allocated for bulk thread-local buffer
-  // allocations and non-TLAB object allocations. Updates recorded bytes
-  // allocated and metrics, and checks for the need to trigger concurrent GC.
-  EXPORT void OnBulkAllocation(Thread* self, size_t bytes_tl_bulk_allocated)
-      REQUIRES(!pending_task_lock_);
-
+  ALWAYS_INLINE NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
   float NativeMemoryOverTarget(size_t current_native_bytes,
                                bool is_gc_concurrent,
                                /*out*/ bool* prefer_full);
@@ -1238,6 +1243,12 @@ class Heap {
 
   void RequestCollectorTransition(CollectorType desired_collector_type, uint64_t delta_time)
       REQUIRES(!*pending_task_lock_);
+
+  EXPORT void RequestConcurrentGCAndSaveObject(Thread* self,
+                                               bool force_full,
+                                               uint32_t observed_gc_num,
+                                               ObjPtr<mirror::Object>* obj)
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!*pending_task_lock_);
 
   static constexpr uint32_t GC_NUM_ANY = std::numeric_limits<uint32_t>::max();
 
@@ -1732,7 +1743,7 @@ class Heap {
 
     // Update the integral for now assuming 'value' is the current value.
     // Returns the updated integral.
-    uint64_t AddSample(uint64_t value);
+    ALWAYS_INLINE uint64_t AddSample(uint64_t value);
 
    private:
     // The total area integrated so far.

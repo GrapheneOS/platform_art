@@ -338,14 +338,9 @@ bool ShouldUseGenerationalGC() {
 static const bool gMoveIoctlRequested =
     android::base::GetProperty("ro.hardware.virtual_device", "") != "1" &&
     GetBoolProperty("persist.device_config.runtime_native_boot.use_uffd_move_ioctl", true);
-
-bool ReduceImmuneSpaceZramReads() {
-  return com::android::art::rw::flags::reduce_immune_space_zram_reads();
-}
 #else
 bool ShouldUseGenerationalGC() { return true; }
 static const bool gMoveIoctlRequested = true;
-bool ReduceImmuneSpaceZramReads() { return true; }
 #endif
 
 namespace gc {

@@ -48,8 +48,10 @@ uintptr_t nterp_op_aget_start() {
   constexpr size_t num_of_sets_mask = kNterpNumOfSets - 1;
   uintptr_t num_sets_to_subtract =
       (op_nop >> WhichPowerOf2(kNterpHandlerSetAlignment)) & num_of_sets_mask;
-  DCHECK_ALIGNED(op_nop - num_sets_to_subtract * (kNterpHandlerSetSize + kNterpHandlerSetGap),
-                 kNterpHandlerSetSize);
+  static constexpr size_t kThumbModeBit = (kRuntimeISA == InstructionSet::kArm) ? 1u : 0u;
+  DCHECK_ALIGNED(
+      op_nop - num_sets_to_subtract * (kNterpHandlerSetSize + kNterpHandlerSetGap) - kThumbModeBit,
+      kNterpHandlerSetSize);
   return op_aget - num_sets_to_subtract * (kNterpHandlerSetSize + kNterpHandlerSetGap);
 }
 #endif

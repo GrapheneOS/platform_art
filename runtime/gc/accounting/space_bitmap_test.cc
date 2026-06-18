@@ -18,9 +18,12 @@
 
 #include <stdint.h>
 #include <memory>
+#include <sys/mman.h>
 
 #include "base/mutex.h"
 #include "common_runtime_test.h"
+#include "gc/accounting/bitmap.h"
+#include "gc/accounting/bitmap-inl.h"
 #include "gc/space/large_object_space.h"
 #include "runtime_globals.h"
 #include "space_bitmap-inl.h"
@@ -272,6 +275,33 @@ TYPED_TEST(SpaceBitmapTest, OrderAlignment) {
     }
   };
   RunTest<SpaceBitmap>(TypeParam::GetObjectAlignment(), order_test_fn);
+}
+
+class BitmapTest : public CommonRuntimeTest {};
+
+TEST_F(BitmapTest, VisitSetBitsOOB) {
+  size_t num_bits = gPageSize * 8;
+  std::string error_msg;
+  MemMap mem_map = MemMap::MapAnonymous("test_oob",
+                                        2 * gPageSize,
+                                        PROT_READ | PROT_WRITE,
+                                        /*low_4gb=*/ false,
+                                        &error_msg);
+  ASSERT_TRUE(mem_map.IsValid()) << error_msg;
+
+  uint8_t* second_page = mem_map.Begin() + gPageSize;
+  int res = mprotect(second_page, gPageSize, PROT_NONE);
+  ASSERT_EQ(res, 0) << strerror(errno);
+
+  std::unique_ptr<MemoryRangeBitmap<8>> bitmap(
+      MemoryRangeBitmap<8>::CreateFromMemMap(std::move(mem_map), 0, num_bits));
+  ASSERT_TRUE(bitmap != nullptr);
+
+  auto visitor = [](size_t bit) {
+    UNUSED(bit);
+  };
+
+  bitmap->VisitSetBits(0, num_bits, visitor);
 }
 
 }  // namespace accounting

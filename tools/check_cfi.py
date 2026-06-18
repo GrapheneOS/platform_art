@@ -45,10 +45,10 @@ IGNORE : Dict[str, List[str]] = {
     "art_quick_deoptimize_from_signal": ARCHES,
     # Pops stack without static control flow past the opcode.
     "nterp_op_return": ["arm", "i386", "x86_64", "riscv64"],
-    "nterp0_op_return": ["aarch64"],
-    "nterp1_op_return": ["aarch64"],
-    "nterp2_op_return": ["aarch64"],
-    "nterp3_op_return": ["aarch64"],
+    "nterp0_op_return": ["arm", "aarch64"],
+    "nterp1_op_return": ["arm", "aarch64"],
+    "nterp2_op_return": ["arm", "aarch64"],
+    "nterp3_op_return": ["arm", "aarch64"],
 }
 
 SP = {"arm": "SP", "aarch64": "WSP", "i386": "ESP", "x86_64": "RSP", "riscv64": "X2"}
@@ -128,6 +128,24 @@ def get_src(lib: pathlib.Path) -> List[Source]:
     if not any(f.endswith(".S") for f in files.values()):
       continue
     lines = line_re.findall(section)
+    # The linker can eliminate unused code (enabled with -Wl,--gc-sections).
+    # However, it does not remove debug information corresponding to the eliminated code.
+    # As a result, we may end up with obsolete debug line information. This is a known
+    # issue discussed in:
+    # https://discourse.llvm.org/t/lld-how-to-get-rid-of-debug-info-of-sections-deleted-by-garbage-collector/49817
+    #
+    # In such cases, the debug line table starts at address 0 (normally, it should contain
+    # a valid VMA within an executable section), for example:
+    #
+    #     Address            Line   Column File   ISA Discriminator OpIndex Flags
+    # ------------------ ------ ------ ------ --- ------------- ------- -------------
+    # 0x0000000000000000     30      0      1   0             0       0  is_stmt
+    # 0x0000000000000008     41      0      1   0             0       0  is_stmt
+    # ...
+    #
+    # Therefore, check the address of the first row and skip processing if it is 0.
+    if lines and int(lines[0][0], 16) == 0:
+      continue
     results.extend([Source(int(a, 16), files[fn], l, fg) for a, l, fn, fg in lines])
   return sorted(filter(lambda line: "end_sequence" not in line.flag, results))
 

@@ -134,6 +134,8 @@ class MANAGED MethodHandleImpl : public MethodHandle {
                                                         Handle<MethodType> method_type)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);
 
+  ObjPtr<mirror::Field> GetField() REQUIRES_SHARED(Locks::mutator_lock_);
+
   static MemberOffset TargetOffset() {
     return MemberOffset(OFFSETOF_MEMBER(MethodHandleImpl, target_));
   }

@@ -674,14 +674,12 @@ class EXPORT MANAGED LOCKABLE Object {
   template <bool kVisitNativeRoots = true,
             VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
             ReadBarrierOption kReadBarrierOption = kWithReadBarrier,
+            bool kVisitDeclaringClass = kVisitNativeRoots,
             typename Visitor,
             typename JavaLangRefVisitor = VoidFunctor>
   void VisitReferences(const Visitor& visitor, const JavaLangRefVisitor& ref_visitor) {
-    // For backward compatibility we visit declaring-class if kVisitNativeRoots
-    // is true. This is required for GCs which use VisitReferences for updating
-    // declaring-class as well.
     return FastVisitReferences<kVisitNativeRoots,
-                               kVisitNativeRoots,
+                               kVisitDeclaringClass,
                                kVerifyFlags,
                                kReadBarrierOption>(visitor, ref_visitor);
   }
