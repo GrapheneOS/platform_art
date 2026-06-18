@@ -461,6 +461,9 @@ Runtime::~Runtime() {
         << "\n";
   }
 
+  // Wait for the runtime image write task to complete.
+  WaitForRuntimeImageWriteToComplete();
+
   // Wait for the workers of thread pools to be created since there can't be any
   // threads attaching during shutdown.
   WaitForThreadPoolWorkersToStart();
@@ -3736,6 +3739,41 @@ void Runtime::DCheckNoTransactionCheckAllowed() {
     if (self != nullptr) {
       self->AssertNoTransactionCheckAllowed();
     }
+  }
+}
+
+ThreadPool* Runtime::CreateRuntimeImageThreadPool() {
+  MutexLock mu(Thread::Current(), *Locks::runtime_thread_pool_lock_);
+  if (runtime_image_thread_pool_ != nullptr) {
+    return nullptr;
+  }
+  constexpr size_t kStackSize = 64 * KB;
+  runtime_image_thread_pool_.reset(
+      ThreadPool::Create("Runtime Image Writer Pool",
+                         /*num_threads=*/1,
+                         /*create_peers=*/false,
+                         kStackSize));
+  runtime_image_thread_pool_->StartWorkers(Thread::Current());
+  return runtime_image_thread_pool_.get();
+}
+
+void Runtime::DeleteRuntimeImageThreadPool() {
+  std::unique_ptr<ThreadPool> pool;
+  {
+    MutexLock mu(Thread::Current(), *Locks::runtime_thread_pool_lock_);
+    pool = std::move(runtime_image_thread_pool_);
+  }
+}
+
+void Runtime::WaitForRuntimeImageWriteToComplete() {
+  Thread* self = Thread::Current();
+  std::unique_ptr<ThreadPool> pool;
+  {
+    MutexLock mu(self, *Locks::runtime_thread_pool_lock_);
+    pool = std::move(runtime_image_thread_pool_);
+  }
+  if (pool != nullptr) {
+    pool->Wait(self, /* do_work= */ false, /* may_hold_locks= */ false);
   }
 }
 

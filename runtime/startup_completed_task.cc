@@ -63,10 +63,7 @@ void StartupCompletedTask::Run(Thread* self) {
         if (CompilerFilter::ParseCompilerFilter(compiler_filter.c_str(), &filter) &&
             !CompilerFilter::IsAotCompilationEnabled(filter) &&
             !runtime->GetHeap()->HasAppImageSpaceFor(*primary_apk_path)) {
-          std::string error_msg;
-          if (!RuntimeImage::WriteImageToDisk(&error_msg)) {
-            LOG(DEBUG) << "Could not write temporary image to disk " << error_msg;
-          }
+          RuntimeImage::WriteImageToDiskAsync();
         }
       }
     }

@@ -1042,6 +1042,10 @@ class Runtime {
   // Atomically delete the thread pool if the reference count is 0.
   bool DeleteThreadPool() REQUIRES(!Locks::runtime_thread_pool_lock_);
 
+  ThreadPool* CreateRuntimeImageThreadPool() REQUIRES(!Locks::runtime_thread_pool_lock_);
+  void DeleteRuntimeImageThreadPool() REQUIRES(!Locks::runtime_thread_pool_lock_);
+  void WaitForRuntimeImageWriteToComplete() REQUIRES(!Locks::runtime_thread_pool_lock_);
+
   // Wait for all the thread workers to be attached.
   void WaitForThreadPoolWorkersToStart() REQUIRES(!Locks::runtime_thread_pool_lock_);
 
@@ -1374,6 +1378,8 @@ class Runtime {
   // Runtime thread pool. The pool is only for startup and gets deleted after.
   std::unique_ptr<ThreadPool> thread_pool_ GUARDED_BY(Locks::runtime_thread_pool_lock_);
   size_t thread_pool_ref_count_ GUARDED_BY(Locks::runtime_thread_pool_lock_);
+  std::unique_ptr<ThreadPool> runtime_image_thread_pool_
+      GUARDED_BY(Locks::runtime_thread_pool_lock_);
 
   // Fault message, printed when we get a SIGSEGV. Stored as a native-heap object and accessed
   // lock-free, so needs to be atomic.

@@ -28,6 +28,9 @@ class RuntimeImage {
     // Writes an app image for the currently running process.
   static bool WriteImageToDisk(std::string* error_msg);
 
+  // Spawns a background thread to write the image to disk.
+  static void WriteImageToDiskAsync();
+
   // Gets the path where a runtime-generated app image is stored.
   //
   // If any of the arguments is a valid glob (a pattern that contains '**' or those documented in
