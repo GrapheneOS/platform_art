@@ -18,6 +18,7 @@
 #define ART_COMPILER_OPTIMIZING_CODEGEN_TEST_UTILS_H_
 
 #include "arch/arm/registers_arm.h"
+#include "arch/arm64/instruction_set_features_arm64.h"
 #include "arch/instruction_set.h"
 #include "arch/x86/registers_x86.h"
 #include "base/macros.h"
@@ -123,10 +124,11 @@ class TestCodeGeneratorARMVIXL : public arm::CodeGeneratorARMVIXL {
 //   correct);
 // - restore their original values before leaving the generated
 //   function.
-class TestCodeGeneratorARM64 : public arm64::CodeGeneratorARM64 {
+template <typename CodeGenArm64>
+class TestCodeGeneratorARM64 : public CodeGenArm64 {
  public:
   TestCodeGeneratorARM64(HGraph* graph, const CompilerOptions& compiler_options)
-      : arm64::CodeGeneratorARM64(graph, compiler_options) {}
+      : CodeGenArm64(graph, compiler_options, /*stats=*/ nullptr) {}
 
   void MaybeGenerateMarkingRegisterCheck([[maybe_unused]] int codem,
                                          [[maybe_unused]] Location temp_loc) override {
@@ -138,6 +140,9 @@ class TestCodeGeneratorARM64 : public arm64::CodeGeneratorARM64 {
     // method).
   }
 };
+using TestCodeGeneratorARM64Sve = TestCodeGeneratorARM64<std::conditional_t<
+    kArm64AllowSVE, arm64::CodeGeneratorARM64Sve, arm64::CodeGeneratorARM64Neon>>;
+using TestCodeGeneratorARM64Neon = TestCodeGeneratorARM64<arm64::CodeGeneratorARM64Neon>;
 #endif
 
 #ifdef ART_ENABLE_CODEGEN_x86
@@ -323,7 +328,11 @@ inline CodeGenerator* create_codegen_arm_vixl32(HGraph* graph, const CompilerOpt
 
 #ifdef ART_ENABLE_CODEGEN_arm64
 inline CodeGenerator* create_codegen_arm64(HGraph* graph, const CompilerOptions& compiler_options) {
-  return new (graph->GetAllocator()) TestCodeGeneratorARM64(graph, compiler_options);
+  if (compiler_options.GetInstructionSetFeatures()->AsArm64InstructionSetFeatures()->HasSVE()) {
+    return new (graph->GetAllocator()) TestCodeGeneratorARM64Sve(graph, compiler_options);
+  } else {
+    return new (graph->GetAllocator()) TestCodeGeneratorARM64Neon(graph, compiler_options);
+  }
 }
 #endif
 

@@ -382,18 +382,6 @@ class InstructionCodeGeneratorARM64 : public InstructionCodeGenerator {
   Arm64Assembler* GetAssembler() const { return assembler_; }
   vixl::aarch64::MacroAssembler* GetVIXLAssembler() { return GetAssembler()->GetVIXLAssembler(); }
 
-  // SIMD helpers.
-  virtual Location AllocateSIMDScratchLocation(vixl::aarch64::UseScratchRegisterScope* scope) = 0;
-  virtual void FreeSIMDScratchLocation(Location loc,
-                                       vixl::aarch64::UseScratchRegisterScope* scope)  = 0;
-  virtual void LoadSIMDRegFromStack(Location destination, Location source) = 0;
-  virtual void MoveSIMDRegToSIMDReg(Location destination, Location source) = 0;
-  virtual void MoveToSIMDStackSlot(Location destination, Location source) = 0;
-  virtual void SaveLiveRegistersHelper(LocationSummary* locations,
-                                       int64_t spill_offset) = 0;
-  virtual void RestoreLiveRegistersHelper(LocationSummary* locations,
-                                          int64_t spill_offset) = 0;
-
  protected:
   void GenerateClassInitializationCheck(SlowPathCodeARM64* slow_path,
                                         vixl::aarch64::Register class_reg);
@@ -542,15 +530,6 @@ class InstructionCodeGeneratorARM64Neon : public InstructionCodeGeneratorARM64 {
   FOR_EACH_CONCRETE_INSTRUCTION_VECTOR_COMMON(DECLARE_VISIT_INSTRUCTION)
 
 #undef DECLARE_VISIT_INSTRUCTION
-
-  Location AllocateSIMDScratchLocation(vixl::aarch64::UseScratchRegisterScope* scope) override;
-  void FreeSIMDScratchLocation(Location loc,
-                               vixl::aarch64::UseScratchRegisterScope* scope) override;
-  void LoadSIMDRegFromStack(Location destination, Location source) override;
-  void MoveSIMDRegToSIMDReg(Location destination, Location source) override;
-  void MoveToSIMDStackSlot(Location destination, Location source) override;
-  void SaveLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
-  void RestoreLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
 };
 
 class LocationsBuilderARM64Neon : public LocationsBuilderARM64 {
@@ -577,15 +556,6 @@ class InstructionCodeGeneratorARM64Sve : public InstructionCodeGeneratorARM64 {
   FOR_EACH_CONCRETE_INSTRUCTION_VECTOR_COMMON(DECLARE_VISIT_INSTRUCTION)
 
 #undef DECLARE_VISIT_INSTRUCTION
-
-  Location AllocateSIMDScratchLocation(vixl::aarch64::UseScratchRegisterScope* scope) override;
-  void FreeSIMDScratchLocation(Location loc,
-                               vixl::aarch64::UseScratchRegisterScope* scope) override;
-  void LoadSIMDRegFromStack(Location destination, Location source) override;
-  void MoveSIMDRegToSIMDReg(Location destination, Location source) override;
-  void MoveToSIMDStackSlot(Location destination, Location source) override;
-  void SaveLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
-  void RestoreLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
 
  private:
   // Validate that instruction vector length and packed type are compliant with the SIMD
@@ -669,9 +639,9 @@ class ParallelMoveResolverARM64 : public ParallelMoveResolverNoSwap {
 
 class CodeGeneratorARM64 : public CodeGenerator {
  public:
-  CodeGeneratorARM64(HGraph* graph,
-                     const CompilerOptions& compiler_options,
-                     OptimizingCompilerStats* stats = nullptr);
+  static std::unique_ptr<CodeGenerator> Create(HGraph* graph,
+                                               const CompilerOptions& compiler_options,
+                                               OptimizingCompilerStats* stats = nullptr);
   virtual ~CodeGeneratorARM64() {}
 
   static void GenerateFrame(Arm64Assembler* assembler,
@@ -701,8 +671,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
   size_t GetWordSize() const override {
     return kArm64WordSize;
   }
-
-  bool SupportsPredicatedSIMD() const override { return ShouldUseSVE(); }
 
   bool ShouldUseLSE() const;
 
@@ -788,7 +756,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
     return jump_tables_.back().get();
   }
 
-  void EmitInstructions() override;
   void Finalize() override;
 
   // Code generation helpers.
@@ -1156,6 +1123,23 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   bool IsIntrinsicCallFree(HInvoke* invoke) const override;
 
+  // SIMD helpers.
+  virtual Location AllocateSIMDScratchLocation(vixl::aarch64::UseScratchRegisterScope* scope) = 0;
+  virtual void FreeSIMDScratchLocation(Location loc,
+                                       vixl::aarch64::UseScratchRegisterScope* scope)  = 0;
+  virtual void LoadSIMDRegFromStack(Location destination, Location source) = 0;
+  virtual void MoveSIMDRegToSIMDReg(Location destination, Location source) = 0;
+  virtual void MoveToSIMDStackSlot(Location destination, Location source) = 0;
+  virtual void SaveLiveRegistersHelper(LocationSummary* locations,
+                                       int64_t spill_offset) = 0;
+  virtual void RestoreLiveRegistersHelper(LocationSummary* locations,
+                                          int64_t spill_offset) = 0;
+
+ protected:
+  CodeGeneratorARM64(HGraph* graph,
+                     const CompilerOptions& compiler_options,
+                     OptimizingCompilerStats* stats = nullptr);
+
  private:
   static RegisterSet ComputeCalleeSaves();
   static RegisterSet ComputeBlockedRegisters(HGraph* graph);
@@ -1281,9 +1265,7 @@ class CodeGeneratorARM64 : public CodeGenerator {
   ArenaVector<std::unique_ptr<JumpTableARM64>> jump_tables_;
 
   LocationsBuilderARM64Neon location_builder_neon_;
-  InstructionCodeGeneratorARM64Neon instruction_visitor_neon_;
   LocationsBuilderARM64Sve location_builder_sve_;
-  InstructionCodeGeneratorARM64Sve instruction_visitor_sve_;
 
   LocationsBuilderARM64* location_builder_;
   InstructionCodeGeneratorARM64* instruction_visitor_;
@@ -1343,6 +1325,48 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   friend class linker::Arm64RelativePatcherTest;
   DISALLOW_COPY_AND_ASSIGN(CodeGeneratorARM64);
+};
+
+class CodeGeneratorARM64Neon : public CodeGeneratorARM64 {
+ public:
+  CodeGeneratorARM64Neon(HGraph* graph,
+                         const CompilerOptions& compiler_options,
+                         OptimizingCompilerStats* stats)
+      : CodeGeneratorARM64(graph, compiler_options, stats) {}
+
+  bool SupportsPredicatedSIMD() const override { return false; }
+
+  void EmitInstructions() override;
+
+  Location AllocateSIMDScratchLocation(vixl::aarch64::UseScratchRegisterScope* scope) override;
+  void FreeSIMDScratchLocation(Location loc,
+                               vixl::aarch64::UseScratchRegisterScope* scope) override;
+  void LoadSIMDRegFromStack(Location destination, Location source) override;
+  void MoveSIMDRegToSIMDReg(Location destination, Location source) override;
+  void MoveToSIMDStackSlot(Location destination, Location source) override;
+  void SaveLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
+  void RestoreLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
+};
+
+class CodeGeneratorARM64Sve : public CodeGeneratorARM64 {
+ public:
+  CodeGeneratorARM64Sve(HGraph* graph,
+                        const CompilerOptions& compiler_options,
+                        OptimizingCompilerStats* stats)
+      : CodeGeneratorARM64(graph, compiler_options, stats) {}
+
+  bool SupportsPredicatedSIMD() const override { return true; }
+
+  void EmitInstructions() override;
+
+  Location AllocateSIMDScratchLocation(vixl::aarch64::UseScratchRegisterScope* scope) override;
+  void FreeSIMDScratchLocation(Location loc,
+                               vixl::aarch64::UseScratchRegisterScope* scope) override;
+  void LoadSIMDRegFromStack(Location destination, Location source) override;
+  void MoveSIMDRegToSIMDReg(Location destination, Location source) override;
+  void MoveToSIMDStackSlot(Location destination, Location source) override;
+  void SaveLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
+  void RestoreLiveRegistersHelper(LocationSummary* locations, int64_t spill_offset) override;
 };
 
 inline Arm64Assembler* ParallelMoveResolverARM64::GetAssembler() const {

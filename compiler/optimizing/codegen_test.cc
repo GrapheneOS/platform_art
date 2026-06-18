@@ -998,7 +998,7 @@ TEST_F(CodegenTest, ARM64ParallelMoveResolverB34760542) {
   std::unique_ptr<CompilerOptions> compiler_options =
       CommonCompilerTest::CreateCompilerOptions(InstructionSet::kArm64, "default");
   HGraph* graph = CreateGraph();
-  arm64::CodeGeneratorARM64 codegen(graph, *compiler_options);
+  TestCodeGeneratorARM64Neon codegen(graph, *compiler_options);
 
   codegen.Initialize();
 
@@ -1047,7 +1047,7 @@ TEST_F(CodegenTest, ARM64ParallelMoveResolverSIMD) {
   std::unique_ptr<CompilerOptions> compiler_options =
       CommonCompilerTest::CreateCompilerOptions(InstructionSet::kArm64, "default");
   HGraph* graph = CreateGraph();
-  arm64::CodeGeneratorARM64 codegen(graph, *compiler_options);
+  TestCodeGeneratorARM64Neon codegen(graph, *compiler_options);
 
   codegen.Initialize();
 
@@ -1082,8 +1082,10 @@ TEST_F(CodegenTest, ARM64IsaVIXLFeaturesA75) {
   std::unique_ptr<CompilerOptions> compiler_options =
       CommonCompilerTest::CreateCompilerOptions(InstructionSet::kArm64, "cortex-a75");
   HGraph* graph = CreateGraph();
-  arm64::CodeGeneratorARM64 codegen(graph, *compiler_options);
-  vixl::CPUFeatures* features = codegen.GetVIXLAssembler()->GetCPUFeatures();
+  std::unique_ptr<CodeGenerator> codegen =
+      arm64::CodeGeneratorARM64::Create(graph, *compiler_options);
+  vixl::CPUFeatures* features =
+      down_cast<arm64::CodeGeneratorARM64*>(codegen.get())->GetVIXLAssembler()->GetCPUFeatures();
 
   EXPECT_TRUE(features->Has(vixl::CPUFeatures::kCRC32));
   EXPECT_TRUE(features->Has(vixl::CPUFeatures::kDotProduct));
@@ -1097,8 +1099,10 @@ TEST_F(CodegenTest, ARM64IsaVIXLFeaturesA53) {
   std::unique_ptr<CompilerOptions> compiler_options =
       CommonCompilerTest::CreateCompilerOptions(InstructionSet::kArm64, "cortex-a53");
   HGraph* graph = CreateGraph();
-  arm64::CodeGeneratorARM64 codegen(graph, *compiler_options);
-  vixl::CPUFeatures* features = codegen.GetVIXLAssembler()->GetCPUFeatures();
+  std::unique_ptr<CodeGenerator> codegen =
+      arm64::CodeGeneratorARM64::Create(graph, *compiler_options);
+  vixl::CPUFeatures* features =
+      down_cast<arm64::CodeGeneratorARM64*>(codegen.get())->GetVIXLAssembler()->GetCPUFeatures();
 
   EXPECT_TRUE(features->Has(vixl::CPUFeatures::kCRC32));
   EXPECT_FALSE(features->Has(vixl::CPUFeatures::kDotProduct));
@@ -1116,7 +1120,7 @@ TEST_F(CodegenTest, ARM64FrameSizeSIMD) {
   std::unique_ptr<CompilerOptions> compiler_options =
       CommonCompilerTest::CreateCompilerOptions(InstructionSet::kArm64, "default");
   HGraph* graph = CreateGraph();
-  arm64::CodeGeneratorARM64 codegen(graph, *compiler_options);
+  TestCodeGeneratorARM64Neon codegen(graph, *compiler_options);
 
   codegen.Initialize();
   graph->SetHasTraditionalSIMD(true);
@@ -1133,7 +1137,7 @@ TEST_F(CodegenTest, ARM64FrameSizeNoSIMD) {
   std::unique_ptr<CompilerOptions> compiler_options =
       CommonCompilerTest::CreateCompilerOptions(InstructionSet::kArm64, "default");
   HGraph* graph = CreateGraph();
-  arm64::CodeGeneratorARM64 codegen(graph, *compiler_options);
+  TestCodeGeneratorARM64Neon codegen(graph, *compiler_options);
 
   codegen.Initialize();
   graph->SetHasTraditionalSIMD(false);
@@ -1161,7 +1165,7 @@ TEST_F(CodegenTest, ARM64SvePredicateToBoolean) {
   for (int i = 0; i < 2; i++) {
     for (int j = 0; j < 2; j++) {
       HBasicBlock* block = InitEntryMainExitGraph();
-      TestCodeGeneratorARM64 codegen(graph_, *compiler_options);
+      TestCodeGeneratorARM64Sve codegen(graph_, *compiler_options);
       if (!codegen.SupportsPredicatedSIMD()) {
         GTEST_SKIP() << "Predicated SIMD is not supported.";
       }
@@ -1294,7 +1298,7 @@ TEST_F(CodegenTest, ComparisonsVector##CondType) {                              
     for (int64_t j = From; j <= To; j++) {                                                       \
       for (int cond = kCondFirst; cond <= kCondLast; cond++) {                                   \
         InitEntryMainExitGraph();                                                                \
-        TestCodeGeneratorARM64 codegen(graph_, *compiler_options);                               \
+        TestCodeGeneratorARM64Sve codegen(graph_, *compiler_options);                            \
         if (!codegen.SupportsPredicatedSIMD()) {                                                 \
           GTEST_SKIP() << "Predicated SIMD is not supported.";                                   \
         }                                                                                        \

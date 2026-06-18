@@ -1652,34 +1652,36 @@ void InstructionCodeGeneratorARM64Neon::VisitVecPredNot(HVecPredNot* instruction
   UNREACHABLE();
 }
 
-Location InstructionCodeGeneratorARM64Neon::AllocateSIMDScratchLocation(
+void CodeGeneratorARM64Neon::EmitInstructions() {
+  InstructionCodeGeneratorARM64Neon instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
+}
+
+Location CodeGeneratorARM64Neon::AllocateSIMDScratchLocation(
     vixl::aarch64::UseScratchRegisterScope* scope) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   return LocationFrom(scope->AcquireVRegisterOfSize(kQRegSize));
 }
 
-void InstructionCodeGeneratorARM64Neon::FreeSIMDScratchLocation(Location loc,
-    vixl::aarch64::UseScratchRegisterScope* scope) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+void CodeGeneratorARM64Neon::FreeSIMDScratchLocation(
+    Location loc, vixl::aarch64::UseScratchRegisterScope* scope) {
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   scope->Release(QRegisterFrom(loc));
 }
 
-void InstructionCodeGeneratorARM64Neon::LoadSIMDRegFromStack(Location destination,
-                                                             Location source) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+void CodeGeneratorARM64Neon::LoadSIMDRegFromStack(Location destination, Location source) {
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   __ Ldr(QRegisterFrom(destination), StackOperandFrom(source));
 }
 
-void InstructionCodeGeneratorARM64Neon::MoveSIMDRegToSIMDReg(Location destination,
-                                                             Location source) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+void CodeGeneratorARM64Neon::MoveSIMDRegToSIMDReg(Location destination, Location source) {
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   __ Mov(QRegisterFrom(destination), QRegisterFrom(source));
 }
 
-void InstructionCodeGeneratorARM64Neon::MoveToSIMDStackSlot(Location destination,
-                                                            Location source) {
+void CodeGeneratorARM64Neon::MoveToSIMDStackSlot(Location destination, Location source) {
   DCHECK(destination.IsSIMDStackSlot());
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
 
   if (source.IsFpuRegister()) {
     __ Str(QRegisterFrom(source), StackOperandFrom(destination));
@@ -1747,14 +1749,14 @@ void SaveRestoreLiveRegistersHelperNeonImpl(CodeGeneratorARM64* codegen,
   }
 }
 
-void InstructionCodeGeneratorARM64Neon::SaveLiveRegistersHelper(LocationSummary* locations,
-                                                                int64_t spill_offset) {
-  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ true>(codegen_, locations, spill_offset);
+void CodeGeneratorARM64Neon::SaveLiveRegistersHelper(LocationSummary* locations,
+                                                     int64_t spill_offset) {
+  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ true>(this, locations, spill_offset);
 }
 
-void InstructionCodeGeneratorARM64Neon::RestoreLiveRegistersHelper(LocationSummary* locations,
-                                                                   int64_t spill_offset) {
-  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ false>(codegen_, locations, spill_offset);
+void CodeGeneratorARM64Neon::RestoreLiveRegistersHelper(LocationSummary* locations,
+                                                        int64_t spill_offset) {
+  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ false>(this, locations, spill_offset);
 }
 
 #undef __
