@@ -1312,6 +1312,7 @@ void WriteHeapPackets(pid_t parent_pid,
             art::ScopedTrace trace("ART heap dump for " + std::to_string(parent_pid));
             if (com::android::art::rw::flags::hprof_process_metadata()) {
               auto metadata_packet = ctx.NewTracePacket();
+              metadata_packet->set_timestamp(timestamp);
               auto* proc_metadata = metadata_packet->set_art_process_metadata();
               // This runs in the context of the forked process. Use the original process pid
               // and match what the heap graph writer does.

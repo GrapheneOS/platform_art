@@ -615,6 +615,7 @@ class OptimizingUnitTestHelper {
     HInstanceFieldGet* ifield_get = new (GetAllocator()) HInstanceFieldGet(
         object,
         /* field= */ nullptr,
+        /* declaring_class= */ nullptr,
         /* field_type= */ type,
         /* field_offset= */ off,
         /* is_volatile= */ false,

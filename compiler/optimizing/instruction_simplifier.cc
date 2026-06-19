@@ -3409,13 +3409,13 @@ bool InstructionSimplifierVisitor::CanUseKnownImageVarHandle(HInvoke* invoke) {
     return false;
   }
   ScopedObjectAccess soa(Thread::Current());
-  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
+  HLoadClass* load_class = var_handle_instruction->AsStaticFieldGet()->GetLoadClass();
+  ObjPtr<mirror::Class> declaring_class = load_class->GetClass().Get();
   if (!declaring_class->IsVisiblyInitialized()) {
     // During AOT compilation, dex2oat ensures that initialized classes are visibly initialized.
     DCHECK(!declaring_class->IsInitialized());
     return false;
   }
-  HInstruction* load_class = var_handle_instruction->InputAt(0);
   if (kIsDebugBuild) {
     bool is_in_image = false;
     if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(declaring_class)) {
@@ -3424,9 +3424,9 @@ bool InstructionSimplifierVisitor::CanUseKnownImageVarHandle(HInvoke* invoke) {
       TypeReference type_ref(&declaring_class->GetDexFile(), declaring_class->GetDexTypeIndex());
       is_in_image = compiler_options.IsImageClass(type_ref, /*array_dim=*/ 0u);
     }
-    CHECK_EQ(is_in_image, load_class->IsLoadClass() && load_class->AsLoadClass()->IsInImage());
+    CHECK_EQ(is_in_image, load_class->IsInImage());
   }
-  if (!load_class->IsLoadClass() || !load_class->AsLoadClass()->IsInImage()) {
+  if (!load_class->IsInImage()) {
     return false;
   }
 

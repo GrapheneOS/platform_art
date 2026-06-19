@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/google/blueprint/pathtools"
+
 	"android/soong/android"
 	"android/soong/cc/config"
 )
@@ -137,11 +139,9 @@ func (s *artHostTestDataSingleton) GenerateBuildActions(ctx android.SingletonCon
 	}
 	// Some of the clang prebuilt tools are symlinks to another file in bin/.
 	// Add the entire clang bin/ directory as implicit inputs of the rule.
-	clangPathFiles := android.GlobFilesOutsideModuleDir(
-		ctx,
-		filepath.Join(config.ClangPathString(ctx), "bin", "*"),
-		nil,
-	)
+	clangPathFiles := android.GlobFilesOutsideModuleDir(ctx, pathtools.GlobArgs{
+		Pattern: filepath.Join(config.ClangPathString(ctx), "bin", "*"),
+	})
 	cmd.Implicits(clangPathFiles)
 
 	rule.Build(

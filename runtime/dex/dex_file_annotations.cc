@@ -1781,7 +1781,7 @@ ObjPtr<mirror::Class> GetNestHost(Handle<mirror::Class> klass) {
   }
   ObjPtr<mirror::Object> obj = GetAnnotationValue(data,
                                                   annotation_item,
-                                                  "host",
+                                                  "value",
                                                   ScopedNullHandle<mirror::Class>(),
                                                   DexFile::kDexAnnotationType);
   if (obj == nullptr) {
@@ -1796,9 +1796,7 @@ ObjPtr<mirror::Class> GetNestHost(Handle<mirror::Class> klass) {
 }
 
 ObjPtr<mirror::ObjectArray<mirror::Class>> GetNestMembers(Handle<mirror::Class> klass) {
-  return GetAnnotationArrayValue<mirror::Class>(klass,
-                                                "Ldalvik/annotation/NestMembers;",
-                                                "classes");
+  return GetAnnotationArrayValue<mirror::Class>(klass, "Ldalvik/annotation/NestMembers;", "value");
 }
 
 ObjPtr<mirror::ObjectArray<mirror::Class>> GetPermittedSubclasses(Handle<mirror::Class> klass) {
