@@ -3041,8 +3041,13 @@ TEST_F(ArtdTest, verifyDexoptArtifactsVdexMissingManifestExists) {
 
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
   EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
-  // We expect a warning log about missing vdex.
-  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("does not exist, but manifest")))
+  // Expect exactly 1 Deleting log (for the manifest)
+  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("Deleting"))).Times(1);
+  // Forbid all warnings/errors
+  EXPECT_CALL(mock_logger_, Call(_, ::testing::Ge(android::base::WARNING), _, _, _, _)).Times(0);
+  // Allow the specific warning
+  EXPECT_CALL(mock_logger_,
+              Call(_, android::base::WARNING, _, _, _, HasSubstr("does not exist, but manifest")))
       .Times(1);
 
   bool result = true;
@@ -3063,8 +3068,14 @@ TEST_F(ArtdTest, verifyDexoptArtifactsManifestMissingVdexExists) {
 
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
   EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
-  // We expect a warning log about missing manifest.
-  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("does not exist, but vdex"))).Times(1);
+  // Expect exactly 3 Deleting logs (for oat, vdex, art)
+  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("Deleting"))).Times(3);
+  // Forbid all warnings/errors
+  EXPECT_CALL(mock_logger_, Call(_, ::testing::Ge(android::base::WARNING), _, _, _, _)).Times(0);
+  // Allow the specific warning
+  EXPECT_CALL(mock_logger_,
+              Call(_, android::base::WARNING, _, _, _, HasSubstr("does not exist, but vdex")))
+      .Times(1);
 
   bool result = true;
   ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
@@ -3093,13 +3104,17 @@ TEST_F(ArtdTest, verifyDexoptArtifactsContextCreationFailure) {
 
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
   EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
-  EXPECT_CALL(mock_logger_,
-              Call(_, _, _, _, _, HasSubstr("Failed to create secure verification context")))
-      .Times(1);
+  // Expect no warning/error logs.
+  EXPECT_CALL(mock_logger_, Call(_, ::testing::Ge(android::base::WARNING), _, _, _, _)).Times(0);
 
   bool result = true;
-  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
-      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  ndk::ScopedAStatus status = artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result);
+
+  EXPECT_FALSE(status.isOk());
+  EXPECT_EQ(status.getExceptionCode(), EX_SERVICE_SPECIFIC);
+  EXPECT_EQ(status.getServiceSpecificError(), 1);
+  EXPECT_THAT(status.getMessage(), HasSubstr("Failed to create context"));
   EXPECT_FALSE(result);
   EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.odex"));
   EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.vdex"));
