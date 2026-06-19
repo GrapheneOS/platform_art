@@ -1,0 +1,1 @@
+Test Thread.setCurrentThread(Thread) and Thread.currentThread() GVN optimization.
