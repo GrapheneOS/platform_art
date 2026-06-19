@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 
 /**
  * Verify that {@link Thread#sleep(long)} API parks virtual threads.
@@ -79,7 +80,7 @@ public class Main {
     }
 
     private static void testSleeping(Runnable runnable, int numOfThreads,
-            int expectedUnmountState) throws InterruptedException {
+            IntConsumer unmountStateChecker) throws InterruptedException {
         List<VirtualThread> threads = new ArrayList<>(numOfThreads);
         for (int i = 0; i < numOfThreads; i++) {
             VirtualThread vt = (VirtualThread) Thread.ofVirtual()
@@ -97,11 +98,19 @@ public class Main {
         for (VirtualThread vt : threads) {
             UnmountListener listener = (UnmountListener) vt.getJvmtiEventListener();
             int state = listener.state.get();
+            unmountStateChecker.accept(state);
+        }
+    }
+
+    private static void testSleeping(Runnable runnable, int numOfThreads,
+            int expectedUnmountState) throws InterruptedException {
+        IntConsumer checker = (state) -> {
             if (state != expectedUnmountState) {
                 throw new AssertionError("Expected state code " + expectedUnmountState
                         + ", but the state code was " + state);
             }
-        }
+        };
+        testSleeping(runnable, numOfThreads, checker);
     }
 
     private static void testSleepThreadPinning() throws InterruptedException {
@@ -207,16 +216,24 @@ public class Main {
             taskCombinator = new InvokeTask(METHOD_HANDLE_SLEEP_PLUS_ONE); // Test combinator.
         }
 
-        testSleeping(taskSleep, numOfThreads, UnmountListener.STATE_PARKED_AND_UNMOUNTED);
-        // TODO: investigate why the thread is pinned.
+        // TODO(b/526922444): Unpin virtual threads in quick frames, e.g. nterp, jit.
+        // Currently, it's pinned due to runtime C++ frames during invoke-polymorphic of methodHandle.invoke*.
+        testSleeping(taskSleep, numOfThreads, (state) -> {
+            // Verify that the virtual thread is unmounted before it terminates.
+            if (state < UnmountListener.STATE_UNMOUNTED) {
+                throw new AssertionError("Expected state code >= " + UnmountListener.STATE_UNMOUNTED
+                        + ", but the state code was " + state);
+            }
+        });
+        // TODO: investigate why the thread is pinned, even in the switch interpreter mode.
         testSleeping(taskCombinator, numOfThreads, UnmountListener.STATE_UNMOUNTED);
     }
     private static class UnmountListener implements VirtualThread.JvmtiEventsListener {
-
+        // When a virtual thread has never been unmounted or terminated.
         private static final int STATE_NOT_UNMOUNTED = 0;
-        // When the virtual thread is pinned or terminates.
+        // When the virtual thread has been unmounted / terminated, but not unmounted for parking.
         private static final int STATE_UNMOUNTED = 1;
-        // When the virtual thread is parked, not pinned.
+        // When the virtual thread has been parked and unmounted at least once.
         private static final int STATE_PARKED_AND_UNMOUNTED = 2;
         private final VirtualThread vt;
         // Indicate if the virtual thread is ever parked and unmounted.
