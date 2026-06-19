@@ -478,6 +478,9 @@ Result<NativeLoaderNamespace*> LibraryNamespaces::Create(JNIEnv* env,
 
 NativeLoaderNamespace* LibraryNamespaces::FindNamespaceByClassLoader(JNIEnv* env,
                                                                      jobject class_loader) {
+  if (class_loader == nullptr) {
+    return nullptr;
+  }
   auto it = std::find_if(namespaces_.begin(), namespaces_.end(),
                          [&](const std::pair<jweak, NativeLoaderNamespace>& value) {
                            return env->IsSameObject(value.first, class_loader);
