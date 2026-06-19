@@ -59,7 +59,6 @@
 #include "perfetto/ext/profiling/smaps.h"
 #include "perfetto/profiling/parse_smaps.h"
 #include "perfetto/protozero/packed_repeated_fields.h"
-#include "perfetto/protozero/scattered_heap_buffer.h"
 #include "perfetto/trace/interned_data/interned_data.pbzero.h"
 #include "perfetto/trace/profiling/art_process_metadata.pbzero.h"
 #include "perfetto/trace/profiling/profile_common.pbzero.h"
@@ -247,6 +246,7 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
       ignored_types_.emplace_back(art::InversePrettyDescriptor(name));
     }
     min_java_heap_size_kb_ = cfg->min_java_heap_size_kb();
+    dump_oome_callstack_ = cfg->dump_oome_callstack();
     // This tracing session ID matches the requesting tracing session ID, so we know heapprofd
     // has verified it targets this process.
     enabled_ = !IsOome() || (IsOomeHeapDumpAllowed(*args.config) && IsOomeDumpEnabled(*cfg.get()));
@@ -255,6 +255,8 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
   bool dump_legacy_smaps() { return dump_legacy_smaps_; }
 
   const std::optional<std::string>& smaps_config_pb() { return smaps_config_pb_; }
+
+  bool dump_oome_callstack() { return dump_oome_callstack_; }
 
   // Per-DataSource enable bit. Invoked by the ::Trace method.
   bool enabled() { return enabled_; }
@@ -340,6 +342,7 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
   std::optional<std::string> smaps_config_pb_;
   std::vector<std::string> ignored_types_;
   uint32_t min_java_heap_size_kb_ = 0;
+  bool dump_oome_callstack_ = false;
 
   art::Mutex finish_mutex_{"perfetto_hprof_ds_mutex", art::LockLevel::kGenericBottomLock};
   bool is_finished_ = false;
@@ -1284,9 +1287,9 @@ void DumpJavaStack(art::Thread* thread, perfetto::protos::pbzero::JavaStack* jav
 void WriteHeapPackets(pid_t parent_pid,
                       uint64_t timestamp,
                       const std::optional<OutOfMemoryStats>& oome_stats = std::nullopt,
-                      const std::vector<uint8_t>& serialized_java_stack = {}) {
+                      art::Thread* self = nullptr) {
   JavaHprofDataSource::Trace(
-      [parent_pid, timestamp, oome_stats, serialized_java_stack](
+      [parent_pid, timestamp, oome_stats, self](
               JavaHprofDataSource::TraceContext ctx) {
             // This lambda is only called in the forked child. At this point there are
             // no other runtime threads and we have already acquired the mutator_lock_ pre-fork
@@ -1297,6 +1300,7 @@ void WriteHeapPackets(pid_t parent_pid,
             bool dump_legacy_smaps;
             std::optional<std::string> smaps_config_pb;
             uint32_t min_java_heap_size_kb = 0;
+            bool dump_oome_callstack = false;
             {
               auto ds = ctx.GetDataSourceLocked();
               if (!ds || !ds->enabled()) {
@@ -1308,6 +1312,7 @@ void WriteHeapPackets(pid_t parent_pid,
               dump_legacy_smaps = ds->dump_legacy_smaps();
               smaps_config_pb = ds->smaps_config_pb();
               min_java_heap_size_kb = ds->min_java_heap_size_kb();
+              dump_oome_callstack = ds->dump_oome_callstack();
             }
             art::ScopedTrace trace("ART heap dump for " + std::to_string(parent_pid));
             if (com::android::art::rw::flags::hprof_process_metadata()) {
@@ -1329,11 +1334,10 @@ void WriteHeapPackets(pid_t parent_pid,
                 proc_metadata->set_oom_free_bytes_until_oom(oome_stats->free_bytes_until_oom);
                 proc_metadata->set_oom_error_msg(oome_stats->error_msg);
               }
-              if (!serialized_java_stack.empty()) {
-                proc_metadata->AppendBytes(
-                    perfetto::protos::pbzero::ArtProcessMetadata::kOomThreadJavaStackFieldNumber,
-                    serialized_java_stack.data(),
-                    serialized_java_stack.size());
+              if (self != nullptr && dump_oome_callstack) {
+                perfetto::protos::pbzero::JavaStack* java_stack =
+                    proc_metadata->set_oom_thread_java_stack();
+                DumpJavaStack(self, java_stack);
               }
             }
 
@@ -1494,13 +1498,7 @@ void DumpPerfettoOutOfMemory(art::Thread* self,
       // We should wait for a limited amount of time and still flush to established sessions.
       TimedWaitForDataSource(self, 1000);
       if (g_oome_sessions_started > 0) {
-        std::vector<uint8_t> serialized_java_stack;
-        if (com::android::art::rw::flags::hprof_oome_thread_dump()) {
-          protozero::HeapBuffered<perfetto::protos::pbzero::JavaStack> java_stack;
-          DumpJavaStack(self, java_stack.get());
-          serialized_java_stack = java_stack.SerializeAsArray();
-        }
-        WriteHeapPackets(dumped_pid, timestamp, oome_stats, serialized_java_stack);
+        WriteHeapPackets(dumped_pid, timestamp, oome_stats, self);
         LOG(INFO) << "OOME hprof complete for " << dumped_pid << ", written to "
                   << g_oome_sessions_started << "/" << session_cnt << " sessions";
       } else {
