@@ -57,7 +57,6 @@ cc_defaults {
     ],
     static_libs: [
         "libperfetto_client_experimental",
-        "perfetto_trace_protos",
     ],
     generated_sources: [
         "art_perfetto_hprof_operator_srcs",
