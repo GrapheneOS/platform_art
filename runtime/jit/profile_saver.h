@@ -17,6 +17,8 @@
 #ifndef ART_RUNTIME_JIT_PROFILE_SAVER_H_
 #define ART_RUNTIME_JIT_PROFILE_SAVER_H_
 
+#include <sys/types.h>
+
 #include <atomic>
 #include <utility>
 
@@ -65,6 +67,9 @@ class ProfileSaver {
 
   // Notify to delay the profile saving.
   static void NotifyDelayProfileSaving() REQUIRES(!Locks::profiler_lock_);
+
+  // Get or resolve the cached process name for profiling.
+  static std::string_view GetProcessName() EXCLUDES(process_name_lock_);
 
  private:
   // Helper classes for collecting classes and methods.
@@ -159,6 +164,12 @@ class ProfileSaver {
   // The size of this cache is usually very small and tops
   // to just a few hundreds entries in the ProfileCompilationInfo objects.
   SafeMap<std::string, ProfileCompilationInfo*> profile_cache_ GUARDED_BY(Locks::profiler_lock_);
+
+  // Fine-grained lock guarding process_name_cache_.
+  static Mutex process_name_lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
+
+  // Cache for the first profile_saver query for the process_name.
+  static std::string_view process_name_cache_ GUARDED_BY(process_name_lock_);
 
   // Whether or not this is the first ever profile save.
   // Note this is an approximation and is not 100% precise. It relies on checking
