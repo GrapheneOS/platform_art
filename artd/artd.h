@@ -51,7 +51,6 @@
 #include "secure_compilation.h"
 #include "tools/cmdline_builder.h"
 #include "tools/system_properties.h"
-#include "verified_dex2oat.h"
 
 namespace art {
 namespace artd {
@@ -118,6 +117,11 @@ class ArtdInjector {
   }
 
   virtual android::base::Result<void> EnableFsVerity(const File& file);
+
+  virtual android::base::Result<std::unique_ptr<compos::SecureVerificationContextInterface>>
+  CreateSecureVerificationContext() const {
+    return compos::SecureVerificationContext::Create();
+  }
 };
 
 class ArtdCancellationSignal : public aidl::com::android::server::art::BnArtdCancellationSignal {
@@ -227,6 +231,14 @@ class Artd : public aidl::com::android::server::art::BnArtd {
       const std::string& in_instructionSet,
       const std::optional<std::string>& in_classLoaderContext,
       aidl::com::android::server::art::GetDexoptStatusResult* _aidl_return) override;
+
+  ndk::ScopedAStatus verifyDexoptArtifacts(
+      const aidl::com::android::server::art::ArtifactsPath& in_artifactsPath,
+      const std::string& in_dexFile,
+      const std::string& in_instructionSet,
+      const std::optional<std::string>& in_classLoaderContext,
+      const aidl::com::android::server::art::VerificationOptions& in_verificationOptions,
+      /*out*/ bool* _aidl_return) override;
 
   ndk::ScopedAStatus isProfileUsable(const aidl::com::android::server::art::ProfilePath& in_profile,
                                      const std::string& in_dexFile,

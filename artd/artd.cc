@@ -198,10 +198,20 @@ int64_t GetSizeAndDeleteFile(const std::string& path) {
   if (!size.has_value()) {
     return 0;
   }
+  LOG(INFO) << "Deleting " << path;
   if (!DeleteFile(path)) {
     return 0;
   }
   return size.value();
+}
+
+int64_t DeleteArtifactsImpl(const RawArtifactsPath& path) {
+  int64_t deleted_size = 0;
+  deleted_size += GetSizeAndDeleteFile(path.oat_path);
+  deleted_size += GetSizeAndDeleteFile(path.vdex_path);
+  deleted_size += GetSizeAndDeleteFile(path.art_path);
+  deleted_size += GetSizeAndDeleteFile(path.compos_manifest_path);
+  return deleted_size;
 }
 
 Result<CompilerFilter::Filter> ParseCompilerFilter(const std::string& compiler_filter_str) {
@@ -715,10 +725,7 @@ ScopedAStatus Artd::deleteArtifacts(const ArtifactsPath& in_artifactsPath, int64
 
   RawArtifactsPath path = OR_RETURN_FATAL(BuildArtifactsPath(in_artifactsPath));
 
-  *_aidl_return = 0;
-  *_aidl_return += GetSizeAndDeleteFile(path.oat_path);
-  *_aidl_return += GetSizeAndDeleteFile(path.vdex_path);
-  *_aidl_return += GetSizeAndDeleteFile(path.art_path);
+  *_aidl_return = DeleteArtifactsImpl(path);
 
   return ScopedAStatus::ok();
 }
@@ -1376,6 +1383,98 @@ ndk::ScopedAStatus Artd::dexopt(
   return ScopedAStatus::ok();
 }
 
+ndk::ScopedAStatus Artd::verifyDexoptArtifacts(
+    const ArtifactsPath& in_artifactsPath,
+    const std::string& in_dexFile,
+    const std::string& in_instructionSet,
+    const std::optional<std::string>& in_classLoaderContext,
+    const aidl::com::android::server::art::VerificationOptions& in_verificationOptions,
+    /*out*/ bool* _aidl_return) {
+  *_aidl_return = false;
+
+  RETURN_FATAL_IF_PRE_REBOOT(options_);
+  RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(in_artifactsPath, "artifactsPath");
+
+  RawArtifactsPath artifacts_path = OR_RETURN_FATAL(BuildArtifactsPath(in_artifactsPath));
+
+  bool manifest_exists = OS::FileExists(artifacts_path.compos_manifest_path.c_str());
+  bool vdex_exists = OS::FileExists(artifacts_path.vdex_path.c_str());
+
+  android::base::ScopeGuard delete_guard([&]() { DeleteArtifactsImpl(artifacts_path); });
+  if (!vdex_exists) {
+    if (manifest_exists) {
+      LOG(WARNING) << "Vdex " << artifacts_path.vdex_path << " does not exist, but manifest "
+                   << artifacts_path.compos_manifest_path << " exists. Deleting manifest.";
+    }
+    return ScopedAStatus::ok();
+  }
+
+  if (!manifest_exists) {
+    LOG(WARNING) << "Manifest " << artifacts_path.compos_manifest_path
+                 << " does not exist, but vdex " << artifacts_path.vdex_path
+                 << " exists. Deleting artifacts.";
+    return ScopedAStatus::ok();
+  }
+
+  FileHolderForVerification file_holder;
+  CmdlineBuilder art_exec_args;
+  VerificationCmdlineBuilder verification_builder;
+
+  DexoptOptions dexopt_options;
+  dexopt_options.targetSdkVersion = in_verificationOptions.targetSdkVersion;
+  dexopt_options.debuggable = in_verificationOptions.debuggable;
+  dexopt_options.hiddenApiPolicyEnabled = in_verificationOptions.hiddenApiPolicyEnabled;
+  dexopt_options.compilationReason = "ignored";
+  dexopt_options.generateAppImage = true;
+
+  OutputArtifacts output_artifacts;
+  output_artifacts.artifactsPath = in_artifactsPath;
+  output_artifacts.permissionSettings = OutputArtifacts::PermissionSettings{
+      .odexFileFsPermission = {.uid = -1, .gid = -1},
+      .vdexFileFsPermission = {.uid = -1, .gid = -1},
+  };
+
+  if (auto status = BuildDex2OatArgs(output_artifacts,
+                                     in_dexFile,
+                                     in_instructionSet,
+                                     in_classLoaderContext,
+                                     "ignored",
+                                     std::nullopt,
+                                     std::nullopt,
+                                     std::nullopt,
+                                     PriorityClass::BACKGROUND,
+                                     dexopt_options,
+                                     /*only_generate_args=*/true,
+                                     &file_holder,
+                                     &verification_builder,
+                                     &art_exec_args);
+      !status.isOk()) {
+    LOG(WARNING) << "Failed to build dex2oat args for verification: " << status.getMessage()
+                 << ". Deleting artifacts.";
+    return ScopedAStatus::ok();
+  }
+
+  std::unique_ptr<compos::SecureVerificationContextInterface> verification_context =
+      OR_RETURN_NON_FATAL(injector_->CreateSecureVerificationContext());
+
+  if (auto result = verification_builder.AddVerificationRules(verification_context.get());
+      !result.ok()) {
+    LOG(ERROR) << "Failed to add verification rules: " << result.error().message()
+               << ". Deleting artifacts.";
+    return ScopedAStatus::ok();
+  }
+
+  if (auto result = verification_context->Verify(artifacts_path.compos_manifest_path);
+      !result.ok()) {
+    LOG(ERROR) << ART_FORMAT("Verification failed: {}", result.error().message());
+    return ScopedAStatus::ok();
+  }
+
+  delete_guard.Disable();
+  *_aidl_return = true;
+  return ScopedAStatus::ok();
+}
+
 ndk::ScopedAStatus Artd::BuildDex2OatArgs(const OutputArtifacts& in_outputArtifacts,
                                           const std::string& in_dexFile,
                                           const std::string& in_instructionSet,
@@ -1471,11 +1570,12 @@ ndk::ScopedAStatus Artd::BuildDex2OatArgs(const OutputArtifacts& in_outputArtifa
     FileInfo art_file = OR_RETURN_NON_FATAL(file_holder->OpenOutputFileForCommit(
         artifacts_path.art_path, odex_fs_permission, /*maybe_enable_verity=*/true));
     args->AddFd("--app-image-fd=%D", art_file.Fd());
-    args->AddIfNonEmpty("--image-format=%s", props_->GetOrEmpty("dalvik.vm.appimageformat"));
-    args->AddIf(in_dexoptOptions.appImageOptional, "--app-image-optional");
   } else {
     file_holder->MarkFileForDeletion(artifacts_path.art_path);
   }
+
+  args->AddIfNonEmpty("--image-format=%s", props_->GetOrEmpty("dalvik.vm.appimageformat"));
+  args->AddIf(in_dexoptOptions.appImageOptional, "--app-image-optional");
 
   if (ShouldCreateSwapFileForDexopt()) {
     std::string swap_file_path = ART_FORMAT("{}.swap", artifacts_path.oat_path);
@@ -2084,7 +2184,7 @@ Result<BootClasspathFds> Artd::OpenBootClasspathFds(const std::vector<std::strin
     // the fd to -1 to indicate that the compiler should search for the BCP jars and open up the
     // files itself.
     if (jar.starts_with("/apex/")) {
-      result.fds.push_back(-1);
+      result.fds.push_back(kUseFilePathInsteadOfFd);
     } else {
       std::string actual_jar = jar;
       // In a test ANDROID_ROOT can be changed to point at some other directory.

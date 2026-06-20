@@ -14,9 +14,12 @@
  * limitations under the License.
  */
 
+#include "profile/profile_compilation_info.h"
+
 #include <gtest/gtest.h>
-#include <algorithm>
 #include <stdio.h>
+
+#include <algorithm>
 
 #include "base/arena_allocator.h"
 #include "base/common_art_test.h"
@@ -25,7 +28,6 @@
 #include "dex/dex_file_loader.h"
 #include "dex/method_reference.h"
 #include "dex/type_reference.h"
-#include "profile/profile_compilation_info.h"
 #include "profile/profile_test_helper.h"
 #include "ziparchive/zip_writer.h"
 
@@ -168,9 +170,27 @@ class ProfileCompilationInfoTest : public CommonArtTest, public ProfileTestHelpe
     }
   }
 
-  bool IsEmpty(const ProfileCompilationInfo& info) {
-    return info.IsEmpty();
+  void CreateCorruptedProfile(const ScratchFile& profile) {
+    ProfileCompilationInfo saved_info;
+    for (uint16_t i = 0; i < 10; i++) {
+      ASSERT_TRUE(AddMethod(&saved_info, dex1, /*method_idx=*/i));
+      ASSERT_TRUE(AddMethod(&saved_info, dex2, /*method_idx=*/i));
+    }
+    // Add a class. Since the Classes section is saved before the Methods section,
+    // truncating the file from the end will only corrupt the Methods section,
+    // leaving the Classes section fully intact and successfully parsable.
+    ASSERT_TRUE(AddClass(&saved_info, dex1, dex::TypeIndex(0)));
+    uint64_t bytes_written = 0;
+
+    ASSERT_TRUE(saved_info.Save(profile.GetFilename(), &bytes_written));
+
+    // Truncate the file by 10 bytes to corrupt the classes/methods sections
+    // while leaving the header and dex files sections completely intact.
+    ASSERT_GT(bytes_written, 20u);
+    ASSERT_EQ(0, truncate(profile.GetFilename().c_str(), bytes_written - 10)) << strerror(errno);
   }
+
+  bool IsEmpty(const ProfileCompilationInfo& info) { return info.IsEmpty(); }
 
   void SizeStressTest(bool random) {
     ProfileCompilationInfo boot_profile(/*for_boot_image=*/ true);
@@ -2184,6 +2204,58 @@ TEST_F(ProfileCompilationInfoTest, GetProfileDexFileBaseKey) {
   EXPECT_EQ("base.apk", ProfileCompilationInfo::GetProfileDexFileBaseKey("base.apk", "0"));
   EXPECT_EQ("base.apk!1", ProfileCompilationInfo::GetProfileDexFileBaseKey("/dir/base.apk", "1"));
   EXPECT_EQ("base.apk!10", ProfileCompilationInfo::GetProfileDexFileBaseKey("base.apk", "10"));
+}
+
+TEST_F(ProfileCompilationInfoTest, LoadCorruptedWithoutClear) {
+  ScratchFile profile;
+  ASSERT_NO_FATAL_FAILURE(CreateCorruptedProfile(profile));
+
+  ProfileCompilationInfo loaded_info;
+  // Loading a corrupted profile with clear_if_invalid = false should fail,
+  // and the loaded object should not be empty (contains partial/invalid data).
+  EXPECT_FALSE(loaded_info.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
+  EXPECT_FALSE(loaded_info.IsEmpty());
+}
+
+TEST_F(ProfileCompilationInfoTest, LoadCorruptedWithClearAndArtService) {
+  if (!ProfileCompilationInfo::HasArtService()) {
+    GTEST_SKIP() << "ART Service not enabled/available";
+  }
+
+  ScratchFile profile;
+  ASSERT_NO_FATAL_FAILURE(CreateCorruptedProfile(profile));
+
+  struct stat st_before;
+  EXPECT_EQ(0, stat(profile.GetFilename().c_str(), &st_before)) << strerror(errno);
+
+  ProfileCompilationInfo loaded_info;
+  // Loading a corrupted profile with clear_if_invalid = true should return true (as it is cleared).
+  EXPECT_TRUE(loaded_info.Load(profile.GetFilename(), /*clear_if_invalid=*/true));
+  EXPECT_TRUE(loaded_info.IsEmpty());
+
+  // With ART Service, the file on disk should remain untouched (non-empty).
+  EXPECT_GT(OS::GetFileSizeBytes(profile.GetFilename().c_str()), 0);
+
+  struct stat st_after;
+  EXPECT_EQ(0, stat(profile.GetFilename().c_str(), &st_after)) << strerror(errno);
+  EXPECT_EQ(st_before.st_mtime, st_after.st_mtime);
+}
+
+TEST_F(ProfileCompilationInfoTest, LoadCorruptedWithClearAndNoArtService) {
+  if (ProfileCompilationInfo::HasArtService()) {
+    GTEST_SKIP() << "ART Service is enabled/available";
+  }
+
+  ScratchFile profile;
+  ASSERT_NO_FATAL_FAILURE(CreateCorruptedProfile(profile));
+
+  ProfileCompilationInfo loaded_info;
+  // Loading a corrupted profile with clear_if_invalid = true should return true.
+  EXPECT_TRUE(loaded_info.Load(profile.GetFilename(), /*clear_if_invalid=*/true));
+  EXPECT_TRUE(loaded_info.IsEmpty());
+
+  // Without ART Service, the file on disk should be truncated to 0 bytes.
+  EXPECT_EQ(0, OS::GetFileSizeBytes(profile.GetFilename().c_str()));
 }
 
 }  // namespace art

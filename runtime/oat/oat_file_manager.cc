@@ -271,7 +271,6 @@ bool OatFileManager::ShouldLoadAppImage(const OatFile& oat_file, const char* dex
 }
 
 // Wrapper for optional heuristic on picking out startup-optimized dex files for madvise.
-//   * If `madvise_dex_using_profile` is disabled, falls back to sequential madvise.
 //.  * If profile metadata hints are missing, falls back to sequential madvise.
 //   * If the target dex has been optimized with accurate startup profiles, the heuristic should
 //     *generally* pick out only those startup dex files to madvise.
@@ -285,7 +284,7 @@ static std::vector<size_t> SelectDexFilesToMadvise(
     std::iota(indices.begin(), indices.end(), 0);
     return indices;
   };
-  if (!com::android::art::rw::flags::madvise_dex_using_profile() || dex_files.empty()) {
+  if (dex_files.empty()) {
     return default_greedy_selection();
   }
 

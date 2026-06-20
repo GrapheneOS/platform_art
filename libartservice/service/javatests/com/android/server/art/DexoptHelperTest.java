@@ -729,6 +729,7 @@ public class DexoptHelperTest {
     @Test
     @RequiresFlagsEnabled(android.content.pm.Flags.FLAG_VERIFIED_DEXOPT)
     public void testVerifyDexoptArtifacts() throws Exception {
+        lenient().when(mPrimaryDexopter.verify()).thenReturn(true);
         lenient().when(mPkgStateFoo.shouldVerifyCompilationArtifacts()).thenReturn(true);
         lenient().when(mPkgStateBar.shouldVerifyCompilationArtifacts()).thenReturn(false);
         lenient().when(mPkgStateLibbaz.shouldVerifyCompilationArtifacts()).thenReturn(true);
@@ -741,6 +742,38 @@ public class DexoptHelperTest {
                 mDexoptHelper.verifyDexoptArtifacts(mSnapshot, mExecutor);
 
         assertThat(result.isVerified()).isTrue();
+        verify(mInjector).getPrimaryDexopter(any(), same(mPkgStateFoo), any(), any(), any());
+        verify(mInjector, never())
+                .getPrimaryDexopter(any(), same(mPkgStateBar), any(), any(), any());
+        verify(mInjector).getPrimaryDexopter(any(), same(mPkgStateLibbaz), any(), any(), any());
+    }
+
+    @Test
+    @RequiresFlagsEnabled(android.content.pm.Flags.FLAG_VERIFIED_DEXOPT)
+    public void testVerifyDexoptArtifactsFailure() throws Exception {
+        var failingPrimaryDexopter = mock(PrimaryDexopter.class);
+        lenient().when(mPrimaryDexopter.verify()).thenReturn(true);
+        lenient().when(failingPrimaryDexopter.verify()).thenReturn(false);
+
+        lenient().when(mPkgStateFoo.shouldVerifyCompilationArtifacts()).thenReturn(true);
+        lenient().when(mPkgStateBar.shouldVerifyCompilationArtifacts()).thenReturn(false);
+        lenient().when(mPkgStateLibbaz.shouldVerifyCompilationArtifacts()).thenReturn(true);
+        lenient()
+                .when(mSnapshot.getPackageStates())
+                .thenReturn(Map.of(PKG_NAME_FOO, mPkgStateFoo, PKG_NAME_BAR, mPkgStateBar,
+                        PKG_NAME_LIBBAZ, mPkgStateLibbaz));
+
+        when(mInjector.getPrimaryDexopter(any(), same(mPkgStateLibbaz), any(), any(), any()))
+                .thenReturn(failingPrimaryDexopter);
+
+        VerifyDexoptArtifactsResult result =
+                mDexoptHelper.verifyDexoptArtifacts(mSnapshot, mExecutor);
+
+        assertThat(result.isVerified()).isFalse();
+        verify(mInjector).getPrimaryDexopter(any(), same(mPkgStateFoo), any(), any(), any());
+        verify(mInjector, never())
+                .getPrimaryDexopter(any(), same(mPkgStateBar), any(), any(), any());
+        verify(mInjector).getPrimaryDexopter(any(), same(mPkgStateLibbaz), any(), any(), any());
     }
 
     @Test

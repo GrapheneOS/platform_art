@@ -31,6 +31,7 @@
 #include "android/binder_auto_utils.h"
 #include "base/macros.h"
 #include "compos_wrappers/verified_dex2oat/compilation.h"
+#include "compos_wrappers/verified_dex2oat/verification.h"
 #include "tools/cmdline_builder.h"
 
 namespace art {
@@ -47,6 +48,7 @@ class SecureCompilationResultBarrier {
 
   explicit SecureCompilationResultBarrier(
       std::unique_ptr<compos::SecureCompilationContextInterface> context);
+
   ndk::ScopedAStatus cancel();
 
   // Waits for the compilation result to be available. Returns an error if the compilation failed,
@@ -71,9 +73,39 @@ class SecureCompilationResultBarrier {
       on_failure_callback_;
 };
 
+class VerificationCmdlineBuilder : public tools::CmdlineBuilderBase {
+ public:
+  struct VerificationArgGroup {
+    std::string main_arg;
+    std::vector<int> fds;
+    std::optional<std::string> lead_arg;
+  };
+
+  VerificationCmdlineBuilder() = default;
+  VerificationCmdlineBuilder(VerificationCmdlineBuilder&&) = default;
+  VerificationCmdlineBuilder& operator=(VerificationCmdlineBuilder&&) = default;
+
+  android::base::Result<void> AddVerificationRules(
+      compos::SecureVerificationContextInterface* context);
+
+ protected:
+  std::string FormatFdArg(std::string_view format_string,
+                          const std::vector<int>& fds,
+                          std::string_view delimiter) override;
+
+  tools::CmdlineBuilderBase& DoAddArgs(
+      std::vector<tools::CmdlineBuilderBase::ArgsWithFds>&& args) override;
+
+ private:
+  std::vector<VerificationArgGroup> verification_args_;
+};
+
 class GuestCmdlineBuilder : public tools::CmdlineBuilderBase {
  public:
   GuestCmdlineBuilder() = default;
+  GuestCmdlineBuilder(GuestCmdlineBuilder&&) = default;
+  GuestCmdlineBuilder& operator=(GuestCmdlineBuilder&&) = default;
+
   android::base::Result<void> AddArgumentsToCompilationContext(
       compos::SecureCompilationContextInterface* context) {
     for (const auto& [arg, fds] : compiler_args_) {
@@ -88,7 +120,7 @@ class GuestCmdlineBuilder : public tools::CmdlineBuilderBase {
                           std::string_view delimiter) override;
 
   tools::CmdlineBuilderBase& DoAddArgs(
-      std::vector<CmdlineBuilderBase::ArgsWithFds>&& args) override;
+      std::vector<tools::CmdlineBuilderBase::ArgsWithFds>&& args) override;
 
  private:
   std::vector<std::pair<std::string, std::vector<int>>> compiler_args_;

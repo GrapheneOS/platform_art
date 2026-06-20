@@ -100,6 +100,7 @@ using ::aidl::com::android::server::art::ProfilePath;
 using ::aidl::com::android::server::art::RuntimeArtifactsPath;
 using ::aidl::com::android::server::art::SecureDexMetadataWithCompanionPaths;
 using ::aidl::com::android::server::art::VdexPath;
+using ::aidl::com::android::server::art::VerificationOptions;
 using ::android::base::Append;
 using ::android::base::Dirname;
 using ::android::base::Error;
@@ -122,6 +123,7 @@ using ::testing::AllOf;
 using ::testing::AnyNumber;
 using ::testing::AnyOf;
 using ::testing::AtMost;
+using ::testing::ByMove;
 using ::testing::Contains;
 using ::testing::ContainsRegex;
 using ::testing::DoAll;
@@ -390,6 +392,31 @@ class MockArtdInjector : public ArtdInjector {
               (override));
   MOCK_METHOD(Result<std::string>, GetApexVersions, (Artd * artd), (override));
   MOCK_METHOD(Result<void>, EnableFsVerity, (const File& file), (override));
+  MOCK_METHOD(Result<std::unique_ptr<compos::SecureVerificationContextInterface>>,
+              CreateSecureVerificationContext,
+              (),
+              (const, override));
+};
+
+class MockSecureVerificationContext : public compos::SecureVerificationContextInterface {
+ public:
+  MOCK_METHOD(Result<void>,
+              AddExactMatchRule,
+              (std::string_view format_string, const std::vector<int>& fds),
+              (override));
+  MOCK_METHOD(Result<void>,
+              AddDisallowedArgumentRule,
+              (std::string_view compiler_arg, bool is_prefix),
+              (override));
+  MOCK_METHOD(Result<void>,
+              AddIgnoredArgumentRule,
+              (std::string_view compiler_arg, bool is_prefix),
+              (override));
+  MOCK_METHOD(Result<void>,
+              CombineWithPreviousMatchRule,
+              (std::string_view compiler_arg, bool is_prefix),
+              (override));
+  MOCK_METHOD(Result<void>, Verify, (std::string_view manifest_path), (override));
 };
 
 class ArtdTest : public CommonArtTest {
@@ -731,17 +758,19 @@ TEST_F(ArtdTest, isAlive) {
 TEST_F(ArtdTest, deleteArtifacts) {
   std::string oat_dir = scratch_path_ + "/a/oat/arm64";
   std::filesystem::create_directories(oat_dir);
-  ASSERT_TRUE(WriteStringToFile("abcd", oat_dir + "/b.odex"));  // 4 bytes.
-  ASSERT_TRUE(WriteStringToFile("ab", oat_dir + "/b.vdex"));    // 2 bytes.
-  ASSERT_TRUE(WriteStringToFile("a", oat_dir + "/b.art"));      // 1 byte.
+  ASSERT_TRUE(WriteStringToFile("abcd", oat_dir + "/b.odex"));                 // 4 bytes.
+  ASSERT_TRUE(WriteStringToFile("ab", oat_dir + "/b.vdex"));                   // 2 bytes.
+  ASSERT_TRUE(WriteStringToFile("a", oat_dir + "/b.art"));                     // 1 byte.
+  ASSERT_TRUE(WriteStringToFile("abcdefgh", oat_dir + "/b.compos_manifest"));  // 8 bytes.
 
   int64_t result = -1;
   EXPECT_TRUE(artd_->deleteArtifacts(artifacts_path_, &result).isOk());
-  EXPECT_EQ(result, 4 + 2 + 1);
+  EXPECT_EQ(result, 4 + 2 + 1 + 8);
 
   EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.odex"));
   EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.vdex"));
   EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.art"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.compos_manifest"));
 }
 
 TEST_F(ArtdTest, deleteArtifactsMissingFile) {
@@ -752,6 +781,7 @@ TEST_F(ArtdTest, deleteArtifactsMissingFile) {
   ASSERT_TRUE(WriteStringToFile("a", oat_dir + "/a@b.apk@classes.art"));     // 1 byte.
 
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
   EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("Failed to get the file size"))).Times(0);
 
   int64_t result = -1;
@@ -772,6 +802,7 @@ TEST_F(ArtdTest, deleteArtifactsMissingFile) {
 
 TEST_F(ArtdTest, deleteArtifactsNoFile) {
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
   EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("Failed to get the file size"))).Times(0);
 
   int64_t result = -1;
@@ -782,12 +813,14 @@ TEST_F(ArtdTest, deleteArtifactsNoFile) {
 TEST_F(ArtdTest, deleteArtifactsPermissionDenied) {
   std::string oat_dir = scratch_path_ + "/a/oat/arm64";
   std::filesystem::create_directories(oat_dir);
-  ASSERT_TRUE(WriteStringToFile("abcd", oat_dir + "/b.odex"));  // 4 bytes.
-  ASSERT_TRUE(WriteStringToFile("ab", oat_dir + "/b.vdex"));    // 2 bytes.
-  ASSERT_TRUE(WriteStringToFile("a", oat_dir + "/b.art"));      // 1 byte.
+  ASSERT_TRUE(WriteStringToFile("abcd", oat_dir + "/b.odex"));                 // 4 bytes.
+  ASSERT_TRUE(WriteStringToFile("ab", oat_dir + "/b.vdex"));                   // 2 bytes.
+  ASSERT_TRUE(WriteStringToFile("a", oat_dir + "/b.art"));                     // 1 byte.
+  ASSERT_TRUE(WriteStringToFile("abcdefgh", oat_dir + "/b.compos_manifest"));  // 8 bytes.
 
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
-  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("Failed to get the file size"))).Times(3);
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
+  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("Failed to get the file size"))).Times(4);
 
   auto scoped_inaccessible = ScopedInaccessible(oat_dir);
   auto scoped_unroot = ScopedUnroot();
@@ -806,6 +839,7 @@ TEST_F(ArtdTest, deleteArtifactsFileIsDir) {
   ASSERT_TRUE(WriteStringToFile("a", oat_dir + "/b.art"));      // 1 byte.
 
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
   EXPECT_CALL(mock_logger_,
               Call(_, _, _, _, _, ContainsRegex(R"re(Failed to get the file size.*b\.vdex)re")))
       .Times(1);
@@ -1179,14 +1213,14 @@ TEST_F(ArtdTest, dexoptDexoptOptionsAppImageOptionalNoAppImage) {
   dexopt_options_ = DexoptOptions{
       .compilationReason = "bg-dexopt",
       .generateAppImage = false,
-      .appImageOptional = true,  // This flag is ignored if we're not generating an app image.
+      .appImageOptional = true,  // This flag is passed even if we're not generating an app image.
   };
 
   EXPECT_CALL(*mock_exec_utils_,
               DoExecAndReturnCode(WhenSplitBy("--",
                                               _,
                                               AllOf(Not(Contains(Flag("--app-image-fd=", _))),
-                                                    Not(Contains("--app-image-optional")))),
+                                                    Contains("--app-image-optional"))),
                                   _,
                                   _))
       .WillOnce(Return(0));
@@ -2984,6 +3018,169 @@ TEST_F(ArtdTest, getProfileSize) {
                       &aidl_return)
                   .isOk());
   EXPECT_EQ(aidl_return, 1);
+}
+
+TEST_F(ArtdTest, verifyDexoptArtifactsBothMissing) {
+  // Both manifest and vdex missing.
+  // Should return false, ScopedAStatus::ok(), and not delete anything (since nothing exists).
+  auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(0);
+
+  bool result = true;
+  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  EXPECT_FALSE(result);
+}
+
+TEST_F(ArtdTest, verifyDexoptArtifactsVdexMissingManifestExists) {
+  // Vdex missing, Manifest exists.
+  // Should delete manifest, return false, ScopedAStatus::ok().
+  std::string oat_dir = scratch_path_ + "/a/oat/arm64";
+  std::filesystem::create_directories(oat_dir);
+  ASSERT_TRUE(WriteStringToFile("manifest", oat_dir + "/b.compos_manifest"));
+
+  auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
+  // We expect a warning log about missing vdex.
+  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("does not exist, but manifest")))
+      .Times(1);
+
+  bool result = true;
+  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  EXPECT_FALSE(result);
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.compos_manifest"));
+}
+
+TEST_F(ArtdTest, verifyDexoptArtifactsManifestMissingVdexExists) {
+  // Manifest missing, Vdex exists.
+  // Should delete all artifacts (oat, vdex, art), return false, ScopedAStatus::ok().
+  std::string oat_dir = scratch_path_ + "/a/oat/arm64";
+  std::filesystem::create_directories(oat_dir);
+  ASSERT_TRUE(WriteStringToFile("oat", oat_dir + "/b.odex"));
+  ASSERT_TRUE(WriteStringToFile("vdex", oat_dir + "/b.vdex"));
+  ASSERT_TRUE(WriteStringToFile("art", oat_dir + "/b.art"));
+
+  auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
+  // We expect a warning log about missing manifest.
+  EXPECT_CALL(mock_logger_, Call(_, _, _, _, _, HasSubstr("does not exist, but vdex"))).Times(1);
+
+  bool result = true;
+  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  EXPECT_FALSE(result);
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.odex"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.vdex"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.art"));
+}
+
+TEST_F(ArtdTest, verifyDexoptArtifactsContextCreationFailure) {
+  // Both exist, but CreateSecureVerificationContext fails.
+  // Should delete all artifacts, return false, ScopedAStatus::ok().
+  std::string oat_dir = scratch_path_ + "/a/oat/arm64";
+  std::filesystem::create_directories(oat_dir);
+  ASSERT_TRUE(WriteStringToFile("oat", oat_dir + "/b.odex"));
+  ASSERT_TRUE(WriteStringToFile("vdex", oat_dir + "/b.vdex"));
+  ASSERT_TRUE(WriteStringToFile("art", oat_dir + "/b.art"));
+  ASSERT_TRUE(WriteStringToFile("manifest", oat_dir + "/b.compos_manifest"));
+
+  CreateFile(dex_file_);
+
+  // Mock CreateSecureVerificationContext to return error.
+  EXPECT_CALL(*mock_injector_, CreateSecureVerificationContext)
+      .WillOnce(Return(Errorf("Failed to create context")));
+
+  auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
+  EXPECT_CALL(mock_logger_,
+              Call(_, _, _, _, _, HasSubstr("Failed to create secure verification context")))
+      .Times(1);
+
+  bool result = true;
+  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  EXPECT_FALSE(result);
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.odex"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.vdex"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.art"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.compos_manifest"));
+}
+
+TEST_F(ArtdTest, verifyDexoptArtifactsVerificationFailure) {
+  // Both exist, context created, but Verify fails.
+  // Should delete all artifacts, return false, ScopedAStatus::ok().
+  std::string oat_dir = scratch_path_ + "/a/oat/arm64";
+  std::filesystem::create_directories(oat_dir);
+  ASSERT_TRUE(WriteStringToFile("oat", oat_dir + "/b.odex"));
+  ASSERT_TRUE(WriteStringToFile("vdex", oat_dir + "/b.vdex"));
+  ASSERT_TRUE(WriteStringToFile("art", oat_dir + "/b.art"));
+  ASSERT_TRUE(WriteStringToFile("manifest", oat_dir + "/b.compos_manifest"));
+
+  CreateFile(dex_file_);
+
+  auto mock_context = std::make_unique<MockSecureVerificationContext>();
+  // Mock rules registration to succeed.
+  EXPECT_CALL(*mock_context, AddIgnoredArgumentRule).WillRepeatedly(Return(Result<void>()));
+  EXPECT_CALL(*mock_context, AddDisallowedArgumentRule).WillRepeatedly(Return(Result<void>()));
+  EXPECT_CALL(*mock_context, AddExactMatchRule).WillRepeatedly(Return(Result<void>()));
+  EXPECT_CALL(*mock_context, CombineWithPreviousMatchRule).WillRepeatedly(Return(Result<void>()));
+  // Mock Verify to fail.
+  EXPECT_CALL(*mock_context, Verify).WillOnce(Return(Errorf("Signature mismatch")));
+
+  EXPECT_CALL(*mock_injector_, CreateSecureVerificationContext)
+      .WillOnce(Return(ByMove(std::move(mock_context))));
+
+  auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(AnyNumber());
+  EXPECT_CALL(mock_logger_,
+              Call(_, _, _, _, _, HasSubstr("Verification failed: Signature mismatch")))
+      .Times(1);
+
+  bool result = true;
+  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  EXPECT_FALSE(result);
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.odex"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.vdex"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.art"));
+  EXPECT_FALSE(std::filesystem::exists(oat_dir + "/b.compos_manifest"));
+}
+
+TEST_F(ArtdTest, verifyDexoptArtifactsSuccess) {
+  // Both exist, context created, Verify succeeds.
+  // Should NOT delete artifacts, return true, ScopedAStatus::ok().
+  std::string oat_dir = scratch_path_ + "/a/oat/arm64";
+  std::filesystem::create_directories(oat_dir);
+  ASSERT_TRUE(WriteStringToFile("oat", oat_dir + "/b.odex"));
+  ASSERT_TRUE(WriteStringToFile("vdex", oat_dir + "/b.vdex"));
+  ASSERT_TRUE(WriteStringToFile("art", oat_dir + "/b.art"));
+  ASSERT_TRUE(WriteStringToFile("manifest", oat_dir + "/b.compos_manifest"));
+
+  CreateFile(dex_file_);
+
+  auto mock_context = std::make_unique<MockSecureVerificationContext>();
+  EXPECT_CALL(*mock_context, AddIgnoredArgumentRule).WillRepeatedly(Return(Result<void>()));
+  EXPECT_CALL(*mock_context, AddDisallowedArgumentRule).WillRepeatedly(Return(Result<void>()));
+  EXPECT_CALL(*mock_context, AddExactMatchRule).WillRepeatedly(Return(Result<void>()));
+  EXPECT_CALL(*mock_context, CombineWithPreviousMatchRule).WillRepeatedly(Return(Result<void>()));
+  // Mock Verify to succeed.
+  EXPECT_CALL(*mock_context, Verify).WillOnce(Return(Result<void>()));
+
+  EXPECT_CALL(*mock_injector_, CreateSecureVerificationContext)
+      .WillOnce(Return(ByMove(std::move(mock_context))));
+
+  auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
+  EXPECT_CALL(mock_logger_, Call).Times(0);
+
+  bool result = false;
+  ASSERT_STATUS_OK(artd_->verifyDexoptArtifacts(
+      artifacts_path_, dex_file_, isa_, std::nullopt, VerificationOptions(), &result));
+  EXPECT_TRUE(result);
+  EXPECT_TRUE(std::filesystem::exists(oat_dir + "/b.odex"));
+  EXPECT_TRUE(std::filesystem::exists(oat_dir + "/b.vdex"));
+  EXPECT_TRUE(std::filesystem::exists(oat_dir + "/b.art"));
+  EXPECT_TRUE(std::filesystem::exists(oat_dir + "/b.compos_manifest"));
 }
 
 class ArtdProfileSaveNotificationTest : public ArtdTest {

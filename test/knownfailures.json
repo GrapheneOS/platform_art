@@ -1901,6 +1901,11 @@
       "tests": ["2416-proxy-many-methods"],
       "variant": "debug",
       "description": ["Can timeout with libartd"]
+    },
+    {
+        "tests": ["186-sealed-classes-checks"],
+        "variant": "jvm",
+        "description": ["Tests for ART-specific sealed classes validation."]
     }
 ]
 

@@ -16,6 +16,7 @@
 
 #include "secure_compilation.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,6 +30,7 @@
 #include "android/binder_auto_utils.h"
 #include "base/macros.h"
 #include "exec_utils.h"
+#include "file_utils.h"
 #include "tools/binder_utils.h"
 
 namespace art {
@@ -62,6 +64,47 @@ std::string EscapeExclamation(std::string_view s) {
   return android::base::StringReplace(s, "!", "\\!", /*replace_all=*/true);
 }
 
+bool HasMissingOutputFd(const std::vector<int>& fds) {
+  return std::ranges::contains(fds, kMissingOutputFd);
+}
+
+bool AllMissingOutputFd(const std::vector<int>& fds) {
+  if (fds.empty()) {
+    return false;
+  }
+  return std::ranges::all_of(fds, [](int fd) { return fd == kMissingOutputFd; });
+}
+
+std::string_view GetFlagPrefix(std::string_view arg) {
+  size_t pos = arg.find_first_of("=:");
+  if (pos != std::string_view::npos) {
+    return arg.substr(0, pos + 1);
+  }
+  return arg;
+}
+
+struct VerificationArgPattern {
+  std::string_view main_arg_prefix;
+  std::string_view lead_arg = "";  // Empty string implies no lead argument.
+};
+
+constexpr VerificationArgPattern kIgnoredArgs[] = {
+    {"--compiler-filter="},
+    {"--compilation-reason="},
+    {"--cpu-set="},
+    {"-j"},
+    {"--comments="},
+    {"--dm-fd="},
+    {"--profile-file-fd="},
+    {"--swap-fd="},
+    {"--app-image-optional"},
+    {.main_arg_prefix = "-verbose:", .lead_arg = "--runtime-arg"},
+};
+
+constexpr VerificationArgPattern kDisallowedArgs[] = {
+    {"--input-vdex-fd="},
+};
+
 }  // namespace
 
 SecureCompilationResultBarrier::SecureCompilationResultBarrier(
@@ -78,6 +121,8 @@ ndk::ScopedAStatus SecureCompilationResultBarrier::cancel() {
   if (result_.has_value()) {
     return ndk::ScopedAStatus::ok();
   }
+  // The underlying CompOS API protects against races between cancellation and completion
+  // (OnSuccess/OnFailure).
   OR_RETURN_NON_FATAL(context_->Cancel());
   result_ = CompilationResult{.is_cancelled = true};
   cv_.notify_all();
@@ -119,6 +164,118 @@ void SecureCompilationResultBarrier::OnFailure(const CompOsFailureMetrics& metri
                    metrics.signal,
                    metrics.message);
   cv_.notify_all();
+}
+
+android::base::Result<void> VerificationCmdlineBuilder::AddVerificationRules(
+    compos::SecureVerificationContextInterface* context) {
+  for (const auto& [prefix, lead_arg] : kDisallowedArgs) {
+    if (lead_arg.empty()) {
+      OR_RETURN(context->AddDisallowedArgumentRule(prefix, /*is_prefix=*/true));
+    } else {
+      OR_RETURN(context->AddDisallowedArgumentRule(lead_arg, /*is_prefix=*/false));
+      OR_RETURN(context->CombineWithPreviousMatchRule(prefix, /*is_prefix=*/true));
+    }
+  }
+
+  for (const auto& [prefix, lead_arg] : kIgnoredArgs) {
+    if (lead_arg.empty()) {
+      OR_RETURN(context->AddIgnoredArgumentRule(prefix, /*is_prefix=*/true));
+    } else {
+      OR_RETURN(context->AddIgnoredArgumentRule(lead_arg, /*is_prefix=*/false));
+      OR_RETURN(context->CombineWithPreviousMatchRule(prefix, /*is_prefix=*/true));
+    }
+  }
+
+  for (const VerificationArgGroup& varg_group : verification_args_) {
+    // Skip disallowed arguments so we don't generate exact match rules for them.
+    bool is_disallowed =
+        std::ranges::any_of(kDisallowedArgs, [&](const VerificationArgPattern& pattern) {
+          return varg_group.main_arg.starts_with(pattern.main_arg_prefix);
+        });
+    if (is_disallowed) {
+      continue;
+    }
+
+    // Skip ignored arguments so we don't generate exact match rules for them.
+    bool is_ignored = std::ranges::any_of(kIgnoredArgs, [&](const VerificationArgPattern& pattern) {
+      return varg_group.main_arg.starts_with(pattern.main_arg_prefix);
+    });
+    if (is_ignored) {
+      continue;
+    }
+
+    if (AllMissingOutputFd(varg_group.fds)) {
+      std::string_view prefix = GetFlagPrefix(varg_group.main_arg);
+      if (!varg_group.lead_arg.has_value()) {
+        OR_RETURN(context->AddIgnoredArgumentRule(prefix, /*is_prefix=*/true));
+      } else {
+        OR_RETURN(context->AddIgnoredArgumentRule(*varg_group.lead_arg, /*is_prefix=*/false));
+        OR_RETURN(context->CombineWithPreviousMatchRule(prefix, /*is_prefix=*/true));
+      }
+      continue;
+    }
+
+    if (HasMissingOutputFd(varg_group.fds)) {
+      return Errorf("Verification failed: partially missing output files for arg {}",
+                    varg_group.main_arg);
+    }
+
+    std::vector<int> filtered_fds;
+    for (int fd : varg_group.fds) {
+      if (fd >= 0) {
+        filtered_fds.push_back(fd);
+      }
+    }
+
+    if (varg_group.lead_arg.has_value()) {
+      OR_RETURN(context->AddExactMatchRule(*varg_group.lead_arg, {}));
+    }
+    OR_RETURN(context->AddExactMatchRule(varg_group.main_arg, filtered_fds));
+  }
+  return {};
+}
+
+std::string VerificationCmdlineBuilder::FormatFdArg(std::string_view flag,
+                                                    const std::vector<int>& fds,
+                                                    std::string_view delimiter) {
+  std::vector<std::string> format;
+  for (int fd : fds) {
+    if (fd >= 0) {
+      format.push_back("!");
+    } else {
+      format.push_back(std::to_string(fd));
+    }
+  }
+  std::string result(flag);
+  constexpr std::string_view kFormat = "%D";
+  size_t pos = result.find(kFormat, 0);
+  DCHECK_NE(pos, std::string::npos);
+  result.replace(pos, kFormat.size(), android::base::Join(format, delimiter));
+  return result;
+}
+
+tools::CmdlineBuilderBase& VerificationCmdlineBuilder::DoAddArgs(
+    std::vector<tools::CmdlineBuilderBase::ArgsWithFds>&& args) {
+  auto escape = [](std::string_view arg, const std::vector<int>& fds) {
+    return fds.empty() ? EscapeExclamation(arg) : std::string(arg);
+  };
+
+  if (args.size() == 1) {
+    verification_args_.push_back({
+        .main_arg = escape(args[0].arg, args[0].fds),
+        .fds = std::move(args[0].fds),
+        .lead_arg = std::nullopt,
+    });
+  } else if (args.size() == 2 && args[0].fds.empty()) {
+    verification_args_.push_back({
+        .main_arg = escape(args[1].arg, args[1].fds),
+        .fds = std::move(args[1].fds),
+        .lead_arg = {escape(args[0].arg, args[0].fds)},
+    });
+  } else {
+    LOG(FATAL) << "Unexpected args size in DoAddArgs: " << args.size();
+  }
+  return *this;
 }
 
 std::string GuestCmdlineBuilder::FormatFdArg(std::string_view flag,

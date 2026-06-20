@@ -340,5 +340,13 @@
    result: EXEC_FAILED,
    modes: [host],
    names: ["test.java.util.concurrent.tck.ScheduledExecutorTest#testFixedRateSequenceSkipMultipleMissedFixedRateTasksDisabled"]
+},
+{
+  description: "Flakes on host with android.system.ErrnoException: bind failed: EADDRNOTAVAIL (Cannot assign requested address)",
+  modes: [host],
+  result: EXEC_FAILED,
+  names: [
+    "libcore.android.system.OsTest#test_VmSocket"
+  ]
 }
 ]

@@ -214,6 +214,7 @@ public class DexoptHelper {
                         .filter(this::canDexoptPackage)
                         .filter(PackageState::shouldVerifyCompilationArtifacts)
                         .toList();
+
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         AtomicInteger failedCount = new AtomicInteger(0);
 
@@ -221,24 +222,29 @@ public class DexoptHelper {
             futures.add(CompletableFuture.runAsync(() -> {
                 AndroidPackage pkg = Utils.getPackageOrThrow(pkgState);
                 try {
-                    if (!verifyDexoptArtifactsPackage(snapshot, pkgState, pkg)) {
+                    // The compiler filter is ignored by CompOS during verification, but we still
+                    // need to pass a valid one to satisfy DexoptParams validation.
+                    var primaryDexopter = mInjector.getPrimaryDexopter(snapshot, pkgState, pkg,
+                            new DexoptParams.Builder("secure-verification")
+                                    .setCompilerFilter("verify")
+                                    .setPriorityClass(ArtFlags.PRIORITY_BACKGROUND)
+                                    .build(),
+                            new CancellationSignal());
+                    if (!primaryDexopter.verify()) {
                         failedCount.incrementAndGet();
                     }
+                } catch (RemoteException e) {
+                    Utils.logArtdException(e);
+                    failedCount.incrementAndGet();
                 } catch (RuntimeException e) {
                     AsLog.wtf("Unexpected package-level exception during verification", e);
+                    failedCount.incrementAndGet();
                 }
             }, executor));
         }
 
         futures.forEach(Utils::getFuture);
         return new VerifyDexoptArtifactsResult(failedCount.get() == 0);
-    }
-
-    /** @return true if the dexopt artifacts are verified successfully. */
-    private boolean verifyDexoptArtifactsPackage(@NonNull FilteredSnapshot snapshot,
-            @NonNull PackageState pkgState, @NonNull AndroidPackage pkg) {
-        // TODO(b/419024976): handle verify similar to dexopt above.
-        return true;
     }
 
     /**

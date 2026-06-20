@@ -424,7 +424,7 @@ TEST_F(FileUtilsTest, FileHolderForCompilationCommitAllOrAbandon) {
   EXPECT_FALSE(std::filesystem::exists(file_3_path));
 }
 
-TEST_F(FileUtilsTest, FileHolderForCompilationEnableVerityOnCommittedFiles) {
+TEST_F(FileUtilsTest, FileHolderForCompilationMaybeEnableVerityOnCommittedFiles) {
   FileHolderForCompilation file_holder(injector_.get(),
                                        /*use_compos=*/true);
 
