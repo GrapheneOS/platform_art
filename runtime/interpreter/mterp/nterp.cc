@@ -800,7 +800,7 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
   // semantics of not throwing when null is stored.
   bool update_cache = true;
   if (opcode == Instruction::IPUT_OBJECT &&
-      cls->HasTypeChecksFailure() &&
+      caller->GetDeclaringClass()->HasTypeChecksFailure() &&
       resolved_field->ResolveType() == nullptr) {
     DCHECK(self->IsExceptionPending());
     if (registers[inst->VRegA_22c()] != 0u) {
