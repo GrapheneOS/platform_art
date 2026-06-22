@@ -475,20 +475,6 @@ class DeoptimizeStackVisitor final : public StackVisitor {
       // We also deoptimize due to method instrumentation reasons from method exit callbacks.
       // In these cases native method is at the top of stack.
       CHECK((GetFrameDepth() == 1U) || (GetFrameDepth() == 0U));
-      // We see a native frame when:
-      // 1. returning from JNI with a pending exception
-      // 2. deopting from method exit callbacks (with or without a pending exception).
-      // skip_method_exit_callbacks_ is set in this case
-      // 3. handling async exception on suspend points for fast native methods.
-      // We only need to call method unwind event in the first case.
-      if (supports_exit_events &&
-          !skip_method_exit_callbacks_ &&
-          GetThread()->IsExceptionPending()) {
-        // An exception has occurred in a native method and we are deoptimizing past the native
-        // method. So report method unwind event here.
-        Runtime::Current()->GetInstrumentation()->MethodUnwindEvent(
-            GetThread(), method, dex::kDexNoIndex);
-      }
       callee_method_ = method;
       // We need to skip method exit callbacks only for the top frame. We have
       // seen the top frame so set the value to false.
