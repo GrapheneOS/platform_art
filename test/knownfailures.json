@@ -1918,6 +1918,11 @@
         "tests": ["2298-iput-missing-field-type"],
         "variant": "jvm",
         "description": ["JVM does not allow loading classes with unresolved field types."]
+    },
+    {
+        "tests": ["2298-annotation-type-confusion"],
+        "variant": "jvm",
+        "description": ["Uses smali-defined annotation that is not compatible with JVM."]
     }
 ]
 
