@@ -2787,8 +2787,20 @@ extern "C" Context* artMethodEntryHook(ArtMethod* method, Thread* self, ArtMetho
 
   if (instr->HasMethodEntryListeners()) {
     instr->MethodEnterEvent(self, method);
-    // MethodEnter callback could have requested a deopt for ex: by setting a breakpoint, so
-    // check if we need a deopt here.
+    // Deliver any pending exception. QuickDeliverException checks if a deopt is required
+    // (see IsForcedInterpreterNeededForException check).
+    if (self->IsExceptionPending()) {
+      // The exception was thrown from the method entry callback. We should not call method unwind
+      // callbacks for this case.
+      std::unique_ptr<Context> context =
+          self->QuickDeliverException(/* is_method_exit_exception= */ false);
+      DCHECK(context != nullptr);
+      return context.release();
+    }
+
+    // MethodEnterEvent callback could change the deopt requirements (for example,
+    // these callbacks can add or delete breakpoints). Check if we need to deoptimize
+    // the caller here.
     if (instr->ShouldDeoptimizeCaller(self, sp) || instr->IsDeoptimized(method)) {
       // Instrumentation can request deoptimizing only a particular method (for ex: when
       // there are break points on the method). In such cases deoptimize only this method.
