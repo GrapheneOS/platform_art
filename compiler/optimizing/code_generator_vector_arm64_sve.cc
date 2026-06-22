@@ -471,17 +471,7 @@ void LocationsBuilderARM64Sve::VisitVecSaturationAdd(HVecSaturationAdd* instruct
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Sve::VisitVecSaturationAdd(HVecSaturationAdd* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Sve::VisitVecHalvingAdd(HVecHalvingAdd* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecHalvingAdd(HVecHalvingAdd* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -526,11 +516,6 @@ void InstructionCodeGeneratorARM64Sve::VisitVecSub(HVecSub* instruction) {
 }
 
 void LocationsBuilderARM64Sve::VisitVecSaturationSub(HVecSaturationSub* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecSaturationSub(HVecSaturationSub* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -606,17 +591,7 @@ void LocationsBuilderARM64Sve::VisitVecMin(HVecMin* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Sve::VisitVecMin(HVecMin* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Sve::VisitVecMax(HVecMax* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecMax(HVecMax* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1001,11 +976,6 @@ void InstructionCodeGeneratorARM64Sve::VisitVecMultiplyAccumulate(
 }
 
 void LocationsBuilderARM64Sve::VisitVecSADAccumulate(HVecSADAccumulate* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecSADAccumulate(HVecSADAccumulate* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }

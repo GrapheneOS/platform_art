@@ -1054,17 +1054,7 @@ void LocationsBuilderARMVIXL::VisitVecPredSetAll(HVecPredSetAll* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecPredSetAll(HVecPredSetAll* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecPredWhile(HVecPredWhile* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecPredWhile(HVecPredWhile* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1074,17 +1064,7 @@ void LocationsBuilderARMVIXL::VisitVecPredToBoolean(HVecPredToBoolean* instructi
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecPredToBoolean(HVecPredToBoolean* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecEqual(HVecEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecEqual(HVecEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1094,17 +1074,7 @@ void LocationsBuilderARMVIXL::VisitVecNotEqual(HVecNotEqual* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecNotEqual(HVecNotEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecLessThan(HVecLessThan* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecLessThan(HVecLessThan* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1114,17 +1084,7 @@ void LocationsBuilderARMVIXL::VisitVecLessThanOrEqual(HVecLessThanOrEqual* instr
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecLessThanOrEqual(HVecLessThanOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecGreaterThan(HVecGreaterThan* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecGreaterThan(HVecGreaterThan* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1135,18 +1095,7 @@ void LocationsBuilderARMVIXL::VisitVecGreaterThanOrEqual(
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecGreaterThanOrEqual(
-    HVecGreaterThanOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecBelow(HVecBelow* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecBelow(HVecBelow* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1156,17 +1105,7 @@ void LocationsBuilderARMVIXL::VisitVecBelowOrEqual(HVecBelowOrEqual* instruction
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecBelowOrEqual(HVecBelowOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecAbove(HVecAbove* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecAbove(HVecAbove* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1176,17 +1115,7 @@ void LocationsBuilderARMVIXL::VisitVecAboveOrEqual(HVecAboveOrEqual* instruction
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARMVIXL::VisitVecAboveOrEqual(HVecAboveOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARMVIXL::VisitVecPredNot(HVecPredNot* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARMVIXL::VisitVecPredNot(HVecPredNot* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }

@@ -411,17 +411,169 @@ class InstructionCodeGeneratorARMVIXL : public InstructionCodeGenerator {
   InstructionCodeGeneratorARMVIXL(HGraph* graph, CodeGeneratorARMVIXL* codegen);
 
 #define DECLARE_VISIT_INSTRUCTION(name, super)     \
-  void Visit##name(H##name* instr) override;
-
+  void Visit##name(H##name* instr);
   FOR_EACH_CONCRETE_INSTRUCTION_COMMON(DECLARE_VISIT_INSTRUCTION)
   FOR_EACH_CONCRETE_INSTRUCTION_ARM(DECLARE_VISIT_INSTRUCTION)
   FOR_EACH_CONCRETE_INSTRUCTION_SHARED(DECLARE_VISIT_INSTRUCTION)
-
 #undef DECLARE_VISIT_INSTRUCTION
 
-  void VisitInstruction(HInstruction* instruction) override {
-    LOG(FATAL) << "Unreachable instruction " << instruction->DebugName()
-               << " (id " << instruction->GetId() << ")";
+  // Keep `ForwardVisit()` functions from base class visible except for those we replace below.
+  using InstructionCodeGenerator::ForwardVisit;
+
+  // Forward unsupported SIMD instructions to `NoSIMDForInstruction()`.
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecPredSetAll*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecPredSetAll);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecPredWhile*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecPredWhile);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecPredToBoolean*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecPredToBoolean);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HVecEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecNotEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecNotEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecLessThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecLessThan);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecLessThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecLessThanOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecGreaterThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecGreaterThan);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecGreaterThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecGreaterThanOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecBelow*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecBelow);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecBelowOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecBelowOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecAbove*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecAbove);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecAboveOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecAboveOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HVecPredNot*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitVecPredNot);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+
+  // Forward bitwise operations to `HandleBitwiseOperation()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HAnd*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitAnd);
+    return &InstructionCodeGeneratorARMVIXL::HandleBitwiseOperation;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HOr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitOr);
+    return &InstructionCodeGeneratorARMVIXL::HandleBitwiseOperation;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HXor*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitXor);
+    return &InstructionCodeGeneratorARMVIXL::HandleBitwiseOperation;
+  }
+
+  // Forward conditions to `HandleCondition()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitEqual);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HNotEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitNotEqual);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HLessThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitLessThan);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HLessThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitLessThanOrEqual);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HGreaterThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitGreaterThan);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HGreaterThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitGreaterThanOrEqual);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HBelow*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitBelow);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HBelowOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitBelowOrEqual);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HAbove*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitAbove);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorARMVIXL::*visit)(HAboveOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitAboveOrEqual);
+    return &InstructionCodeGeneratorARMVIXL::HandleCondition;
+  }
+
+  // Forward `HRol` and `HRor` to `HandleRotate()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HRol*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitRol);
+    return &InstructionCodeGeneratorARMVIXL::HandleRotate;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HRor*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitRor);
+    return &InstructionCodeGeneratorARMVIXL::HandleRotate;
+  }
+
+  // Forward shifts to `HandleShift()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HShl*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitShl);
+    return &InstructionCodeGeneratorARMVIXL::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HShr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitShr);
+    return &InstructionCodeGeneratorARMVIXL::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorARMVIXL::*visit)(HUShr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorARMVIXL::VisitUShr);
+    return &InstructionCodeGeneratorARMVIXL::HandleShift;
   }
 
   ArmVIXLAssembler* GetAssembler() const { return assembler_; }

@@ -1526,17 +1526,7 @@ void LocationsBuilderARM64Neon::VisitVecPredWhile(HVecPredWhile* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecPredWhile(HVecPredWhile* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecPredToBoolean(HVecPredToBoolean* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecPredToBoolean(HVecPredToBoolean* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1546,17 +1536,7 @@ void LocationsBuilderARM64Neon::VisitVecEqual(HVecEqual* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecEqual(HVecEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecNotEqual(HVecNotEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecNotEqual(HVecNotEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1566,17 +1546,7 @@ void LocationsBuilderARM64Neon::VisitVecLessThan(HVecLessThan* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecLessThan(HVecLessThan* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecLessThanOrEqual(HVecLessThanOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecLessThanOrEqual(HVecLessThanOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1586,18 +1556,7 @@ void LocationsBuilderARM64Neon::VisitVecGreaterThan(HVecGreaterThan* instruction
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecGreaterThan(HVecGreaterThan* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecGreaterThanOrEqual(HVecGreaterThanOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecGreaterThanOrEqual(
-    HVecGreaterThanOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1607,17 +1566,7 @@ void LocationsBuilderARM64Neon::VisitVecBelow(HVecBelow* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecBelow(HVecBelow* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecBelowOrEqual(HVecBelowOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecBelowOrEqual(HVecBelowOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1627,27 +1576,12 @@ void LocationsBuilderARM64Neon::VisitVecAbove(HVecAbove* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecAbove(HVecAbove* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecAboveOrEqual(HVecAboveOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecAboveOrEqual(HVecAboveOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecPredNot(HVecPredNot* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecPredNot(HVecPredNot* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }

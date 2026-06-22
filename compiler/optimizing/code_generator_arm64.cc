@@ -2886,15 +2886,7 @@ void LocationsBuilderARM64::VisitAdd(HAdd* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorARM64::VisitAdd(HAdd* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderARM64::VisitAnd(HAnd* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorARM64::VisitAnd(HAnd* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -3752,8 +3744,7 @@ void InstructionCodeGeneratorARM64::HandleCondition(HCondition* instruction) {
   M(Above)                                                                               \
   M(AboveOrEqual)
 #define DEFINE_CONDITION_VISITORS(Name)                                                  \
-void LocationsBuilderARM64::Visit##Name(H##Name* comp) { HandleCondition(comp); }         \
-void InstructionCodeGeneratorARM64::Visit##Name(H##Name* comp) { HandleCondition(comp); }
+void LocationsBuilderARM64::Visit##Name(H##Name* comp) { HandleCondition(comp); }
 FOR_EACH_CONDITION_INSTRUCTION(DEFINE_CONDITION_VISITORS)
 #undef DEFINE_CONDITION_VISITORS
 #undef FOR_EACH_CONDITION_INSTRUCTION
@@ -6710,10 +6701,6 @@ void LocationsBuilderARM64::VisitOr(HOr* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorARM64::VisitOr(HOr* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderARM64::VisitParallelMove([[maybe_unused]] HParallelMove* instruction) {
   LOG(FATAL) << "Unreachable";
 }
@@ -6901,15 +6888,7 @@ void LocationsBuilderARM64::VisitMin(HMin* min) {
   HandleBinaryOp(min);
 }
 
-void InstructionCodeGeneratorARM64::VisitMin(HMin* min) {
-  HandleBinaryOp(min);
-}
-
 void LocationsBuilderARM64::VisitMax(HMax* max) {
-  HandleBinaryOp(max);
-}
-
-void InstructionCodeGeneratorARM64::VisitMax(HMax* max) {
   HandleBinaryOp(max);
 }
 
@@ -7006,15 +6985,7 @@ void LocationsBuilderARM64::VisitRol(HRol* rol) {
   HandleBinaryOp(rol);
 }
 
-void InstructionCodeGeneratorARM64::VisitRol(HRol* rol) {
-  HandleBinaryOp(rol);
-}
-
 void LocationsBuilderARM64::VisitRor(HRor* ror) {
-  HandleBinaryOp(ror);
-}
-
-void InstructionCodeGeneratorARM64::VisitRor(HRor* ror) {
   HandleBinaryOp(ror);
 }
 
@@ -7022,23 +6993,11 @@ void LocationsBuilderARM64::VisitShl(HShl* shl) {
   HandleShift(shl);
 }
 
-void InstructionCodeGeneratorARM64::VisitShl(HShl* shl) {
-  HandleShift(shl);
-}
-
 void LocationsBuilderARM64::VisitShr(HShr* shr) {
   HandleShift(shr);
 }
 
-void InstructionCodeGeneratorARM64::VisitShr(HShr* shr) {
-  HandleShift(shr);
-}
-
 void LocationsBuilderARM64::VisitSub(HSub* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorARM64::VisitSub(HSub* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -7244,15 +7203,7 @@ void LocationsBuilderARM64::VisitUShr(HUShr* ushr) {
   HandleShift(ushr);
 }
 
-void InstructionCodeGeneratorARM64::VisitUShr(HUShr* ushr) {
-  HandleShift(ushr);
-}
-
 void LocationsBuilderARM64::VisitXor(HXor* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorARM64::VisitXor(HXor* instruction) {
   HandleBinaryOp(instruction);
 }
 

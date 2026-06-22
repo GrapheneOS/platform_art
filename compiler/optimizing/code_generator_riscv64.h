@@ -270,16 +270,111 @@ class InstructionCodeGeneratorRISCV64 : public InstructionCodeGenerator {
  public:
   InstructionCodeGeneratorRISCV64(HGraph* graph, CodeGeneratorRISCV64* codegen);
 
-#define DECLARE_VISIT_INSTRUCTION(name, super) void Visit##name(H##name* instr) override;
-
+#define DECLARE_VISIT_INSTRUCTION(name, super) void Visit##name(H##name* instr);
   FOR_EACH_CONCRETE_INSTRUCTION_COMMON(DECLARE_VISIT_INSTRUCTION)
   FOR_EACH_CONCRETE_INSTRUCTION_RISCV64(DECLARE_VISIT_INSTRUCTION)
-
 #undef DECLARE_VISIT_INSTRUCTION
 
-  void VisitInstruction(HInstruction* instruction) override {
-    LOG(FATAL) << "Unreachable instruction " << instruction->DebugName() << " (id "
-               << instruction->GetId() << ")";
+  // Keep `ForwardVisit()` functions from base class visible except for those we replace below.
+  using InstructionCodeGenerator::ForwardVisit;
+
+  // Forward binary operations to `HandleBinaryOp()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HAdd*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitAdd);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HAnd*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitAnd);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HMin*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitMin);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HMax*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitMax);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HOr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitOr);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HSub*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitSub);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HXor*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitXor);
+    return &InstructionCodeGeneratorRISCV64::HandleBinaryOp;
+  }
+
+  // Forward conditions to `HandleCondition()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitEqual);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HNotEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitNotEqual);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HLessThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitLessThan);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorRISCV64::*visit)(HLessThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitLessThanOrEqual);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorRISCV64::*visit)(HGreaterThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitGreaterThan);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorRISCV64::*visit)(HGreaterThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitGreaterThanOrEqual);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HBelow*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitBelow);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorRISCV64::*visit)(HBelowOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitBelowOrEqual);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HAbove*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitAbove);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorRISCV64::*visit)(HAboveOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitAboveOrEqual);
+    return &InstructionCodeGeneratorRISCV64::HandleCondition;
+  }
+
+  // Forward shifts to `HandleShift()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HRol*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitRol);
+    return &InstructionCodeGeneratorRISCV64::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HRor*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitRor);
+    return &InstructionCodeGeneratorRISCV64::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HShl*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitShl);
+    return &InstructionCodeGeneratorRISCV64::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HShr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitShr);
+    return &InstructionCodeGeneratorRISCV64::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorRISCV64::*visit)(HUShr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorRISCV64::VisitUShr);
+    return &InstructionCodeGeneratorRISCV64::HandleShift;
   }
 
   Riscv64Assembler* GetAssembler() const { return assembler_; }

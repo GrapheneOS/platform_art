@@ -974,7 +974,7 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
         }
         size_t start_offset = disasm_info != nullptr ? GetAssembler()->CodeSize() : 0u;
         DCHECK(CheckTypeConsistency(current));
-        visitor->Dispatch(current);
+        CRTPGraphVisitor<Visitor>::Dispatch(visitor, current);
         if (disasm_info != nullptr) {
           disasm_info->AddInstructionInterval(
               current, start_offset, GetAssembler()->CodeSize());
@@ -1254,16 +1254,57 @@ class SlowPathGenerator {
   DISALLOW_COPY_AND_ASSIGN(SlowPathGenerator);
 };
 
-class InstructionCodeGenerator : public HGraphVisitor {
+class InstructionCodeGenerator {
  public:
   InstructionCodeGenerator(HGraph* graph, CodeGenerator* codegen)
-      : HGraphVisitor(graph),
-        deopt_slow_paths_(graph, codegen) {}
+      : deopt_slow_paths_(graph, codegen),
+        graph_(graph) {}
+
+  HGraph* GetGraph() const { return graph_; }
+
+  [[noreturn]] void VisitInstruction(HInstruction* instruction) {
+    LOG(FATAL) << "Unreachable instruction " << instruction->DebugName()
+               << "#" << instruction->GetId();
+    UNREACHABLE();
+  }
+
+  [[noreturn]] void NoSIMDForInstruction(HInstruction* instruction) {
+    LOG(FATAL) << "No SIMD for " << instruction->DebugName() << "#" << instruction->GetId();
+    UNREACHABLE();
+  }
+
+#define DECLARE_VISIT_INSTRUCTION(name, super)     \
+  void Visit##name(H##name* instr);
+  FOR_EACH_CONCRETE_INSTRUCTION(DECLARE_VISIT_INSTRUCTION)
+#undef DECLARE_VISIT_INSTRUCTION
+
+  // The default `ForwardVisit()` function, identical to the `CRTPGraphVisitor<>` implementation.
+  // `InstructionCodeGenerator*` classes do not inherit from `CRTPGraphVisitor<>`.
+  //
+  // Overloads for instruction visit functions declared directly in the `InstructionCodeGenerator`
+  // are provided below and forward to the `VisitInstruction()` which should never be reached.
+  // This allows architecture-specific codegens to provide a shared unreachable code path for
+  // for other architectures' instructions without explicitly mentioning them.
+  template <typename U, typename I>
+  static consteval auto ForwardVisit(void (U::*visit)(I*)) {
+    return visit;
+  }
+
+#define DEFINE_FORWARD_VISIT(name, super)                                                 \
+  static consteval auto ForwardVisit(void (InstructionCodeGenerator::*visit)(H##name*)) { \
+    DCHECK(visit == &InstructionCodeGenerator::Visit##name);                              \
+    return &InstructionCodeGenerator::VisitInstruction;                                   \
+  }
+  FOR_EACH_CONCRETE_INSTRUCTION(DEFINE_FORWARD_VISIT)
+#undef DEFINE_FORWARD_VISIT
 
  protected:
   // Add slow-path generator for each instruction/slow-path combination that desires sharing.
   // TODO: under current regime, only deopt sharing make sense; extend later.
   SlowPathGenerator<HDeoptimize> deopt_slow_paths_;
+
+ private:
+  HGraph* graph_;
 };
 
 // Tests if slow-paths for both instructions save the same set of live registers.

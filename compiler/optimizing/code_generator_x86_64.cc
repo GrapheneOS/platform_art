@@ -2951,15 +2951,7 @@ void LocationsBuilderX86_64::VisitEqual(HEqual* comp) {
   HandleCondition(comp);
 }
 
-void InstructionCodeGeneratorX86_64::VisitEqual(HEqual* comp) {
-  HandleCondition(comp);
-}
-
 void LocationsBuilderX86_64::VisitNotEqual(HNotEqual* comp) {
-  HandleCondition(comp);
-}
-
-void InstructionCodeGeneratorX86_64::VisitNotEqual(HNotEqual* comp) {
   HandleCondition(comp);
 }
 
@@ -2967,15 +2959,7 @@ void LocationsBuilderX86_64::VisitLessThan(HLessThan* comp) {
   HandleCondition(comp);
 }
 
-void InstructionCodeGeneratorX86_64::VisitLessThan(HLessThan* comp) {
-  HandleCondition(comp);
-}
-
 void LocationsBuilderX86_64::VisitLessThanOrEqual(HLessThanOrEqual* comp) {
-  HandleCondition(comp);
-}
-
-void InstructionCodeGeneratorX86_64::VisitLessThanOrEqual(HLessThanOrEqual* comp) {
   HandleCondition(comp);
 }
 
@@ -2983,15 +2967,7 @@ void LocationsBuilderX86_64::VisitGreaterThan(HGreaterThan* comp) {
   HandleCondition(comp);
 }
 
-void InstructionCodeGeneratorX86_64::VisitGreaterThan(HGreaterThan* comp) {
-  HandleCondition(comp);
-}
-
 void LocationsBuilderX86_64::VisitGreaterThanOrEqual(HGreaterThanOrEqual* comp) {
-  HandleCondition(comp);
-}
-
-void InstructionCodeGeneratorX86_64::VisitGreaterThanOrEqual(HGreaterThanOrEqual* comp) {
   HandleCondition(comp);
 }
 
@@ -2999,15 +2975,7 @@ void LocationsBuilderX86_64::VisitBelow(HBelow* comp) {
   HandleCondition(comp);
 }
 
-void InstructionCodeGeneratorX86_64::VisitBelow(HBelow* comp) {
-  HandleCondition(comp);
-}
-
 void LocationsBuilderX86_64::VisitBelowOrEqual(HBelowOrEqual* comp) {
-  HandleCondition(comp);
-}
-
-void InstructionCodeGeneratorX86_64::VisitBelowOrEqual(HBelowOrEqual* comp) {
   HandleCondition(comp);
 }
 
@@ -3015,15 +2983,7 @@ void LocationsBuilderX86_64::VisitAbove(HAbove* comp) {
   HandleCondition(comp);
 }
 
-void InstructionCodeGeneratorX86_64::VisitAbove(HAbove* comp) {
-  HandleCondition(comp);
-}
-
 void LocationsBuilderX86_64::VisitAboveOrEqual(HAboveOrEqual* comp) {
-  HandleCondition(comp);
-}
-
-void InstructionCodeGeneratorX86_64::VisitAboveOrEqual(HAboveOrEqual* comp) {
   HandleCondition(comp);
 }
 
@@ -5343,15 +5303,7 @@ void LocationsBuilderX86_64::VisitRol(HRol* rol) {
   HandleRotate(rol);
 }
 
-void InstructionCodeGeneratorX86_64::VisitRol(HRol* rol) {
-  HandleRotate(rol);
-}
-
 void LocationsBuilderX86_64::VisitRor(HRor* ror) {
-  HandleRotate(ror);
-}
-
-void InstructionCodeGeneratorX86_64::VisitRor(HRor* ror) {
   HandleRotate(ror);
 }
 
@@ -5359,23 +5311,11 @@ void LocationsBuilderX86_64::VisitShl(HShl* shl) {
   HandleShift(shl);
 }
 
-void InstructionCodeGeneratorX86_64::VisitShl(HShl* shl) {
-  HandleShift(shl);
-}
-
 void LocationsBuilderX86_64::VisitShr(HShr* shr) {
   HandleShift(shr);
 }
 
-void InstructionCodeGeneratorX86_64::VisitShr(HShr* shr) {
-  HandleShift(shr);
-}
-
 void LocationsBuilderX86_64::VisitUShr(HUShr* ushr) {
-  HandleShift(ushr);
-}
-
-void InstructionCodeGeneratorX86_64::VisitUShr(HUShr* ushr) {
   HandleShift(ushr);
 }
 
