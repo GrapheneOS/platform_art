@@ -41,7 +41,16 @@ void StackReflectiveHandleScope<kNumFields, kNumMethods>::VisitTargets(
   auto visit_one = [&](auto& rv) NO_THREAD_SAFETY_ANALYSIS {
     Locks::mutator_lock_->AssertSharedHeld(self);
     if (!rv.IsNull()) {
-      rv.Assign((*visitor)(rv.Ptr(), ReflectiveHandleScopeSourceInfo(this)));
+      using T = std::remove_pointer_t<decltype(rv.Ptr())>;
+      if constexpr (std::is_same_v<T, ArtField>) {
+        std::optional<RedefinedFieldInfo> field_info =
+            (*visitor)(rv.Ptr(), ReflectiveHandleScopeSourceInfo(this));
+        if (field_info.has_value()) {
+          rv.Assign(field_info->new_field);
+        }
+      } else {
+        rv.Assign((*visitor)(rv.Ptr(), ReflectiveHandleScopeSourceInfo(this)));
+      }
     }
   };
   std::for_each(fields_.begin(), fields_.begin() + field_pos_, visit_one);
