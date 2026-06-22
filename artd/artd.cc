@@ -166,7 +166,6 @@ using WritableProfilePath = ProfilePath::WritableProfilePath;
 
 constexpr const char* kServiceName = "artd";
 constexpr const char* kPreRebootServiceName = "artd_pre_reboot";
-constexpr const char* kArtdCancellationSignalType = "ArtdCancellationSignal";
 
 // Timeout for short operations, such as merging profiles.
 constexpr int kShortTimeoutSec = 60;  // 1 minute.
@@ -362,14 +361,14 @@ Result<ArtdCancellationSignal*> ToArtdCancellationSignal(IArtdCancellationSignal
   if (input == nullptr) {
     return Error() << "Cancellation signal must not be nullptr";
   }
-  // We cannot use `dynamic_cast` because ART code is compiled with `-fno-rtti`, so we have to check
-  // the magic number.
-  int64_t type;
-  if (!input->getType(&type).isOk() ||
-      type != reinterpret_cast<intptr_t>(kArtdCancellationSignalType)) {
-    // The cancellation signal must be created by `Artd::createCancellationSignal`.
+  // We cannot use `dynamic_cast` because ART code is compiled with `-fno-rtti`, so we check if the
+  // pointer is remote instead.
+  if (input->isRemote()) {
+    // The cancellation signal must be created within the `artd` process.
     return Error() << "Invalid cancellation signal type";
   }
+  // The only possible type of a non-remote `IArtdCancellationSignal` instance is
+  // `ArtdCancellationSignal`, created by `Artd::createCancellationSignal`.
   return static_cast<ArtdCancellationSignal*>(input);
 }
 
@@ -1660,11 +1659,6 @@ ScopedAStatus ArtdCancellationSignal::cancel() {
   for (const auto& [id, on_cancel] : cancel_closures_) {
     on_cancel();
   }
-  return ScopedAStatus::ok();
-}
-
-ScopedAStatus ArtdCancellationSignal::getType(int64_t* _aidl_return) {
-  *_aidl_return = reinterpret_cast<intptr_t>(kArtdCancellationSignalType);
   return ScopedAStatus::ok();
 }
 

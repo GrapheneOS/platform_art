@@ -489,12 +489,12 @@ bool ClassLoaderContext::OpenDexFiles(const std::string& classpath_dir,
       } else {
         // When opening the dex files from the context we expect their checksum to match their
         // contents. So pass true to verify_checksum.
-        // We don't need to do structural dex file verification, we only need to
-        // check the checksum, so pass false to verify.
+        // We need to do structural dex file verification, because these dex files
+        // may be used for class loading. So pass true to verify.
         size_t i = info->opened_dex_files.size();
         ArtDexFileLoader dex_file_loader(&file, location);
         if (!dex_file_loader.Open(location,
-                                  /*verify=*/false,
+                                  /*verify=*/true,
                                   /*verify_checksum=*/true,
                                   &error_msg,
                                   &info->opened_dex_files)) {

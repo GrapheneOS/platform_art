@@ -130,8 +130,6 @@ class ArtdCancellationSignal : public aidl::com::android::server::art::BnArtdCan
 
   ndk::ScopedAStatus cancel() override;
 
-  ndk::ScopedAStatus getType(int64_t* _aidl_return) override;
-
   // Returns callbacks to be provided to `ExecUtils`, to register/unregister the process with this
   // cancellation signal.
   ExecCallbacks CreateExecCallbacks();

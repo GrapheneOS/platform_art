@@ -372,6 +372,39 @@ class ClassLoaderContextTest : public CommonRuntimeTest {
                        only_read_checksums);
   }
 
+  void CreateMalformedDexFile(const std::string& path) {
+    // This dex file has a valid header and checksum, but no map list or other structural data.
+    // With verify=false, it would be accepted. With verify=true, it should be rejected.
+    const uint8_t kMalformedDex[] = {
+        'd', 'e', 'x', '\n', '0', '3', '5', '\0',  // magic
+        0xF5, 0x01, 0x50, 0x91,                    // checksum
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // signature (20 bytes)
+        0x70, 0, 0, 0,                             // file_size (112)
+        0x70, 0, 0, 0,                             // header_size (112)
+        0x78, 0x56, 0x34, 0x12,                    // endian_tag
+        0, 0, 0, 0,                                // link_size
+        0, 0, 0, 0,                                // link_off
+        0, 0, 0, 0,                                // map_off
+        0, 0, 0, 0,                                // string_ids_size
+        0, 0, 0, 0,                                // string_ids_off
+        0, 0, 0, 0,                                // type_ids_size
+        0, 0, 0, 0,                                // type_ids_off
+        0, 0, 0, 0,                                // proto_ids_size
+        0, 0, 0, 0,                                // proto_ids_off
+        0, 0, 0, 0,                                // field_ids_size
+        0, 0, 0, 0,                                // field_ids_off
+        0, 0, 0, 0,                                // method_ids_size
+        0, 0, 0, 0,                                // method_ids_off
+        0, 0, 0, 0,                                // class_defs_size
+        0, 0, 0, 0,                                // class_defs_off
+        0, 0, 0, 0,                                // data_size
+        0, 0, 0, 0                                 // data_off
+    };
+
+    std::ofstream ofs(path, std::ios::binary);
+    ofs.write(reinterpret_cast<const char*>(kMalformedDex), sizeof(kMalformedDex));
+  }
+
   // Creates a relative path from cwd to 'in'. Returns false if it cannot be done.
   // TODO We should somehow support this in all situations. b/72042237.
   bool CreateRelativeString(const std::string& in, const char* cwd, std::string* out) {
@@ -620,6 +653,26 @@ TEST_F(ClassLoaderContextTest, OpenValidDexFilesClasspathDir) {
 
 TEST_F(ClassLoaderContextTest, ReadChecksumsValidDexFilesClasspathDir) {
   TestOpenValidDexFilesRelative(/*use_classpath_dir=*/ true, /*only_read_checksums=*/ true);
+}
+
+TEST_F(ClassLoaderContextTest, OpenMalformedDexFileFails) {
+  std::string malformed_dex_path = scratch_path_ + "/malformed.dex";
+  CreateMalformedDexFile(malformed_dex_path);
+
+  std::unique_ptr<ClassLoaderContext> context =
+      ClassLoaderContext::Create("PCL[" + malformed_dex_path + "]");
+
+  // Reading checksums should succeed because the header and checksum are valid.
+  ASSERT_TRUE(context->OpenDexFiles(
+      /*classpath_dir=*/ "",
+      /*context_fds=*/ std::vector<int>(),
+      /*only_read_checksums=*/ true));
+
+  // OpenDexFiles should fail because structural verification is now enabled.
+  ASSERT_FALSE(context->OpenDexFiles(
+      /*classpath_dir=*/ "",
+      /*context_fds=*/ std::vector<int>(),
+      /*only_read_checksums=*/ false));
 }
 
 TEST_F(ClassLoaderContextTest, OpenInvalidDexFilesMix) {
