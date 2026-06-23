@@ -16,6 +16,7 @@
 
 #include "oat_file_assistant_context.h"
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -121,6 +122,13 @@ OatFileAssistantContext::GetBootImageInfoList(InstructionSet isa) {
     return it->second;
   }
 
+  std::string error_msg;
+  if (!std::ranges::contains(GetSupportedInstructionSets(&error_msg), isa)) {
+    LOG(ERROR) << "Instruction set " << GetInstructionSetString(isa) << " is not supported.";
+    static std::vector<BootImageInfo> empty;
+    return empty;
+  }
+
   ImageSpace::BootImageLayout layout(
       ArrayRef<const std::string>(runtime_options_->image_locations),
       ArrayRef<const std::string>(runtime_options_->boot_class_path),
@@ -131,7 +139,6 @@ OatFileAssistantContext::GetBootImageInfoList(InstructionSet isa) {
       /*boot_class_path_oat_files=*/{},
       &GetApexVersions());
 
-  std::string error_msg;
   if (!layout.LoadFromSystem(isa, /*allow_in_memory_compilation=*/false, &error_msg)) {
     // At this point, `layout` contains nothing.
     VLOG(oat) << "Some error occurred when loading boot images for oat file validation: "

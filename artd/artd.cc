@@ -2134,6 +2134,7 @@ Result<OatFileAssistantContext*> Artd::GetOatFileAssistantContext() {
             }));
     std::string error_msg;
     if (!ofa_context_->FetchAll(&error_msg)) {
+      ofa_context_.reset();
       return Error() << error_msg;
     }
   }
