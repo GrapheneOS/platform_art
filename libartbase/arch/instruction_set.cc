@@ -75,10 +75,16 @@ InstructionSet GetInstructionSetFromString(const char* isa_str) {
 }
 
 std::vector<InstructionSet> GetSupportedInstructionSets(std::string* error_msg) {
-  std::string zygote_kinds = android::base::GetProperty("ro.zygote", {});
-  if (zygote_kinds.empty()) {
-    *error_msg = "Unable to get Zygote kinds";
-    return {};
+  std::string zygote_kinds;
+  if constexpr (kIsTargetAndroid) {
+    zygote_kinds = android::base::GetProperty("ro.zygote", {});
+    if (zygote_kinds.empty()) {
+      *error_msg = "Unable to get Zygote kinds";
+      return {};
+    }
+  } else {
+    // We don't have system properties on host. Assuming it supports both 32 and 64 bit.
+    zygote_kinds = "zygote64_32";
   }
 
   switch (kRuntimeISA) {

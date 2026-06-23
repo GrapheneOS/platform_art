@@ -475,7 +475,13 @@ const typename ElfTypes::Sym* ElfFileImpl<ElfTypes>::FindDynamicSymbol(
   if (!ok) {
     return nullptr;
   }
+  Elf_Word chain_counter = 0;
+  Elf_Word max_chain = GetHashChainNum();
   while (symbol_and_chain_index != 0 /* STN_UNDEF */) {
+    if (chain_counter >= max_chain) {
+      return nullptr;  // Cyclic hash chain.
+    }
+    chain_counter++;
     Elf_Sym* symbol = GetSymbol(SHT_DYNSYM, symbol_and_chain_index);
     if (symbol == nullptr) {
       return nullptr;  // Failure condition.

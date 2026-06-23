@@ -1906,6 +1906,11 @@
         "tests": ["186-sealed-classes-checks"],
         "variant": "jvm",
         "description": ["Tests for ART-specific sealed classes validation."]
+    },
+    {
+        "tests": ["2298-iput-missing-field-type"],
+        "variant": "jvm",
+        "description": ["JVM does not allow loading classes with unresolved field types."]
     }
 ]
 

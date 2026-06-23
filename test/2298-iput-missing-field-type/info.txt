@@ -1,0 +1,1 @@
+We make sure we throw an exception for storing a non-null value to a field with unresolved type.

@@ -57,9 +57,16 @@ public class Main {
         }
     }
 
-    private static WeakReference<VirtualThreadContext> $noinline$startVirtualThreadAndGetParkedContext() {
+    private static WeakReference<VirtualThreadContext> $noinline$startVirtualThreadAndGetParkedContext()
+            throws InterruptedException {
         Thread carrier1 = Thread.startVirtual(Main::task);
-        return new WeakReference<>(carrier1.getVirtualThreadContext());
+        WeakReference<VirtualThreadContext> r = new WeakReference<>(carrier1.getVirtualThreadContext());
+        // Wait until the carrier thread terminates
+        carrier1.join(10000);
+        if (carrier1.isAlive()) {
+            throw new IllegalStateException("carrier is alive: " + carrier1.getName());
+        }
+        return r;
     }
 
     private static void task() {

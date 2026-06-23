@@ -23,7 +23,6 @@ import java.lang.ref.WeakReference;
 
 /**
  * Verify that a virtual thread is pinned on a carrier thread when
-
  */
 public class Test2392 {
 
@@ -91,9 +90,6 @@ public class Test2392 {
         int tid1 = Os.gettid();
         long threadId1 = getCarrierThreadId();
         WEAK_REF2 = new WeakReference<>(Thread.currentThread());
-        // synchronized (MONITOR) {
-        //     Thread.parkVirtual();
-        // }
         parkNative();
 
         int tid2 = Os.gettid();
@@ -118,7 +114,7 @@ public class Test2392 {
                     + tid1 + " != " + tid2);
         }
         if (threadId1 == threadId2) {
-            throw new AssertionError("tid shouldn't be the same: "
+            throw new AssertionError("threadId shouldn't be the same: "
                     + threadId1 + " != " + threadId2);
         }
     }
