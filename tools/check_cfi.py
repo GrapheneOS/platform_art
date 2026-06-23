@@ -118,7 +118,7 @@ def get_src(lib: pathlib.Path) -> List[Source]:
                         check=True)
 
   section_re = re.compile("^debug_line\[0x[0-9a-f]+\]$", re.MULTILINE)
-  filename_re = re.compile('file_names\[ *(\d)+\]:\n\s*name: "(.*)"', re.MULTILINE)
+  filename_re = re.compile('file_names\[ *(\d+)\]:\n\s*name: "(.*)"', re.MULTILINE)
   line_re = re.compile('0x([0-9a-f]{16}) +(\d+) +\d+ +(\d+)'  # pc, line, column, file
                        ' +\d+ +\d +(.*)')                     # isa, discriminator, flag
 
