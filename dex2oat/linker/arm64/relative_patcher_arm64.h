@@ -52,6 +52,9 @@ class Arm64RelativePatcher final : public ArmBaseRelativePatcher {
   void PatchCheckCastStub(std::vector<uint8_t>* code,
                           const LinkerPatch& patch,
                           uint32_t patch_offset) override;
+  void PatchClinitCheckStub(std::vector<uint8_t>* code,
+                            const LinkerPatch& patch,
+                            uint32_t patch_offset) override;
 
  protected:
   uint32_t MaxPositiveDisplacement(const ThunkKey& key) override;
