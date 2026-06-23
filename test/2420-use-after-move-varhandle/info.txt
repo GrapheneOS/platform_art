@@ -1,0 +1,1 @@
+Test for use-after-move in VarHandle invocation with conversions.
