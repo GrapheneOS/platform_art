@@ -1808,13 +1808,17 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
     const char* reason;
     if (hiddenapi::EnableHiddenapiPlatformEnforcement()) {
       core_platform_api_policy_ = hiddenapi::EnforcementPolicy::kEnabled;
+#ifdef ART_TARGET_ANDROID
       reason = "from the hiddenapi_platform_enforcement flag and the device API level";
+#else
+      reason = "from the hiddenapi_platform_enforcement flag and being on host";
+#endif
     } else {
       core_platform_api_policy_ = runtime_options.GetOrDefault(Opt::CorePlatformApiPolicy);
       reason = "by runtime option";
     }
     LOG(INFO) << "Core platform API enforcement "
-              << (core_platform_api_policy_ != hiddenapi::EnforcementPolicy::kDisabled ? "disabled"
+              << (core_platform_api_policy_ == hiddenapi::EnforcementPolicy::kDisabled ? "disabled"
                   : core_platform_api_policy_ == hiddenapi::EnforcementPolicy::kEnabled
                       ? "enabled"
                       : "reporting only")

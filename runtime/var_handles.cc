@@ -71,6 +71,7 @@ bool VarHandleInvokeAccessorWithConversions(Thread* self,
   const size_t num_vregs = mirror::MethodType::NumberOfVRegs(accessor_type);
   ShadowFrameAllocaUniquePtr accessor_frame =
       CREATE_SHADOW_FRAME(num_vregs, shadow_frame.GetMethod(), shadow_frame.GetDexPC());
+  ScopedStackedShadowFramePusher pusher(self, accessor_frame.get());
   ShadowFrameGetter getter(shadow_frame, operands);
   static const uint32_t kFirstDestinationReg = 0;
   ShadowFrameSetter setter(accessor_frame.get(), kFirstDestinationReg);

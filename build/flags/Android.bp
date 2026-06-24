@@ -47,10 +47,18 @@ aconfig_declarations {
     name: "art-aconfig-rw-flags",
     package: "com.android.art.rw.flags",
     container: "com.android.art",
-    exportable: false,
+    exportable: true,
     srcs: ["art-rw-flags.aconfig"],
+    visibility: [
+        "//art:__subpackages__",
+        "//libcore:__subpackages__",
+        "//frameworks/base:__subpackages__",
+    ],
 }
 
+// Don't change the visibility to use this library outside of ART, except for
+// tests. External usage requires a separate exported flag library, which is
+// not supported yet (b/327420679).
 cc_aconfig_library {
     name: "art-aconfig-flags-lib",
     aconfig_declarations: "art-aconfig-flags",
@@ -62,6 +70,9 @@ cc_aconfig_library {
     ],
 }
 
+// Don't change the visibility to use this library outside of ART, except for
+// tests. External usage requires a separate exported flag library, which is
+// not supported yet (b/327420679).
 cc_aconfig_library {
     name: "art-aconfig-rw-flags-lib",
     aconfig_declarations: "art-aconfig-rw-flags",
@@ -73,6 +84,9 @@ cc_aconfig_library {
     ],
 }
 
+// Don't change the visibility to use this library outside of ART, except for
+// tests. External usage must be done through a separate exported flag library
+// `art_exported_aconfig_flags_lib`.
 java_aconfig_library {
     name: "art-aconfig-flags-java-lib",
     aconfig_declarations: "art-aconfig-flags",
@@ -93,6 +107,9 @@ java_aconfig_library {
     ],
 }
 
+// Don't change the visibility to use this library outside of ART, except for
+// tests. External usage must be done through a separate exported flag library,
+// to be created following the pattern of `art_exported_aconfig_flags_lib`.
 java_aconfig_library {
     name: "art-aconfig-rw-flags-java-lib",
     aconfig_declarations: "art-aconfig-rw-flags",

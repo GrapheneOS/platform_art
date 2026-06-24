@@ -508,3 +508,19 @@ java_genrule {
         targets: ["droidcore"],
     },
 }
+
+genrule {
+    name: "art_release_for_gmaven_zip",
+    out: ["art_release_for_gmaven.zip"],
+    device_common_srcs: [":art_release_zip"],
+    tool_files: ["build_art_release_for_gmaven.py"],
+    cmd: select(release_flag("RELEASE_PLATFORM_SDK_VERSION_FULL"), {
+        any @ val: "$(location build_art_release_for_gmaven.py) " +
+            "--art-release-zip $(in) " +
+            "--art-version " + val + " " +
+            "--output $(out)",
+    }),
+    dist: {
+        targets: ["droidcore"],
+    },
+}

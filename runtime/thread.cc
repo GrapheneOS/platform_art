@@ -1959,12 +1959,12 @@ bool Thread::RequestSynchronousCheckpoint(Closure* function, ThreadState wait_st
           }
           CHECK_LT(iter_count, ThreadList::kMaxSuspendRetries);
           Locks::thread_list_lock_->ExclusiveLock(self);
+          Locks::thread_suspend_count_lock_->ExclusiveLock(self);
           if (target_status.HasExited()) {
             Locks::thread_list_lock_->ExclusiveUnlock(self);
             DCheckUnregisteredEverywhere(&target_status, &target_status);
             return false;
           }
-          Locks::thread_suspend_count_lock_->ExclusiveLock(self);
         }
         UnregisterThreadExitFlag(&target_status);
       }
