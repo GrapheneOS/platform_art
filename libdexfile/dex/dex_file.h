@@ -312,7 +312,7 @@ class DexFile {
 
   // Returns the StringId at the specified index.
   const dex::StringId& GetStringId(dex::StringIndex idx) const {
-    DCHECK_LT(idx.index_, NumStringIds()) << GetLocation();
+    CHECK_LT(idx.index_, NumStringIds()) << GetLocation();
     return string_ids_[idx.index_];
   }
 
@@ -353,7 +353,7 @@ class DexFile {
 
   // Returns the TypeId at the specified index.
   const dex::TypeId& GetTypeId(dex::TypeIndex idx) const {
-    DCHECK_LT(idx.index_, NumTypeIds()) << GetLocation();
+    CHECK_LT(idx.index_, NumTypeIds()) << GetLocation();
     return type_ids_[idx.index_];
   }
 
