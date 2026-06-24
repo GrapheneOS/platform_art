@@ -344,7 +344,7 @@ public class Main {
     }
 
     // Check that we successfully intrinsify intrinsics (e.g. getAndAdd) by checking that there's no
-    // call to the runtime.
+    // call to the runtime. Note: the simulator does not support Arm64 varhandle intrinsics.
 
     /// CHECK-START-{X86,X86_64}: int Main.$noinline$getAndAdd_Int(int) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndAdd
@@ -358,7 +358,9 @@ public class Main {
 
     /// CHECK-START-ARM64: int Main.$noinline$getAndAdd_Int(int) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndAdd
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: int Main.$noinline$getAndAdd_Int(int) disassembly (after)
@@ -381,7 +383,9 @@ public class Main {
 
     /// CHECK-START-ARM64: int Main.$noinline$getAndSet_Int(int) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndSet
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: int Main.$noinline$getAndSet_Int(int) disassembly (after)
@@ -404,7 +408,9 @@ public class Main {
 
     /// CHECK-START-ARM64: int Main.$noinline$getAndBitwiseAnd_Int(int) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndBitwiseAnd
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: int Main.$noinline$getAndBitwiseAnd_Int(int) disassembly (after)
@@ -427,7 +433,9 @@ public class Main {
 
     /// CHECK-START-ARM64: int Main.$noinline$getAndBitwiseOr_Int(int) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndBitwiseOr
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: int Main.$noinline$getAndBitwiseOr_Int(int) disassembly (after)
@@ -450,7 +458,9 @@ public class Main {
 
     /// CHECK-START-ARM64: int Main.$noinline$getAndBitwiseXor_Int(int) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndBitwiseXor
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: int Main.$noinline$getAndBitwiseXor_Int(int) disassembly (after)
@@ -487,7 +497,9 @@ public class Main {
 
     /// CHECK-START-ARM64: long Main.$noinline$getAndAdd_Long(long) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndAdd
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: long Main.$noinline$getAndAdd_Long(long) disassembly (after)
@@ -515,7 +527,9 @@ public class Main {
 
     /// CHECK-START-ARM64: long Main.$noinline$getAndSet_Long(long) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndSet
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: long Main.$noinline$getAndSet_Long(long) disassembly (after)
@@ -543,7 +557,9 @@ public class Main {
 
     /// CHECK-START-ARM64: long Main.$noinline$getAndBitwiseAnd_Long(long) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndBitwiseAnd
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: long Main.$noinline$getAndBitwiseAnd_Long(long) disassembly (after)
@@ -571,7 +587,9 @@ public class Main {
 
     /// CHECK-START-ARM64: long Main.$noinline$getAndBitwiseOr_Long(long) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndBitwiseOr
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: long Main.$noinline$getAndBitwiseOr_Long(long) disassembly (after)
@@ -599,7 +617,9 @@ public class Main {
 
     /// CHECK-START-ARM64: long Main.$noinline$getAndBitwiseXor_Long(long) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndBitwiseXor
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: long Main.$noinline$getAndBitwiseXor_Long(long) disassembly (after)
@@ -628,7 +648,9 @@ public class Main {
 
     /// CHECK-START-ARM64: float Main.$noinline$getAndAdd_Float(float) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndAdd
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: float Main.$noinline$getAndAdd_Float(float) disassembly (after)
@@ -651,7 +673,9 @@ public class Main {
 
     /// CHECK-START-ARM64: float Main.$noinline$getAndSet_Float(float) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndSet
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: float Main.$noinline$getAndSet_Float(float) disassembly (after)
@@ -688,7 +712,9 @@ public class Main {
 
     /// CHECK-START-ARM64: double Main.$noinline$getAndAdd_Double(double) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndAdd
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: double Main.$noinline$getAndAdd_Double(double) disassembly (after)
@@ -716,7 +742,9 @@ public class Main {
 
     /// CHECK-START-ARM64: double Main.$noinline$getAndSet_Double(double) disassembly (after)
     /// CHECK:     InvokePolymorphic intrinsic:VarHandleGetAndSet
-    /// CHECK-NOT: blr
+    /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+    ///     CHECK-NOT: blr
+    /// CHECK-FI:
     /// CHECK:     Return
 
     /// CHECK-START-RISCV64: double Main.$noinline$getAndSet_Double(double) disassembly (after)

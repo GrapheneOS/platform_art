@@ -38,8 +38,11 @@ public class Main {
     /// CHECK:             InvokeVirtual method_name:java.lang.Class.isInstance
 
     /// CHECK-START-ARM64: void Main.$noinline$subclasses() instruction_simplifier$after_inlining (after)
+    // Note: the simulator runs on host so does not inline core-oj.
+    /// CHECK-IF: os.environ.get('ART_USE_SIMULATOR') != 'true'
     /// CHECK:             NotEqual
     /// CHECK:             InstanceOf
+    /// CHECK-FI:
     private static void $noinline$subclasses() {
         // Field's type is `ArrayList` - it is enough to check that it is not null.
         assertTrue(List.class.isInstance(ARRAY_LIST));
@@ -51,7 +54,9 @@ public class Main {
     /// CHECK:             InvokeVirtual method_name:java.lang.Class.isInstance
 
     /// CHECK-START-ARM64: void Main.$noinline$argumentOfUnknownType(java.lang.Object) instruction_simplifier$after_inlining (after)
+    /// CHECK-IF: os.environ.get('ART_USE_SIMULATOR') != 'true'
     /// CHECK:             InstanceOf
+    /// CHECK-FI:
     private static void $noinline$argumentOfUnknownType(Object obj) {
         assertTrue(String.class.isInstance(obj));
     }
@@ -61,8 +66,10 @@ public class Main {
     /// CHECK:             InvokeVirtual method_name:java.lang.Class.isInstance
 
     /// CHECK-START-ARM64: void Main.$noinline$arrays() instruction_simplifier$after_inlining (after)
+    /// CHECK-IF: os.environ.get('ART_USE_SIMULATOR') != 'true'
     /// CHECK:             InstanceOf
     /// CHECK-NOT:         InvokeVirtual method_name:java.lang.Class.isInstance
+    /// CHECK-FI:
     private static void $noinline$arrays() {
         assertFalse(byte[].class.isInstance(ARRAY_LIST));
         // This is not yet eliminated.
@@ -73,7 +80,9 @@ public class Main {
     /// CHECK:             InvokeVirtual method_name:java.lang.Class.isInstance
 
     /// CHECK-START-ARM64: void Main.$noinline$absurdArray(java.lang.Object) instruction_simplifier$after_inlining (after)
+    /// CHECK-IF: os.environ.get('ART_USE_SIMULATOR') != 'true'
     /// CHECK:             InstanceOf
+    /// CHECK-FI:
     private static void $noinline$absurdArray(Object obj) {
         assertFalse(Throwable[][][][][].class.isInstance(obj));
     }
