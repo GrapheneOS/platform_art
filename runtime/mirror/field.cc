@@ -32,11 +32,7 @@ void Field::VisitTarget(ReflectiveValueVisitor* v) {
   if (orig != new_value) {
     SetOffset<false>(new_value->GetOffset().Int32Value());
     SetDeclaringClass<false>(new_value->GetDeclaringClassDeprecated());
-    auto new_range = GetDeclaringClass()->GetFields();
-    auto position = std::find_if(
-        new_range.begin(), new_range.end(), [&](const auto& f) { return &f == new_value; });
-    DCHECK(position != new_range.end());
-    SetArtFieldIndex<false>(std::distance(new_range.begin(), position));
+    SetArtFieldIndex<false>(GetDeclaringClass()->GetFieldIndex(new_value));
     WriteBarrier::ForEveryFieldWrite(this);
   }
   DCHECK_EQ(new_value, GetArtField());
@@ -80,12 +76,8 @@ ObjPtr<mirror::Field> Field::CreateFromArtField(Thread* self,
       declaring_class.Get());
   ret->SetAccessFlags</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(
       field->GetAccessFlags());
-  auto iter_range = declaring_class->GetFields();
-  auto position = std::find_if(
-      iter_range.begin(), iter_range.end(), [&](const auto& f) { return &f == field; });
-  DCHECK(position != iter_range.end());
   ret->SetArtFieldIndex</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(
-      std::distance(iter_range.begin(), position));
+      declaring_class->GetFieldIndex(field));
   ret->SetOffset</*kTransactionActive=*/ false, /*kCheckTransaction=*/ false>(
       field->GetOffset().Int32Value());
   return ret.Get();
