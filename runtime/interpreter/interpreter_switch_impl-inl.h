@@ -489,6 +489,26 @@ class InstructionHandler {
     return true;
   }
 
+  HANDLER_ATTRIBUTES bool EvaluateEquality(int32_t A, int32_t B) {
+    int32_t lhs = GetVReg(A);
+    int32_t rhs = GetVReg(B);
+    bool result = lhs == rhs;
+    if (com::android::art::flags::value_classes() && !result) {
+      ObjPtr<mirror::Object> lhs_ref = GetVRegReference(A);
+      if (lhs_ref != nullptr &&
+          // We do not need a read barrier here as the value class flag is constant.
+          lhs_ref->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()->IsValueClass()) {
+        // `rhs` must be a reference. No need to retrieve `GetVRegReference(B)`.
+        ObjPtr<mirror::Object> rhs_ref(
+            reinterpret_cast32<mirror::Object*>(static_cast<uint32_t>(rhs)));
+        result = rhs_ref != nullptr &&
+            lhs_ref->GetClass() == rhs_ref->GetClass() &&
+            art::mirror::Object::CompareStatewise(lhs_ref, rhs_ref);
+      }
+    }
+    return result;
+  }
+
   HANDLER_ATTRIBUTES bool HandleIf(bool cond, int32_t offset) {
     return HandleBranch(cond ? offset : Instruction::SizeInCodeUnits(kFormat));
   }
@@ -1021,11 +1041,11 @@ class InstructionHandler {
   }
 
   HANDLER_ATTRIBUTES bool IF_EQ() {
-    return HandleIf(GetVReg(A()) == GetVReg(B()), C());
+    return HandleIf(EvaluateEquality(A(), B()), C());
   }
 
   HANDLER_ATTRIBUTES bool IF_NE() {
-    return HandleIf(GetVReg(A()) != GetVReg(B()), C());
+    return HandleIf(!EvaluateEquality(A(), B()), C());
   }
 
   HANDLER_ATTRIBUTES bool IF_LT() {

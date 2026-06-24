@@ -10,12 +10,27 @@
     movl    rINST, %ecx                     # rcx <- A+
     sarl    $$4, rINST                      # rINST <- B
     andb    $$0xf, %cl                      # rcx <- A
+#ifdef VALUE_CLASSES_ARE_ENABLED
+%   if revcmp == "e" or revcmp == "ne":
+      cmpl    $$0, VREG_REF_ADDRESS(%rcx)
+      je      1f
+      cmpl    $$0, VREG_REF_ADDRESS(rINSTq)
+      je      1f
+      movl    VREG_REF_ADDRESS(%rcx), %edi
+      movl    VREG_REF_ADDRESS(rINSTq), %esi
+      call    SYMBOL(art_quick_compare_objects)
+      cmpl    $$1, %eax
+      jmp     2f
+%   pass
+#endif // VALUE_CLASSES_ARE_ENABLED
+1:
     GET_VREG %eax, %rcx                     # eax <- vA
     cmpl    VREG_ADDRESS(rINSTq), %eax      # compare (vA, vB)
-    j${revcmp}   1f
+2:
+    j${revcmp}   3f
     movswq  2(rPC), rINSTq                  # Get signed branch offset
     BRANCH
-1:
+3:
     ADVANCE_PC_FETCH_AND_GOTO_NEXT 2
 
 %def zcmp(revcmp=""):

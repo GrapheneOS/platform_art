@@ -1,0 +1,1 @@
+Verify == operator behaviour on value classes.

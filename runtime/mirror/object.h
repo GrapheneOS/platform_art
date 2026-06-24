@@ -692,6 +692,11 @@ class EXPORT MANAGED LOCKABLE Object {
   // Generate an identity hash code. Public for object test.
   static uint32_t GenerateIdentityHashCode();
 
+  // Compares against another object for statewise equivalence as defined for value classes.
+  // Arguments should be non-null and of the same class.
+  static bool CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object> other)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
   // Returns a human-readable form of the name of the *class* of the given object.
   // So given an instance of java.lang.String, the output would
   // be "java.lang.String". Given an array of int, the output would be "int[]".

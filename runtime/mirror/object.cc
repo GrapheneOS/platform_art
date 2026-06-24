@@ -15,6 +15,8 @@
  */
 
 #include <ctime>
+#include <utility>
+#include <vector>
 
 #include "object.h"
 
@@ -28,13 +30,16 @@
 #include "dex/dex_file-inl.h"
 #include "gc/accounting/card_table-inl.h"
 #include "gc/heap-inl.h"
+#include "gc/verify_object.h"
 #include "handle_scope-inl.h"
 #include "iftable-inl.h"
 #include "monitor.h"
 #include "object-inl.h"
 #include "object-refvisitor-inl.h"
 #include "object_array-inl.h"
+#include "read_barrier_option.h"
 #include "runtime.h"
+#include "thread.h"
 #include "throwable.h"
 #include "well_known_classes.h"
 
@@ -185,6 +190,98 @@ uint32_t Object::GenerateIdentityHashCode() {
 
 void Object::SetHashCodeSeed(uint32_t new_seed) {
   hash_code_seed.store(new_seed, std::memory_order_relaxed);
+}
+
+bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object> other)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  DCHECK(that != nullptr);
+  DCHECK(other != nullptr);
+  DCHECK_EQ(that->GetClass(), other->GetClass()) << "Tried to compare "
+                                                 << that->GetClass()->PrettyClass()
+                                                 << " and "
+                                                 << other->GetClass()->PrettyClass();
+  DCHECK(that->GetClass()->IsValueClass()) << that->GetClass()->PrettyClass();
+
+  ScopedAssertNoThreadSuspension sants (__FUNCTION__);
+
+  std::vector<std::pair<ObjPtr<mirror::Object>, ObjPtr<mirror::Object>>> worklog;
+  worklog.emplace_back(that, other);
+
+  while (!worklog.empty()) {
+    auto [lhs, rhs] = worklog.back();
+    worklog.pop_back();
+    Class* clazz = lhs->GetClass();
+    DCHECK_EQ(clazz, rhs->GetClass()) << "Tried to compare "
+                                      << clazz->PrettyClass()
+                                      << " and "
+                                      << rhs->GetClass()->PrettyClass();
+    DCHECK(clazz->IsValueClass()) << clazz->PrettyClass();
+
+    // Super class being null means that `clazz` is `java.lang.Object`.
+    for (; clazz->GetSuperClass() != nullptr; clazz = clazz->GetSuperClass().Ptr()) {
+      for (ArtField& f : clazz->GetFields()) {
+        if (f.IsStatic() || !f.IsValid()) {
+          continue;
+        }
+        switch (f.GetTypeAsPrimitiveType()) {
+          case Primitive::kPrimNot: {
+            ObjPtr<mirror::Object> lhs_ref_field = f.GetObject(lhs);
+            ObjPtr<mirror::Object> rhs_ref_field = f.GetObject(rhs);
+            if (lhs_ref_field == rhs_ref_field) {
+              break;
+            }
+            if (lhs_ref_field == nullptr || rhs_ref_field == nullptr) {
+              return false;
+            }
+            if (lhs_ref_field
+                    ->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()
+                    ->IsValueClass() &&
+                lhs_ref_field->GetClass() == rhs_ref_field->GetClass()) {
+              worklog.emplace_back(lhs_ref_field, rhs_ref_field);
+            } else {
+              return false;
+            }
+            break;
+          }
+          case Primitive::kPrimByte:
+            if (f.GetByte(lhs) != f.GetByte(rhs)) {
+              return false;
+            }
+            break;
+          case Primitive::kPrimBoolean:
+            if (f.GetBoolean(lhs) != f.GetBoolean(rhs)) {
+              return false;
+            }
+            break;
+          case Primitive::kPrimChar:
+            if (f.GetChar(lhs) != f.GetChar(rhs)) {
+              return false;
+            }
+            break;
+          case Primitive::kPrimShort:
+            if (f.GetShort(lhs) != f.GetShort(rhs)) {
+              return false;
+            }
+            break;
+          case Primitive::kPrimInt:
+          case Primitive::kPrimFloat:
+            if (f.Get32(lhs) != f.Get32(rhs)) {
+              return false;
+            }
+            break;
+          case Primitive::kPrimLong:
+          case Primitive::kPrimDouble:
+            if (f.Get64(lhs) != f.Get64(rhs)) {
+              return false;
+            }
+            break;
+          case Primitive::kPrimVoid:
+            UNREACHABLE();
+        }
+      }
+    }
+  }
+  return true;
 }
 
 template <bool kAllowInflation>
