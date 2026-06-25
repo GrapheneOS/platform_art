@@ -22,13 +22,16 @@
 
 #include "base/atomic.h"
 #include "base/macros.h"
+#include "base/time_utils.h"
 
 namespace art HIDDEN {
 namespace gc {
 
 class TimeBasedGcTrigger {
  public:
-  TimeBasedGcTrigger(bool enable_time_based_gc_trigger, double memory_gc_cost_factor);
+  TimeBasedGcTrigger(bool enable_time_based_gc_trigger,
+                     double memory_gc_cost_factor,
+                     double total_memory_kb = GetTotalMemoryKb());
 
   bool IsEnabled() const { return enable_time_based_gc_trigger_; }
 
@@ -37,7 +40,7 @@ class TimeBasedGcTrigger {
   bool IsActive() const { return time_based_gc_threshold_ != 0; }
 
   // Reset time based GC triggering to the inactive state.
-  void Reset();
+  void Reset(uint64_t now = Now());
 
   // Call after GC has completed.
   // full: true if the completed GC was a full GC. False if it was young.
@@ -48,7 +51,8 @@ class TimeBasedGcTrigger {
                    uint64_t last_gc_start_time,
                    size_t num_bytes_alive_after_gc,
                    size_t native_bytes,
-                   uint64_t gc_cost_ms);
+                   uint64_t gc_cost_ms,
+                   uint64_t now = Now());
 
   // Called when changing the scheduled time of the next threshold check.
   // target_time: the NanoTime for when the threshold check is scheduled.
@@ -61,13 +65,16 @@ class TimeBasedGcTrigger {
 
   // Checks whether we should garbage collect:
   enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
-  NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated, size_t concurrent_start_bytes);
+  NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated,
+                                   size_t concurrent_start_bytes,
+                                   uint64_t now = Now());
 
   // Checks the current progress of things based on the passage of time.
   // If kNeedGcThresholdCheck is returned, next_check_target_time will be set to indicate
   // the desired target time.
   NeedGc ThresholdCheck(size_t bytes_allocated,
-                        /*out*/ uint64_t* next_check_target_time);
+                        /*out*/ uint64_t* next_check_target_time,
+                        uint64_t now = Now());
 
   // Return the ratio of the weighted native + java allocated bytes to its target value.
   // A return value > 1.0 means we should collect. Significantly larger values mean we're falling
@@ -77,22 +84,23 @@ class TimeBasedGcTrigger {
                                size_t min_native_bytes_since_last_gc,
                                size_t weighted_num_bytes_allocated,
                                size_t java_gc_start_bytes,
-                               /*out*/ bool* prefer_full);
+                               /*out*/ bool* prefer_full,
+                               uint64_t now = Now());
 
  private:
   // Helper class for tracking the area under the curve of memory use over
   // time, used in time based GC triggering.
   class TimeIntegral {
    public:
-    TimeIntegral() { Reset(); }
+    TimeIntegral() {}
 
     // Reset the integral value to zero as of now.
     // This should be called before the first use of TimeIntegral.
-    void Reset();
+    void Reset(uint64_t now);
 
     // Update the integral for now assuming 'value' is the current value.
     // Returns the updated integral.
-    uint64_t AddSample(uint64_t value);
+    uint64_t AddSample(uint64_t now, uint64_t value);
 
    private:
     // The total area integrated so far.
@@ -155,6 +163,11 @@ class TimeBasedGcTrigger {
   uint64_t next_time_based_gc_threshold_check_ = 0;
 
   size_t bytes_allocated_at_last_gc_threshold_check_ = 0;
+
+  // Returns the total memory on device.
+  static double GetTotalMemoryKb();
+
+  static uint64_t Now() { return NanoTime(); }
 
   DISALLOW_COPY_AND_ASSIGN(TimeBasedGcTrigger);
 };

@@ -1293,6 +1293,7 @@ art_cc_defaults {
         "gc/space/space_create_test.cc",
         "gc/system_weak_test.cc",
         "gc/task_processor_test.cc",
+        "gc/time_based_gc_trigger_test.cc",
         "gtest_test.cc",
         "handle_scope_test.cc",
         "hidden_api_test.cc",
