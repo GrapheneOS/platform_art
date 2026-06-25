@@ -136,7 +136,12 @@
     EXPORT_PC
     lsr      w2, wINST, #8               // w2<- AA
     GET_VREG w0, w2
+#ifdef ART_USE_RESTRICTED_MODE
+    // See a comment in quick_default_init_entrypoints.h, related to art_quick_lock_object.
+    CALL_SYMBOL art_quick_lock_object_no_inline
+#else
     CALL_SYMBOL art_quick_lock_object
+#endif  // ART_USE_RESTRICTED_MODE
     FETCH_ADVANCE_INST 1
     PREPARE_OPCODE_DISPATCH              // insert opcode to xIBASE
     GOTO_OPCODE                          // jump to next instruction
@@ -153,7 +158,12 @@
     EXPORT_PC
     lsr      w2, wINST, #8               // w2<- AA
     GET_VREG w0, w2
+#ifdef ART_USE_RESTRICTED_MODE
+    // See a comment in quick_default_init_entrypoints.h, related to art_quick_unlock_object.
+    CALL_SYMBOL art_quick_unlock_object_no_inline
+#else
     CALL_SYMBOL art_quick_unlock_object
+#endif  // ART_USE_RESTRICTED_MODE
     FETCH_ADVANCE_INST 1
     PREPARE_OPCODE_DISPATCH              // insert opcode to xIBASE
     GOTO_OPCODE                          // jump to next instruction

@@ -196,15 +196,13 @@ void SlowPathCodeARM64::SaveLiveRegisters(CodeGenerator* codegen, LocationSummar
     stack_offset += fp_reg_size;
   }
 
-  InstructionCodeGeneratorARM64* visitor =
-      down_cast<CodeGeneratorARM64*>(codegen)->GetInstructionCodeGeneratorArm64();
-  visitor->SaveLiveRegistersHelper(locations, codegen->GetFirstRegisterSlotInSlowPath());
+  CodeGeneratorARM64* codegen_arm64 = down_cast<CodeGeneratorARM64*>(codegen);
+  codegen_arm64->SaveLiveRegistersHelper(locations, codegen->GetFirstRegisterSlotInSlowPath());
 }
 
 void SlowPathCodeARM64::RestoreLiveRegisters(CodeGenerator* codegen, LocationSummary* locations) {
-  InstructionCodeGeneratorARM64* visitor =
-      down_cast<CodeGeneratorARM64*>(codegen)->GetInstructionCodeGeneratorArm64();
-  visitor->RestoreLiveRegistersHelper(locations, codegen->GetFirstRegisterSlotInSlowPath());
+  CodeGeneratorARM64* codegen_arm64 = down_cast<CodeGeneratorARM64*>(codegen);
+  codegen_arm64->RestoreLiveRegistersHelper(locations, codegen->GetFirstRegisterSlotInSlowPath());
 }
 
 class SharedInvokeInterfaceSlowPathARM64 : public SlowPathCodeARM64 {
@@ -1276,9 +1274,7 @@ CodeGeneratorARM64::CodeGeneratorARM64(HGraph* graph,
       block_labels_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       jump_tables_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       location_builder_neon_(graph, this),
-      instruction_visitor_neon_(graph, this),
       location_builder_sve_(graph, this),
-      instruction_visitor_sve_(graph, this),
       move_resolver_(graph->GetAllocator(), this),
       assembler_(graph->GetAllocator(),
                  compiler_options.GetInstructionSetFeatures()->AsArm64InstructionSetFeatures()),
@@ -1309,10 +1305,8 @@ CodeGeneratorARM64::CodeGeneratorARM64(HGraph* graph,
   bool use_sve = ShouldUseSVE();
   if (use_sve) {
     location_builder_ = &location_builder_sve_;
-    instruction_visitor_ = &instruction_visitor_sve_;
   } else {
     location_builder_ = &location_builder_neon_;
-    instruction_visitor_ = &instruction_visitor_neon_;
   }
 }
 
@@ -1336,10 +1330,6 @@ void CodeGeneratorARM64::FixJumpTables() {
   for (auto&& jump_table : jump_tables_) {
     jump_table->FixTable(this);
   }
-}
-
-void CodeGeneratorARM64::EmitInstructions() {
-  DoEmitInstructions(instruction_visitor_);
 }
 
 void CodeGeneratorARM64::Finalize() {
@@ -1462,7 +1452,7 @@ Location ParallelMoveResolverARM64::AllocateScratchLocationFor(Location::Kind ki
   } else {
     DCHECK_EQ(kind, Location::kFpuRegister);
     scratch = codegen_->GetGraph()->HasSIMD()
-        ? codegen_->GetInstructionCodeGeneratorArm64()->AllocateSIMDScratchLocation(&vixl_temps_)
+        ? codegen_->AllocateSIMDScratchLocation(&vixl_temps_)
         : LocationFrom(vixl_temps_.AcquireD());
   }
   AddScratchLocation(scratch);
@@ -1475,7 +1465,7 @@ void ParallelMoveResolverARM64::FreeScratchLocation(Location loc) {
   } else {
     DCHECK(loc.IsFpuRegister());
     if (codegen_->GetGraph()->HasSIMD()) {
-      codegen_->GetInstructionCodeGeneratorArm64()->FreeSIMDScratchLocation(loc, &vixl_temps_);
+      codegen_->FreeSIMDScratchLocation(loc, &vixl_temps_);
     } else {
       vixl_temps_.Release(DRegisterFrom(loc));
     }
@@ -2095,7 +2085,7 @@ void CodeGeneratorARM64::MoveLocation(Location destination,
       DCHECK(dst.Is64Bits() == source.IsDoubleStackSlot());
       __ Ldr(dst, StackOperandFrom(source));
     } else if (source.IsSIMDStackSlot()) {
-      GetInstructionCodeGeneratorArm64()->LoadSIMDRegFromStack(destination, source);
+      LoadSIMDRegFromStack(destination, source);
     } else if (source.IsConstant()) {
       DCHECK(CoherentConstantAndType(source, dst_type));
       MoveConstant(dst, source.GetConstant());
@@ -2119,14 +2109,14 @@ void CodeGeneratorARM64::MoveLocation(Location destination,
       } else {
         DCHECK(destination.IsFpuRegister());
         if (GetGraph()->HasSIMD()) {
-          GetInstructionCodeGeneratorArm64()->MoveSIMDRegToSIMDReg(destination, source);
+          MoveSIMDRegToSIMDReg(destination, source);
         } else {
           __ Fmov(VRegister(dst), FPRegisterFrom(source, dst_type));
         }
       }
     }
   } else if (destination.IsSIMDStackSlot()) {
-    GetInstructionCodeGeneratorArm64()->MoveToSIMDStackSlot(destination, source);
+    MoveToSIMDStackSlot(destination, source);
   } else {  // The destination is not a register. It must be a stack slot.
     DCHECK(destination.IsStackSlot() || destination.IsDoubleStackSlot());
     if (source.IsCoreRegister() || source.IsFpuRegister()) {
@@ -2896,15 +2886,7 @@ void LocationsBuilderARM64::VisitAdd(HAdd* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorARM64::VisitAdd(HAdd* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderARM64::VisitAnd(HAnd* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorARM64::VisitAnd(HAnd* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -3762,8 +3744,7 @@ void InstructionCodeGeneratorARM64::HandleCondition(HCondition* instruction) {
   M(Above)                                                                               \
   M(AboveOrEqual)
 #define DEFINE_CONDITION_VISITORS(Name)                                                  \
-void LocationsBuilderARM64::Visit##Name(H##Name* comp) { HandleCondition(comp); }         \
-void InstructionCodeGeneratorARM64::Visit##Name(H##Name* comp) { HandleCondition(comp); }
+void LocationsBuilderARM64::Visit##Name(H##Name* comp) { HandleCondition(comp); }
 FOR_EACH_CONDITION_INSTRUCTION(DEFINE_CONDITION_VISITORS)
 #undef DEFINE_CONDITION_VISITORS
 #undef FOR_EACH_CONDITION_INSTRUCTION
@@ -6720,10 +6701,6 @@ void LocationsBuilderARM64::VisitOr(HOr* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorARM64::VisitOr(HOr* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderARM64::VisitParallelMove([[maybe_unused]] HParallelMove* instruction) {
   LOG(FATAL) << "Unreachable";
 }
@@ -6911,15 +6888,7 @@ void LocationsBuilderARM64::VisitMin(HMin* min) {
   HandleBinaryOp(min);
 }
 
-void InstructionCodeGeneratorARM64::VisitMin(HMin* min) {
-  HandleBinaryOp(min);
-}
-
 void LocationsBuilderARM64::VisitMax(HMax* max) {
-  HandleBinaryOp(max);
-}
-
-void InstructionCodeGeneratorARM64::VisitMax(HMax* max) {
   HandleBinaryOp(max);
 }
 
@@ -7016,15 +6985,7 @@ void LocationsBuilderARM64::VisitRol(HRol* rol) {
   HandleBinaryOp(rol);
 }
 
-void InstructionCodeGeneratorARM64::VisitRol(HRol* rol) {
-  HandleBinaryOp(rol);
-}
-
 void LocationsBuilderARM64::VisitRor(HRor* ror) {
-  HandleBinaryOp(ror);
-}
-
-void InstructionCodeGeneratorARM64::VisitRor(HRor* ror) {
   HandleBinaryOp(ror);
 }
 
@@ -7032,23 +6993,11 @@ void LocationsBuilderARM64::VisitShl(HShl* shl) {
   HandleShift(shl);
 }
 
-void InstructionCodeGeneratorARM64::VisitShl(HShl* shl) {
-  HandleShift(shl);
-}
-
 void LocationsBuilderARM64::VisitShr(HShr* shr) {
   HandleShift(shr);
 }
 
-void InstructionCodeGeneratorARM64::VisitShr(HShr* shr) {
-  HandleShift(shr);
-}
-
 void LocationsBuilderARM64::VisitSub(HSub* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorARM64::VisitSub(HSub* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -7254,15 +7203,7 @@ void LocationsBuilderARM64::VisitUShr(HUShr* ushr) {
   HandleShift(ushr);
 }
 
-void InstructionCodeGeneratorARM64::VisitUShr(HUShr* ushr) {
-  HandleShift(ushr);
-}
-
 void LocationsBuilderARM64::VisitXor(HXor* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorARM64::VisitXor(HXor* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -8256,6 +8197,21 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
 
 bool CodeGeneratorARM64::IsIntrinsicCallFree(HInvoke* invoke) const {
   return IsIntrinsicCallFree<IntrinsicLocationsBuilderARM64>(invoke, this);
+}
+
+std::unique_ptr<CodeGenerator> CodeGeneratorARM64::Create(HGraph* graph,
+                                                          const CompilerOptions& compiler_options,
+                                                          OptimizingCompilerStats* stats) {
+  ArenaAllocator* allocator = graph->GetAllocator();
+  DCHECK_EQ(compiler_options.GetInstructionSet(), InstructionSet::kArm64);
+  if (kArm64AllowSVE &&
+      compiler_options.GetInstructionSetFeatures()->AsArm64InstructionSetFeatures()->HasSVE()) {
+    return std::unique_ptr<CodeGenerator>(
+        new (allocator) CodeGeneratorARM64Sve(graph, compiler_options, stats));
+  } else {
+    return std::unique_ptr<CodeGenerator>(
+        new (allocator) CodeGeneratorARM64Neon(graph, compiler_options, stats));
+  }
 }
 
 }  // namespace arm64

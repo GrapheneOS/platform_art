@@ -190,9 +190,10 @@ class Arm64RelativePatcherTest : public RelativePatcherTest {
       compiler_options.implicit_null_checks_ = implicit_null_checks_.value();
     }
 
-    arm64::CodeGeneratorARM64 codegen(graph, compiler_options);
+    std::unique_ptr<CodeGenerator> codegen =
+        arm64::CodeGeneratorARM64::Create(graph, compiler_options);
     ArenaVector<uint8_t> code(helper.GetAllocator()->Adapter());
-    codegen.EmitThunkCode(patch, &code, debug_name);
+    codegen->EmitThunkCode(patch, &code, debug_name);
     return std::vector<uint8_t>(code.begin(), code.end());
   }
 

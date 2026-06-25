@@ -2827,15 +2827,7 @@ void LocationsBuilderRISCV64::VisitAbove(HAbove* instruction) {
   HandleCondition(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitAbove(HAbove* instruction) {
-  HandleCondition(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitAboveOrEqual(HAboveOrEqual* instruction) {
-  HandleCondition(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitAboveOrEqual(HAboveOrEqual* instruction) {
   HandleCondition(instruction);
 }
 
@@ -2895,15 +2887,7 @@ void LocationsBuilderRISCV64::VisitAdd(HAdd* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitAdd(HAdd* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitAnd(HAnd* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitAnd(HAnd* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -3207,15 +3191,7 @@ void LocationsBuilderRISCV64::VisitBelow(HBelow* instruction) {
   HandleCondition(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitBelow(HBelow* instruction) {
-  HandleCondition(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitBelowOrEqual(HBelowOrEqual* instruction) {
-  HandleCondition(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitBelowOrEqual(HBelowOrEqual* instruction) {
   HandleCondition(instruction);
 }
 
@@ -3860,10 +3836,6 @@ void LocationsBuilderRISCV64::VisitEqual(HEqual* instruction) {
   HandleCondition(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitEqual(HEqual* instruction) {
-  HandleCondition(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitExit(HExit* instruction) {
   instruction->SetLocations(nullptr);
 }
@@ -3892,15 +3864,7 @@ void LocationsBuilderRISCV64::VisitGreaterThan(HGreaterThan* instruction) {
   HandleCondition(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitGreaterThan(HGreaterThan* instruction) {
-  HandleCondition(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitGreaterThanOrEqual(HGreaterThanOrEqual* instruction) {
-  HandleCondition(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitGreaterThanOrEqual(HGreaterThanOrEqual* instruction) {
   HandleCondition(instruction);
 }
 
@@ -4470,15 +4434,7 @@ void LocationsBuilderRISCV64::VisitLessThan(HLessThan* instruction) {
   HandleCondition(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitLessThan(HLessThan* instruction) {
-  HandleCondition(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitLessThanOrEqual(HLessThanOrEqual* instruction) {
-  HandleCondition(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitLessThanOrEqual(HLessThanOrEqual* instruction) {
   HandleCondition(instruction);
 }
 
@@ -4782,10 +4738,6 @@ void LocationsBuilderRISCV64::VisitMax(HMax* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitMax(HMax* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitMemoryBarrier(HMemoryBarrier* instruction) {
   instruction->SetLocations(nullptr);
 }
@@ -4818,10 +4770,6 @@ void InstructionCodeGeneratorRISCV64::VisitMethodExitHook(HMethodExitHook* instr
 }
 
 void LocationsBuilderRISCV64::VisitMin(HMin* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitMin(HMin* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -5001,10 +4949,6 @@ void LocationsBuilderRISCV64::VisitNotEqual(HNotEqual* instruction) {
   HandleCondition(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitNotEqual(HNotEqual* instruction) {
-  HandleCondition(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitNullConstant(HNullConstant* instruction) {
   LocationSummary* locations = LocationSummary::CreateNoCall(allocator_, instruction);
   locations->SetOut(Location::ConstantLocation(instruction));
@@ -5025,10 +4969,6 @@ void InstructionCodeGeneratorRISCV64::VisitNullCheck(HNullCheck* instruction) {
 }
 
 void LocationsBuilderRISCV64::VisitOr(HOr* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitOr(HOr* instruction) {
   HandleBinaryOp(instruction);
 }
 
@@ -5231,15 +5171,7 @@ void LocationsBuilderRISCV64::VisitRol(HRol* instruction) {
   HandleShift(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitRol(HRol* instruction) {
-  HandleShift(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitRor(HRor* instruction) {
-  HandleShift(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitRor(HRor* instruction) {
   HandleShift(instruction);
 }
 
@@ -5247,15 +5179,7 @@ void LocationsBuilderRISCV64::VisitShl(HShl* instruction) {
   HandleShift(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitShl(HShl* instruction) {
-  HandleShift(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitShr(HShr* instruction) {
-  HandleShift(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitShr(HShr* instruction) {
   HandleShift(instruction);
 }
 
@@ -5453,10 +5377,6 @@ void LocationsBuilderRISCV64::VisitSub(HSub* instruction) {
   HandleBinaryOp(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitSub(HSub* instruction) {
-  HandleBinaryOp(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitSuspendCheck(HSuspendCheck* instruction) {
   LocationSummary* locations =
       LocationSummary::Create(allocator_, instruction, LocationSummary::kCallOnSlowPath);
@@ -5626,15 +5546,7 @@ void LocationsBuilderRISCV64::VisitUShr(HUShr* instruction) {
   HandleShift(instruction);
 }
 
-void InstructionCodeGeneratorRISCV64::VisitUShr(HUShr* instruction) {
-  HandleShift(instruction);
-}
-
 void LocationsBuilderRISCV64::VisitXor(HXor* instruction) {
-  HandleBinaryOp(instruction);
-}
-
-void InstructionCodeGeneratorRISCV64::VisitXor(HXor* instruction) {
   HandleBinaryOp(instruction);
 }
 

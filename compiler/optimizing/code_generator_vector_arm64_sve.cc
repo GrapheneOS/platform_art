@@ -471,17 +471,7 @@ void LocationsBuilderARM64Sve::VisitVecSaturationAdd(HVecSaturationAdd* instruct
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Sve::VisitVecSaturationAdd(HVecSaturationAdd* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Sve::VisitVecHalvingAdd(HVecHalvingAdd* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecHalvingAdd(HVecHalvingAdd* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -526,11 +516,6 @@ void InstructionCodeGeneratorARM64Sve::VisitVecSub(HVecSub* instruction) {
 }
 
 void LocationsBuilderARM64Sve::VisitVecSaturationSub(HVecSaturationSub* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecSaturationSub(HVecSaturationSub* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -606,17 +591,7 @@ void LocationsBuilderARM64Sve::VisitVecMin(HVecMin* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Sve::VisitVecMin(HVecMin* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Sve::VisitVecMax(HVecMax* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecMax(HVecMax* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1001,11 +976,6 @@ void InstructionCodeGeneratorARM64Sve::VisitVecMultiplyAccumulate(
 }
 
 void LocationsBuilderARM64Sve::VisitVecSADAccumulate(HVecSADAccumulate* instruction) {
-  LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Sve::VisitVecSADAccumulate(HVecSADAccumulate* instruction) {
   LOG(FATAL) << "Unsupported SIMD instruction " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1417,28 +1387,30 @@ void InstructionCodeGeneratorARM64Sve::VisitVecPredToBoolean(HVecPredToBoolean* 
   __ Cset(reg, ARM64PCondition(instruction->GetPCondKind()));
 }
 
-Location InstructionCodeGeneratorARM64Sve::AllocateSIMDScratchLocation(
+void CodeGeneratorARM64Sve::EmitInstructions() {
+  InstructionCodeGeneratorARM64Sve instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
+}
+
+Location CodeGeneratorARM64Sve::AllocateSIMDScratchLocation(
     vixl::aarch64::UseScratchRegisterScope* scope) {
   return LocationFrom(scope->AcquireZ());
 }
 
-void InstructionCodeGeneratorARM64Sve::FreeSIMDScratchLocation(Location loc,
-    vixl::aarch64::UseScratchRegisterScope* scope) {
+void CodeGeneratorARM64Sve::FreeSIMDScratchLocation(
+    Location loc, vixl::aarch64::UseScratchRegisterScope* scope) {
   scope->Release(ZRegisterFrom(loc));
 }
 
-void InstructionCodeGeneratorARM64Sve::LoadSIMDRegFromStack(Location destination,
-                                                            Location source) {
+void CodeGeneratorARM64Sve::LoadSIMDRegFromStack(Location destination, Location source) {
   __ Ldr(ZRegisterFrom(destination), SveStackOperandFrom(source));
 }
 
-void InstructionCodeGeneratorARM64Sve::MoveSIMDRegToSIMDReg(Location destination,
-                                                            Location source) {
+void CodeGeneratorARM64Sve::MoveSIMDRegToSIMDReg(Location destination, Location source) {
   __ Mov(ZRegisterFrom(destination), ZRegisterFrom(source));
 }
 
-void InstructionCodeGeneratorARM64Sve::MoveToSIMDStackSlot(Location destination,
-                                                           Location source) {
+void CodeGeneratorARM64Sve::MoveToSIMDStackSlot(Location destination, Location source) {
   DCHECK(destination.IsSIMDStackSlot());
 
   if (source.IsFpuRegister()) {
@@ -1449,12 +1421,10 @@ void InstructionCodeGeneratorARM64Sve::MoveToSIMDStackSlot(Location destination,
     if (GetVIXLAssembler()->GetScratchVRegisterList()->IsEmpty()) {
       // Very rare situation, only when there are cycles in ParallelMoveResolver graph.
       const Register temp = temps.AcquireX();
-      DCHECK_EQ(codegen_->GetSIMDRegisterWidth() % kArm64WordSize, 0u);
+      DCHECK_EQ(GetSIMDRegisterWidth() % kArm64WordSize, 0u);
       // Emit a number of LDR/STR (XRegister, 64-bit) to cover the whole SIMD register size
       // when copying a stack slot.
-      for (size_t offset = 0, e = codegen_->GetSIMDRegisterWidth();
-           offset < e;
-           offset += kArm64WordSize) {
+      for (size_t offset = 0, e = GetSIMDRegisterWidth(); offset < e; offset += kArm64WordSize) {
         __ Ldr(temp, MemOperand(sp, source.GetStackIndex() + offset));
         __ Str(temp, MemOperand(sp, destination.GetStackIndex() + offset));
       }
@@ -1506,14 +1476,14 @@ void SaveRestoreLiveRegistersHelperSveImpl(CodeGeneratorARM64* codegen,
   }
 }
 
-void InstructionCodeGeneratorARM64Sve::SaveLiveRegistersHelper(LocationSummary* locations,
-                                                               int64_t spill_offset) {
-  SaveRestoreLiveRegistersHelperSveImpl</* is_save= */ true>(codegen_, locations, spill_offset);
+void CodeGeneratorARM64Sve::SaveLiveRegistersHelper(LocationSummary* locations,
+                                                    int64_t spill_offset) {
+  SaveRestoreLiveRegistersHelperSveImpl</* is_save= */ true>(this, locations, spill_offset);
 }
 
-void InstructionCodeGeneratorARM64Sve::RestoreLiveRegistersHelper(LocationSummary* locations,
-                                                                  int64_t spill_offset) {
-  SaveRestoreLiveRegistersHelperSveImpl</* is_save= */ false>(codegen_, locations, spill_offset);
+void CodeGeneratorARM64Sve::RestoreLiveRegistersHelper(LocationSummary* locations,
+                                                       int64_t spill_offset) {
+  SaveRestoreLiveRegistersHelperSveImpl</* is_save= */ false>(this, locations, spill_offset);
 }
 
 #undef __

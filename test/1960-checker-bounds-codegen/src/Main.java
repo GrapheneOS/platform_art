@@ -105,7 +105,9 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                b
   /// CHECK:                     BoundsCheckSlowPathARM64
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
   /// CHECK-NEXT:                udf
+  /// CHECK-FI:
   public static int encodableConstantMinIndexAndMaxLength() {
     try {
       int[] a = new int[31];
@@ -121,9 +123,11 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                b
   /// CHECK:                     BoundsCheckSlowPathARM64
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
   /// CHECK-NEXT:                mov x16, #0xffffffffffffffdf
   /// CHECK-NEXT:                mov x17, #0x20
   /// CHECK-NEXT:                udf
+  /// CHECK-FI:
   public static int nonEncodableConstantIndexAndLength() {
     try {
       int[] a = new int[32];
@@ -139,7 +143,9 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                cmp {{w\d+}}, {{w\d+}}
   /// CHECK:                     BoundsCheckSlowPathARM64
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
   /// CHECK-NEXT:                udf
+  /// CHECK-FI:
   public static int variableIndexAndLength(int[] a, int index) {
     try {
       a[index] = 42;
@@ -164,7 +170,9 @@ public class Main {
   /// CHECK:                     BoundsCheck
   /// CHECK-NEXT:                cmp w29, #0x10
   /// CHECK:                     BoundsCheckSlowPathARM64
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
   /// CHECK-NEXT:                udf
+  /// CHECK-FI:
   public static int $noinline$arrayLengthInLastRegisterArm64(int[] a, int[] b) {
     // Perform enough loads from array "a" into local variables to fill all available
     // core registers. Registers are allocated from low to high numbers. To keep the

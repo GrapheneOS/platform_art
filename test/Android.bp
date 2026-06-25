@@ -326,6 +326,9 @@ art_cc_defaults {
     target: {
         host: {
             test_suites: ["art-host-tests"],
+            required: [
+                "test-art-host-boot-image-jars",
+            ],
         },
     },
     test_options: {
@@ -2085,6 +2088,7 @@ phony {
         "libopenjdkjvmtid",
         // Other dependencies
         "art_boot_images",
+        "test-art-host-boot-image-jars",
     ],
 }
 
@@ -2315,7 +2319,7 @@ art_host_unzip_file {
 }
 
 phony {
-    name: "art-host-test-dependencies",
+    name: "test-art-host-boot-image-jars",
     host_supported: true,
     target: {
         host: {
@@ -2323,13 +2327,9 @@ phony {
                 "install-core-icu4j-host",
                 "install-conscrypt-host",
                 "install-art-bcp-jars",
-                "art_test_host_run_test_dependencies",
             ],
         },
     },
-    required: [
-        "art-host-tests", // Packages all run-tests, gtests, and their dependencies
-    ],
 }
 
 // Legacy phony target explicitly required by the host test runner (testrunner.py)
@@ -2338,6 +2338,7 @@ phony {
     name: "test-art-host-run-test-dependencies",
     host_supported: true,
     required: [
-        "art-host-test-dependencies",
+        "art_test_host_run_test_dependencies",
+        "art-host-tests",
     ],
 }

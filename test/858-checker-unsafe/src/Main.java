@@ -42,22 +42,33 @@ public class Main {
     testGetAndPutAbsoluteAddress();
   }
 
+  // Note: the simulator does not support Arm64 unsafe intrinsics.
+
   /// CHECK-START-ARM64: void Main.testPutZero() disassembly (after)
-  /// CHECK:                  str wzr, [x{{[0-9]+}}, #12]
+  /// CHECK:                  InvokeVirtual intrinsic:UnsafePut
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+  ///     CHECK:              str wzr, [x{{[0-9]+}}, #12]
+  /// CHECK-FI:
   private static void testPutZero() {
     int[] object = new int[42];
     unsafe.putInt(object, unsafe.arrayBaseOffset(int[].class), 0);
   }
 
   /// CHECK-START-ARM64: void Main.testPutFixedOffset() disassembly (after)
-  /// CHECK:                  stur w{{[0-9]+}}, [x{{[0-9]+}}, #38]
+  /// CHECK:                  InvokeVirtual intrinsic:UnsafePut
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+  ///     CHECK:              stur w{{[0-9]+}}, [x{{[0-9]+}}, #38]
+  /// CHECK-FI:
   private static void testPutFixedOffset() {
     int[] object = new int[42];
     unsafe.putInt(object, 38, 12);
   }
 
   /// CHECK-START-ARM64: int Main.testGet() disassembly (after)
-  /// CHECK:                  ldur w{{[0-9]+}}, [x{{[0-9]+}}, #38]
+  /// CHECK:                  InvokeVirtual intrinsic:UnsafeGet
+  /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
+  ///     CHECK:              ldur w{{[0-9]+}}, [x{{[0-9]+}}, #38]
+  /// CHECK-FI:
   private static int testGet() {
     int[] object = new int[42];
     return unsafe.getInt(object, 38);

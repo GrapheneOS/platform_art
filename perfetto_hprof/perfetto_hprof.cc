@@ -42,6 +42,7 @@
 #include "android-base/file.h"
 #include "android-base/logging.h"
 #include "android-base/properties.h"
+#include "android-base/unique_fd.h"
 #include "art/perfetto_hprof/proto/heap_graph.pbzero.h"
 #include "art_method-inl.h"
 #include "base/fast_exit.h"
@@ -170,6 +171,48 @@ bool ShouldSampleSmapsEntry(const perfetto::profiling::SmapsEntry& e) {
     }
   }
   return false;
+}
+
+android::base::unique_fd CopySmapsToMemfd() {
+  art::ScopedTrace trace("perfetto_hprof::CopySmapsToMemfd");
+
+  android::base::unique_fd smaps_fd(open("/proc/self/smaps", O_RDONLY | O_CLOEXEC));
+  if (smaps_fd == -1) {
+    PLOG(ERROR) << "failed to open /proc/self/smaps";
+    return android::base::unique_fd();
+  }
+  // Note: calling code is aware that memfd is not supported on older kernels.
+  // It's treated as any other failure.
+  android::base::unique_fd mem_fd(memfd_create("smaps_copy", MFD_CLOEXEC));
+  if (mem_fd == -1) {
+    PLOG(ERROR) << "failed to create memfd";
+    return android::base::unique_fd();
+  }
+
+  // The smaps is implemented as a seq_file in the kernel, and is therefore
+  // generated in page-sized chunks, driven by read() syscalls. During one step:
+  // the kernel acquires the mmap lock, formats and integral number of VMAs into
+  // an internal buffer, drops the lock, and then copies that buffer out to
+  // userspace in however many read syscalls are necessary. See fs/seq_file.c
+  // and fs/proc/task_mmu.c in the kernel.
+  //
+  // Therefore use a 4KB buffer to minimise syscall count. Not on-stack due to
+  // ART callframe size limits.
+  std::vector<char> buf(4096);
+  ssize_t bytes_read = 0;
+  while ((bytes_read = TEMP_FAILURE_RETRY(read(smaps_fd.get(), buf.data(), buf.size()))) > 0) {
+    if (!android::base::WriteFully(mem_fd, buf.data(), bytes_read)) {
+      PLOG(ERROR) << "Failed to write to memfd";
+      return android::base::unique_fd();
+    }
+  }
+
+  if (bytes_read == -1) {
+    PLOG(ERROR) << "error reading from /proc/self/smaps";
+    return android::base::unique_fd();
+  }
+  lseek(mem_fd.get(), 0, SEEK_SET);
+  return mem_fd;
 }
 
 uint64_t GetCurrentBootClockNs() {
@@ -610,25 +653,51 @@ void DumpLegacySmaps(JavaHprofDataSource::TraceContext* ctx) {
 }
 
 void DumpSmaps(JavaHprofDataSource::TraceContext* ctx,
+               uint64_t timestamp,
                pid_t pid,
+               int smaps_fd,
                const std::string& smaps_config_pb) {
-  FILE* smaps = fopen("/proc/self/smaps", "re");
+  art::ScopedTrace trace("perfetto_hprof::DumpSmaps");
+
+  std::unique_ptr<FILE, decltype(&fclose)> smaps(nullptr, fclose);
+  // Note: the aconfig flag has already been read in the parent and therefore
+  // should be safe to read in the forked process.
+  if (com::android::art::rw::flags::hprof_copy_prefork_smaps()) {
+    // Use the fd with smaps contents constructed in the original process, before any forks.
+    if (smaps_fd == -1) {
+      return;
+    }
+    // The enclosing Trace() might be called N times (once per matching data
+    // source), so dupe and rewind the fd.
+    android::base::unique_fd local_fd(dup(smaps_fd));
+    if (local_fd.ok() && lseek(smaps_fd, 0, SEEK_SET) == 0) {
+      smaps.reset(android::base::Fdopen(std::move(local_fd), "r"));
+    }
+  } else {
+    // Open smaps in the child process, which will result in distorted
+    // private/shared/pss accounting.
+    smaps.reset(fopen("/proc/self/smaps", "re"));
+  }
+
   if (!smaps) {
-    PLOG(ERROR) << "failed to open smaps";
     return;
   }
 
   auto trace_packet = ctx->NewTracePacket();
-  trace_packet->set_timestamp(GetCurrentBootClockNs());
+  trace_packet->set_timestamp(timestamp);
   auto* smaps_packet = trace_packet->set_smaps_packet();
   smaps_packet->set_pid(pid);
 
+  using RT = perfetto::protos::pbzero::SmapsPacket::RecordingType;
+  smaps_packet->set_recording_type(com::android::art::rw::flags::hprof_copy_prefork_smaps()
+                                       ? RT::RECORDING_TYPE_ART_HPROF_PREFORK
+                                       : RT::RECORDING_TYPE_ART_HPROF_POSTFORK);
+
   perfetto::protos::gen::SmapsConfig smaps_config;
   smaps_config.ParseFromString(smaps_config_pb);
-  perfetto::profiling::ParseAndSerializeSmaps(smaps, smaps_config, smaps_packet);
-
-  fclose(smaps);
+  perfetto::profiling::ParseAndSerializeSmaps(smaps.get(), smaps_config, smaps_packet);
 }
+
 
 uint64_t GetObjectId(const art::mirror::Object* obj) {
   return reinterpret_cast<uint64_t>(obj) / std::alignment_of<art::mirror::Object>::value;
@@ -1176,10 +1245,11 @@ pid_t ForkUnderLocks(art::Thread* self) {
   return fork();
 }
 
-void ForkAndRun(art::Thread* self,
-                ResumeParentPolicy resume_parent_policy,
-                const std::function<void(pid_t child)>& parent_runnable,
-                const std::function<void(pid_t parent, uint64_t timestamp)>& child_runnable) {
+void ForkAndRun(
+    art::Thread* self,
+    ResumeParentPolicy resume_parent_policy,
+    const std::function<void(pid_t child)>& parent_runnable,
+    const std::function<void(pid_t parent, uint64_t timestamp, int smaps_fd)>& child_runnable) {
   pid_t parent_pid = getpid();
   LOG(INFO) << "forking for " << parent_pid;
   // Need to take a heap dump while GC isn't running. See the comment in
@@ -1199,6 +1269,15 @@ void ForkAndRun(art::Thread* self,
                                                       art::gc::kCollectorTypeHprof);
 
   std::optional<art::ScopedSuspendAll> ssa(std::in_place, __FUNCTION__, /* long_suspend=*/ true);
+
+  // The plugin can also optionally write /proc/self/smaps of the process.
+  // To preserve accurate private/shared/pss accounting, this needs to be
+  // calculated before the plugin forks (as that will increment the refcount of
+  // all pages).
+  android::base::unique_fd smaps_fd;
+  if (com::android::art::rw::flags::hprof_copy_prefork_smaps()) {
+    smaps_fd = CopySmapsToMemfd();
+  }
 
   // Optimistically acquire critical sections to avoid the child process deadlocking or in
   // inconsistent states.
@@ -1233,7 +1312,7 @@ void ForkAndRun(art::Thread* self,
   }
 
   uint64_t ts = GetCurrentBootClockNs();
-  child_runnable(parent_pid, ts);
+  child_runnable(parent_pid, ts, smaps_fd.get());
   // Prevent the `atexit` handlers from running. We do not want to call cleanup
   // functions the parent process has registered.
   art::FastExit(0);
@@ -1286,10 +1365,11 @@ void DumpJavaStack(art::Thread* thread, perfetto::protos::pbzero::JavaStack* jav
 
 void WriteHeapPackets(pid_t parent_pid,
                       uint64_t timestamp,
+                      int smaps_fd,
                       const std::optional<OutOfMemoryStats>& oome_stats = std::nullopt,
                       art::Thread* self = nullptr) {
   JavaHprofDataSource::Trace(
-      [parent_pid, timestamp, oome_stats, self](
+      [parent_pid, timestamp, smaps_fd, oome_stats, self](
               JavaHprofDataSource::TraceContext ctx) {
             // This lambda is only called in the forked child. At this point there are
             // no other runtime threads and we have already acquired the mutator_lock_ pre-fork
@@ -1345,7 +1425,7 @@ void WriteHeapPackets(pid_t parent_pid,
               DumpLegacySmaps(&ctx);
             }
             if (smaps_config_pb.has_value()) {
-              DumpSmaps(&ctx, parent_pid, smaps_config_pb.value());
+              DumpSmaps(&ctx, timestamp, parent_pid, smaps_fd, smaps_config_pb.value());
             }
 
             Writer writer(parent_pid, &ctx, timestamp);
@@ -1401,17 +1481,15 @@ void DumpPerfetto(art::Thread* self) {
   ForkAndRun(
     self,
     ResumeParentPolicy::IMMEDIATELY,
-    // parent thread
+    // perfetto_hprof_listener thread in the original process
     [](pid_t child) {
       // Busy waiting here will introduce some extra latency, but that is okay because we have
-      // already unsuspended all other threads. This runs on the perfetto_hprof_listener, which
-      // is not needed for progress of the app itself.
-      // We daemonize the child process, so effectively we only need to wait
-      // for it to fork and exit.
+      // already unsuspended all other threads. We daemonize the child process, so effectively we
+      // only need to wait for it to fork and exit.
       BusyWaitpid(child, 1000);
     },
-    // child thread
-    [self](pid_t dumped_pid, uint64_t timestamp) {
+    // child process
+    [self](pid_t dumped_pid, uint64_t timestamp, int smaps_fd) {
       // Daemon creates a new process that is the grand-child of the original process, and exits.
       if (daemon(0, 0) == -1) {
         PLOG(FATAL) << "daemon";
@@ -1423,7 +1501,7 @@ void DumpPerfetto(art::Thread* self) {
       ArmWatchdogOrDie();
       SetupDataSource("android.java_hprof", /* oome_sessions_pending= */ 0);
       WaitForDataSource(self);
-      WriteHeapPackets(dumped_pid, timestamp);
+      WriteHeapPackets(dumped_pid, timestamp, smaps_fd);
       LOG(INFO) << "finished dumping heap for " << dumped_pid;
     });
 }
@@ -1485,7 +1563,7 @@ void DumpPerfettoOutOfMemory(art::Thread* self,
       BusyWaitpid(child, kWatchdogTimeoutSec * 1000);
     },
     // child process
-    [self, session_cnt, oome_stats](pid_t dumped_pid, uint64_t timestamp)
+    [self, session_cnt, oome_stats](pid_t dumped_pid, uint64_t timestamp, int smaps_fd)
         REQUIRES_SHARED(art::Locks::mutator_lock_) {
       ArmWatchdogOrDie();
       art::SetThreadName("perfetto_oome_hprof");
@@ -1498,7 +1576,7 @@ void DumpPerfettoOutOfMemory(art::Thread* self,
       // We should wait for a limited amount of time and still flush to established sessions.
       TimedWaitForDataSource(self, 1000);
       if (g_oome_sessions_started > 0) {
-        WriteHeapPackets(dumped_pid, timestamp, oome_stats, self);
+        WriteHeapPackets(dumped_pid, timestamp, smaps_fd, oome_stats, self);
         LOG(INFO) << "OOME hprof complete for " << dumped_pid << ", written to "
                   << g_oome_sessions_started << "/" << session_cnt << " sessions";
       } else {

@@ -22,6 +22,7 @@
 #include "base/utils.h"
 #include "entrypoints/quick/runtime_entrypoints_list.h"
 #include "fault_handler.h"
+#include "interpreter/mterp/nterp_entrypoints.h"
 #include "oat/oat_quick_method_header.h"
 #include "thread-current-inl.h"
 
@@ -172,14 +173,15 @@ class ARTSimulator final : public Simulator {
           WriteDRegister(0, bit_cast<double>(result_end));
         });
 
-    // Define a macro that will extract information from RUNTIME_ENTRYPOINT_LIST to create an
-    // interception. Already-registered interceptions (e.g.:
+    // Define a macro that will extract information from RUNTIME_ENTRYPOINT_LIST and
+    // NTERP_ENTRYPOINT_LIST to create an interception. Already-registered interceptions (e.g.:
     // artArm64SimulatorGenericJNIPlaceholder) above will not be registered again as only one
     // interception for each function can be registered.
 #define ENTRYPOINT_ENUM(name, attr, rettype, ...) RegisterRuntimeEntrypoint(&name);
 
     // Register all C++ quick entrypoints.
     RUNTIME_ENTRYPOINT_LIST(ENTRYPOINT_ENUM)
+    NTERP_ENTRYPOINT_LIST(ENTRYPOINT_ENUM)
 #undef ENTRYPOINT_ENUM
   }
 
@@ -402,6 +404,15 @@ bool CodeSimulatorArm64::HandleNullPointer([[maybe_unused]] int sig,
   if (!NullPointerHandler::IsValidMethod(*sp) ||
       !NullPointerHandler::IsValidReturnPc(sp, return_pc)) {
     return false;
+  }
+
+  if (return_pc - interpreter::nterp_op_aget_start() < interpreter::kNterpAgetAputHandlersSize) {
+    // Export the dex PC here, so that the nterp `aget*`/`aput*` opcode handlers do not need
+    // to export it before doing implicit null checks. The `EXPORT_PC` in nterp expands to
+    //     stur    x22, [x25, #-0x10]
+    uintptr_t* dex_pc_slot = reinterpret_cast<uintptr_t*>(
+        sim->ReadXRegister(interpreter::kNterpRefsReg) - interpreter::kNterpExportedDexPcOffset);
+    *dex_pc_slot = sim->ReadXRegister(interpreter::kNterpDexPcReg);
   }
 
   // Push the return PC to the stack and pass the fault address in LR.

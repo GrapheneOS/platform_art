@@ -806,8 +806,7 @@ std::unique_ptr<CodeGenerator> CodeGenerator::Create(HGraph* graph,
 #endif
 #ifdef ART_ENABLE_CODEGEN_arm64
     case InstructionSet::kArm64: {
-      return std::unique_ptr<CodeGenerator>(
-          new (allocator) arm64::CodeGeneratorARM64(graph, compiler_options, stats));
+      return arm64::CodeGeneratorARM64::Create(graph, compiler_options, stats);
     }
 #endif
 #ifdef ART_ENABLE_CODEGEN_riscv64

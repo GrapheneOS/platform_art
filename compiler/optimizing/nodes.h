@@ -7901,6 +7901,12 @@ class CRTPGraphVisitor {
   // additional optimization. Otherwise, it returns nothing (return type `void`).
   template <bool kReturnIsControlFlow = false>
   ALWAYS_INLINE std::conditional_t<kReturnIsControlFlow, bool, void> Dispatch(HInstruction* insn) {
+    return Dispatch<kReturnIsControlFlow>(down_cast<T*>(this), insn);
+  }
+
+  template <bool kReturnIsControlFlow = false>
+  ALWAYS_INLINE static std::conditional_t<kReturnIsControlFlow, bool, void> Dispatch(
+      T* visitor, HInstruction* insn) {
     // Evaluate target visit method for each instruction kind at compile time. If multiple
     // kinds redirect to the same visit function, select the first kind as `dispatch_kind`,
     // making the other cases in the second `switch` subject to dead code elimination.
@@ -7931,7 +7937,7 @@ class CRTPGraphVisitor {
       case HInstruction::k##kind: {                                         \
         constexpr auto visit = T::ForwardVisit(&T::Visit##kind);            \
         using I = decltype(ExtractInstructionType(visit));                  \
-        (down_cast<T*>(this)->*visit)(down_cast<I*>(insn));                 \
+        (visitor->*visit)(down_cast<I*>(insn));                             \
         if constexpr (kReturnIsControlFlow) {                               \
           return HInstruction::IsControlFlow(HInstruction::k##kind);        \
         } else {                                                            \

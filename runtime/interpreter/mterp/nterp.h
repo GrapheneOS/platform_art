@@ -118,9 +118,22 @@ constexpr size_t kNterpMaxFrame = 3 * KB;
 //   +---------------------+
 //
 // Note: Slow paths for the last handler set are located after the `artNterpAsmInstructionEnd`.
+//
+// For restricted mode on Arm64 and the simulator, the layout and structure of the Arm64 handler
+// sets is copied with the following exceptions:
+// - Each handler is larger as macros are used which emit multiple instructions. This also causes a
+//   corresponding increase in the handler set size and slow path gap.
+// - Because the handler set size is increased significantly, the required alignment is also
+//   increased. To keep the code as close to regular Arm64 as possible, still emit 4 handler sets
+//   but always unconditionally dispatch to the first one.
 
 // The maximum size for each nterp opcode handler.
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(ART_USE_RESTRICTED_MODE)
+// In restricted mode we use special macros (e.g. CALL_SYMBOL) to access symbols from
+// .S files. Those macros emit multiple instructions; that makes the nterp handlers exceed the
+// original size.
+constexpr size_t kNterpHandlerSize = 256;
+#elif defined(__aarch64__) || defined(__arm__)
 constexpr size_t kNterpHandlerSize = 64;
 #else
 constexpr size_t kNterpHandlerSize = 128;
@@ -134,6 +147,12 @@ constexpr size_t kNterpHandlerSetSize = kNumPackedOpcodes * kNterpHandlerSize;
 // size, then multiple handler sets are used to ensure one of them meets the required alignment.
 constexpr size_t kNterpHandlerSetAlignment = std::min(kNterpHandlerSetSize, kMinPageSize);
 
+#if (defined(ART_USE_RESTRICTED_MODE) && defined(__aarch64__)) || defined(ART_USE_SIMULATOR)
+// The restricted mode on Arm64 and the simulator have larger handler sets but re-use most of the
+// code from Arm64. Therefore we still emit the same number of handler sets as Arm64 (16k handler
+// set size / 4k alignment = 4) even though the handler set size is larger.
+static constexpr size_t kNterpNumOfSets = 4;
+#else
 // For arm and arm64, we have multiple sets of opcode handlers to align one set to
 // kNterpHandlerSetSize. As we are only guaranteed a minimum of kNterpHandlerSetAlignment, each
 // handler set is offset by kNterpHandlerSetAlignment to ensure one is aligned with the
@@ -142,18 +161,27 @@ static constexpr size_t kNterpNumOfSets =
     (kRuntimeQuickCodeISA == InstructionSet::kArm || kRuntimeQuickCodeISA == InstructionSet::kArm64)
         ? kNterpHandlerSetSize / kNterpHandlerSetAlignment
         : 1;
+#endif
 
 // The gap between nterp handler sets to achieve the required alignment for quick opcode dispatch.
 // Slow paths are stored in the gap.
+#if defined(ART_USE_RESTRICTED_MODE)
+// Restricted mode uses macros which expand into multiple instructions, so we need larger gaps in
+// order to fit the slow paths. Restricted mode doesn't require alignment of handler sets so just
+// double the normal size.
+constexpr size_t kNterpHandlerSetGap = kNterpHandlerSetAlignment * 2;
+#else
 // We want to offset each set by the alignment that we have in order for one of the sets to meet
 // the required alignment.
 constexpr size_t kNterpHandlerSetGap = kNterpHandlerSetAlignment;
+#endif
 
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(__aarch64__) || defined(__arm__) || defined(ART_USE_SIMULATOR)
 // Nterp details used in fault handlers to:
 // - identify whether a return PC is inside the `aget*`/`aput*` handler block.
 // - find the saved dex PC in the nterp frame (register and stack offset).
 
+extern "C" HIDDEN void nterp0_op_aget();
 extern "C" HIDDEN void nterp3_op_nop();
 extern "C" HIDDEN void nterp3_op_aget();
 static constexpr auto kNterpLastOpNop = &nterp3_op_nop;
@@ -164,9 +192,9 @@ static constexpr size_t kNterpAgetAputHandlersSize =
     (/* aget */ 7 + /* aput */ 7) * kNterpHandlerSize;
 
 // Return the start address of the aligned nterp `aget*`/`aput*` handler block.
-uintptr_t nterp_op_aget_start();
+[[maybe_unused]] uintptr_t nterp_op_aget_start();
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(ART_USE_SIMULATOR)
 static constexpr size_t kNterpDexPcReg = 22;
 static constexpr size_t kNterpRefsReg = 25;
 static constexpr size_t kNterpExportedDexPcOffset = 16;  // Below refs.

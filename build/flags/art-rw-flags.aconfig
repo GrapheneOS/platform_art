@@ -156,6 +156,13 @@ flag {
 }
 
 flag {
+  name: "hprof_copy_prefork_smaps"
+  namespace: "perfetto"
+  description: "Flag to copy the original process' /proc/self/smaps into a memfd before the plugin forks."
+  bug: "476126931"
+}
+
+flag {
   name: "reduce_immune_space_zram_reads"
   namespace: "art_performance"
   description: "Optimizing immune space access to reduce zram reads"

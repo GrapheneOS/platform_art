@@ -1526,17 +1526,7 @@ void LocationsBuilderARM64Neon::VisitVecPredWhile(HVecPredWhile* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecPredWhile(HVecPredWhile* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecPredToBoolean(HVecPredToBoolean* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecPredToBoolean(HVecPredToBoolean* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1546,17 +1536,7 @@ void LocationsBuilderARM64Neon::VisitVecEqual(HVecEqual* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecEqual(HVecEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecNotEqual(HVecNotEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecNotEqual(HVecNotEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1566,17 +1546,7 @@ void LocationsBuilderARM64Neon::VisitVecLessThan(HVecLessThan* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecLessThan(HVecLessThan* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecLessThanOrEqual(HVecLessThanOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecLessThanOrEqual(HVecLessThanOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1586,18 +1556,7 @@ void LocationsBuilderARM64Neon::VisitVecGreaterThan(HVecGreaterThan* instruction
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecGreaterThan(HVecGreaterThan* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecGreaterThanOrEqual(HVecGreaterThanOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecGreaterThanOrEqual(
-    HVecGreaterThanOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1607,17 +1566,7 @@ void LocationsBuilderARM64Neon::VisitVecBelow(HVecBelow* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecBelow(HVecBelow* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecBelowOrEqual(HVecBelowOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecBelowOrEqual(HVecBelowOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1627,17 +1576,7 @@ void LocationsBuilderARM64Neon::VisitVecAbove(HVecAbove* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecAbove(HVecAbove* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
 void LocationsBuilderARM64Neon::VisitVecAboveOrEqual(HVecAboveOrEqual* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
-}
-
-void InstructionCodeGeneratorARM64Neon::VisitVecAboveOrEqual(HVecAboveOrEqual* instruction) {
   LOG(FATAL) << "No SIMD for " << instruction->GetId();
   UNREACHABLE();
 }
@@ -1647,39 +1586,36 @@ void LocationsBuilderARM64Neon::VisitVecPredNot(HVecPredNot* instruction) {
   UNREACHABLE();
 }
 
-void InstructionCodeGeneratorARM64Neon::VisitVecPredNot(HVecPredNot* instruction) {
-  LOG(FATAL) << "No SIMD for " << instruction->GetId();
-  UNREACHABLE();
+void CodeGeneratorARM64Neon::EmitInstructions() {
+  InstructionCodeGeneratorARM64Neon instruction_visitor(GetGraph(), this);
+  DoEmitInstructions(&instruction_visitor);
 }
 
-Location InstructionCodeGeneratorARM64Neon::AllocateSIMDScratchLocation(
+Location CodeGeneratorARM64Neon::AllocateSIMDScratchLocation(
     vixl::aarch64::UseScratchRegisterScope* scope) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   return LocationFrom(scope->AcquireVRegisterOfSize(kQRegSize));
 }
 
-void InstructionCodeGeneratorARM64Neon::FreeSIMDScratchLocation(Location loc,
-    vixl::aarch64::UseScratchRegisterScope* scope) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+void CodeGeneratorARM64Neon::FreeSIMDScratchLocation(
+    Location loc, vixl::aarch64::UseScratchRegisterScope* scope) {
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   scope->Release(QRegisterFrom(loc));
 }
 
-void InstructionCodeGeneratorARM64Neon::LoadSIMDRegFromStack(Location destination,
-                                                             Location source) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+void CodeGeneratorARM64Neon::LoadSIMDRegFromStack(Location destination, Location source) {
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   __ Ldr(QRegisterFrom(destination), StackOperandFrom(source));
 }
 
-void InstructionCodeGeneratorARM64Neon::MoveSIMDRegToSIMDReg(Location destination,
-                                                             Location source) {
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+void CodeGeneratorARM64Neon::MoveSIMDRegToSIMDReg(Location destination, Location source) {
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
   __ Mov(QRegisterFrom(destination), QRegisterFrom(source));
 }
 
-void InstructionCodeGeneratorARM64Neon::MoveToSIMDStackSlot(Location destination,
-                                                            Location source) {
+void CodeGeneratorARM64Neon::MoveToSIMDStackSlot(Location destination, Location source) {
   DCHECK(destination.IsSIMDStackSlot());
-  DCHECK_EQ(codegen_->GetSIMDRegisterWidth(), kQRegSizeInBytes);
+  DCHECK_EQ(GetSIMDRegisterWidth(), kQRegSizeInBytes);
 
   if (source.IsFpuRegister()) {
     __ Str(QRegisterFrom(source), StackOperandFrom(destination));
@@ -1747,14 +1683,14 @@ void SaveRestoreLiveRegistersHelperNeonImpl(CodeGeneratorARM64* codegen,
   }
 }
 
-void InstructionCodeGeneratorARM64Neon::SaveLiveRegistersHelper(LocationSummary* locations,
-                                                                int64_t spill_offset) {
-  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ true>(codegen_, locations, spill_offset);
+void CodeGeneratorARM64Neon::SaveLiveRegistersHelper(LocationSummary* locations,
+                                                     int64_t spill_offset) {
+  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ true>(this, locations, spill_offset);
 }
 
-void InstructionCodeGeneratorARM64Neon::RestoreLiveRegistersHelper(LocationSummary* locations,
-                                                                   int64_t spill_offset) {
-  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ false>(codegen_, locations, spill_offset);
+void CodeGeneratorARM64Neon::RestoreLiveRegistersHelper(LocationSummary* locations,
+                                                        int64_t spill_offset) {
+  SaveRestoreLiveRegistersHelperNeonImpl</* is_save= */ false>(this, locations, spill_offset);
 }
 
 #undef __

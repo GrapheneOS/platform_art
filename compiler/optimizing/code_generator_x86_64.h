@@ -283,17 +283,155 @@ class InstructionCodeGeneratorX86_64 : public InstructionCodeGenerator {
   InstructionCodeGeneratorX86_64(HGraph* graph, CodeGeneratorX86_64* codegen);
 
 #define DECLARE_VISIT_INSTRUCTION(name, super)     \
-  void Visit##name(H##name* instr) override;
-
+  void Visit##name(H##name* instr);
   FOR_EACH_CONCRETE_INSTRUCTION_COMMON(DECLARE_VISIT_INSTRUCTION)
   FOR_EACH_CONCRETE_INSTRUCTION_X86_64(DECLARE_VISIT_INSTRUCTION)
   FOR_EACH_CONCRETE_INSTRUCTION_X86_COMMON(DECLARE_VISIT_INSTRUCTION)
-
 #undef DECLARE_VISIT_INSTRUCTION
 
-  void VisitInstruction(HInstruction* instruction) override {
-    LOG(FATAL) << "Unreachable instruction " << instruction->DebugName()
-               << " (id " << instruction->GetId() << ")";
+  // Keep `ForwardVisit()` functions from base class visible except for those we replace below.
+  using InstructionCodeGenerator::ForwardVisit;
+
+  // Forward unsupported SIMD instructions to `NoSIMDForInstruction()`.
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecPredSetAll*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecPredSetAll);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecPredWhile*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecPredWhile);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecPredToBoolean*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecPredToBoolean);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HVecEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecNotEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecNotEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecLessThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecLessThan);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecLessThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecLessThanOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecGreaterThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecGreaterThan);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecGreaterThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecGreaterThanOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecBelow*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecBelow);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecBelowOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecBelowOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecAbove*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecAbove);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecAboveOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecAboveOrEqual);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HVecPredNot*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitVecPredNot);
+    return &InstructionCodeGenerator::NoSIMDForInstruction;
+  }
+
+  // Forward conditions to `HandleCondition()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitEqual);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HNotEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitNotEqual);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HLessThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitLessThan);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HLessThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitLessThanOrEqual);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HGreaterThan*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitGreaterThan);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HGreaterThanOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitGreaterThanOrEqual);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HBelow*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitBelow);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HBelowOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitBelowOrEqual);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HAbove*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitAbove);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+  static consteval auto ForwardVisit(
+      void (InstructionCodeGeneratorX86_64::*visit)(HAboveOrEqual*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitAboveOrEqual);
+    return &InstructionCodeGeneratorX86_64::HandleCondition;
+  }
+
+  // Forward `HRol` and `HRor` to `HandleRotate()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HRol*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitRol);
+    return &InstructionCodeGeneratorX86_64::HandleRotate;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HRor*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitRor);
+    return &InstructionCodeGeneratorX86_64::HandleRotate;
+  }
+
+  // Forward shifts to `HandleShift()`.
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HShl*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitShl);
+    return &InstructionCodeGeneratorX86_64::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HShr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitShr);
+    return &InstructionCodeGeneratorX86_64::HandleShift;
+  }
+  static consteval auto ForwardVisit(void (InstructionCodeGeneratorX86_64::*visit)(HUShr*)) {
+    DCHECK(visit == &InstructionCodeGeneratorX86_64::VisitUShr);
+    return &InstructionCodeGeneratorX86_64::HandleShift;
   }
 
   X86_64Assembler* GetAssembler() const { return assembler_; }
