@@ -4509,7 +4509,7 @@ void Heap::TimeBasedGcThresholdCheck(Thread* self) {
   size_t bytes_allocated = GetBytesAllocated();
   uint64_t target_time;
   TimeBasedGcTrigger::NeedGc need_gc =
-      time_based_gc_trigger_.ThresholdCheck(bytes_allocated, &target_time);
+      time_based_gc_trigger_.ThresholdCheck(bytes_allocated, growth_limit_, &target_time);
 
   if (need_gc == TimeBasedGcTrigger::kNoNeedGc) {
     MutexLock mu(self, *pending_task_lock_);
@@ -4520,7 +4520,6 @@ void Heap::TimeBasedGcThresholdCheck(Thread* self) {
   }
 
   if (need_gc == TimeBasedGcTrigger::kNeedGc || need_gc == TimeBasedGcTrigger::kNeedFullGc) {
-    ScopedTrace t2("PureTimeGcTrigger");
     RequestConcurrentGC(
         self, kGcCauseBackground, need_gc == TimeBasedGcTrigger::kNeedFullGc, GetCurrentGcNum());
 
@@ -4558,8 +4557,8 @@ void Heap::OnBulkAllocation(Thread* self, size_t bytes_tl_bulk_allocated) {
   // BumpPointer or TLAB allocators. This is nice since it allows the entire if statement to be
   // optimized out.
   if (IsGcConcurrent()) {
-    need_gc = time_based_gc_trigger_.ShouldConcurrentGCForJava(new_num_bytes_allocated,
-                                                               concurrent_start_bytes_);
+    need_gc = time_based_gc_trigger_.ShouldConcurrentGCForJava(
+        new_num_bytes_allocated, concurrent_start_bytes_, growth_limit_);
   }
   GetMetrics()->TotalBytesAllocated()->Add(bytes_tl_bulk_allocated);
   GetMetrics()->TotalBytesAllocatedDelta()->Add(bytes_tl_bulk_allocated);

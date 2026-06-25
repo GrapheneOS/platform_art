@@ -34,6 +34,7 @@ class TestHeap {
            double total_memory_kb,
            size_t growth_limit)
       : trigger_(time_based_gc_enabled, memory_gc_cost_factor, total_memory_kb),
+        growth_limit_(growth_limit),
         concurrent_start_bytes_(growth_limit) {}
 
   // Allocate the given number of bytes.
@@ -41,8 +42,8 @@ class TestHeap {
   // to respond to any requests for GCs as desired.
   TimeBasedGcTrigger::NeedGc Alloc(size_t size) {
     bytes_allocated_ += size;
-    TimeBasedGcTrigger::NeedGc need_gc =
-        trigger_.ShouldConcurrentGCForJava(bytes_allocated_, concurrent_start_bytes_, now_);
+    TimeBasedGcTrigger::NeedGc need_gc = trigger_.ShouldConcurrentGCForJava(
+        bytes_allocated_, concurrent_start_bytes_, growth_limit_, now_);
     if (need_gc == TimeBasedGcTrigger::kNeedGcThresholdCheck) {
       next_threshold_check_ = now_;
       trigger_.ThresholdCheckScheduled(next_threshold_check_, 0);
@@ -61,7 +62,7 @@ class TestHeap {
       if (next_threshold_check_ <= now_) {
         next_threshold_check_ = std::numeric_limits<uint64_t>::max();
         TimeBasedGcTrigger::NeedGc need_gc =
-            trigger_.ThresholdCheck(bytes_allocated_, &next_threshold_check_, now_);
+            trigger_.ThresholdCheck(bytes_allocated_, growth_limit_, &next_threshold_check_, now_);
         checks++;
         if (need_gc == TimeBasedGcTrigger::kNeedGc || need_gc == TimeBasedGcTrigger::kNeedFullGc) {
           if (num_threshold_checks != nullptr) {
@@ -111,6 +112,7 @@ class TestHeap {
   size_t bytes_allocated_ = 0;
   uint64_t now_ = 0;
   uint64_t next_threshold_check_ = std::numeric_limits<uint64_t>::max();
+  size_t growth_limit_;
   size_t concurrent_start_bytes_;
   uint64_t start_gc_time_;
   size_t start_gc_bytes_allocated_;
@@ -205,6 +207,52 @@ TEST(TimeBasedGcTriggerTest, TimeTrigger) {
 
   // Because allocations have stopped, we should not have needed more than 4 threshold checks.
   EXPECT_LE(threshold_checks, 4);
+}
+
+TEST(TimeBasedGcTriggerTest, UnnecessaryBlockingGc) {
+  // If an app suddenly starts to allocate at a high rate, we should do our
+  // best to trigger GC soon enough that we finish GC before hitting the
+  // growth limit.
+
+  TestHeap heap(true, 1.0, 8.0 * GB / KB, 6 * MB);
+
+  // Say the first GC took 1 second to complete. In the meantime, we are
+  // allocating at 1MB per second.
+  heap.StartGc();
+  for (size_t i = 0; i < 10; ++i) {
+    heap.Alloc(1 * MB / 10);
+    heap.Wait(MsToNs(100));
+  }
+  heap.FinishGc(true, 0 * MB, 1 * MB);
+
+  // Allocate at a rate of 1MB per second.
+  // The normal time based GC trigger would kick in after around 90 seconds
+  // and 90MB of allocations:
+  //  1000 / (90 * 1000) = 0.01111 fraction of a core spent doing GC.
+  //  90 MB / 8 GB = 0.01098 fraction of memory saved doing GC.
+  //
+  // We set a growth limit of 6MB, which we'll hit long before the normal time
+  // based GC trigger would kick in. That gives us 5x GC cpu time to figure
+  // out we need to GC early, which should be plenty.
+  uint64_t end = heap.Now() + MsToNs(5000);
+  TimeBasedGcTrigger::NeedGc need_gc;
+  while (heap.Now() < end) {
+    need_gc = heap.Alloc(1 * MB / 10);
+    if (need_gc == TimeBasedGcTrigger::kNeedGc || need_gc == TimeBasedGcTrigger::kNeedFullGc) {
+      break;
+    }
+
+    need_gc = heap.Wait(MsToNs(100));
+    if (need_gc == TimeBasedGcTrigger::kNeedGc || need_gc == TimeBasedGcTrigger::kNeedFullGc) {
+      break;
+    }
+  }
+
+  // Make sure we triggered GC with at least 1 second to spare.
+  EXPECT_LE(heap.Now(), end - MsToNs(1000));
+
+  // Make sure we didn't schedule it too soon though.
+  EXPECT_GE(heap.Now(), end - MsToNs(2000));
 }
 
 }  // namespace gc

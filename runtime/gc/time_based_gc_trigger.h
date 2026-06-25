@@ -58,6 +58,10 @@ class TimeBasedGcTrigger {
   // target_time: the NanoTime for when the threshold check is scheduled.
   // bytes_allocated: The number of bytes currently allocated (or 0), to track
   // whether allocations happen between now and the next check.
+  //
+  // This should be called with target_time set to
+  // std::numeric_limits<uint64_t>::max() after running a threshold check if
+  // not otherwise scheduling a new threshold check.
   void ThresholdCheckScheduled(uint64_t target_time, size_t bytes_allocated) {
     next_time_based_gc_threshold_check_ = target_time;
     bytes_allocated_at_last_gc_threshold_check_ = bytes_allocated;
@@ -67,12 +71,19 @@ class TimeBasedGcTrigger {
   enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
   NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated,
                                    size_t concurrent_start_bytes,
+                                   size_t growth_limit,
                                    uint64_t now = Now());
 
   // Checks the current progress of things based on the passage of time.
-  // If kNeedGcThresholdCheck is returned, next_check_target_time will be set to indicate
-  // the desired target time.
+  // If kNeedGcThresholdCheck is returned, next_check_target_time will be set
+  // to indicate the desired NanoTime of the next threshold check.
+  //
+  // The caller should call ThresholdCheckScheduled after ThresholdCheck
+  // returns to update TimeBasedGcTrigger with the actual scheduled time of
+  // the next threshold check, including the case where no new threshold check
+  // is scheduled.
   NeedGc ThresholdCheck(size_t bytes_allocated,
+                        size_t growth_limit,
                         /*out*/ uint64_t* next_check_target_time,
                         uint64_t now = Now());
 
@@ -88,6 +99,12 @@ class TimeBasedGcTrigger {
                                uint64_t now = Now());
 
  private:
+  // We want to sample allocation rate periodically to make sure we GC
+  // proactively if the allocation rate is on track to breach the growth
+  // limit. This function returns true when it's time to do another sample of
+  // the allocation rate.
+  bool ShouldSampleForGrowthLimit(size_t bytes_allocated, size_t growth_limit) const;
+
   // Helper class for tracking the area under the curve of memory use over
   // time, used in time based GC triggering.
   class TimeIntegral {
@@ -163,6 +180,15 @@ class TimeBasedGcTrigger {
   uint64_t next_time_based_gc_threshold_check_ = 0;
 
   size_t bytes_allocated_at_last_gc_threshold_check_ = 0;
+
+  // Time and value of bytes allocated the last time we sampled it for the
+  // purposes of predicting when we'll hit the growth limit.
+  uint64_t time_of_bytes_allocated_sample_ = 0;
+  size_t bytes_allocated_sample_ = 0;
+
+  // How long before hitting growth limit we should trigger GC. Measured in
+  // units of milliseconds based on the NanoTime() clock.
+  uint64_t gc_trigger_time_before_growth_limit_ms_ = 0;
 
   // Returns the total memory on device.
   static double GetTotalMemoryKb();
