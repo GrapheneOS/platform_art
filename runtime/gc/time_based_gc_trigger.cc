@@ -79,15 +79,18 @@ void TimeBasedGcTrigger::Reset() {
     time_based_gc_threshold_progress_.Reset();
     time_based_gc_threshold_native_progress_.Reset();
   }
+
+  number_of_young_gcs_ = 0;
+  total_young_cpu_time_ms_ = 0;
+  number_of_full_gcs_ = 0;
+  total_full_cpu_time_ms_ = 0;
 }
 
 void TimeBasedGcTrigger::GcCompleted(bool full,
                                      uint64_t last_gc_start_time,
                                      size_t num_bytes_alive_after_gc,
                                      size_t native_bytes,
-                                     uint64_t expected_gc_cost_ms,
-                                     double collector_ran_cpu_time,
-                                     double full_cpu_time) {
+                                     uint64_t gc_cost_ms) {
   last_gc_start_time_ = last_gc_start_time;
   num_bytes_alive_after_gc_ = num_bytes_alive_after_gc;
   if (full || num_bytes_alive_after_gc < num_bytes_alive_after_full_gc_) {
@@ -98,13 +101,22 @@ void TimeBasedGcTrigger::GcCompleted(bool full,
     min_native_bytes_since_last_full_gc_.store(native_bytes);
   }
 
-  time_based_gc_threshold_ = time_based_gc_threshold_factor_ * expected_gc_cost_ms;
+  time_based_gc_threshold_ = time_based_gc_threshold_factor_ * gc_cost_ms;
   if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
     time_based_gc_threshold_progress_.Reset();
     time_based_gc_threshold_native_progress_.Reset();
   }
 
   if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
+    // Track stats for use in deciding when to do young vs. full GC.
+    if (full) {
+      number_of_full_gcs_++;
+      total_full_cpu_time_ms_ += gc_cost_ms;
+    } else {
+      number_of_young_gcs_++;
+      total_young_cpu_time_ms_ += gc_cost_ms;
+    }
+
     // Compute the threshold of bytes allocated needed at time of
     // triggering GC for expected collection throughput of a young GC to
     // exceed the expected throughput of a full GC.
@@ -118,7 +130,8 @@ void TimeBasedGcTrigger::GcCompleted(bool full,
       // Expected collection throughputs for young and full GCs are:
       //   young: bytes_allocated_since_last_gc / young_cpu_time
       //   full:  bytes_allocated_since_last_full_gc / full_cpu_time
-      double young_cpu_time = collector_ran_cpu_time;
+      double young_cpu_time = total_young_cpu_time_ms_ / static_cast<double>(number_of_young_gcs_);
+      double full_cpu_time = total_full_cpu_time_ms_ / static_cast<double>(number_of_full_gcs_);
       gc_type_native_bytes_allocated_scale_factor_ = young_cpu_time / full_cpu_time;
 
       // X: bytes allocated
@@ -143,8 +156,8 @@ void TimeBasedGcTrigger::GcCompleted(bool full,
                           num_bytes_alive_after_full_gc_ * young_cpu_time) /
                          (full_cpu_time - young_cpu_time);
 
-      if (young_cpu_time < full_cpu_time && !std::isnan(threshold) && threshold > 0.0 &&
-          threshold < std::numeric_limits<size_t>::max()) {
+      if (number_of_full_gcs_ > 0 && young_cpu_time < full_cpu_time && !std::isnan(threshold) &&
+          threshold > 0.0 && threshold < std::numeric_limits<size_t>::max()) {
         gc_type_bytes_allocated_threshold_ = static_cast<size_t>(threshold);
       } else {
         // If full GC is faster than young, we'll just use full.

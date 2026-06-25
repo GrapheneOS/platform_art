@@ -44,15 +44,11 @@ class TimeBasedGcTrigger {
   // last_gc_start_time: NanoTime at the start of the GC that completed.
   // native_bytes: Number of GetNativeBytes() currently allocated.
   // gc_cost_ms: milliseconds of GC CPU time taken by the GC.
-  // collector_ran_cpu_time: average GC cpu time for the collector that just ran.
-  // full_cpu_time: average GC cpu time for full collection.
   void GcCompleted(bool full,
                    uint64_t last_gc_start_time,
                    size_t num_bytes_alive_after_gc,
                    size_t native_bytes,
-                   uint64_t gc_cost_ms,
-                   double collector_ran_cpu_time,
-                   double full_cpu_time);
+                   uint64_t gc_cost_ms);
 
   // Called when changing the scheduled time of the next threshold check.
   // target_time: the NanoTime for when the threshold check is scheduled.
@@ -129,6 +125,12 @@ class TimeBasedGcTrigger {
 
   // Approximately the smallest value of GetNativeBytes() we've seen since the last full GC.
   Atomic<size_t> min_native_bytes_since_last_full_gc_;
+
+  // GC stats used in time based GC triggering logic.
+  size_t number_of_young_gcs_ = 0;
+  uint64_t total_young_cpu_time_ms_ = 0;
+  size_t number_of_full_gcs_ = 0;
+  uint64_t total_full_cpu_time_ms_ = 0;
 
   // When time based gc triggering is enabled, we'll do a full GC next if
   // bytes allocated is less than this threshold, otherwise we'll do a young
