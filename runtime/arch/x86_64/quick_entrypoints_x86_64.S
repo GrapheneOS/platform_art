@@ -1367,7 +1367,9 @@ END_FUNCTION art_quick_proxy_invoke_handler
      * rdi is the conflict ArtMethod.
      * rax is a hidden argument that holds the target interface method.
      *
-     * Note that this stub writes to rdi.
+     * Note that this stub writes to rdi and r10.
+     * r10 is used as a temporary register in the unrolled loop, which is
+     * safe because it is caller-saved (scratch) in the x86_64 ABI.
      */
 DEFINE_FUNCTION art_quick_imt_conflict_trampoline
 #if defined(__APPLE__)
@@ -1376,19 +1378,62 @@ DEFINE_FUNCTION art_quick_imt_conflict_trampoline
 #else
     movq ART_METHOD_JNI_OFFSET_64(%rdi), %rdi  // Load ImtConflictTable
 .Limt_table_iterate:
-    cmpq %rax, 0(%rdi)
-    jne .Limt_table_next_entry
-    // We successfully hit an entry in the table. Load the target method
-    // and jump to it.
-    movq __SIZEOF_POINTER__(%rdi), %rdi
-    jmp *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi)
-.Limt_table_next_entry:
-    // If the entry is null, the interface method is not in the ImtConflictTable.
-    cmpq LITERAL(0), 0(%rdi)
+    // We unroll the loop 4 times to reduce branching and allow the CPU to
+    // parallelize memory accesses.
+    // Each entry is 16 bytes: [interface_method (8B), implementation_method (8B)]
+
+    // Entry 0: Check if the interface method matches.
+    movq 0(%rdi), %r10
+    cmpq %rax, %r10
+    je .Lhit_entry_0
+    // If the interface method is null, we reached the end of the table.
+    // Conflict is not resolved by this table, jump to the conflict trampoline.
+    testq %r10, %r10
     jz .Lconflict_trampoline
-    // Iterate over the entries of the ImtConflictTable.
-    addq LITERAL(2 * __SIZEOF_POINTER__), %rdi
+
+    // Entry 1
+    movq 16(%rdi), %r10
+    cmpq %rax, %r10
+    je .Lhit_entry_1
+    testq %r10, %r10
+    jz .Lconflict_trampoline
+
+    // Entry 2
+    movq 32(%rdi), %r10
+    cmpq %rax, %r10
+    je .Lhit_entry_2
+    testq %r10, %r10
+    jz .Lconflict_trampoline
+
+    // Entry 3
+    movq 48(%rdi), %r10
+    cmpq %rax, %r10
+    je .Lhit_entry_3
+    testq %r10, %r10
+    jz .Lconflict_trampoline
+
+    // Iterate over the next 4 entries of the ImtConflictTable (4 * 16B = 64B).
+    addq LITERAL(64), %rdi
     jmp .Limt_table_iterate
+
+    // We successfully hit an entry in the table. Load the implementation method
+    // (at offset +8 from the respective entry start) and jump to it.
+.Lhit_entry_0:
+    movq 8(%rdi), %rdi         // Entry 0: 0 + 8
+    jmp *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi)
+
+.Lhit_entry_1:
+    movq 24(%rdi), %rdi        // Entry 1: 16 + 8
+    jmp *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi)
+
+.Lhit_entry_2:
+    movq 40(%rdi), %rdi        // Entry 2: 32 + 8
+    jmp *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi)
+
+.Lhit_entry_3:
+    movq 56(%rdi), %rdi        // Entry 3: 48 + 8
+    jmp *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi)
+
 .Lconflict_trampoline:
     // Call the runtime stub to populate the ImtConflictTable and jump to the
     // resolved method.
