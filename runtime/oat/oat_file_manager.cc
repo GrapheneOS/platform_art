@@ -858,7 +858,8 @@ static bool UnlinkLeastRecentlyUsedVdexIfNeeded(const std::string& vdex_path_to_
   std::sort(cache.begin(),
             cache.end(),
             [](const auto& a, const auto& b) { return a.first < b.first; });
-  for (size_t i = OatFileManager::kAnonymousVdexCacheSize - 1; i < cache.size(); ++i) {
+
+  for (size_t i = 0; i <= cache.size() - OatFileManager::kAnonymousVdexCacheSize; ++i) {
     if (unlink(cache[i].second.c_str()) != 0) {
       *error_msg = "Could not unlink anonymous vdex file " + cache[i].second;
       return false;
