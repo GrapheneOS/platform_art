@@ -397,6 +397,31 @@ TEST_F(ObjectTest, CreateMultiArray) {
       }
     }
   }
+
+  // Verify correct behavior for 3 dimensions to ensure recursive creation
+  // works properly with the local dimensions array.
+  dims.Assign(IntArray::Alloc(soa.Self(), 3));
+  dims->Set<false>(0, 3);
+  dims->Set<false>(1, 2);
+  dims->Set<false>(2, 1);
+  multi.Assign(Array::CreateMultiArray(soa.Self(), int_class, dims));
+  StackHandleScope<2> hs2(soa.Self());
+  Handle<mirror::Class> expected_class_3d =
+      hs2.NewHandle(class_linker_->FindSystemClass(soa.Self(), "[[[I"));
+  Handle<mirror::Class> expected_class_2d =
+      hs2.NewHandle(class_linker_->FindSystemClass(soa.Self(), "[[I"));
+  EXPECT_OBJ_PTR_EQ(multi->GetClass(), expected_class_3d.Get());
+  EXPECT_EQ(3, multi->GetLength());
+  for (int i = 0; i < 3; ++i) {
+    ObjPtr<Array> outer = multi->AsObjectArray<Array>()->Get(i);
+    EXPECT_OBJ_PTR_EQ(expected_class_2d.Get(), outer->GetClass());
+    EXPECT_EQ(2, outer->GetLength());
+    for (int j = 0; j < 2; ++j) {
+      ObjPtr<Array> inner = outer->AsObjectArray<Array>()->Get(j);
+      EXPECT_OBJ_PTR_EQ(int_array_class.Get(), inner->GetClass());
+      EXPECT_EQ(1, inner->GetLength());
+    }
+  }
 }
 
 TEST_F(ObjectTest, StaticFieldFromCode) {
