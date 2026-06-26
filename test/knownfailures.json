@@ -1170,7 +1170,8 @@
           "2410-verifier-invoke-super-final",
           "2412-invokeinterface-range",
           "2417-proxy-getclass",
-          "2419-jni-unwind-instrumentation"
+          "2419-jni-unwind-instrumentation",
+          "2421-const-method-handle-illegalaccess"
         ],
         "variant": "jvm",
         "bug": "b/73888836"

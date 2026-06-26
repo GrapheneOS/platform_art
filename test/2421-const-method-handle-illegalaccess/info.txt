@@ -1,0 +1,1 @@
+invoke-super const-method-handle has to target virtual methods defined in its class hierarchy.

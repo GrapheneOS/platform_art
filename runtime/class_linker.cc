@@ -11114,6 +11114,17 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForMethod(
         if (UNLIKELY(target_method == nullptr)) {
           break;
         }
+        // invoke-super shall call virtual methods defined in supoerclasses. const-method-handle
+        // should mimic that behaviour.
+        if (!target_method->GetDeclaringClass()->IsAssignableFrom(referrer->GetDeclaringClass())) {
+          ThrowIllegalAccessError(referrer->GetDeclaringClass(),
+                                  "Caller class (%s) must be a subclass of the"
+                                  " class where %s is declared",
+                                  referrer->GetDeclaringClass()->PrettyClass().c_str(),
+                                  target_method->PrettyMethod().c_str());
+          target_method = nullptr;
+          break;
+        }
         // Find the method specified in the parent in referring class
         // so invoke-super invokes the method in the parent of the
         // referrer.
