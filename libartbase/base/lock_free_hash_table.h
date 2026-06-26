@@ -30,7 +30,7 @@ namespace art {
 // Generic lock-free hash table for storing key-value pairs.
 // Template arguments K and V must be trivially copyable and fit in atomic types.
 //
-// All operations other than ResizeTable and Swap can safely be called concurrently.
+// All operations other than GrowTable and Swap can safely be called concurrently.
 //
 // We guarantee that a new key insertion happens-before an operation that observes its existence
 // in the table. If client updates of values use memory_order::release (or memory_order::seq_cst),
@@ -94,7 +94,7 @@ class LockFreeHashTable {
     return kEmptyValue;
   }
 
-  // Creates a key-value entry in the table and returns the pointer to value.
+  // Creates a key-value entry in the table and returns the pointer to the value.
   // If the key already exists, returns the pointer to the existing value.
   // Returns nullptr if the table is full.
   inline std::atomic<V>* Insert(K key) {
@@ -110,6 +110,9 @@ class LockFreeHashTable {
           element_count_.fetch_add(1, std::memory_order_release);
           return &table_[index].value;
         }
+
+        // CAS failed, entry_key has the newly inserted key. Fallback to check if that is the
+        // key we want to insert.
       }
 
       if (entry_key == key) {
@@ -119,12 +122,13 @@ class LockFreeHashTable {
     return nullptr;
   }
 
-  // Resizes the table to the new_capacity and rehashes all the entries in the
+  // Grows the table to the new_capacity and rehashes all the entries in the
   // old table into the new table. This is expected to be called when there are
   // no concurrent accesses to the table. It is recommended that the users use
-  // reader-writer lock to ensure mutual exclusion when calling the ResizeTable.
-  inline void ResizeTable(size_t new_capacity) {
+  // reader-writer lock to ensure mutual exclusion when calling the GrowTable.
+  inline void GrowTable(size_t new_capacity) {
     DCHECK(IsPowerOfTwo(new_capacity));
+    DCHECK_GT(new_capacity, capacity_);
     Entry* old_table = table_;
     table_ = nullptr;
     Entry* new_table = new Entry[new_capacity];
