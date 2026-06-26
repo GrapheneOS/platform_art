@@ -113,7 +113,7 @@ class CatchBlockStackVisitor final : public StackVisitor {
       if (Runtime::Current()->GetInstrumentation()->MethodSupportsExitEvents(GetMethod(), header)) {
         if (!Runtime::Current()->GetInstrumentation()->ProcessMethodUnwindCallback(
                 self_, method, *exception_)) {
-          exception_handler_->SetPoppedToTop(false);
+          exception_handler_->SetUnwindInterrupted(true);
           return false;
         }
       }
@@ -207,7 +207,7 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
                                         << ": " << str_msg << "\n");
     }
 
-    popped_to_top_ = true;
+    unwind_interrupted_ = false;
     // Walk the stack to find catch handler.
     CatchBlockStackVisitor visitor(self_,
                                    context_.get(),
@@ -224,7 +224,7 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
     // we start the next search iteration from the caller of the throwing frame
     // (new_pop_count + 1) to avoid re-visiting the throwing frame.
     already_popped = new_pop_count + 1;
-    if (!popped_to_top_) {
+    if (unwind_interrupted_) {
       exception_ref.Assign(self_->GetException());
       self_->ClearException();
     }
@@ -258,14 +258,14 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
     }
     // Exception was cleared as part of delivery.
     DCHECK(!self_->IsExceptionPending());
-    if (popped_to_top_) {
+    if (!unwind_interrupted_) {
       // If the handler is in optimized code, we need to set the catch environment.
       if (*handler_quick_frame_ != nullptr && handler_method_header_ != nullptr &&
           handler_method_header_->IsOptimized()) {
         SetCatchEnvironmentForOptimizedHandler(&visitor);
       }
     }
-  } while (!popped_to_top_);
+  } while (unwind_interrupted_);
 
   if (!clear_exception_) {
     // Put exception back in root set with clear throw location.
