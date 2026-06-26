@@ -91,6 +91,20 @@ struct FreeDelete {
 template <typename T>
 using UniqueCPtr = std::unique_ptr<T, FreeDelete>;
 
+// Returns a pointer to the mapped value for `key` in the map-like `container`,
+// or nullptr if `key` is not present.
+template <typename Container, typename Key>
+inline auto* GetOrNull(Container& container, const Key& key) {
+  auto it = container.find(key);
+  return (it == container.end()) ? nullptr : &it->second;
+}
+
+template <typename Container, typename Key>
+inline const auto* GetOrNull(const Container& container, const Key& key) {
+  auto it = container.find(key);
+  return (it == container.end()) ? nullptr : &it->second;
+}
+
 // Find index of the first element with the specified value known to be in the container.
 template <typename Container, typename T>
 size_t IndexOfElement(const Container& container, const T& value) {

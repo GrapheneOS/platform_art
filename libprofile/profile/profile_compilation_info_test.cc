@@ -30,10 +30,14 @@
 #include "dex/dex_file_loader.h"
 #include "dex/method_reference.h"
 #include "dex/type_reference.h"
+#include "gmock/gmock.h"
 #include "profile/profile_test_helper.h"
 #include "ziparchive/zip_writer.h"
 
 namespace art {
+
+using ::testing::ElementsAre;
+using ::testing::Pointee;
 
 using ItemMetadata = FlattenProfileData::ItemMetadata;
 using ProcessInfo = ProfileCompilationInfo::ProcessInfo;
@@ -2357,6 +2361,144 @@ TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
   ASSERT_NE(nullptr, info1.FindProcess("process_B"));
   EXPECT_FALSE(info1.FindProcess("process_A")->flags.HasFlag(ProcessFlags::kForeground));
   EXPECT_TRUE(info1.FindProcess("process_B")->flags.HasFlag(ProcessFlags::kForeground));
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  SaveAndLoadProcessStartupClassesSection,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ScratchFile profile;
+  ProfileCompilationInfo info;
+  ASSERT_TRUE(
+      info.AddClass(*dex1, dex::TypeIndex(0), ProfileSampleAnnotation::kNone, "com.app.foo"));
+  ASSERT_TRUE(
+      info.AddClass(*dex1, dex::TypeIndex(1), ProfileSampleAnnotation::kNone, "com.app.foo"));
+  ASSERT_TRUE(
+      info.AddClass(*dex1, dex::TypeIndex(2), ProfileSampleAnnotation::kNone, "com.app.bar"));
+  ASSERT_TRUE(info.Save(profile.GetFilename(), /*bytes_written=*/nullptr));
+
+  ProfileCompilationInfo loaded_info;
+  ASSERT_TRUE(loaded_info.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
+  const ArenaSet<dex::TypeIndex>* foo_classes =
+      loaded_info.GetProcessStartupClasses(*dex1, "com.app.foo");
+  const ArenaSet<dex::TypeIndex>* bar_classes =
+      loaded_info.GetProcessStartupClasses(*dex1, "com.app.bar");
+  EXPECT_THAT(foo_classes, Pointee(ElementsAre(dex::TypeIndex(0), dex::TypeIndex(1))));
+  EXPECT_THAT(bar_classes, Pointee(ElementsAre(dex::TypeIndex(2))));
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  MergeProcessStartupClassesSection,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ProfileCompilationInfo info1;
+  ASSERT_TRUE(
+      info1.AddClass(*dex1, dex::TypeIndex(0), ProfileSampleAnnotation::kNone, "process_A"));
+  ASSERT_TRUE(
+      info1.AddClass(*dex1, dex::TypeIndex(1), ProfileSampleAnnotation::kNone, "process_B"));
+
+  ProfileCompilationInfo info2;
+  ASSERT_TRUE(
+      info2.AddClass(*dex1, dex::TypeIndex(2), ProfileSampleAnnotation::kNone, "process_A"));
+  ASSERT_TRUE(
+      info2.AddClass(*dex2, dex::TypeIndex(0), ProfileSampleAnnotation::kNone, "process_C"));
+
+  ASSERT_TRUE(info1.MergeWith(info2));
+  const ArenaSet<dex::TypeIndex>* procA_classes =
+      info1.GetProcessStartupClasses(*dex1, "process_A");
+  const ArenaSet<dex::TypeIndex>* procB_classes =
+      info1.GetProcessStartupClasses(*dex1, "process_B");
+  const ArenaSet<dex::TypeIndex>* procC_classes =
+      info1.GetProcessStartupClasses(*dex2, "process_C");
+
+  EXPECT_THAT(procA_classes, Pointee(ElementsAre(dex::TypeIndex(0), dex::TypeIndex(2))));
+  EXPECT_THAT(procB_classes, Pointee(ElementsAre(dex::TypeIndex(1))));
+  EXPECT_THAT(procC_classes, Pointee(ElementsAre(dex::TypeIndex(0))));
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  EqualsProcessStartupClassesSection,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ProfileCompilationInfo info1;
+  ProfileCompilationInfo info2;
+  ASSERT_TRUE(info1.AddClass(*dex1, dex::TypeIndex(0), ProfileSampleAnnotation::kNone, "com.app"));
+  ASSERT_TRUE(info2.AddClass(*dex1, dex::TypeIndex(0), ProfileSampleAnnotation::kNone, "com.app"));
+  EXPECT_TRUE(info1.Equals(info2));
+
+  // Add an extra class to process in info2
+  ASSERT_TRUE(info2.AddClass(*dex1, dex::TypeIndex(1), ProfileSampleAnnotation::kNone, "com.app"));
+  EXPECT_FALSE(info1.Equals(info2));
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  SaveAndLoadProcessStartupClassesSparseBitmap,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ScratchFile profile;
+  ProfileCompilationInfo info;
+  const DexFile* dex1_1000 = BuildDex("location1_1000",
+                                      /*location_checksum=*/7,
+                                      "LC1_1000;",
+                                      /*num_method_ids=*/1u,
+                                      /*num_class_ids=*/1000u);
+
+  // Obtain ProcessInfo* directly to test the new pointer overloads.
+  ProfileCompilationInfo::ProcessInfo* proc_foo = info.GetOrAddProcess("com.app.foo");
+  ProfileCompilationInfo::ProcessInfo* proc_bar = info.GetOrAddProcess("com.app.bar");
+  ASSERT_NE(nullptr, proc_foo);
+  ASSERT_NE(nullptr, proc_bar);
+
+  // Add 20 classes to dex1_1000 in total (spanning 3 bytes in the rank bitmap: bits 0-19).
+  for (uint16_t i = 0; i < 20; ++i) {
+    ASSERT_TRUE(info.AddClass(*dex1_1000, dex::TypeIndex(i)));
+  }
+
+  // Add a sparse subset of startup classes for "com.app.foo", explicitly testing byte boundaries:
+  // rank 0 (byte 0 start), rank 7 (byte 0 end), rank 8 (byte 1 start), rank 15 (byte 1 end), rank
+  // 19 (byte 2).
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(0), ProfileSampleAnnotation::kNone, proc_foo));
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(7), ProfileSampleAnnotation::kNone, proc_foo));
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(8), ProfileSampleAnnotation::kNone, proc_foo));
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(15), ProfileSampleAnnotation::kNone, proc_foo));
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(19), ProfileSampleAnnotation::kNone, proc_foo));
+
+  // Add a different sparse subset for "com.app.bar".
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(2), ProfileSampleAnnotation::kNone, proc_bar));
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(10), ProfileSampleAnnotation::kNone, proc_bar));
+  ASSERT_TRUE(
+      info.AddClass(*dex1_1000, dex::TypeIndex(18), ProfileSampleAnnotation::kNone, proc_bar));
+
+  ASSERT_TRUE(info.Save(profile.GetFilename(), /*bytes_written=*/nullptr));
+
+  ProfileCompilationInfo loaded_info;
+  ASSERT_TRUE(loaded_info.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
+
+  // Test lookup using const ProcessInfo* overload on the loaded object.
+  const ProfileCompilationInfo::ProcessInfo* loaded_foo = loaded_info.FindProcess("com.app.foo");
+  const ProfileCompilationInfo::ProcessInfo* loaded_bar = loaded_info.FindProcess("com.app.bar");
+  ASSERT_NE(nullptr, loaded_foo);
+  ASSERT_NE(nullptr, loaded_bar);
+
+  const ArenaSet<dex::TypeIndex>* foo_classes =
+      loaded_info.GetProcessStartupClasses(*dex1_1000, loaded_foo);
+  const ArenaSet<dex::TypeIndex>* bar_classes =
+      loaded_info.GetProcessStartupClasses(*dex1_1000, loaded_bar);
+  EXPECT_THAT(foo_classes,
+              Pointee(ElementsAre(dex::TypeIndex(0),
+                                  dex::TypeIndex(7),
+                                  dex::TypeIndex(8),
+                                  dex::TypeIndex(15),
+                                  dex::TypeIndex(19))));
+  EXPECT_THAT(bar_classes,
+              Pointee(ElementsAre(dex::TypeIndex(2), dex::TypeIndex(10), dex::TypeIndex(18))));
 }
 
 }  // namespace art
