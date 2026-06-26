@@ -175,15 +175,14 @@ bool SendMethodExitEvents(Thread* self,
 // We accept a null Instrumentation* meaning we must not report anything to the instrumentation.
 // TODO We should have a better way to skip instrumentation reporting or possibly rethink that
 // behavior.
-bool MoveToExceptionHandler(Thread* self,
-                            ShadowFrame& shadow_frame,
-                            bool skip_listeners,
-                            bool skip_throw_listener) {
+bool MoveToExceptionHandler(Thread* self, ShadowFrame& shadow_frame, bool skip_throw_listener) {
   self->VerifyStack();
   StackHandleScope<2> hs(self);
   Handle<mirror::Throwable> exception(hs.NewHandle(self->GetException()));
   const instrumentation::Instrumentation* instrumentation =
       Runtime::Current()->GetInstrumentation();
+  bool skip_listeners = shadow_frame.GetSkipNextExceptionEvent();
+  shadow_frame.SetSkipNextExceptionEvent(false);
   if (!skip_throw_listener &&
       instrumentation->HasExceptionThrownListeners() &&
       self->IsExceptionThrownByCurrentMethod(exception.Get())) {

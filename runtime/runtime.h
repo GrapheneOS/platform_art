@@ -814,10 +814,6 @@ class Runtime {
     return linear_alloc_.get();
   }
 
-  LinearAlloc* GetStartupLinearAlloc() {
-    return startup_linear_alloc_.load(std::memory_order_relaxed);
-  }
-
   jit::JitOptions* GetJITOptions() {
     return jit_options_.get();
   }
@@ -1042,6 +1038,10 @@ class Runtime {
   // Atomically delete the thread pool if the reference count is 0.
   bool DeleteThreadPool() REQUIRES(!Locks::runtime_thread_pool_lock_);
 
+  ThreadPool* CreateRuntimeImageThreadPool() REQUIRES(!Locks::runtime_thread_pool_lock_);
+  void DeleteRuntimeImageThreadPool() REQUIRES(!Locks::runtime_thread_pool_lock_);
+  void WaitForRuntimeImageWriteToComplete() REQUIRES(!Locks::runtime_thread_pool_lock_);
+
   // Wait for all the thread workers to be attached.
   void WaitForThreadPoolWorkersToStart() REQUIRES(!Locks::runtime_thread_pool_lock_);
 
@@ -1060,10 +1060,6 @@ class Runtime {
    private:
     ThreadPool* const thread_pool_;
   };
-
-  LinearAlloc* ReleaseStartupLinearAlloc() {
-    return startup_linear_alloc_.exchange(nullptr, std::memory_order_relaxed);
-  }
 
   bool LoadAppImageStartupCache() const {
     return load_app_image_startup_cache_;
@@ -1344,10 +1340,6 @@ class Runtime {
   // Shared linear alloc for now.
   std::unique_ptr<LinearAlloc> linear_alloc_;
 
-  // Linear alloc used for allocations during startup. Will be deleted after
-  // startup. Atomic because the pointer can be concurrently updated to null.
-  std::atomic<LinearAlloc*> startup_linear_alloc_;
-
   // The number of spins that are done before thread suspension is used to forcibly inflate.
   size_t max_spins_before_thin_lock_inflation_;
   MonitorList* monitor_list_;
@@ -1374,6 +1366,8 @@ class Runtime {
   // Runtime thread pool. The pool is only for startup and gets deleted after.
   std::unique_ptr<ThreadPool> thread_pool_ GUARDED_BY(Locks::runtime_thread_pool_lock_);
   size_t thread_pool_ref_count_ GUARDED_BY(Locks::runtime_thread_pool_lock_);
+  std::unique_ptr<ThreadPool> runtime_image_thread_pool_
+      GUARDED_BY(Locks::runtime_thread_pool_lock_);
 
   // Fault message, printed when we get a SIGSEGV. Stored as a native-heap object and accessed
   // lock-free, so needs to be atomic.

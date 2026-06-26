@@ -2289,7 +2289,7 @@ bool Class::EnsureInstanceFieldIds(Handle<Class> h_this) {
   return ext->EnsureInstanceJFieldIDsArrayPresent(h_this->NumFields());
 }
 
-size_t Class::GetStaticFieldIdOffset(ArtField* field) {
+uint32_t Class::GetFieldIndex(ArtField* field) {
   DCHECK_LT(reinterpret_cast<uintptr_t>(field),
             reinterpret_cast<uintptr_t>(&*GetFieldsPtr()->end()))
       << "field not part of the current class. " << field->PrettyField() << " class is "
@@ -2300,34 +2300,25 @@ size_t Class::GetStaticFieldIdOffset(ArtField* field) {
       << PrettyClass();
   uintptr_t start = reinterpret_cast<uintptr_t>(&GetFieldsPtr()->At(0));
   uintptr_t fld = reinterpret_cast<uintptr_t>(field);
-  size_t res = (fld - start) / sizeof(ArtField);
+  uint32_t res = (fld - start) / sizeof(ArtField);
   DCHECK_EQ(&GetFieldsPtr()->At(res), field)
       << "Incorrect field computation expected: " << field->PrettyField()
       << " got: " << GetFieldsPtr()->At(res).PrettyField();
   return res;
 }
 
-size_t Class::GetInstanceFieldIdOffset(ArtField* field) {
-  DCHECK_LT(reinterpret_cast<uintptr_t>(field),
-            reinterpret_cast<uintptr_t>(&*GetFieldsPtr()->end()))
-      << "field not part of the current class. " << field->PrettyField() << " class is "
-      << PrettyClass();
-  DCHECK_GE(reinterpret_cast<uintptr_t>(field),
-            reinterpret_cast<uintptr_t>(&*GetFieldsPtr()->begin()))
-      << "field not part of the current class. " << field->PrettyField() << " class is "
-      << PrettyClass();
-  uintptr_t start = reinterpret_cast<uintptr_t>(&GetFieldsPtr()->At(0));
-  uintptr_t fld = reinterpret_cast<uintptr_t>(field);
-  size_t res = (fld - start) / sizeof(ArtField);
-  DCHECK_EQ(&GetFieldsPtr()->At(res), field)
-      << "Incorrect field computation expected: " << field->PrettyField()
-      << " got: " << GetFieldsPtr()->At(res).PrettyField();
-  return res;
+size_t Class::GetStaticFieldIdIndex(ArtField* field) {
+  return GetFieldIndex(field);
 }
 
-size_t Class::GetMethodIdOffset(ArtMethod* method, PointerSize pointer_size) {
+size_t Class::GetInstanceFieldIdIndex(ArtField* field) {
+  return GetFieldIndex(field);
+}
+
+size_t Class::GetMethodIdIndex(ArtMethod* method, PointerSize pointer_size) {
   DCHECK(GetMethodsSlice(kRuntimePointerSize).Contains(method))
-      << "method not part of the current class. " << method->PrettyMethod() << "( " << reinterpret_cast<void*>(method) << ")" << " class is "
+      << "method not part of the current class. " << method->PrettyMethod()
+      << "( " << reinterpret_cast<void*>(method) << ")" << " class is "
       << PrettyClass() << [&]() REQUIRES_SHARED(Locks::mutator_lock_) {
         std::ostringstream os;
         os << " Methods are [";

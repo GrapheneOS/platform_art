@@ -72,13 +72,13 @@ class CatchBlockStackVisitor final : public StackVisitor {
                          Handle<mirror::Throwable>* exception,
                          QuickExceptionHandler* exception_handler,
                          uint32_t skip_frames,
-                         bool skip_top_unwind_callback)
-      REQUIRES_SHARED(Locks::mutator_lock_)
+                         bool skip_top_unwind_callback) REQUIRES_SHARED(Locks::mutator_lock_)
       : StackVisitor(self, context, StackVisitor::StackWalkKind::kIncludeInlinedFrames),
         exception_(exception),
         exception_handler_(exception_handler),
         skip_frames_(skip_frames),
-        skip_unwind_callback_(skip_top_unwind_callback) {
+        skip_unwind_callback_(skip_top_unwind_callback),
+        self_(self) {
     DCHECK_IMPLIES(skip_unwind_callback_, skip_frames_ == 0);
   }
 
@@ -105,13 +105,17 @@ class CatchBlockStackVisitor final : public StackVisitor {
     }
     bool continue_stack_walk = HandleTryItems(method);
     const OatQuickMethodHeader* header = GetCurrentOatQuickMethodHeader();
-    // Collect methods for which MethodUnwind callback needs to be invoked. MethodUnwind callback
-    // can potentially throw, so we want to call these after we find the catch block.
-    // We stop the stack walk when we find the catch block. If we are ending the stack walk we don't
-    // have to unwind this method so don't record it.
+    // Call method unwind callbacks incrementally during stack walk. Since these callbacks can
+    // potentially throw a new exception, we must handle that case immediately. If a callback
+    // throws, we abort the current stack walk and restart the catch block search for the newly
+    // thrown exception.
     if (continue_stack_walk && !skip_unwind_callback_) {
       if (Runtime::Current()->GetInstrumentation()->MethodSupportsExitEvents(GetMethod(), header)) {
-        unwound_methods_for_callbacks_.push(method);
+        if (!Runtime::Current()->GetInstrumentation()->ProcessMethodUnwindCallback(
+                self_, method, *exception_)) {
+          exception_handler_->SetPoppedToTop(false);
+          return false;
+        }
       }
     }
 
@@ -126,10 +130,6 @@ class CatchBlockStackVisitor final : public StackVisitor {
     // callbacks. For others we should call the unwind callbacks.
     skip_unwind_callback_ = false;
     return continue_stack_walk;
-  }
-
-  std::queue<ArtMethod*>& GetUnwoundMethods() {
-    return unwound_methods_for_callbacks_;
   }
 
  private:
@@ -176,11 +176,9 @@ class CatchBlockStackVisitor final : public StackVisitor {
   QuickExceptionHandler* const exception_handler_;
   // The number of frames to skip searching for catches in.
   uint32_t skip_frames_;
-  // The list of methods we would skip to reach the catch block. We record these to call
-  // MethodUnwind callbacks.
-  std::queue<ArtMethod*> unwound_methods_for_callbacks_;
   // Specifies if the unwind callback should be ignored for method at the top of the stack.
   bool skip_unwind_callback_;
+  Thread* self_;
 
   DISALLOW_COPY_AND_ASSIGN(CatchBlockStackVisitor);
 };
@@ -192,10 +190,8 @@ class CatchBlockStackVisitor final : public StackVisitor {
 void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
                                       bool is_method_exit_exception) {
   DCHECK(!is_deoptimization_);
-  instrumentation::Instrumentation* instr = Runtime::Current()->GetInstrumentation();
   // The number of total frames we have so far popped.
   uint32_t already_popped = 0;
-  bool popped_to_top = true;
   StackHandleScope<1> hs(self_);
   MutableHandle<mirror::Throwable> exception_ref(hs.NewHandle(exception));
   bool skip_top_unwind_callback = is_method_exit_exception;
@@ -211,6 +207,7 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
                                         << ": " << str_msg << "\n");
     }
 
+    popped_to_top_ = true;
     // Walk the stack to find catch handler.
     CatchBlockStackVisitor visitor(self_,
                                    context_.get(),
@@ -223,7 +220,14 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
 
     uint32_t new_pop_count = handler_frame_depth_;
     DCHECK_GE(new_pop_count, already_popped);
-    already_popped = new_pop_count;
+    // If the stack walk was aborted because an unwind callback threw an exception,
+    // we start the next search iteration from the caller of the throwing frame
+    // (new_pop_count + 1) to avoid re-visiting the throwing frame.
+    already_popped = new_pop_count + 1;
+    if (!popped_to_top_) {
+      exception_ref.Assign(self_->GetException());
+      self_->ClearException();
+    }
 
     if (kDebugExceptionDelivery) {
       if (*handler_quick_frame_ == nullptr) {
@@ -254,16 +258,14 @@ void QuickExceptionHandler::FindCatch(ObjPtr<mirror::Throwable> exception,
     }
     // Exception was cleared as part of delivery.
     DCHECK(!self_->IsExceptionPending());
-    // If the handler is in optimized code, we need to set the catch environment.
-    if (*handler_quick_frame_ != nullptr &&
-        handler_method_header_ != nullptr &&
-        handler_method_header_->IsOptimized()) {
-      SetCatchEnvironmentForOptimizedHandler(&visitor);
+    if (popped_to_top_) {
+      // If the handler is in optimized code, we need to set the catch environment.
+      if (*handler_quick_frame_ != nullptr && handler_method_header_ != nullptr &&
+          handler_method_header_->IsOptimized()) {
+        SetCatchEnvironmentForOptimizedHandler(&visitor);
+      }
     }
-    popped_to_top = instr->ProcessMethodUnwindCallbacks(self_,
-                                                        visitor.GetUnwoundMethods(),
-                                                        exception_ref);
-  } while (!popped_to_top);
+  } while (!popped_to_top_);
 
   if (!clear_exception_) {
     // Put exception back in root set with clear throw location.
@@ -475,20 +477,6 @@ class DeoptimizeStackVisitor final : public StackVisitor {
       // We also deoptimize due to method instrumentation reasons from method exit callbacks.
       // In these cases native method is at the top of stack.
       CHECK((GetFrameDepth() == 1U) || (GetFrameDepth() == 0U));
-      // We see a native frame when:
-      // 1. returning from JNI with a pending exception
-      // 2. deopting from method exit callbacks (with or without a pending exception).
-      // skip_method_exit_callbacks_ is set in this case
-      // 3. handling async exception on suspend points for fast native methods.
-      // We only need to call method unwind event in the first case.
-      if (supports_exit_events &&
-          !skip_method_exit_callbacks_ &&
-          GetThread()->IsExceptionPending()) {
-        // An exception has occurred in a native method and we are deoptimizing past the native
-        // method. So report method unwind event here.
-        Runtime::Current()->GetInstrumentation()->MethodUnwindEvent(
-            GetThread(), method, dex::kDexNoIndex);
-      }
       callee_method_ = method;
       // We need to skip method exit callbacks only for the top frame. We have
       // seen the top frame so set the value to false.

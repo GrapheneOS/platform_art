@@ -24,13 +24,23 @@
 #include <android/dlext.h>
 #endif
 
-#include "nativebridge/native_bridge.h"
-
 #ifdef __cplusplus
 namespace android {
 
 extern "C" {
 #endif  // __cplusplus
+
+#ifndef ANDROID_JNI_CALL_TYPE_DEFINED
+#define ANDROID_JNI_CALL_TYPE_DEFINED
+// Keep in sync with definition in
+// art/libnativebridge/include/nativebridge/native_bridge.h. Duplication
+// necessary since including one header into the other leads to issues in the
+// libnativeloader prebuilt SDK.
+enum JNICallType {
+  kJNICallTypeRegular = 1,
+  kJNICallTypeCriticalNative = 2,
+};
+#endif
 
 // README: the char** error message parameter being passed
 // to the methods below need to be freed through calling NativeLoaderFreeErrorMessage.

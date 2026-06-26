@@ -4128,7 +4128,25 @@ std::unique_ptr<Context> Thread::QuickDeliverException(bool skip_method_exit_cal
     NthCallerVisitor visitor(this, 0, false);
     visitor.WalkStack();
     if (visitor.GetCurrentQuickFrame() != nullptr) {
-      if (Runtime::Current()->IsAsyncDeoptimizeable(visitor.GetOuterMethod(), visitor.caller_pc)) {
+      ArtMethod* method = visitor.GetOuterMethod();
+      if (Runtime::Current()->IsAsyncDeoptimizeable(method, visitor.caller_pc)) {
+        if (method->IsNative()) {
+          bool needs_unwind_callbacks =
+              skip_method_exit_callbacks
+                  ? false
+                  : Runtime::Current()->GetInstrumentation()->MethodSupportsExitEvents(
+                        method, visitor.GetCurrentOatQuickMethodHeader());
+          // For native methods, we would deopt beyond the native method. So call
+          // any unwind callbacks here. We call it here before pushing
+          // deoptimization context. Since method unwind callbacks could throw and
+          // we may have to deoptimize with a different exception.
+          if (needs_unwind_callbacks) {
+            // MethodUnwindEvent doesn't use the dex pc, so just pass dex::kDexNoIndex.
+            Runtime::Current()->GetInstrumentation()->MethodUnwindEvent(
+                this, method, dex::kDexNoIndex);
+            exception = GetException();
+          }
+        }
         // method_type shouldn't matter due to exception handling.
         const DeoptimizationMethodType method_type = DeoptimizationMethodType::kDefault;
         // Save the exception into the deoptimization context so it can be restored

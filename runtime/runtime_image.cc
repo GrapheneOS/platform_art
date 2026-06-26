@@ -16,6 +16,7 @@
 
 #include "runtime_image.h"
 
+#include "thread_pool.h"
 #include <lz4.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -39,7 +40,9 @@
 #include "class_loader_utils.h"
 #include "class_root-inl.h"
 #include "dex/class_accessor-inl.h"
+#include "gc/heap.h"
 #include "gc/space/image_space.h"
+#include "gc/task_processor.h"
 #include "mirror/object-inl.h"
 #include "mirror/object-refvisitor-inl.h"
 #include "mirror/object_array-alloc-inl.h"
@@ -103,6 +106,7 @@ class RuntimeImageHelper {
     class_table_(ClassDescriptorHash(this), ClassDescriptorEquals()) {}
 
   bool Generate(std::string* error_msg) {
+    ScopedObjectAccess soa(Thread::Current());
     if (!WriteObjects(error_msg)) {
       return false;
     }
@@ -1947,6 +1951,44 @@ bool RuntimeImage::WriteImageToDisk(std::string* error_msg) {
   }
 
   return true;
+}
+
+namespace gc {
+class DeleteRuntimeImageThreadPoolTask : public HeapTask {
+ public:
+  explicit DeleteRuntimeImageThreadPoolTask(uint64_t target_run_time)
+      : HeapTask(target_run_time) {}
+  void Run([[maybe_unused]] Thread* self) override {
+    Runtime::Current()->DeleteRuntimeImageThreadPool();
+  }
+};
+}  // namespace gc
+
+class RuntimeImageWriteTask : public SelfDeletingTask {
+ public:
+  RuntimeImageWriteTask() {}
+
+  void Run([[maybe_unused]] Thread* self) override {
+    std::string error_msg;
+    if (!RuntimeImage::WriteImageToDisk(&error_msg)) {
+      LOG(DEBUG) << "Could not write temporary image to disk " << error_msg;
+    }
+  }
+
+  void Finalize() override {
+    Runtime::Current()->GetHeap()->AddHeapTask(
+        new gc::DeleteRuntimeImageThreadPoolTask(NanoTime()));
+    SelfDeletingTask::Finalize();
+  }
+};
+
+void RuntimeImage::WriteImageToDiskAsync() {
+  Thread* self = Thread::Current();
+  Runtime* runtime = Runtime::Current();
+  ThreadPool* pool = runtime->CreateRuntimeImageThreadPool();
+  if (pool != nullptr) {
+    pool->AddTask(self, new RuntimeImageWriteTask());
+  }
 }
 
 }  // namespace art

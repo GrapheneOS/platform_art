@@ -401,6 +401,7 @@ art_cc_defaults {
         "base/histogram_test.cc",
         "base/indenter_test.cc",
         "base/intrusive_forward_list_test.cc",
+        "base/lock_free_hash_table_test.cc",
         "base/leb128_test.cc",
         "base/logging_test.cc",
         "base/mem_map_test.cc",

@@ -1836,7 +1836,6 @@ bool AppImageLoadingHelper::Update(
   Runtime* const runtime = Runtime::Current();
   gc::Heap* const heap = runtime->GetHeap();
   const ImageHeader& header = space->GetImageHeader();
-  int32_t number_of_dex_cache_arrays_cleared = 0;
   {
     // Register dex caches with the class loader.
     WriterMutexLock mu(self, *Locks::classlinker_classes_lock_);
@@ -1845,24 +1844,10 @@ bool AppImageLoadingHelper::Update(
       {
         WriterMutexLock mu2(self, *Locks::dex_lock_);
         CHECK(class_linker->FindDexCacheDataLocked(*dex_file) == nullptr);
-        if (runtime->GetStartupCompleted()) {
-          number_of_dex_cache_arrays_cleared++;
-          // Free up dex cache arrays that we would only allocate at startup.
-          // We do this here before registering and within the lock to be
-          // consistent with `StartupCompletedTask`.
-          dex_cache->UnlinkStartupCaches();
-        }
         VLOG(image) << "App image registers dex file " << dex_file->GetLocation();
         class_linker->RegisterDexFileLocked(*dex_file, dex_cache, class_loader.Get());
       }
     }
-  }
-  if (number_of_dex_cache_arrays_cleared == dex_caches->GetLength()) {
-    // Free up dex cache arrays that we would only allocate at startup.
-    // If `number_of_dex_cache_arrays_cleared` isn't the number of dex caches in
-    // the image, then there is a race with the `StartupCompletedTask`, which
-    // will release the space instead.
-    space->ReleaseMetadata();
   }
 
   if (ClassLinker::kAppImageMayContainStrings) {
@@ -3961,10 +3946,6 @@ uint32_t ClassLinker::SizeOfClassWithoutEmbeddedTables(const DexFile& dex_file,
 void ClassLinker::FixupStaticTrampolines(Thread* self, ObjPtr<mirror::Class> klass) {
   ScopedAssertNoThreadSuspension sants(__FUNCTION__);
   DCHECK(klass->IsVisiblyInitialized()) << klass->PrettyDescriptor();
-  size_t num_direct_methods = klass->NumDirectMethods();
-  if (num_direct_methods == 0) {
-    return;  // No direct methods => no static methods.
-  }
   if (UNLIKELY(klass->IsProxyClass())) {
     return;
   }
@@ -4009,7 +3990,6 @@ void ClassLinker::FixupStaticTrampolines(Thread* self, ObjPtr<mirror::Class> kla
       instrumentation->UpdateMethodsCode(&method, quick_code);
     }
   }
-  // Ignore virtual methods on the iterator.
 }
 
 // Does anything needed to make sure that the compiler will not generate a direct invoke to this
@@ -11685,14 +11665,6 @@ void ClassLinker::CleanupClassLoaders() {
         runtime->RemoveGeneratedCodeRange(oat_file->Begin() + exec_offset, exec_size);
       }
     }
-  }
-
-  if (runtime->GetStartupLinearAlloc() != nullptr) {
-    // Because the startup linear alloc can contain dex cache arrays associated
-    // to class loaders that got unloaded, we need to delete these
-    // arrays.
-    StartupCompletedTask::DeleteStartupDexCaches(self, /* called_by_gc= */ true);
-    DCHECK_EQ(runtime->GetStartupLinearAlloc(), nullptr);
   }
 }
 

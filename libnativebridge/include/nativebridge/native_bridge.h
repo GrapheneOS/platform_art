@@ -29,10 +29,17 @@ namespace android {
 extern "C" {
 #endif  // __cplusplus
 
+#ifndef ANDROID_JNI_CALL_TYPE_DEFINED
+#define ANDROID_JNI_CALL_TYPE_DEFINED
+// Keep in sync with definition in
+// art/libnativeloader/include/nativeloader/native_loader.h. Duplication
+// necessary since including one header into the other leads to issues in the
+// libnativeloader prebuilt SDK.
 enum JNICallType {
   kJNICallTypeRegular = 1,
   kJNICallTypeCriticalNative = 2,
 };
+#endif
 
 // Loads a shared library from the system linker namespace, suitable for
 // platform libraries in /system/lib(64). If linker namespaces don't exist (i.e.

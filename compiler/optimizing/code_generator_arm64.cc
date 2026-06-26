@@ -1295,6 +1295,7 @@ CodeGeneratorARM64::CodeGeneratorARM64(HGraph* graph,
       call_entrypoint_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       baker_read_barrier_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       check_cast_stub_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
+      clinit_check_stub_patches_(graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)),
       jit_patches_(&assembler_, graph->GetAllocator()),
       jit_baker_read_barrier_slow_paths_(std::less<uint32_t>(),
                                          graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)) {
@@ -2455,18 +2456,28 @@ void CodeGeneratorARM64::InvokeRuntimeWithoutRecordingPcInfo(int32_t entry_point
 
 void InstructionCodeGeneratorARM64::GenerateClassInitializationCheck(SlowPathCodeARM64* slow_path,
                                                                      Register class_reg) {
-  UseScratchRegisterScope temps(GetVIXLAssembler());
-  Register temp = temps.AcquireW();
+  if (codegen_->GetCompilerOptions().IsAotCompiler()) {
+    codegen_->EmitClinitCheckStubBranch(slow_path->GetInstruction(), class_reg.GetCode());
+  } else {
+    UseScratchRegisterScope temps(GetVIXLAssembler());
+    Register temp = temps.AcquireW();
+    codegen_->GenerateClinitCheck(GetVIXLAssembler(), slow_path->GetEntryLabel(), class_reg, temp);
+  }
+  __ Bind(slow_path->GetExitLabel());
+}
 
+void CodeGeneratorARM64::GenerateClinitCheck(vixl::aarch64::MacroAssembler* masm,
+                                             vixl::aarch64::Label* slow_path,
+                                             vixl::aarch64::Register class_reg,
+                                             vixl::aarch64::Register temp_reg) {
   // CMP (immediate) is limited to imm12 or imm12<<12, so we would need to materialize
   // the constant 0xf0000000 for comparison with the full 32-bit field. To reduce the code
   // size, load only the high byte of the field and compare with 0xf0.
   // Note: The same code size could be achieved with LDR+MNV(asr #24)+CBNZ but benchmarks
   // show that this pattern is slower (tested on little cores).
-  __ Ldrb(temp, HeapOperand(class_reg, kClassStatusByteOffset));
-  __ Cmp(temp, kShiftedVisiblyInitializedValue);
-  __ B(lo, slow_path->GetEntryLabel());
-  __ Bind(slow_path->GetExitLabel());
+  masm->Ldrb(temp_reg, HeapOperand(class_reg, kClassStatusByteOffset));
+  masm->Cmp(temp_reg, kShiftedVisiblyInitializedValue);
+  masm->B(lo, slow_path);
 }
 
 void InstructionCodeGeneratorARM64::GenerateBitstringTypeCheckCompare(
@@ -3579,10 +3590,16 @@ void LocationsBuilderARM64::VisitClinitCheck(HClinitCheck* check) {
 
 void InstructionCodeGeneratorARM64::VisitClinitCheck(HClinitCheck* check) {
   // We assume the class is not null.
-  SlowPathCodeARM64* slow_path =
-      new (codegen_->GetScopedAllocator()) LoadClassSlowPathARM64(check->GetLoadClass(), check);
-  codegen_->AddSlowPath(slow_path);
-  GenerateClassInitializationCheck(slow_path, InputRegisterAt(check, 0));
+  Register class_reg = InputRegisterAt(check, 0);
+
+  if (codegen_->GetCompilerOptions().IsAotCompiler()) {
+    codegen_->EmitClinitCheckStubBranch(check, class_reg.GetCode());
+  } else {
+    SlowPathCodeARM64* slow_path =
+        new (codegen_->GetScopedAllocator()) LoadClassSlowPathARM64(check->GetLoadClass(), check);
+    codegen_->AddSlowPath(slow_path);
+    GenerateClassInitializationCheck(slow_path, class_reg);
+  }
 }
 
 static bool IsFloatingPointZeroConstant(HInstruction* inst) {
@@ -5748,6 +5765,17 @@ void CodeGeneratorARM64::EmitCheckCastStubBranch(HCheckCast* instruction, uint32
   RecordPcInfo(instruction);
 }
 
+void CodeGeneratorARM64::EmitClinitCheckStubBranch(HInstruction* instruction, uint32_t class_reg) {
+  DCHECK(!GetCompilerOptions().IsJitCompiler());
+  // Ensure the pc position is recorded immediately after the `bl` instruction.
+  ExactAssemblyScope guard(GetVIXLAssembler(), kInstructionSize, CodeBufferCheckScope::kExactSize);
+  clinit_check_stub_patches_.emplace_back(class_reg);
+  vixl::aarch64::Label* branch_label = &clinit_check_stub_patches_.back().label;
+  __ bind(branch_label);
+  __ bl(static_cast<int64_t>(0));  // Placeholder, patched at link-time.
+  RecordPcInfo(instruction);
+}
+
 vixl::aarch64::Label* CodeGeneratorARM64::NewPcRelativePatch(
     const DexFile* dex_file,
     uint32_t offset_or_index,
@@ -5905,7 +5933,8 @@ void CodeGeneratorARM64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* lin
       boot_image_other_patches_.size() +
       call_entrypoint_patches_.size() +
       baker_read_barrier_patches_.size() +
-      check_cast_stub_patches_.size();
+      check_cast_stub_patches_.size() +
+      clinit_check_stub_patches_.size();
   linker_patches->reserve(size);
   if (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension()) {
     EmitPcRelativeLinkerPatches<linker::LinkerPatch::RelativeMethodPatch>(
@@ -5962,6 +5991,10 @@ void CodeGeneratorARM64::EmitLinkerPatches(ArenaVector<linker::LinkerPatch>* lin
     linker_patches->push_back(
         linker::LinkerPatch::CheckCastStubPatch(info.label.GetLocation(), info.custom_data));
   }
+  for (const ClinitCheckStubPatchInfo& info : clinit_check_stub_patches_) {
+    linker_patches->push_back(
+        linker::LinkerPatch::ClinitCheckStubPatch(info.label.GetLocation(), info.custom_data));
+  }
   DCHECK_EQ(size, linker_patches->size());
 }
 
@@ -5969,7 +6002,8 @@ bool CodeGeneratorARM64::NeedsThunkCode(const linker::LinkerPatch& patch) const 
   return patch.GetType() == linker::LinkerPatch::Type::kCallEntrypoint ||
          patch.GetType() == linker::LinkerPatch::Type::kBakerReadBarrierBranch ||
          patch.GetType() == linker::LinkerPatch::Type::kCallRelative ||
-         patch.GetType() == linker::LinkerPatch::Type::kCheckCastStub;
+         patch.GetType() == linker::LinkerPatch::Type::kCheckCastStub ||
+         patch.GetType() == linker::LinkerPatch::Type::kClinitCheckStub;
 }
 
 void CodeGeneratorARM64::EmitThunkCode(const linker::LinkerPatch& patch,
@@ -6008,6 +6042,10 @@ void CodeGeneratorARM64::EmitThunkCode(const linker::LinkerPatch& patch,
     }
     case linker::LinkerPatch::Type::kCheckCastStub: {
       CompileCheckCastStub(assembler, patch.GetCheckCastStubClassRegister(), debug_name);
+      break;
+    }
+    case linker::LinkerPatch::Type::kClinitCheckStub: {
+      CompileClinitCheckStub(assembler, patch.GetClinitCheckStubClassRegister(), debug_name);
       break;
     }
     default:
@@ -6247,7 +6285,10 @@ void InstructionCodeGeneratorARM64::VisitLoadClass(HLoadClass* cls) NO_THREAD_SA
   }
 
   bool do_clinit = cls->MustGenerateClinitCheck();
-  if (generate_null_check || do_clinit) {
+  const bool compiling_aot = codegen_->GetCompilerOptions().IsAotCompiler();
+  const bool need_slow_path = generate_null_check || (do_clinit && !compiling_aot);
+
+  if (need_slow_path) {
     DCHECK(cls->CanCallRuntime());
     SlowPathCodeARM64* slow_path =
         new (codegen_->GetScopedAllocator()) LoadClassSlowPathARM64(cls, cls);
@@ -6260,6 +6301,10 @@ void InstructionCodeGeneratorARM64::VisitLoadClass(HLoadClass* cls) NO_THREAD_SA
     } else {
       __ Bind(slow_path->GetExitLabel());
     }
+    codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ __LINE__);
+  } else if (do_clinit) {
+    DCHECK(compiling_aot);
+    codegen_->EmitClinitCheckStubBranch(cls, out.GetCode());
     codegen_->MaybeGenerateMarkingRegisterCheck(/* code= */ __LINE__);
   }
 }
@@ -8190,6 +8235,37 @@ void CodeGeneratorARM64::CompileCheckCastStub(Arm64Assembler& assembler,
       default:
         LOG(FATAL) << "Unexpected TypeCheckKind";
     }
+  }
+}
+
+void CodeGeneratorARM64::CompileClinitCheckStub(Arm64Assembler& assembler,
+                                                uint32_t encoded_data,
+                                                /*out*/ std::string* debug_name) {
+  // Input: cls (W register) contains the class
+  // Doesn't clobber registers as it only uses temps.
+  Register cls = Register(encoded_data, 32);
+
+  UseScratchRegisterScope temps(assembler.GetVIXLAssembler());
+  DCHECK(temps.IsAvailable(ip0));
+  DCHECK(temps.IsAvailable(ip1));
+  temps.Exclude(ip0, ip1);
+
+  vixl::aarch64::Label slow_path;
+  GenerateClinitCheck(assembler.GetVIXLAssembler(), &slow_path, cls, ip0.W());
+  __ Ret();
+
+  __ Bind(&slow_path);
+  // Calling convention expects the class to be in ip1.
+  if (cls.GetCode() != ip1.GetCode()) {
+    __ Mov(ip1.W(), cls);
+  }
+  // Tail call to runtime
+  int32_t offset = GetThreadOffset<kArm64PointerSize>(kQuickInitializeStaticStorage).Int32Value();
+  __ Ldr(ip0, MemOperand(tr, offset));
+  __ Br(ip0);
+
+  if (debug_name != nullptr && GetCompilerOptions().GenerateAnyDebugInfo()) {
+    *debug_name = "ClinitCheckStub_r" + std::to_string(encoded_data);
   }
 }
 

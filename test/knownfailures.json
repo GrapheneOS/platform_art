@@ -1789,6 +1789,7 @@
       "tests": ["2390-virtual-thread-carrier-leak",
                 "2390-virtual-thread-context-leak",
                 "2390-virtual-thread-parking-error-leak",
+                "2390-checker-virtual-thread-set-current-thread",
                 "2391-virtual-thread-sleeps",
                 "2392-virtual-thread-pinning-jni",
                 "2393-virtual-thread-pinning-monitor",

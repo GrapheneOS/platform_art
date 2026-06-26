@@ -140,6 +140,8 @@ class QuickExceptionHandler {
     full_fragment_done_ = full_fragment_done;
   }
 
+  void SetPoppedToTop(bool popped_to_top) { popped_to_top_ = popped_to_top; }
+
   // Walk the stack frames of the given thread, printing out non-runtime methods with their types
   // of frames. Helps to verify that partial-fragment deopt really works as expected.
   static void DumpFramesWithType(Thread* self, bool details = false)
@@ -172,6 +174,11 @@ class QuickExceptionHandler {
   // by some code that's not deoptimizeable)? Even single-frame deoptimization
   // can set this to true if the fragment contains only one quick frame.
   bool full_fragment_done_;
+  // When unwinding the stack we may call method unwind callbacks which could throw. If they throw,
+  // we abort finding a catch block and start finding the catch block for the newly thrown
+  // exception. This boolean will tell if we were successful in finding the catch block or if we
+  // have to restart with a new exception.
+  bool popped_to_top_ = true;
 
   void PrepareForLongJumpToInvokeStubOrInterpreterBridge()
       REQUIRES_SHARED(Locks::mutator_lock_);

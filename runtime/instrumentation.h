@@ -624,9 +624,9 @@ class Instrumentation {
     return alloc_entrypoints_instrumented_;
   }
 
-  bool ProcessMethodUnwindCallbacks(Thread* self,
-                                    std::queue<ArtMethod*>& methods,
-                                    MutableHandle<mirror::Throwable>& exception)
+  bool ProcessMethodUnwindCallback(Thread* self,
+                                   ArtMethod* method,
+                                   Handle<mirror::Throwable> exception)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   EXPORT InstrumentationLevel GetCurrentInstrumentationLevel() const;

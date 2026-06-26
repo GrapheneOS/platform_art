@@ -59,6 +59,7 @@ inline bool IsAdrpPatch(const LinkerPatch& patch) {
     case LinkerPatch::Type::kCallEntrypoint:
     case LinkerPatch::Type::kBakerReadBarrierBranch:
     case LinkerPatch::Type::kCheckCastStub:
+    case LinkerPatch::Type::kClinitCheckStub:
       return false;
     case LinkerPatch::Type::kIntrinsicReference:
     case LinkerPatch::Type::kBootImageRelRo:
@@ -354,11 +355,26 @@ void Arm64RelativePatcher::PatchCheckCastStub(std::vector<uint8_t>* code,
   PatchBl(code, literal_offset, displacement);
 }
 
+void Arm64RelativePatcher::PatchClinitCheckStub(std::vector<uint8_t>* code,
+                                                const LinkerPatch& patch,
+                                                uint32_t patch_offset) {
+  DCHECK_ALIGNED(patch_offset, 4u);
+  uint32_t literal_offset = patch.LiteralOffset();
+  uint32_t insn = GetInsn(code, literal_offset);
+  DCHECK_EQ(insn, 0x94000000u);  // BL +0 (unpatched)
+
+  ThunkKey key = GetClinitCheckStubKey(patch);
+  uint32_t target_offset = GetThunkTargetOffset(key, patch_offset);
+  uint32_t displacement = target_offset - patch_offset;
+  PatchBl(code, literal_offset, displacement);
+}
+
 uint32_t Arm64RelativePatcher::MaxPositiveDisplacement(const ThunkKey& key) {
   switch (key.GetType()) {
     case ThunkType::kMethodCall:
     case ThunkType::kEntrypointCall:
     case ThunkType::kInterfaceCheck:
+    case ThunkType::kClassInitializationCheck:
       return kMaxMethodCallPositiveDisplacement;
     case ThunkType::kBakerReadBarrier:
       return kMaxBcondPositiveDisplacement;
@@ -370,6 +386,7 @@ uint32_t Arm64RelativePatcher::MaxNegativeDisplacement(const ThunkKey& key) {
     case ThunkType::kMethodCall:
     case ThunkType::kEntrypointCall:
     case ThunkType::kInterfaceCheck:
+    case ThunkType::kClassInitializationCheck:
       return kMaxMethodCallNegativeDisplacement;
     case ThunkType::kBakerReadBarrier:
       return kMaxBcondNegativeDisplacement;

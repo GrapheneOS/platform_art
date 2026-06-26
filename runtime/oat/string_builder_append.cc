@@ -33,7 +33,7 @@ class StringBuilderAppend::Builder {
   Builder(uint32_t format, const uint32_t* args, Thread* self)
       : format_(format),
         args_(args),
-        hs_(self) {}
+        self_(self) {}
 
   int32_t CalculateLengthWithFlag() REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -99,8 +99,8 @@ class StringBuilderAppend::Builder {
   const uint32_t format_;
   const uint32_t* const args_;
 
-  // References are moved to the handle scope during CalculateLengthWithFlag().
-  StackHandleScope<kMaxArgs> hs_;
+  // Current thread.
+  Thread* const self_;
 
   // We convert float/double values using jdk.internal.math.FloatToDecimal and
   // jdk.internal.math.DoubleToDecimal. As we may have more than one
@@ -257,7 +257,7 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
         float arg = bit_cast<float>(*current_arg);
         converted = ObjPtr<mirror::String>::DownCast(
             WellKnownClasses::jdk_internal_math_FloatToDecimal_toString
-                ->InvokeStatic<'L', 'F'>(hs_.Self(), arg));
+                ->InvokeStatic<'L', 'F'>(self_, arg));
         break;
       }
       case Argument::kDouble: {
@@ -267,7 +267,7 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
             static_cast<uint64_t>(current_arg[0]) + (static_cast<uint64_t>(current_arg[1]) << 32));
         converted = ObjPtr<mirror::String>::DownCast(
             WellKnownClasses::jdk_internal_math_DoubleToDecimal_toString
-                ->InvokeStatic<'L', 'D'>(hs_.Self(), arg));
+                ->InvokeStatic<'L', 'D'>(self_, arg));
         ++current_arg;  // Skip the low word, let the common code skip the high word.
         break;
       }
@@ -286,7 +286,7 @@ int32_t StringBuilderAppend::Builder::ConvertFpArgs() {
       // If we see an exception (presumably OOME or SOE), keep it as is, even
       // though it may be confusing to see the stack trace for FP argument
       // conversion continue at the StringBuilder.toString() invoke location.
-      DCHECK_EQ(converted == nullptr, hs_.Self()->IsExceptionPending());
+      DCHECK_EQ(converted == nullptr, self_->IsExceptionPending());
       if (UNLIKELY(converted == nullptr)) {
         return -1;
       }
@@ -315,8 +315,7 @@ inline int32_t StringBuilderAppend::Builder::CalculateLengthWithFlag() {
     DCHECK_LE(f & kArgMask, static_cast<uint32_t>(Argument::kLast));
     switch (static_cast<Argument>(f & kArgMask)) {
       case Argument::kString: {
-        Handle<mirror::String> str =
-            hs_.NewHandle(reinterpret_cast32<mirror::String*>(*current_arg));
+        ObjPtr<mirror::String> str(reinterpret_cast32<mirror::String*>(*current_arg));
         if (str != nullptr) {
           length += str->GetLength();
           compressible = compressible && str->IsCompressed();
@@ -381,8 +380,8 @@ inline int32_t StringBuilderAppend::Builder::CalculateLengthWithFlag() {
 
   if (length > std::numeric_limits<int32_t>::max()) {
     // We cannot allocate memory for the entire result.
-    hs_.Self()->ThrowNewException("Ljava/lang/OutOfMemoryError;",
-                                  "Out of memory for StringBuilder append.");
+    self_->ThrowNewException("Ljava/lang/OutOfMemoryError;",
+                             "Out of memory for StringBuilder append.");
     return -1;
   }
 
@@ -393,17 +392,13 @@ inline int32_t StringBuilderAppend::Builder::CalculateLengthWithFlag() {
 template <typename CharType>
 inline void StringBuilderAppend::Builder::StoreData(ObjPtr<mirror::String> new_string,
                                                     CharType* data) const {
-  size_t handle_index = 0u;
   size_t fp_arg_index = 0u;
   const uint32_t* current_arg = args_;
   for (uint32_t f = format_; f != 0u; f >>= kBitsPerArg) {
     DCHECK_LE(f & kArgMask, static_cast<uint32_t>(Argument::kLast));
     switch (static_cast<Argument>(f & kArgMask)) {
       case Argument::kString: {
-        DCHECK_LT(handle_index, hs_.Size());
-        ObjPtr<mirror::String> str =
-            ObjPtr<mirror::String>::DownCast(hs_.GetReference(handle_index));
-        ++handle_index;
+        ObjPtr<mirror::String> str(reinterpret_cast32<mirror::String*>(*current_arg));
         if (str != nullptr) {
           data = AppendString(new_string, data, str);
         } else {
@@ -481,6 +476,8 @@ ObjPtr<mirror::String> StringBuilderAppend::AppendF(uint32_t format,
   if (self->IsExceptionPending()) {
     return nullptr;
   }
+  // Note: Reference arguments are marked in the stack mask, so we do not need to wrap them in
+  // `Handle<>`s for the allocation. They will be visited and updated by moving GCs as needed.
   gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
   ObjPtr<mirror::String> result = mirror::String::Alloc(
       self, length_with_flag, allocator_type, builder);

@@ -495,10 +495,9 @@ void EnterInterpreterFromDeoptimize(Thread* self,
         // deoptimization.
         new_dex_pc = MoveToExceptionHandler(self,
                                             *shadow_frame,
-                                            /* skip_listeners= */ false,
-                                            /* skip_throw_listener= */ frame_cnt == 0) ?
-            shadow_frame->GetDexPC() :
-            dex::kDexNoIndex;
+                                            /* skip_throw_listener= */ frame_cnt == 0)
+                         ? shadow_frame->GetDexPC()
+                         : dex::kDexNoIndex;
       }
     } else if (!from_code) {
       // Deoptimization is not called from code directly.

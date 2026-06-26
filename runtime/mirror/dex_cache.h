@@ -407,9 +407,7 @@ class MANAGED DexCache final : public Object {
   void VisitNativeRoots(const Visitor& visitor, const ShouldVisitVisitor& should_visit)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_);
 
-  // Sets null to dex cache array fields which were allocated with the startup
-  // allocator.
-  void UnlinkStartupCaches() REQUIRES_SHARED(Locks::mutator_lock_);
+
 
   // Returns whether we should allocate a full array given the number of elements.
   // Note: update the image version in image.cc if changing this method.
@@ -433,10 +431,10 @@ class MANAGED DexCache final : public Object {
   static constexpr MemberOffset getter_setter ##Offset() { \
     return OFFSET_OF_OBJECT_MEMBER(DexCache, name); \
   } \
-  array_kind* Allocate ##getter_setter(bool startup = false) \
+  array_kind* Allocate ##getter_setter() \
       REQUIRES_SHARED(Locks::mutator_lock_) { \
     return reinterpret_cast<array_kind*>(AllocArray<type>( \
-        getter_setter ##Offset(), GetDexFile()->ids(), alloc_kind, startup)); \
+        getter_setter ##Offset(), GetDexFile()->ids(), alloc_kind)); \
   } \
   template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags> \
   size_t Num ##getter_setter() REQUIRES_SHARED(Locks::mutator_lock_) { \
@@ -497,8 +495,8 @@ class MANAGED DexCache final : public Object {
       auto* pairs = Get ##getter_setter(); \
       if (pairs == nullptr) { \
         bool should_allocate_full_array = ShouldAllocateFullArray(GetDexFile()->ids(), pair_size); \
-        if (ShouldAllocateFullArrayAtStartup() || should_allocate_full_array) { \
-          array = Allocate ##getter_setter ##Array(!should_allocate_full_array); \
+        if (should_allocate_full_array) { \
+          array = Allocate ##getter_setter ##Array(); \
           array->Set(index, resolved); \
         } else { \
           pairs = Allocate ##getter_setter(); \
@@ -507,12 +505,6 @@ class MANAGED DexCache final : public Object {
       } else { \
         pairs->TrySet(index, resolved); \
       } \
-    } \
-  } \
-  void Unlink ##getter_setter ##ArrayIfStartup() \
-      REQUIRES_SHARED(Locks::mutator_lock_) { \
-    if (!ShouldAllocateFullArray(GetDexFile()->ids(), pair_size)) { \
-      Set ##getter_setter ##Array(nullptr) ; \
     } \
   }
 
@@ -572,7 +564,7 @@ class MANAGED DexCache final : public Object {
  private:
   // Allocate new array in linear alloc and save it in the given fields.
   template<typename T>
-  T* AllocArray(MemberOffset obj_offset, size_t num, LinearAllocKind kind, bool startup = false)
+  T* AllocArray(MemberOffset obj_offset, size_t num, LinearAllocKind kind)
      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit instance fields of the dex cache as well as its associated arrays.
@@ -583,9 +575,7 @@ class MANAGED DexCache final : public Object {
   void VisitReferences(ObjPtr<Class> klass, const Visitor& visitor)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_);
 
-  // Returns whether we should allocate a full array given the current state of
-  // the runtime and oat files.
-  bool ShouldAllocateFullArrayAtStartup() REQUIRES_SHARED(Locks::mutator_lock_);
+
 
   HeapReference<ClassLoader> class_loader_;
   HeapReference<String> location_;

@@ -953,10 +953,17 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
       if (kEmitExtraInformation) {
         MaybeRecordNativeDebugInfoForBlockEntry(block->GetDexPc());
       }
-      for (HInstructionIteratorPrefetchNext it(block->GetInstructions());
-           !it.Done();
-           it.Advance()) {
-        HInstruction* current = it.Current();
+
+      // Visit instructions as in `CRTPGraphVisitor<>::VisitNonPhiInstructions()`
+      // but with extra code before `Dispatch()`.
+      HInstruction* next = block->GetFirstInstruction();
+      DCHECK(next != nullptr);
+      bool is_control_flow = false;
+      do {
+        HInstruction* current = next;
+        DCHECK(!current->IsPhi());
+        next = current->GetNext();
+
         if (kEmitExtraInformation && current->HasEnvironment()) {
           // Catch StackMaps are dealt with later on in `RecordCatchBlockInfo`.
           if (block->IsCatchBlock() && block->GetFirstInstruction() == current) {
@@ -974,12 +981,19 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
         }
         size_t start_offset = disasm_info != nullptr ? GetAssembler()->CodeSize() : 0u;
         DCHECK(CheckTypeConsistency(current));
-        CRTPGraphVisitor<Visitor>::Dispatch(visitor, current);
+        is_control_flow =
+            CRTPGraphVisitor<Visitor>::template Dispatch</*kReturnIsControlFlow=*/ true>(
+                visitor, current);
         if (disasm_info != nullptr) {
           disasm_info->AddInstructionInterval(
               current, start_offset, GetAssembler()->CodeSize());
         }
-      }
+
+        DCHECK_EQ(is_control_flow, current->IsControlFlow()) << current->DebugName();
+        DCHECK_EQ(is_control_flow, next == nullptr) << current->DebugName();
+        // Visitors are not allowed to remove the next instruction from the block.
+        DCHECK_IMPLIES(next != nullptr, next->IsInBlock()) << current->DebugName();
+      } while (!is_control_flow);
     }
   }
 

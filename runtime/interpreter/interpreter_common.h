@@ -507,7 +507,6 @@ static inline int32_t DoSparseSwitch(const Instruction* inst, const ShadowFrame&
 // TODO We might wish to reconsider how we cause some events to be ignored.
 EXPORT bool MoveToExceptionHandler(Thread* self,
                                    ShadowFrame& shadow_frame,
-                                   bool skip_listeners,
                                    bool skip_throw_listener) REQUIRES_SHARED(Locks::mutator_lock_);
 NO_RETURN EXPORT void UnexpectedOpcode(const Instruction* inst, const ShadowFrame& shadow_frame)
     COLD_ATTR

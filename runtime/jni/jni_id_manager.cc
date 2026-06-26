@@ -173,15 +173,15 @@ bool EnsureIdsArray(Thread* self, ObjPtr<mirror::Class> k, ArtMethod* method) {
 }
 
 template <typename ArtType>
-size_t GetIdOffset(ObjPtr<mirror::Class> k, ArtType* t, PointerSize pointer_size)
+size_t GetIdIndex(ObjPtr<mirror::Class> k, ArtType* t, PointerSize pointer_size)
     REQUIRES_SHARED(Locks::mutator_lock_);
 template <>
-size_t GetIdOffset(ObjPtr<mirror::Class> k, ArtField* f, [[maybe_unused]] PointerSize ptr_size) {
-  return f->IsStatic() ? k->GetStaticFieldIdOffset(f) : k->GetInstanceFieldIdOffset(f);
+size_t GetIdIndex(ObjPtr<mirror::Class> k, ArtField* f, [[maybe_unused]] PointerSize ptr_size) {
+  return f->IsStatic() ? k->GetStaticFieldIdIndex(f) : k->GetInstanceFieldIdIndex(f);
 }
 template <>
-size_t GetIdOffset(ObjPtr<mirror::Class> k, ArtMethod* method, PointerSize pointer_size) {
-  return CanUseIdArrays(method) ? k->GetMethodIdOffset(method, pointer_size) : -1;
+size_t GetIdIndex(ObjPtr<mirror::Class> k, ArtMethod* method, PointerSize pointer_size) {
+  return CanUseIdArrays(method) ? k->GetMethodIdIndex(method, pointer_size) : -1;
 }
 
 // Calls the relevant PrettyMethod/PrettyField on the input.
@@ -296,13 +296,13 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   Thread* self = Thread::Current();
   ScopedExceptionStorage ses(self);
   DCHECK(!declaring_class.IsNull()) << "Null declaring class " << PrettyGeneric(t);
-  size_t off = -1;
+  size_t idx = -1;
   bool allocation_failure = false;
   // When we cannot use ID arrays, we just fallback to looking through the list to obtain the ID.
   // These are rare cases so shouldn't be a problem for performance. See CanUseIdArrays for more
   // information.
   if (CanUseIdArrays(t)) {
-    off = GetIdOffset(declaring_class.Get(), Canonicalize(t), kRuntimePointerSize);
+    idx = GetIdIndex(declaring_class.Get(), Canonicalize(t), kRuntimePointerSize);
     // Here is the earliest point we can suspend.
     allocation_failure = EnsureIdsArray(self, declaring_class.Get(), t.Get());
   }
@@ -325,9 +325,9 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   ObjPtr<mirror::PointerArray> ids(GetIds(declaring_class.Get(), t.Get()));
   uintptr_t cur_id = 0;
   if (!ids.IsNull()) {
-    DCHECK_GT(ids->GetLength(), static_cast<int32_t>(off)) << " is " << PrettyGeneric(t);
-    DCHECK_LE(0, static_cast<int32_t>(off)) << " is " << PrettyGeneric(t);
-    cur_id = ids->GetElementPtrSize<uintptr_t>(off, kRuntimePointerSize);
+    DCHECK_GT(ids->GetLength(), static_cast<int32_t>(idx)) << " is " << PrettyGeneric(t);
+    DCHECK_LE(0, static_cast<int32_t>(idx)) << " is " << PrettyGeneric(t);
+    cur_id = ids->GetElementPtrSize<uintptr_t>(idx, kRuntimePointerSize);
   }
   if (cur_id != 0) {
     return cur_id;
@@ -345,9 +345,9 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
     // It's possible we got suspended and structurally redefined during the EnsureIdsArray. We need
     // to get the information again.
     ids = GetIds(declaring_class.Get(), t.Get());
-    off = GetIdOffset(declaring_class.Get(), Canonicalize(t), kRuntimePointerSize);
+    idx = GetIdIndex(declaring_class.Get(), Canonicalize(t), kRuntimePointerSize);
     CHECK(!ids.IsNull());
-    cur_id = ids->GetElementPtrSize<uintptr_t>(off, kRuntimePointerSize);
+    cur_id = ids->GetElementPtrSize<uintptr_t>(idx, kRuntimePointerSize);
     if (cur_id != 0) {
       // We were racing some other thread and lost.
       return cur_id;
@@ -393,7 +393,7 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
       Locks::mutator_lock_->AssertExclusiveHeld(self);
     }
   } else {
-    ids->SetElementPtrSize(off, reinterpret_cast<void*>(cur_id), kRuntimePointerSize);
+    ids->SetElementPtrSize(idx, reinterpret_cast<void*>(cur_id), kRuntimePointerSize);
   }
   return cur_id;
 }
@@ -621,19 +621,19 @@ void JniIdManager::EndDefer() {
     }
     ObjPtr<mirror::Class> klass = get_declaring_class(*t);
     bool alloc_failure = EnsureIdsArray(self, klass, *t);
-    size_t off = GetIdOffset(klass, (*t), kRuntimePointerSize);
+    size_t idx = GetIdIndex(klass, (*t), kRuntimePointerSize);
     ObjPtr<mirror::PointerArray> ids = GetIds(klass, (*t));
     CHECK(!alloc_failure) << "Could not allocate jni ids array!";
     if (ids.IsNull()) {
       return;
     }
     if (kIsDebugBuild) {
-      uintptr_t old_id = ids->GetElementPtrSize<uintptr_t, kRuntimePointerSize>(off);
+      uintptr_t old_id = ids->GetElementPtrSize<uintptr_t, kRuntimePointerSize>(idx);
       if (old_id != 0) {
         DCHECK_EQ(old_id, id);
       }
     }
-    ids->SetElementPtrSize(off, reinterpret_cast<void*>(id), kRuntimePointerSize);
+    ids->SetElementPtrSize(idx, reinterpret_cast<void*>(id), kRuntimePointerSize);
   };
   // To ensure eventual consistency this depends on the fact that the method_id_map_ and
   // field_id_map_ are the ultimate source of truth and no id is ever reused to be valid. It also
