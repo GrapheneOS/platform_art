@@ -879,7 +879,7 @@ HConstant* HTypeConversion::TryStaticEvaluation(HInstruction* input) const {
           return graph->GetIntConstant(0);
         if (value >= kPrimIntMax)
           return graph->GetIntConstant(kPrimIntMax);
-        if (value <= kPrimLongMin)
+        if (value <= kPrimIntMin)
           return graph->GetIntConstant(kPrimIntMin);
         return graph->GetIntConstant(static_cast<int32_t>(value));
       case DataType::Type::kInt64:
