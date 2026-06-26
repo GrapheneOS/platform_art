@@ -3946,10 +3946,6 @@ uint32_t ClassLinker::SizeOfClassWithoutEmbeddedTables(const DexFile& dex_file,
 void ClassLinker::FixupStaticTrampolines(Thread* self, ObjPtr<mirror::Class> klass) {
   ScopedAssertNoThreadSuspension sants(__FUNCTION__);
   DCHECK(klass->IsVisiblyInitialized()) << klass->PrettyDescriptor();
-  size_t num_direct_methods = klass->NumDirectMethods();
-  if (num_direct_methods == 0) {
-    return;  // No direct methods => no static methods.
-  }
   if (UNLIKELY(klass->IsProxyClass())) {
     return;
   }
@@ -3994,7 +3990,6 @@ void ClassLinker::FixupStaticTrampolines(Thread* self, ObjPtr<mirror::Class> kla
       instrumentation->UpdateMethodsCode(&method, quick_code);
     }
   }
-  // Ignore virtual methods on the iterator.
 }
 
 // Does anything needed to make sure that the compiler will not generate a direct invoke to this
