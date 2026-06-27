@@ -1232,10 +1232,13 @@ bool MarkCompact::PrepareForCompaction() {
     black_dense_end_ = mid_gen_end_ = moving_space_begin_;
     return false;
   }
+  // We populate chunk_info_vec_ completely in one go here, avoiding the
+  // excessive cache-thrashing of incremental updates during the marking phase.
+  // The compiler will natively auto-vectorize this loop using SIMD
+  // instructions.
   for (size_t i = 0; i < vector_len; i++) {
+    chunk_info_vec_[i] = live_words_bitmap_->LiveBytesInBitmapWord(i);
     DCHECK_LE(chunk_info_vec_[i], kOffsetChunkSize)
-        << "i:" << i << " vector_length:" << vector_len << " vector_length_:" << vector_length_;
-    DCHECK_EQ(chunk_info_vec_[i], live_words_bitmap_->LiveBytesInBitmapWord(i))
         << "i:" << i << " vector_length:" << vector_len << " vector_length_:" << vector_length_;
   }
   for (size_t i = vector_len; i < vector_length_; i++) {
@@ -5825,47 +5828,7 @@ void MarkCompact::UpdateLivenessInfo(mirror::Object* obj, size_t obj_size) {
   uintptr_t obj_begin = reinterpret_cast<uintptr_t>(obj);
   UpdateClassAfterObjectMap(obj);
   size_t size = RoundUp(obj_size, kAlignment);
-  uintptr_t bit_index = live_words_bitmap_->SetLiveWords(obj_begin, size);
-  size_t chunk_idx =
-      (obj_begin - reinterpret_cast<uintptr_t>(moving_space_begin_)) / kOffsetChunkSize;
-  // Compute the bit-index within the chunk-info vector word.
-  bit_index %= kBitsPerVectorWord;
-  size_t first_chunk_portion = std::min(size, (kBitsPerVectorWord - bit_index) * kAlignment);
-  chunk_info_vec_[chunk_idx] += first_chunk_portion;
-  DCHECK_LE(chunk_info_vec_[chunk_idx], kOffsetChunkSize)
-      << "first_chunk_portion:" << first_chunk_portion
-      << " obj-size:" << RoundUp(obj_size, kAlignment) << mirror::Object::PrettyTypeOf(obj);
-  DCHECK_EQ(chunk_info_vec_[chunk_idx], live_words_bitmap_->LiveBytesInBitmapWord(chunk_idx))
-      << "first_chunk_portion:" << first_chunk_portion
-      << " obj-size:" << RoundUp(obj_size, kAlignment) << mirror::Object::PrettyTypeOf(obj)
-      << " bitmap-word:" << std::hex << live_words_bitmap_->GetWord(chunk_idx);
-  chunk_idx++;
-  DCHECK_LE(first_chunk_portion, size);
-  for (size -= first_chunk_portion; size > kOffsetChunkSize; size -= kOffsetChunkSize) {
-    DCHECK_EQ(chunk_info_vec_[chunk_idx], 0u)
-        << "chunk_idx:" << chunk_idx << "size:" << size
-        << " obj-size:" << RoundUp(obj_size, kAlignment) << mirror::Object::PrettyTypeOf(obj);
-    chunk_info_vec_[chunk_idx] = kOffsetChunkSize;
-    DCHECK_EQ(chunk_info_vec_[chunk_idx], live_words_bitmap_->LiveBytesInBitmapWord(chunk_idx))
-        << "chunk_idx:" << chunk_idx << " size:" << size
-        << " obj-size:" << RoundUp(obj_size, kAlignment) << " " << mirror::Object::PrettyTypeOf(obj)
-        << " bitmap-word:" << std::hex << live_words_bitmap_->GetWord(chunk_idx);
-    chunk_idx++;
-  }
-  // It's safe to go past end of array as we allocate extra word in InitializeInfoMap().
-  chunk_info_vec_[chunk_idx] += size;
-  if (chunk_idx < vector_length_) {
-    DCHECK_LE(chunk_info_vec_[chunk_idx], kOffsetChunkSize)
-        << "chunk_idx:" << chunk_idx << " size:" << size
-        << " obj-size:" << RoundUp(obj_size, kAlignment) << mirror::Object::PrettyTypeOf(obj);
-    DCHECK_EQ(chunk_info_vec_[chunk_idx], live_words_bitmap_->LiveBytesInBitmapWord(chunk_idx))
-        << "chunk_idx:" << chunk_idx << "size:" << size
-        << " obj-size:" << RoundUp(obj_size, kAlignment) << mirror::Object::PrettyTypeOf(obj)
-        << " bitmap-word:" << std::hex << live_words_bitmap_->GetWord(chunk_idx);
-  } else {
-    DCHECK_EQ(chunk_idx, vector_length_);
-    DCHECK_EQ(size, 0u) << " chunk_idx:" << chunk_idx;
-  }
+  live_words_bitmap_->SetLiveWords(obj_begin, size);
 }
 
 mirror::Class* MarkCompact::ReloadScanObjClass(mirror::Object* obj) {
