@@ -33,8 +33,9 @@ std::unique_ptr<const DexFile> CreateFakeDex(std::vector<uint8_t>* data) {
   auto* header = reinterpret_cast<DexFile::Header*>(data->data());
   StandardDexFile::WriteMagic(data->data());
   StandardDexFile::WriteCurrentVersion(data->data());
-  header->header_size_ = sizeof(*header);
+  header->header_size_ = header->GetExpectedHeaderSize();
   header->file_size_ = data->size();
+  header->SetDexContainer(0, data->size());
   DexFileLoader dex_file_loader(data->data(), data->size());
   std::string error_msg;
   std::unique_ptr<const DexFile> dex(dex_file_loader.Open("location",
