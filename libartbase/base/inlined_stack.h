@@ -49,7 +49,7 @@ class InlinedStack {
   }
 
   size_t size() const { return size_; }
-  bool empty() const { return size_ == 0; };
+  bool empty() const { return size_ == 0; }
 
  private:
   T inlined_entries_[kMaxStackEntries];
