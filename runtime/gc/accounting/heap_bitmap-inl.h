@@ -69,10 +69,11 @@ inline bool HeapBitmap::Set(const mirror::Object* obj, const LargeObjectSetVisit
   if (LIKELY(bitmap != nullptr)) {
     return bitmap->Set(obj);
   }
-  visitor(obj);
   for (const auto& lo_bitmap : large_object_bitmaps_) {
     if (LIKELY(lo_bitmap->HasAddress(obj))) {
-      return lo_bitmap->Set(obj);
+      bool already_set = lo_bitmap->Set(obj);
+      if (!already_set) visitor(obj);
+      return already_set;
     }
   }
   LOG(FATAL) << "Invalid object " << obj;
@@ -86,10 +87,11 @@ inline bool HeapBitmap::AtomicTestAndSet(const mirror::Object* obj,
   if (LIKELY(bitmap != nullptr)) {
     return bitmap->AtomicTestAndSet(obj);
   }
-  visitor(obj);
   for (const auto& lo_bitmap : large_object_bitmaps_) {
     if (LIKELY(lo_bitmap->HasAddress(obj))) {
-      return lo_bitmap->AtomicTestAndSet(obj);
+      bool already_set = lo_bitmap->AtomicTestAndSet(obj);
+      if (!already_set) visitor(obj);
+      return already_set;
     }
   }
   LOG(FATAL) << "Invalid object " << obj;
