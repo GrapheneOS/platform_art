@@ -7934,15 +7934,26 @@ class ClassLinker::LinkMethodsHelper {
 
   ArtMethod* FindNonOverridableMethod(ObjPtr<mirror::Class> klass, ArtMethod& interface_method)
       REQUIRES_SHARED(Locks::mutator_lock_) {
-    ArtMethod* method = klass->FindClassMethod(interface_method.GetNameView(),
-                                               interface_method.GetSignature(),
-                                               kPointerSize);
-    if (method != nullptr && method->IsVirtual() && method->IsPublic()) {
-      DCHECK(method->IsFinal());
-      return method;
-    } else {
-      return nullptr;
+    for (ObjPtr<mirror::Class> current_klass = klass;
+         current_klass != nullptr;
+         current_klass = current_klass->GetSuperClass()) {
+      for (ArtMethod& method : current_klass->GetDeclaredMethodsSlice(kPointerSize)) {
+        if (!method.IsVirtual()) {
+          continue;
+        }
+        DCHECK(!method.IsPrivate());
+        ArtMethod* np_method = method.GetInterfaceMethodIfProxy(kPointerSize);
+        if (np_method->GetNameView() == interface_method.GetNameView() &&
+            np_method->GetSignature() == interface_method.GetSignature()) {
+          if (method.IsPublic()) {
+            DCHECK(method.IsFinal());
+            return &method;
+          }
+          return nullptr;  // Hides superclass method, stop searching.
+        }
+      }
     }
+    return nullptr;
   }
 
 
@@ -8769,6 +8780,7 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
 
   auto update_imt = [=](size_t imt_index, ArtMethod* implementation)
       REQUIRES_SHARED(Locks::mutator_lock_) {
+    DCHECK(implementation != nullptr);
     // Place method in imt if entry is empty, place conflict otherwise.
     ArtMethod** imt_ptr = &out_imt[imt_index];
     class_linker->SetIMTRef(unimplemented_method,
@@ -8871,6 +8883,7 @@ bool ClassLinker::LinkMethodsHelper<kPointerSize>::FinalizeIfTable(
       ArtMethod* implementation = (vtable_index == ArtMethod::kVTableIndexNonOverridable)
           ? FindNonOverridableMethod(klass.Get(), interface_method)
           : vtable->GetElementPtrSize<ArtMethod*, kPointerSize>(vtable_index);
+      DCHECK(implementation != nullptr);
       method_array->SetElementPtrSize(
           interface_method.GetMethodIndex(), implementation, kPointerSize);
       if (!is_klass_abstract) {
@@ -9188,7 +9201,7 @@ size_t ClassLinker::LinkMethodsHelper<kPointerSize>::AssignVTableIndexes(
           virtual_method = super_vtable_accessor.GetVTableEntry(*it2);
         } else {
           // If not in super's vtable, check if it's implemented by a final method instead.
-          virtual_method = FindNonOverridableMethod(klass->GetSuperClass(), interface_method);
+          virtual_method = FindNonOverridableMethod(super_class, interface_method);
         }
       }
 
