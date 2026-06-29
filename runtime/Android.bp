@@ -461,6 +461,7 @@ cc_defaults {
         "entrypoints/entrypoint_utils.cc",
         "entrypoints/jni/jni_entrypoints.cc",
         "entrypoints/math_entrypoints.cc",
+        "entrypoints/quick/compare_value_objects_entrypoints.cc",
         "entrypoints/quick/quick_alloc_entrypoints.cc",
         "entrypoints/quick/quick_cast_entrypoints.cc",
         "entrypoints/quick/quick_deoptimization_entrypoints.cc",

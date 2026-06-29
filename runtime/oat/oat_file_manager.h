@@ -20,6 +20,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -158,8 +159,11 @@ class OatFileManager {
   const OatFile* FindOpenedOatFileFromOatLocationLocked(const std::string& oat_location) const
       REQUIRES(Locks::oat_file_manager_lock_);
 
-  // Return true if we should attempt to load the app image.
-  bool ShouldLoadAppImage(const OatFile& oat_file, const char* dex_location) const;
+  // Returns true if we should attempt to load the app image, providing an appropriate skip_reason
+  // otherwise.
+  bool ShouldLoadAppImage(const OatFile& oat_file,
+                          std::string_view dex_location,
+                          /*out*/ std::string* out_skip_reason) const;
 
   std::set<std::unique_ptr<const OatFile>> oat_files_ GUARDED_BY(Locks::oat_file_manager_lock_);
 

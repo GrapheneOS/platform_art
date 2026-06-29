@@ -4894,9 +4894,11 @@ static void GenerateVarHandleTarget(HInvoke* invoke,
   if (expected_coordinates_count <= 1u) {
     if (VarHandleOptimizations(invoke).GetUseKnownImageVarHandle()) {
       ScopedObjectAccess soa(Thread::Current());
-      ArtField* target_field = GetImageVarHandleField(invoke);
+      ObjPtr<mirror::FieldVarHandle> var_handle = GetImageVarHandle(invoke);
+      ArtField* target_field = var_handle->GetArtField();
       if (expected_coordinates_count == 0u) {
-        ObjPtr<mirror::Class> declaring_class = GetImageVarHandleClass(invoke);
+        ObjPtr<mirror::Class> declaring_class =
+            ObjPtr<mirror::StaticFieldVarHandle>::DownCast(var_handle)->GetDeclaringClass();
         if (Runtime::Current()->GetHeap()->ObjectIsInBootImageSpace(declaring_class)) {
           uint32_t boot_image_offset = CodeGenerator::GetBootImageOffset(declaring_class);
           codegen->LoadBootImageRelRoEntry(target.object, boot_image_offset);
