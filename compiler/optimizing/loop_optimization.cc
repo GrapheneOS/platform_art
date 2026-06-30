@@ -2058,7 +2058,7 @@ bool HLoopOptimization::TrySetVectorType(DataType::Type type, uint64_t* restrict
       *restrictions |= kNoIfCond;
       switch (type) {
         case DataType::Type::kBool:
-          *restrictions |= kNoAdd | kNoSub;
+          *restrictions |= kNoAdd | kNoSub | kNoMul;
           FALLTHROUGH_INTENDED;
         case DataType::Type::kUint8:
         case DataType::Type::kInt8:
@@ -2082,7 +2082,8 @@ bool HLoopOptimization::TrySetVectorType(DataType::Type type, uint64_t* restrict
         DCHECK_EQ(simd_register_size_ % DataType::Size(type), 0u);
         switch (type) {
           case DataType::Type::kBool:
-            *restrictions |= kNoDiv |
+            *restrictions |= kNoMul |
+                             kNoDiv |
                              kNoSignedHAdd |
                              kNoUnsignedHAdd |
                              kNoUnroundedHAdd |
@@ -2131,7 +2132,7 @@ bool HLoopOptimization::TrySetVectorType(DataType::Type type, uint64_t* restrict
         *restrictions |= kNoIfCond;
         switch (type) {
           case DataType::Type::kBool:
-            *restrictions |= kNoAdd | kNoSub;
+            *restrictions |= kNoAdd | kNoSub | kNoMul;
             FALLTHROUGH_INTENDED;
           case DataType::Type::kUint8:
           case DataType::Type::kInt8:
