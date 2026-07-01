@@ -92,6 +92,7 @@ class Dbg {
 
   EXPORT static void DdmConnected() REQUIRES_SHARED(Locks::mutator_lock_);
   EXPORT static void DdmDisconnected() REQUIRES_SHARED(Locks::mutator_lock_);
+  EXPORT static bool IsDdmDisabled();
 
   /*
    * Allocation tracking support.

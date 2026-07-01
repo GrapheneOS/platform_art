@@ -19,7 +19,6 @@
 #include <android-base/logging.h>
 
 #include "base/array_ref.h"
-#include "com_android_art_rw_flags.h"
 #include "debugger.h"
 #include "jni/jni_internal.h"
 #include "native_util.h"
@@ -40,7 +39,7 @@ static void DdmServer_nativeSendChunk(JNIEnv* env, jclass, jint type,
 }
 
 static jboolean DdmServer_isDdmDisabled([[maybe_unused]] JNIEnv* env, jclass) {
-  return com::android::art::rw::flags::reject_ddm_packets_in_jdwp();
+  return Dbg::IsDdmDisabled();
 }
 
 static JNINativeMethod gMethods[] = {
