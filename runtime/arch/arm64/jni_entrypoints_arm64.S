@@ -85,7 +85,7 @@ ENTRY art_jni_dlsym_lookup_critical_stub
     mov   x14, x0
 
     // Restore args, the hidden arg and caller PC.
-    ldp   x15, lr, [sp, #128]
+    ldp   x15, lr, [sp, #ALL_ARGS_SIZE]
     .cfi_restore lr
     RESTORE_ALL_ARGS_DECREASE_FRAME 2 * 8
 
