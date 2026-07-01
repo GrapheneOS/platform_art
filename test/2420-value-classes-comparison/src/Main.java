@@ -30,11 +30,11 @@ public class Main {
 
         // Large enough to not be in the Integer.cache.
         int value = 1_000_000;
-        $noinline$assertEquals(Integer.valueOf(value), Integer.valueOf(value));
-        $noinline$assertNotEquals(Integer.valueOf(value), Integer.valueOf(value + 1));
-        $noinline$assertNotEquals(Integer.valueOf(value), null);
-        $noinline$assertNotEquals(null, Integer.valueOf(value));
-        $noinline$assertNotEquals(Integer.valueOf(value), Year.of(value));
+        $noinline$assertEquals($noinline$valueOf(value), $noinline$valueOf(value));
+        $noinline$assertNotEquals($noinline$valueOf(value), $noinline$valueOf(value + 1));
+        $noinline$assertNotEquals($noinline$valueOf(value), null);
+        $noinline$assertNotEquals(null, $noinline$valueOf(value));
+        $noinline$assertNotEquals($noinline$valueOf(value), Year.of(value));
         $noinline$assertEquals(obj, obj);
         $noinline$assertEquals(null, null);
         $noinline$assertNotEquals(new Object(), new Object());
@@ -46,10 +46,10 @@ public class Main {
         $noinline$assertNotEquals(Optional.of(firstNan), Optional.of(secondNan));
         $noinline$assertEquals(Optional.of(firstNan), Optional.of(firstNan));
 
-        $noinline$assertEquals(Optional.of(Integer.valueOf(value)),
-            Optional.of(Integer.valueOf(value)));
-        $noinline$assertNotEquals(Optional.of(Integer.valueOf(value)),
-            Optional.of(Integer.valueOf(value + 1)));
+        $noinline$assertEquals(Optional.of($noinline$valueOf(value)),
+            Optional.of($noinline$valueOf(value)));
+        $noinline$assertNotEquals(Optional.of($noinline$valueOf(value)),
+            Optional.of($noinline$valueOf(value + 1)));
         $noinline$assertEquals(Optional.empty(), Optional.empty());
         $noinline$assertNotEquals(Optional.empty(), Optional.of("value"));
         $noinline$assertNotEquals(Optional.of("value"), Optional.empty());
@@ -58,13 +58,23 @@ public class Main {
         $noinline$assertEquals(instant, instant);
         $noinline$assertNotEquals(Instant.now(), instant);
 
-        $noinline$assertNotEquals(Optional.of(Integer.valueOf(value)), Optional.of(Year.of(value)));
+        $noinline$assertNotEquals(Optional.of($noinline$valueOf(value)),
+            Optional.of(Year.of(value)));
 
         $noinline$assertEquals(deepOptional(null), deepOptional(null));
-        $noinline$assertEquals(deepOptional(Integer.valueOf(value)),
-            deepOptional(Integer.valueOf(value)));
-        $noinline$assertNotEquals(deepOptional(Integer.valueOf(value)),
-            deepOptional(Integer.valueOf(value + 1)));
+        $noinline$assertEquals(deepOptional($noinline$valueOf(value)),
+            deepOptional($noinline$valueOf(value)));
+        $noinline$assertNotEquals(deepOptional($noinline$valueOf(value)),
+            deepOptional($noinline$valueOf(value + 1)));
+
+        // Using identical objects.
+        Integer boxedInteger = $noinline$valueOf(value);
+        $noinline$assertEquals(boxedInteger, boxedInteger);
+        $noinline$assertEquals(Optional.of(boxedInteger), Optional.of(boxedInteger));
+    }
+
+    private static Integer $noinline$valueOf(int value) {
+        return Integer.valueOf(value);
     }
 
     private static Optional deepOptional(Object seed) {
