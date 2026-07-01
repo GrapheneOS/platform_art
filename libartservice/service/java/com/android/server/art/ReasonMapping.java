@@ -118,9 +118,9 @@ public class ReasonMapping {
     // Keep this in sync with `ArtShellCommand.printHelp`.
 
     @Hide
-    public static final Set<String> BATCH_DEXOPT_REASONS =
-            Set.of(REASON_FIRST_BOOT, REASON_BOOT_AFTER_OTA, REASON_BOOT_AFTER_MAINLINE_UPDATE,
-                    REASON_BG_DEXOPT, REASON_PRE_REBOOT_DEXOPT, REASON_POST_UNATTENDED_REBOOT);
+    public static final Set<String> BATCH_DEXOPT_REASONS = Set.of(REASON_FIRST_BOOT,
+            REASON_BOOT_AFTER_OTA, REASON_BOOT_AFTER_MAINLINE_UPDATE, REASON_BG_DEXOPT,
+            REASON_PRE_REBOOT_DEXOPT, REASON_PRE_REBOOT_DEXOPT_SYNC, REASON_POST_UNATTENDED_REBOOT);
 
     @Hide
     public static final Set<String> BOOT_REASONS =
@@ -137,6 +137,7 @@ public class ReasonMapping {
         REASON_BOOT_AFTER_MAINLINE_UPDATE,
         REASON_BG_DEXOPT,
         REASON_PRE_REBOOT_DEXOPT,
+        REASON_PRE_REBOOT_DEXOPT_SYNC,
         REASON_POST_UNATTENDED_REBOOT,
     })
     // clang-format on
@@ -388,6 +389,7 @@ public class ReasonMapping {
             case "cloud" -> 26;
             case "vdex-dm" -> 27;
             case "post-ur" -> 29;
+            case "ab-ota-sync" -> 31;
             default -> 28;
         };
     }
