@@ -14,17 +14,71 @@
  * limitations under the License.
  */
 
+import java.lang.reflect.Constructor;
 import java.time.Instant;
 import java.time.Year;
+import java.util.Collections;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class Main {
 
-    public static void main(String[] args) {
+    record Record2(Object o1, Object o2) {}
+    record Record3(Object o1, Object o2, Object o3) {}
+    record Point(long re, long im) {}
+    record JumboRecord(
+        Object o1,
+        Object o2,
+        Object o3,
+        Object o4,
+        Object o5,
+        Object o6,
+        Object o7,
+        Object o8,
+        Object o9,
+        Object o10,
+        Object o11,
+        Object o12,
+        Object o13,
+        Object o14,
+        Object o15,
+        Object o16,
+        Object o17,
+        Object o18,
+        Object o19,
+        Object o20,
+        Object o21,
+        Object o22,
+        Object o23,
+        Object o24,
+        Object o25,
+        Object o26,
+        Object o27,
+        Object o28,
+        Object o29,
+        Object o30,
+        Object o31,
+        Object o32,
+        Object o33,
+        Object o34,
+        Object o35,
+        Object o36,
+        Object o37,
+        Object o38,
+        Object o39,
+        Object o40,
+        Object o41,
+        Object o42) {}
+
+    public static void main(String[] args) throws Exception {
         System.loadLibrary(args[0]);
         if (!valueClassesEnabled()) {
             return;
         }
+        markAsValue(Record2.class);
+        markAsValue(Record3.class);
+        markAsValue(Point.class);
+        markAsValue(JumboRecord.class);
 
         Object obj = new Object();
 
@@ -71,10 +125,125 @@ public class Main {
         Integer boxedInteger = $noinline$valueOf(value);
         $noinline$assertEquals(boxedInteger, boxedInteger);
         $noinline$assertEquals(Optional.of(boxedInteger), Optional.of(boxedInteger));
+
+        testTwoFields();
+        testThreeFields();
+        testPoint();
+        testJumbo();
+    }
+
+    private static void testTwoFields() {
+        int value = 1_000_000;
+        $noinline$assertEquals(
+            $noinline$twoFields($noinline$valueOf(value), $noinline$valueOf(value + 1)),
+            $noinline$twoFields($noinline$valueOf(value), $noinline$valueOf(value + 1)));
+        $noinline$assertNotEquals(
+            $noinline$twoFields($noinline$valueOf(value + 1), $noinline$valueOf(value)),
+            $noinline$twoFields($noinline$valueOf(value), $noinline$valueOf(value + 1)));
+        $noinline$assertNotEquals(
+            $noinline$twoFields($noinline$valueOf(value), new Object()),
+            $noinline$twoFields($noinline$valueOf(value), new Object()));
+
+        Object obj = new Object();
+        $noinline$assertEquals($noinline$twoFields(obj, obj), $noinline$twoFields(obj, obj));
+    }
+
+    private static void testThreeFields() {
+        int value = 1_000_000;
+        $noinline$assertEquals(
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value), $noinline$valueOf(value)),
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value), $noinline$valueOf(value)));
+        $noinline$assertNotEquals(
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value), $noinline$valueOf(value)),
+            $noinline$threeFields($noinline$valueOf(value + 1),
+                $noinline$valueOf(value), $noinline$valueOf(value)));
+        $noinline$assertNotEquals(
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value), $noinline$valueOf(value)),
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value + 1), $noinline$valueOf(value)));
+        $noinline$assertNotEquals(
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value), $noinline$valueOf(value)),
+            $noinline$threeFields($noinline$valueOf(value),
+                $noinline$valueOf(value), $noinline$valueOf(value + 1)));
+        Object obj = new Object();
+        $noinline$assertEquals($noinline$threeFields(obj, obj, obj),
+            $noinline$threeFields(obj, obj, obj));
+
+        $noinline$assertNotEquals($noinline$threeFields(obj, obj, obj),
+            $noinline$threeFields(null, obj, obj));
+        $noinline$assertNotEquals($noinline$threeFields(obj, obj, obj),
+            $noinline$threeFields(obj, null, obj));
+        $noinline$assertNotEquals($noinline$threeFields(obj, obj, obj),
+            $noinline$threeFields(obj, obj, null));
+
+    }
+
+    private static void testPoint() {
+        $noinline$assertEquals($noinline$point(-1L, -1L), $noinline$point(-1L, -1L));
+        $noinline$assertNotEquals($noinline$point(-1L, -1L), $noinline$point(1L, -1L));
+        $noinline$assertNotEquals($noinline$point(-1L, 1L), $noinline$point(-1L, -1L));
+    }
+
+    private static Object $noinline$point(long re, long im) {
+        return new Point(re, im);
+    }
+
+    private static void testJumbo() throws Exception {
+        Object obj = new Object();
+        $noinline$assertEquals($noinline$jumbo((Object) null), $noinline$jumbo((Object) null));
+        $noinline$assertEquals($noinline$jumbo(obj), $noinline$jumbo(obj));
+        $noinline$assertEquals($noinline$jumbo($noinline$jumbo(obj)),
+            $noinline$jumbo($noinline$jumbo(obj)));
+
+        for (int i = 0; i < 42; ++i) {
+            Object lhs = $noinline$jumbo(obj);
+            Object rhs = $noinline$jumbo(obj, i, $noinline$valueOf(i));
+
+            $noinline$assertNotEquals(lhs, rhs);
+            $noinline$assertEquals(rhs, $noinline$jumbo(obj, i, $noinline$valueOf(i)));
+            $noinline$assertNotEquals(rhs, $noinline$jumbo(obj, i, $noinline$valueOf(i + 1)));
+            $noinline$assertNotEquals(rhs, $noinline$jumbo(obj, i, $noinline$valueOf((long) i)));
+        }
     }
 
     private static Integer $noinline$valueOf(int value) {
         return Integer.valueOf(value);
+    }
+
+    private static Long $noinline$valueOf(long value) {
+        return Long.valueOf(value);
+    }
+
+    private static Object $noinline$twoFields(Object o1, Object o2) {
+        return new Record2(o1, o2);
+    }
+
+    private static Object $noinline$threeFields(Object o1, Object o2, Object o3) {
+        return new Record3(o1, o2, o3);
+    }
+
+    private static Object $noinline$jumbo(Object filler) throws Exception {
+        Object[] args = Collections.nCopies(42, filler).toArray();
+        return $noinline$jumbo(args);
+    }
+
+    private static Object $noinline$jumbo(Object filler, int index, Object oneoff)
+        throws Exception {
+        Object[] args = Collections.nCopies(42, filler).toArray();
+        args[index] = oneoff;
+        return $noinline$jumbo(args);
+    }
+
+    private static Object $noinline$jumbo(Object[] args) throws Exception {
+        Class[] constructorType = Collections.nCopies(42, Object.class).toArray(new Class[42]);
+
+        Constructor c = JumboRecord.class.getDeclaredConstructor(constructorType);
+        return c.newInstance(args);
     }
 
     private static Optional deepOptional(Object seed) {
@@ -121,4 +290,5 @@ public class Main {
     }
 
     private static native boolean valueClassesEnabled();
+    private static native void markAsValue(Class<?> clazz);
 }
