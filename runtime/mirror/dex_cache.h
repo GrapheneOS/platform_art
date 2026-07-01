@@ -405,7 +405,7 @@ class MANAGED DexCache final : public Object {
             typename Visitor,
             typename ShouldVisitVisitor>
   void VisitNativeRoots(const Visitor& visitor, const ShouldVisitVisitor& should_visit)
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_);
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
 
 
 

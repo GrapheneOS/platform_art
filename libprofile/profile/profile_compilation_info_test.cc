@@ -16,6 +16,7 @@
 
 #include "profile/profile_compilation_info.h"
 
+#include <flag_macros.h>
 #include <gtest/gtest.h>
 #include <stdio.h>
 
@@ -24,6 +25,7 @@
 #include "base/arena_allocator.h"
 #include "base/common_art_test.h"
 #include "base/unix_file/fd_file.h"
+#include "com_android_art_rw_flags.h"
 #include "dex/dex_file.h"
 #include "dex/dex_file_loader.h"
 #include "dex/method_reference.h"
@@ -34,7 +36,8 @@
 namespace art {
 
 using ItemMetadata = FlattenProfileData::ItemMetadata;
-
+using ProcessInfo = ProfileCompilationInfo::ProcessInfo;
+using ProcessFlags = ProfileCompilationInfo::ProcessFlags;
 class ProfileCompilationInfoTest : public CommonArtTest, public ProfileTestHelper {
  public:
   void SetUp() override {
@@ -2256,6 +2259,69 @@ TEST_F(ProfileCompilationInfoTest, LoadCorruptedWithClearAndNoArtService) {
 
   // Without ART Service, the file on disk should be truncated to 0 bytes.
   EXPECT_EQ(0, OS::GetFileSizeBytes(profile.GetFilename().c_str()));
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  FindOrAddProcess,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ProfileCompilationInfo info;
+  // Test basic insertion and index assignment.
+  ProcessInfo* process1_info = info.GetOrAddProcess("system_server");
+  ProcessInfo* process2_info = info.GetOrAddProcess("com.google.android.youtube");
+  ASSERT_NE(nullptr, process1_info);
+  ASSERT_NE(nullptr, process2_info);
+  EXPECT_NE(process1_info, process2_info);
+
+  // Test deduplication and lookup via FindProcess.
+  EXPECT_EQ(process1_info, info.FindProcess("system_server"));
+  EXPECT_EQ(process2_info, info.FindProcess("com.google.android.youtube"));
+  EXPECT_EQ(nullptr, info.FindProcess("non_existent"));
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  SaveAndLoadProcessesSection,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ScratchFile profile;
+  ProfileCompilationInfo info;
+  ASSERT_TRUE(AddMethod(&info, dex1, /*method_idx=*/0));
+  ProcessInfo* process_1_before_load = info.GetOrAddProcess("com.app.foo");
+  ProcessInfo* process_2_before_load = info.GetOrAddProcess("com.app.bar");
+  ASSERT_NE(nullptr, process_1_before_load);
+  ASSERT_NE(nullptr, process_2_before_load);
+  ASSERT_TRUE(info.Save(profile.GetFilename(), /*bytes_written=*/nullptr));
+
+  ProfileCompilationInfo loaded_info;
+  ASSERT_TRUE(loaded_info.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
+  ProcessInfo* process_1_after_load = loaded_info.FindProcess("com.app.foo");
+  ProcessInfo* process_2_after_load = loaded_info.FindProcess("com.app.bar");
+  ASSERT_NE(nullptr, process_1_after_load);
+  ASSERT_NE(nullptr, process_2_after_load);
+  EXPECT_EQ(*process_1_before_load, *process_1_after_load);
+  EXPECT_EQ(*process_2_before_load, *process_2_after_load);
+}
+
+TEST_F_WITH_FLAGS(ProfileCompilationInfoTest,
+                  MergeProcessesSection,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  ProfileCompilationInfo info1;
+  ASSERT_TRUE(AddMethod(&info1, dex1, /*method_idx=*/0));
+  ProcessInfo* process_A = info1.GetOrAddProcess("process_A");
+  ASSERT_NE(nullptr, process_A);
+  ProfileCompilationInfo info2;
+  ASSERT_TRUE(AddMethod(&info2, dex1, /*method_idx=*/1));
+  ProcessInfo* process_B = info2.GetOrAddProcess("process_B");
+  ASSERT_NE(nullptr, process_B);
+  process_B->flags = ProcessFlags(ProcessFlags::kForeground);
+  ASSERT_NE(nullptr, info2.GetOrAddProcess("process_A"));
+
+  ASSERT_TRUE(info1.MergeWith(info2));
+  ASSERT_NE(nullptr, info1.FindProcess("process_A"));
+  ASSERT_NE(nullptr, info1.FindProcess("process_B"));
+  EXPECT_FALSE(info1.FindProcess("process_A")->flags.HasFlag(ProcessFlags::kForeground));
+  EXPECT_TRUE(info1.FindProcess("process_B")->flags.HasFlag(ProcessFlags::kForeground));
 }
 
 }  // namespace art

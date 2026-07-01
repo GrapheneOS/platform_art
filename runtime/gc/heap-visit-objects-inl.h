@@ -32,22 +32,21 @@
 namespace art HIDDEN {
 namespace gc {
 
-// Visit objects when threads aren't suspended. If concurrent moving
-// GC, disable moving GC and suspend threads and then visit objects.
+// Visit objects when threads aren't suspended. If concurrent GC,
+// disable moving GC (if applicable) and suspend threads and then visit objects.
 template <typename Visitor>
 inline void Heap::VisitObjects(Visitor&& visitor) {
   Thread* self = Thread::Current();
   Locks::mutator_lock_->AssertSharedHeld(self);
   DCHECK(!Locks::mutator_lock_->IsExclusiveHeld(self)) << "Call VisitObjectsPaused() instead";
-  if (IsGcConcurrentAndMoving()) {
-    // Concurrent moving GC. Just suspending threads isn't sufficient
-    // because a collection isn't one big pause and we could suspend
-    // threads in the middle (between phases) of a concurrent moving
-    // collection where it's not easily known which objects are alive
-    // (both the region space and the non-moving space) or which
-    // copies of objects to visit, and the to-space invariant could be
-    // easily broken. Visit objects while GC isn't running by using
-    // IncrementDisableMovingGC() and threads are suspended.
+  if (IsGcConcurrent()) {
+    // For concurrent GCs, we need to suspend threads to avoid racing with GC phases
+    // (like concurrent sweep or stack flushing).
+    // For concurrent moving GCs, just suspending threads isn't sufficient because
+    // a collection isn't one big pause and we could suspend threads in the middle
+    // of a collection where it's not easily known which objects are alive or which
+    // copies of objects to visit, and the to-space invariant could be easily broken.
+    // In this case, we also disable moving GC.
     IncrementDisableMovingGC(self);
     {
       ScopedThreadSuspension sts(self, ThreadState::kWaitingForVisitObjects);
@@ -108,58 +107,66 @@ inline void Heap::VisitObjectsInternal(Visitor&& visitor) {
     // Visit objects in bump pointer space.
     bump_pointer_space_->Walk(visitor);
   }
-  // TODO: Switch to standard begin and end to use ranged a based loop.
-  for (auto* it = allocation_stack_->Begin(), *end = allocation_stack_->End(); it < end; ++it) {
-    mirror::Object* const obj = it->AsMirrorPtr();
-
-    mirror::Class* kls = nullptr;
-    if (obj != nullptr && (kls = obj->GetClass()) != nullptr) {
-      // Below invariant is safe regardless of what space the Object is in.
-      // For speed reasons, only perform it when Rosalloc could possibly be used.
-      // (Disabled for read barriers because it never uses Rosalloc).
-      // (See the DCHECK in RosAllocSpace constructor).
-      if (!gUseReadBarrier) {
-        // Rosalloc has a race in allocation. Objects can be written into the allocation
-        // stack before their header writes are visible to this thread.
-        // See b/28790624 for more details.
-        //
-        // obj.class will either be pointing to a valid Class*, or it will point
-        // to a rosalloc free buffer.
-        //
-        // If it's pointing to a valid Class* then that Class's Class will be the
-        // ClassClass (whose Class is itself).
-        //
-        // A rosalloc free buffer will point to another rosalloc free buffer
-        // (or to null), and never to itself.
-        //
-        // Either way dereferencing while its not-null is safe because it will
-        // always point to another valid pointer or to null.
-        mirror::Class* klsClass = kls->GetClass();
-
-        if (klsClass == nullptr) {
-          continue;
-        } else if (klsClass->GetClass() != klsClass) {
-          continue;
-        }
-      } else {
-        // Ensure the invariant is not broken for non-rosalloc cases.
-        DCHECK(Heap::rosalloc_space_ == nullptr)
-            << "unexpected rosalloc with read barriers";
-        DCHECK(kls->GetClass() != nullptr)
-            << "invalid object: class does not have a class";
-        DCHECK_EQ(kls->GetClass()->GetClass(), kls->GetClass())
-            << "invalid object: class's class is not ClassClass";
-      }
-
-      // Avoid the race condition caused by the object not yet being written into the allocation
-      // stack or the class not yet being written in the object. Or, if
-      // kUseThreadLocalAllocationStack, there can be nulls on the allocation stack.
-      visitor(obj);
-    }
-  }
   {
+    // For non-moving concurrent GCs (like CMS) we need to visit live bitmaps
+    // before the allocation-stack. Otherwise, the GC may come in-between to
+    // mark objects from allocation-stack in live bitmap during sweep-phase,
+    // causing double visit of such objects.
     ReaderMutexLock mu(Thread::Current(), *Locks::heap_bitmap_lock_);
     GetLiveBitmap()->Visit<Visitor>(visitor);
+
+    // TODO: Switch to standard begin and end to use ranged a based loop.
+    for (auto *it = allocation_stack_->Begin(), *end = allocation_stack_->End(); it < end; ++it) {
+      mirror::Object* const obj = it->AsMirrorPtr();
+
+      mirror::Class* kls = nullptr;
+      if (obj != nullptr && (kls = obj->GetClass()) != nullptr) {
+        // Below invariant is safe regardless of what space the Object is in.
+        // For speed reasons, only perform it when Rosalloc could possibly be used.
+        // (Disabled for read barriers because it never uses Rosalloc).
+        // (See the DCHECK in RosAllocSpace constructor).
+        if (!gUseReadBarrier) {
+          // Rosalloc has a race in allocation. Objects can be written into the allocation
+          // stack before their header writes are visible to this thread.
+          // See b/28790624 for more details.
+          //
+          // obj.class will either be pointing to a valid Class*, or it will point
+          // to a rosalloc free buffer.
+          //
+          // If it's pointing to a valid Class* then that Class's Class will be the
+          // ClassClass (whose Class is itself).
+          //
+          // A rosalloc free buffer will point to another rosalloc free buffer
+          // (or to null), and never to itself.
+          //
+          // Either way dereferencing while its not-null is safe because it will
+          // always point to another valid pointer or to null.
+          mirror::Class* klsClass = kls->GetClass();
+
+          if (klsClass == nullptr) {
+            continue;
+          } else if (klsClass->GetClass() != klsClass) {
+            continue;
+          }
+        } else {
+          // Ensure the invariant is not broken for non-rosalloc cases.
+          DCHECK(Heap::rosalloc_space_ == nullptr) << "unexpected rosalloc with read barriers";
+          DCHECK(kls->GetClass() != nullptr) << "invalid object: class does not have a class";
+          DCHECK_EQ(kls->GetClass()->GetClass(), kls->GetClass())
+              << "invalid object: class's class is not ClassClass";
+        }
+
+        // Avoid visiting objects that are already in the live bitmap.
+        if (GetLiveBitmap()->Test(obj)) {
+          continue;
+        }
+
+        // Avoid the race condition caused by the object not yet being written into the allocation
+        // stack or the class not yet being written in the object. Or, if
+        // kUseThreadLocalAllocationStack, there can be nulls on the allocation stack.
+        visitor(obj);
+      }
+    }
   }
 }
 

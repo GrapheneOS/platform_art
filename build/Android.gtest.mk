@@ -45,8 +45,14 @@ my_files += \
   $(foreach jar,$(CORE_IMG_JARS),\
     $(OUT_DIR)/soong/dexpreopt_$(TARGET_ARCH)/dex_artjars_input/$(jar).jar:apex/com.android.art/javalib/$(jar).jar) \
   $(OUT_DIR)/soong/dexpreopt_$(TARGET_ARCH)/dex_artjars_input/conscrypt.jar:apex/com.android.conscrypt/javalib/conscrypt.jar\
-  $(OUT_DIR)/soong/dexpreopt_$(TARGET_ARCH)/dex_artjars_input/core-icu4j.jar:apex/com.android.i18n/javalib/core-icu4j.jar \
-  $(icu_data_file):com.android.i18n/etc/icu/$(notdir $(icu_data_file))
+  $(OUT_DIR)/soong/dexpreopt_$(TARGET_ARCH)/dex_artjars_input/core-icu4j.jar:apex/com.android.i18n/javalib/core-icu4j.jar
+
+# icu_data_file might be empty in reduced manifest checkouts (e.g. master-art)
+# where external/icu is not present. Guard it to avoid adding malformed
+# entries (like ':com.android.i18n/... ') to my_files.
+ifneq ($(icu_data_file),)
+my_files += $(icu_data_file):com.android.i18n/etc/icu/$(notdir $(icu_data_file))
+endif
 
 # Create phony module that will copy all the data files into testcases directory.
 # For now, this copies everything to "out/host/linux-x86/" subdirectory, since it

@@ -811,12 +811,12 @@ void MarkCompact::MarkZygoteLargeObjects() {
     live_bitmap->VisitMarkedRange(reinterpret_cast<uintptr_t>(range.first),
                                   reinterpret_cast<uintptr_t>(range.second),
                                   [mark_bitmap, los, self](mirror::Object* obj)
-                                      REQUIRES(Locks::heap_bitmap_lock_)
-                                          REQUIRES_SHARED(Locks::mutator_lock_) {
-                                            if (los->IsZygoteLargeObject(self, obj)) {
-                                              mark_bitmap->Set(obj);
-                                            }
-                                          });
+                                      REQUIRES_SHARED(Locks::heap_bitmap_lock_,
+                                                      Locks::mutator_lock_) {
+                                    if (los->IsZygoteLargeObject(self, obj)) {
+                                      mark_bitmap->Set(obj);
+                                    }
+                                  });
   }
 }
 
@@ -1510,24 +1510,24 @@ class MarkCompact::VisitReferencesVisitor {
   explicit VisitReferencesVisitor(Visitor visitor) : visitor_(visitor) {}
 
   void operator()(mirror::Object* obj, MemberOffset offset, [[maybe_unused]] bool is_static) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     visitor_(obj->GetFieldObject<mirror::Object, kDefaultVerifyFlags, kWithoutReadBarrier>(offset));
   }
 
   void operator()([[maybe_unused]] ObjPtr<mirror::Class> klass, ObjPtr<mirror::Reference> ref) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     visitor_(ref.Ptr());
   }
 
   void VisitRootIfNonNull(mirror::CompressedReference<mirror::Object>* root) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     if (!root->IsNull()) {
       VisitRoot(root);
     }
   }
 
   void VisitRoot(mirror::CompressedReference<mirror::Object>* root) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     visitor_(root->AsMirrorPtr());
   }
 
@@ -1595,7 +1595,7 @@ void MarkCompact::MarkingPause() {
   ScopedPause pause(this);
   {
     // Handle the dirty objects as we are a concurrent GC
-    WriterMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    ReaderMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
     VerifyNoMissingCardMarks();
     {
       TimingLogger::ScopedTiming t2("(Paused)StackScan", GetTimings());
@@ -1675,7 +1675,7 @@ void MarkCompact::SweepSystemWeaks(Thread* self, Runtime* runtime, const bool pa
 }
 
 void MarkCompact::ProcessReferences(Thread* self) {
-  WriterMutexLock mu(self, *Locks::heap_bitmap_lock_);
+  ReaderMutexLock mu(self, *Locks::heap_bitmap_lock_);
   GetHeap()->GetReferenceProcessor()->ProcessReferences(self, GetTimings());
 }
 
@@ -1813,7 +1813,7 @@ class MarkCompact::RefsUpdateVisitor {
   void operator()([[maybe_unused]] mirror::Object* old,
                   MemberOffset offset,
                   [[maybe_unused]] bool is_static) const ALWAYS_INLINE
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES_SHARED(Locks::heap_bitmap_lock_) {
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     bool update = true;
     if (kCheckBegin || kCheckEnd) {
       uint8_t* ref = reinterpret_cast<uint8_t*>(obj_) + offset.Int32Value();
@@ -1834,7 +1834,7 @@ class MarkCompact::RefsUpdateVisitor {
                   MemberOffset offset,
                   [[maybe_unused]] bool is_static,
                   [[maybe_unused]] bool is_obj_array) const ALWAYS_INLINE
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES_SHARED(Locks::heap_bitmap_lock_) {
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     mirror::Object* new_ref =
         collector_->UpdateRef(obj_, offset, moving_space_begin_, moving_space_end_);
     CheckShouldDirtyCard(new_ref);
@@ -4040,7 +4040,7 @@ class MarkCompact::ImmuneSpaceUpdateObjVisitor {
         visit_native_roots_(visit_native_roots) {}
 
   void operator()(mirror::Object* obj) const ALWAYS_INLINE
-      REQUIRES(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+      REQUIRES(Locks::mutator_lock_) REQUIRES_SHARED(Locks::heap_bitmap_lock_) {
     obj->VisitReferences<false, kVerifyNone, kWithoutReadBarrier>(*this, *this);
     // We only need to visit native-roots of dirty dex-caches. Furthermore, only
     // those native dex-cache arrays need to be visited in the compaction pause
@@ -4066,20 +4066,20 @@ class MarkCompact::ImmuneSpaceUpdateObjVisitor {
   }
 
   static void Callback(mirror::Object* obj, void* arg)
-      REQUIRES(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+      REQUIRES(Locks::mutator_lock_) REQUIRES_SHARED(Locks::heap_bitmap_lock_) {
     reinterpret_cast<ImmuneSpaceUpdateObjVisitor*>(arg)->operator()(obj);
   }
 
   void operator()(mirror::Object* obj,
                   MemberOffset offset,
                   [[maybe_unused]] bool is_static) const ALWAYS_INLINE
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES_SHARED(Locks::heap_bitmap_lock_) {
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     collector_->UpdateRef(obj, offset, moving_space_begin_, moving_space_end_);
   }
 
   void operator()([[maybe_unused]] ObjPtr<mirror::Class> klass,
                   ObjPtr<mirror::Reference> ref) const ALWAYS_INLINE
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES_SHARED(Locks::heap_bitmap_lock_) {
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     collector_->UpdateRef(
         ref.Ptr(), mirror::Reference::ReferentOffset(), moving_space_begin_, moving_space_end_);
   }
@@ -4121,14 +4121,14 @@ class MarkCompact::ClassLoaderRootsUpdater : public ClassLoaderVisitor {
   }
 
   void VisitRootIfNonNull(mirror::CompressedReference<mirror::Object>* root) const ALWAYS_INLINE
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     if (!root->IsNull()) {
       VisitRoot(root);
     }
   }
 
   void VisitRoot(mirror::CompressedReference<mirror::Object>* root) const ALWAYS_INLINE
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     collector_->UpdateRoot(
         root, moving_space_begin_, moving_space_end_, RootInfo(RootType::kRootVMInternal));
   }
@@ -4371,7 +4371,7 @@ void MarkCompact::CompactionPause() {
         table->ProcessCards();
         table->VisitObjects(ImmuneSpaceUpdateObjVisitor::Callback, &visitor);
       } else {
-        WriterMutexLock wmu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+        ReaderMutexLock wmu(thread_running_gc_, *Locks::heap_bitmap_lock_);
         card_table->Scan<false>(
             live_bitmap,
             space->Begin(),
@@ -4384,7 +4384,7 @@ void MarkCompact::CompactionPause() {
 
   {
     {
-      WriterMutexLock wmu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+      ReaderMutexLock wmu(thread_running_gc_, *Locks::heap_bitmap_lock_);
       runtime->VisitConcurrentRoots(this, kVisitRootFlagAllRoots);
       runtime->VisitNonThreadRoots(this);
     }
@@ -5361,10 +5361,10 @@ class MarkCompact::RefFieldsVisitor {
   ALWAYS_INLINE void operator()(mirror::Object* obj,
                                 MemberOffset offset,
                                 [[maybe_unused]] bool is_static) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     if (kCheckLocks) {
       Locks::mutator_lock_->AssertSharedHeld(Thread::Current());
-      Locks::heap_bitmap_lock_->AssertExclusiveHeld(Thread::Current());
+      Locks::heap_bitmap_lock_->AssertSharedHeld(Thread::Current());
     }
     mirror::Object* ref =
         obj->GetFieldObject<mirror::Object, kVerifyNone, kWithoutReadBarrier>(offset);
@@ -5372,22 +5372,22 @@ class MarkCompact::RefFieldsVisitor {
   }
 
   ALWAYS_INLINE void operator()(ObjPtr<mirror::Class> klass, ObjPtr<mirror::Reference> ref) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     mark_compact_->DelayReferenceReferent(klass, ref);
   }
 
   ALWAYS_INLINE void VisitRootIfNonNull(mirror::CompressedReference<mirror::Object>* root) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     if (!root->IsNull()) {
       VisitRoot(root);
     }
   }
 
   ALWAYS_INLINE void VisitRoot(mirror::CompressedReference<mirror::Object>* root) const
-      REQUIRES(Locks::heap_bitmap_lock_) REQUIRES_SHARED(Locks::mutator_lock_) {
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
     if (kCheckLocks) {
       Locks::mutator_lock_->AssertSharedHeld(Thread::Current());
-      Locks::heap_bitmap_lock_->AssertExclusiveHeld(Thread::Current());
+      Locks::heap_bitmap_lock_->AssertSharedHeld(Thread::Current());
     }
     mirror::Object* ref = root->AsMirrorPtr();
     mark_compact_->MarkObject(ref, nullptr, MemberOffset(0));
@@ -5442,7 +5442,7 @@ class MarkCompact::ThreadRootsVisitor : public RootVisitor {
   ALWAYS_INLINE void VisitRoots(mirror::Object*** roots,
                                 size_t count,
                                 [[maybe_unused]] const RootInfo& info) override
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_) {
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     for (size_t i = 0; i < count; i++) {
       mirror::Object* obj = *roots[i];
       if (kVerifyGcRootDuringMarking) {
@@ -5457,7 +5457,7 @@ class MarkCompact::ThreadRootsVisitor : public RootVisitor {
   ALWAYS_INLINE void VisitRoots(mirror::CompressedReference<mirror::Object>** roots,
                                 size_t count,
                                 [[maybe_unused]] const RootInfo& info) override
-      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::heap_bitmap_lock_) {
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     for (size_t i = 0; i < count; i++) {
       mirror::Object* obj = roots[i]->AsMirrorPtr();
       if (kVerifyGcRootDuringMarking) {
@@ -5493,8 +5493,8 @@ class MarkCompact::ThreadRootsVisitor : public RootVisitor {
     end_ = overflow_arr_start_ + requested_size;
   }
 
-  ALWAYS_INLINE void Push(mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_)
-      REQUIRES(Locks::heap_bitmap_lock_) {
+  ALWAYS_INLINE void Push(mirror::Object* obj)
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     if (UNLIKELY(top_ == end_)) {
       FetchBuffer();
       DCHECK_GE(end_ - top_, static_cast<ssize_t>(kBufferSize));
@@ -5567,14 +5567,14 @@ void MarkCompact::MarkRootsCheckpoint(Thread* self, Runtime* runtime) {
   // If there are no threads to wait which implies that all the checkpoint functions are finished,
   // then no need to release locks.
   if (barrier_count > 0) {
-    Locks::heap_bitmap_lock_->ExclusiveUnlock(self);
+    Locks::heap_bitmap_lock_->SharedUnlock(self);
     Locks::mutator_lock_->SharedUnlock(self);
     {
       ScopedThreadStateChange tsc(self, ThreadState::kWaitingForCheckPointsToRun);
       gc_barrier_.Increment(self, barrier_count);
     }
     Locks::mutator_lock_->SharedLock(self);
-    Locks::heap_bitmap_lock_->ExclusiveLock(self);
+    Locks::heap_bitmap_lock_->SharedLock(self);
   }
   // We may have null in the mark-stack as some thread(s) may have not filled
   // the buffer completely.
@@ -5624,10 +5624,8 @@ class MarkCompact::ScanObjectVisitor {
       : mark_compact_(mark_compact),
         ref_visitor_(mark_compact) {}
 
-  void operator()(ObjPtr<mirror::Object> obj) const
-      ALWAYS_INLINE
-      REQUIRES(Locks::heap_bitmap_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
+  void operator()(ObjPtr<mirror::Object> obj) const ALWAYS_INLINE
+      REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
     mark_compact_->ScanObject</*kUpdateLiveWords=*/false>(obj.Ptr(), ref_visitor_);
   }
 
@@ -5768,9 +5766,15 @@ void MarkCompact::PreCleanCards() {
   // Age the card-table before thread stack scanning checkpoint in MarkRoots()
   // as it ensures that there are no in-progress write barriers which started
   // prior to aging the card-table.
-  PrepareForMarking(/*pre_marking=*/false);
-  MarkRoots(static_cast<VisitRootFlags>(kVisitRootFlagClearRootLog | kVisitRootFlagNewRoots));
-  RecursiveMarkDirtyObjects(/*paused*/ false, accounting::CardTable::kCardDirty - 1);
+  {
+    WriterMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    PrepareForMarking(/*pre_marking=*/false);
+  }
+  {
+    ReaderMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    MarkRoots(static_cast<VisitRootFlags>(kVisitRootFlagClearRootLog | kVisitRootFlagNewRoots));
+    RecursiveMarkDirtyObjects(/*paused*/ false, accounting::CardTable::kCardDirty - 1);
+  }
 }
 
 // In a concurrent marking algorithm, if we are not using a write/read barrier, as
@@ -5788,17 +5792,22 @@ void MarkCompact::PreCleanCards() {
 void MarkCompact::MarkingPhase() {
   TimingLogger::ScopedTiming t(__FUNCTION__, GetTimings());
   DCHECK_EQ(thread_running_gc_, Thread::Current());
-  WriterMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
-  MaybeClampGcStructures();
-  PrepareForMarking(/*pre_marking=*/true);
+  {
+    WriterMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    MaybeClampGcStructures();
+    PrepareForMarking(/*pre_marking=*/true);
+  }
   TraceFaults();
-  MarkZygoteLargeObjects();
-  MarkRoots(
+  {
+    ReaderMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    MarkZygoteLargeObjects();
+    MarkRoots(
         static_cast<VisitRootFlags>(kVisitRootFlagAllRoots | kVisitRootFlagStartLoggingNewRoots));
-  MarkReachableObjects();
+    MarkReachableObjects();
+  }
   // Pre-clean dirtied cards to reduce pauses.
   PreCleanCards();
-
+  ReaderMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
   // Setup reference processing and forward soft references once before enabling
   // slow path (in MarkingPause)
   ReferenceProcessor* rp = GetHeap()->GetReferenceProcessor();
@@ -6476,7 +6485,7 @@ void MarkCompact::FinishPhase(bool performed_compaction) {
   linear_alloc_arenas_.clear();
   {
     ReaderMutexLock mu(thread_running_gc_, *Locks::mutator_lock_);
-    WriterMutexLock mu2(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    ReaderMutexLock mu2(thread_running_gc_, *Locks::heap_bitmap_lock_);
     heap_->ClearMarkedObjects();
     if (use_generational_) {
       if (performed_compaction) {
@@ -6527,12 +6536,12 @@ void MarkCompact::FinishPhase(bool performed_compaction) {
     // This must be done in a pause as otherwise verification between mutation
     // and card-dirtying by a mutator will spuriosely fail.
     ScopedPause pause(this);
-    WriterMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    ReaderMutexLock mu(thread_running_gc_, *Locks::heap_bitmap_lock_);
     VerifyNoMissingGenerationalCardMarks();
   }
   if (kVerifyPostGCObjects && use_generational_) {
     ReaderMutexLock mu(thread_running_gc_, *Locks::mutator_lock_);
-    WriterMutexLock mu2(thread_running_gc_, *Locks::heap_bitmap_lock_);
+    ReaderMutexLock mu2(thread_running_gc_, *Locks::heap_bitmap_lock_);
     VerifyPostGCObjects(performed_compaction, mark_bitmap_clear_end);
   }
 }

@@ -28,9 +28,9 @@
 #include "base/array_ref.h"
 #include "base/atomic.h"
 #include "base/bit_memory_region.h"
+#include "base/calloc_arena_pool.h"
 #include "base/hash_map.h"
 #include "base/hash_set.h"
-#include "base/calloc_arena_pool.h"
 #include "base/mem_map.h"
 #include "base/safe_map.h"
 #include "dex/dex_file-inl.h"
@@ -94,6 +94,7 @@ class ProfileCompilationInfo {
   static constexpr size_t kProfileVersionSize = 4;
   static constexpr uint8_t kIndividualInlineCacheSize = 5;
   static constexpr dex::TypeIndex kNoPreloadMarker{DexFile::kDexNoIndex16};
+  static constexpr uint16_t kMaxProcessKeyLength = 1024;
 
   // Data structures for encoding the offline representation of inline caches.
   // This is exposed as public in order to make it available to dex2oat compilations
@@ -102,6 +103,42 @@ class ProfileCompilationInfo {
   // The type used to manipulate the profile index of dex files.
   // It sets an upper limit to how many dex files a given profile can record.
   using ProfileIndexType = uint16_t;
+
+  // The type used to manipulate the process index of processes.
+  // It sets an upper limit to how many processes a given profile can record.
+  using ProcessIndexType = uint16_t;
+
+  // Flags used to determine properties attributed to processes
+  // Currently supports kForeground to label the processes as Foreground.
+  // Extendable up to 16 bits.
+  class ProcessFlags {
+   public:
+    enum Flag : uint16_t {
+      kNone = 0,
+      kForeground = 1 << 0
+      // Extendable up to 16 bits
+    };
+    ProcessFlags() : flags_(kNone) {}
+    explicit ProcessFlags(uint16_t flag) : flags_(flag) {}
+
+    void AddFlag(Flag flag) { flags_ |= flag; }
+    bool HasFlag(Flag flag) const { return (flags_ & flag) != 0; }
+    void Merge(const ProcessFlags& other) { flags_ |= other.flags_; }
+    uint16_t AsUint() const { return flags_; }
+    bool operator==(const ProcessFlags&) const = default;
+
+   private:
+    uint16_t flags_;
+  };
+
+  // Container for process information.
+  struct ProcessInfo {
+    std::string name;
+    ProcessFlags flags;
+    explicit ProcessInfo(std::string_view process_name, ProcessFlags process_flags = ProcessFlags())
+        : name(process_name), flags(process_flags) {}
+    bool operator==(const ProcessInfo&) const = default;
+  };
 
   // Encodes a class reference in the profile.
   // The owning dex file is encoded as the index (dex_profile_index) it has in the
@@ -301,6 +338,11 @@ class ProfileCompilationInfo {
     return std::numeric_limits<ProfileIndexType>::max();
   }
 
+  // Returns the maximum value for the process index.
+  static constexpr ProcessIndexType MaxProcessIndex() {
+    return std::numeric_limits<ProcessIndexType>::max();
+  }
+
   // Find a tracked dex file. Returns `MaxProfileIndex()` on failure, whether due to no records
   // for the dex location or profile key, or checksum/num_type_ids/num_method_ids mismatch.
   ProfileIndexType FindDexFile(
@@ -318,6 +360,17 @@ class ProfileCompilationInfo {
     DexFileData* data = GetOrAddDexFileData(&dex_file, annotation);
     return (data != nullptr) ? data->profile_index : MaxProfileIndex();
   }
+
+  // Finds a tracked process. Returns nullptr on failure.
+  ProcessInfo* FindProcess(std::string_view process_key) const {
+    const auto it = processes_.find(process_key);
+    return (it != processes_.end()) ? it->get() : nullptr;
+  }
+
+  // Returns a pointer to the ProcessInfo object for the given process key.
+  // If the process key does not exist, it is added and the new object is returned.
+  // Returns nullptr if the maximum number of processes has been reached.
+  ProcessInfo* GetOrAddProcess(std::string_view process_key);
 
   // Add the given methods to the current profile object.
   //
@@ -505,9 +558,6 @@ class ProfileCompilationInfo {
   // classes if merge_classes is true. This is used for creating the boot profile since
   // we don't want all of the classes to be image classes.
   bool MergeWith(const ProfileCompilationInfo& info, bool merge_classes = true);
-
-  // Merge profile information from the given file descriptor.
-  bool MergeWith(const std::string& filename);
 
   // Save the profile data to the given file descriptor.
   bool Save(int fd, bool flush = false);
@@ -1079,6 +1129,10 @@ class ProfileCompilationInfo {
       /*out*/ dchecked_vector<ExtraDescriptorIndex>* extra_descriptors_remap,
       /*out*/ std::string* error);
 
+  ProfileLoadStatus ReadProcessesSection(ProfileSource& source,
+                                         const FileSectionInfo& section_info,
+                                         /*out*/ std::string* error);
+
   ProfileLoadStatus ReadClassesSection(
       ProfileSource& source,
       const FileSectionInfo& section_info,
@@ -1145,6 +1199,24 @@ class ProfileCompilationInfo {
   // over the info_ vector when searching by profile key.
   // The backing storage for the `string_view` is the associated `DexFileData`.
   ArenaSafeMap<const std::string_view, ProfileIndexType> profile_key_map_;
+
+  // Custom comparator for std::set to compare process info by name.
+  struct ProcessNameComparator {
+    using is_transparent = void;
+    bool operator()(const std::unique_ptr<ProcessInfo>& p1,
+                    const std::unique_ptr<ProcessInfo>& p2) const {
+      return p1->name < p2->name;
+    }
+    bool operator()(const std::unique_ptr<ProcessInfo>& p1, std::string_view p2) const {
+      return p1->name < p2;
+    }
+    bool operator()(std::string_view p1, const std::unique_ptr<ProcessInfo>& p2) const {
+      return p1 < p2->name;
+    }
+  };
+
+  // Set of process info used to keep track of the processes covered by the profile.
+  ArenaSet<std::unique_ptr<ProcessInfo>, ProcessNameComparator> processes_;
 
   // Additional descriptors for referencing types not present in a dex files's `TypeId`s.
   dchecked_vector<std::string> extra_descriptors_;

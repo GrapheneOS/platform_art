@@ -187,6 +187,9 @@ art_cc_defaults {
         "profile/profile_boot_info_test.cc",
         "profile/profile_compilation_info_test.cc",
     ],
+    static_libs: [
+        "libflagtest",
+    ],
 }
 
 // Version of ART gtest `art_libprofile_tests` bundled with the ART APEX on target.
