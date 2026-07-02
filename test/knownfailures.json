@@ -1819,11 +1819,9 @@
         "description": ["Test failures when using the restricted mode for simulator."]
     },
     {
-        "tests": ["597-deopt-busy-loop",
-                  "638-checker-inline-cache-intrinsic"],
+        "tests": ["667-jit-jni-stub"],
         "env_vars": {"ART_USE_RESTRICTED_MODE": "true"},
-        "description": ["Simulator doesn't yet support JIT compilation and those test",
-                        "force JIT compilation even in --optimizing mode."]
+        "description": ["The restricted mode disables the JNI compiler which this test requires."]
     },
     {
         "tests": ["151-OpenFileLimit"],
@@ -1851,6 +1849,12 @@
         "tests": ["137-cfi"],
         "env_vars": {"ART_USE_SIMULATOR": "true"},
         "description": ["Simulator does not currently support cfi relocations."]
+    },
+    {
+        "tests": ["656-checker-simd-opt-no-interp-ac"],
+        "env_vars": {"ART_USE_SIMULATOR": "true"},
+        "variant": "jit | interpreter | jit-on-first-use",
+        "description": ["Slow running test on simulator causing timeouts."]
     },
     {
         "tests": ["904-object-allocation"],

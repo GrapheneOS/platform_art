@@ -286,8 +286,8 @@ bool UseWallClock(TraceClockSource clock_source) {
 bool UseFastTraceListeners(TraceClockSource clock_source) {
   // Thread cpu clocks needs a kernel call, so we don't directly support them in JITed code.
   bool is_fast_trace = !UseThreadCpuClock(clock_source);
-#if defined(__arm__)
-  // On ARM 32 bit, we don't always have access to the timestamp counters from
+#if defined(__arm__) || defined(ART_USE_SIMULATOR)
+  // On ARM 32 bit and simulator, we don't always have access to the timestamp counters from
   // user space. See comment in TimestampCounter::GetTimestamp for more details.
   is_fast_trace = false;
 #endif

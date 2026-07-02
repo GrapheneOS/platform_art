@@ -42,6 +42,7 @@ template<class MirrorType> class StackReference;
 class Thread;
 class Context;
 enum class DeoptimizationKind;
+class InlineCache;
 
 // All C++ quick entrypoints, i.e.: C++ entrypoint functions called from quick assembly code.
 // Format is name, attribute, return type, argument types.
@@ -336,7 +337,8 @@ enum class DeoptimizationKind;
       float)                                                                                      \
   V(fmod, , double,                                                                               \
       double,                                                                                     \
-      double)
+      double)                                                                                     \
+  RESTRICTED_MODE_ENTRYPOINTS(V)
 
 // Declarations from quick_alloc_entrypoints.cc
 #define GENERATE_ENTRYPOINTS_DECL_FOR_ALLOCATOR_INST(V, suffix, suffix2)                          \
@@ -427,6 +429,15 @@ enum class DeoptimizationKind;
 #else
 #define FIELD_RETURN_TYPE_32 size_t
 #endif
+
+#ifdef ART_USE_RESTRICTED_MODE
+#define RESTRICTED_MODE_ENTRYPOINTS(V)                                                            \
+  V(artUpdateInlineCacheFromCode, REQUIRES_SHARED(Locks::mutator_lock_), void,                    \
+      mirror::Class* cls,                                                                         \
+      InlineCache* inline_cache)
+#else
+#define RESTRICTED_MODE_ENTRYPOINTS(V)
+#endif  // ART_USE_RESTRICTED_MODE
 
 // Define a macro that will extract information from RUNTIME_ENTRYPOINT_LIST to create a function
 // declaration.

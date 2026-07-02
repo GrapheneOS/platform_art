@@ -81,10 +81,10 @@ void JitCompiler::ParseCompilerOptions() {
   compiler_options_->faulting_slow_paths_ = runtime->GetFaultingSlowPaths();
 
   const InstructionSet instruction_set = compiler_options_->GetInstructionSet();
-  if (kRuntimeISA == InstructionSet::kArm) {
+  if (kRuntimeQuickCodeISA == InstructionSet::kArm) {
     DCHECK_EQ(instruction_set, InstructionSet::kThumb2);
   } else {
-    DCHECK_EQ(instruction_set, kRuntimeISA);
+    DCHECK_EQ(instruction_set, kRuntimeQuickCodeISA);
   }
   std::unique_ptr<const InstructionSetFeatures> instruction_set_features;
   for (const std::string& option : runtime->GetCompilerOptions()) {
@@ -178,7 +178,16 @@ void JitCompiler::ParseCompilerOptions() {
   if (instruction_set_features == nullptr) {
     // '--instruction-set-features/--instruction-set-variant' were not used.
     // Use build-time defined features.
+#ifdef ART_USE_SIMULATOR
+    // FromCppDefines will report native ISA features where we want quick code ISA features. In this
+    // case, get the default features for the quick code ISA.
+    std::string error_msg;
+    instruction_set_features =
+        InstructionSetFeatures::FromVariant(kRuntimeQuickCodeISA, "default", &error_msg);
+    DCHECK(instruction_set_features != nullptr);
+#else
     instruction_set_features = InstructionSetFeatures::FromCppDefines();
+#endif
   }
   compiler_options_->instruction_set_features_ = std::move(instruction_set_features);
 

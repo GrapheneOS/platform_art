@@ -63,6 +63,12 @@ class InlineCache {
                                         uint32_t inline_max_code_units)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
+  // Add a class to the inline cache.
+  // Method should not be interruptible, as it manipulates the InlineCache which can be
+  // concurrently collected.
+  void AddClass(mirror::Class* cls) REQUIRES(Roles::uninterruptible_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+
  private:
   uint32_t dex_pc_;
   GcRoot<mirror::Class> classes_[kIndividualCacheSize];

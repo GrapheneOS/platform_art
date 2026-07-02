@@ -117,32 +117,8 @@ void ProfilingInfo::AddInvokeInfo(uint32_t dex_pc, mirror::Class* cls) {
   if (cache == nullptr) {
     return;
   }
-  for (size_t i = 0; i < InlineCache::kIndividualCacheSize; ++i) {
-    mirror::Class* existing = cache->classes_[i].Read<kWithoutReadBarrier>();
-    mirror::Class* marked = ReadBarrier::IsMarked(existing);
-    if (marked == cls) {
-      // Receiver type is already in the cache, nothing else to do.
-      return;
-    } else if (marked == nullptr) {
-      // Cache entry is empty, try to put `cls` in it.
-      // Note: it's ok to spin on 'existing' here: if 'existing' is not null, that means
-      // it is a stalled heap address, which will only be cleared during SweepSystemWeaks,
-      // *after* this thread hits a suspend point.
-      GcRoot<mirror::Class> expected_root(existing);
-      GcRoot<mirror::Class> desired_root(cls);
-      auto atomic_root = reinterpret_cast<Atomic<GcRoot<mirror::Class>>*>(&cache->classes_[i]);
-      if (!atomic_root->CompareAndSetStrongSequentiallyConsistent(expected_root, desired_root)) {
-        // Some other thread put a class in the cache, continue iteration starting at this
-        // entry in case the entry contains `cls`.
-        --i;
-      } else {
-        // We successfully set `cls`, just return.
-        return;
-      }
-    }
-  }
-  // Unsuccessfull - cache is full, making it megamorphic. We do not DCHECK it though,
-  // as the garbage collector might clear the entries concurrently.
+
+  cache->AddClass(cls);
 }
 
 ScopedProfilingInfoUse::ScopedProfilingInfoUse(jit::Jit* jit, ArtMethod* method, Thread* self)
@@ -195,6 +171,37 @@ uint32_t InlineCache::MaxDexPcEncodingDepth(ArtMethod* method, uint32_t inline_m
     num_bits += MinimumBitsToStore(inline_max_code_units);
   } while (num_bits <= BitSizeOf<uint32_t>());
   return depth - 1;
+}
+
+void InlineCache::AddClass(mirror::Class* cls) {
+  DCHECK(cls != nullptr);
+
+  for (size_t i = 0; i < InlineCache::kIndividualCacheSize; ++i) {
+    mirror::Class* existing = classes_[i].Read<kWithoutReadBarrier>();
+    mirror::Class* marked = ReadBarrier::IsMarked(existing);
+    if (marked == cls) {
+      // Receiver type is already in the cache, nothing else to do.
+      return;
+    } else if (marked == nullptr) {
+      // Cache entry is empty, try to put `cls` in it.
+      // Note: it's ok to spin on 'existing' here: if 'existing' is not null, that means
+      // it is a stalled heap address, which will only be cleared during SweepSystemWeaks,
+      // *after* this thread hits a suspend point.
+      GcRoot<mirror::Class> expected_root(existing);
+      GcRoot<mirror::Class> desired_root(cls);
+      auto atomic_root = reinterpret_cast<Atomic<GcRoot<mirror::Class>>*>(&classes_[i]);
+      if (!atomic_root->CompareAndSetStrongSequentiallyConsistent(expected_root, desired_root)) {
+        // Some other thread put a class in the cache, continue iteration starting at this
+        // entry in case the entry contains `cls`.
+        --i;
+      } else {
+        // We successfully set `cls`, just return.
+        return;
+      }
+    }
+  }
+  // Unsuccessful - cache is full, making it megamorphic. We do not DCHECK it though,
+  // as the garbage collector might clear the entries concurrently.
 }
 
 }  // namespace art
