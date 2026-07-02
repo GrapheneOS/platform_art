@@ -1009,8 +1009,7 @@ TEST_F(Dex2oatImageTest, InlinedString) {
           ASSERT_EQ(with_extension, runtime_->GetHeap()->ObjectIsInBootImageSpace(str));
           if (with_app_image && !with_extension) {
             ASSERT_TRUE(unowned_image_space != nullptr);
-            ASSERT_EQ(com::android::art::flags::load_string_img_rel_ro(),
-                      unowned_image_space->Contains(str.Ptr()));
+            ASSERT_FALSE(unowned_image_space->Contains(str.Ptr()));
           }
         }
         weak_str = soa.Vm()->AddWeakGlobalRef(self, str);
@@ -1021,10 +1020,7 @@ TEST_F(Dex2oatImageTest, InlinedString) {
       {
         ScopedObjectAccess soa(self);
         bool is_cleared = soa.Decode<mirror::Object>(weak_str) == nullptr;
-        bool expect_cleared =
-            com::android::art::flags::weak_const_string() &&
-            !with_extension &&
-            (!com::android::art::flags::load_string_img_rel_ro() || !with_app_image);
+        bool expect_cleared = com::android::art::flags::weak_const_string() && !with_extension;
         ASSERT_EQ(expect_cleared, is_cleared)
             << "with_app_image=" << with_app_image
             << ", with_extension=" << with_extension;

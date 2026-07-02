@@ -226,6 +226,7 @@ class InternTable {
       UnorderedSet set_;
       bool is_boot_image_ = false;
 
+      friend class CompilerDriver;
       friend class InternTable;
       friend class linker::ImageWriter;
       friend class Table;
@@ -270,6 +271,7 @@ class InternTable {
     // modifying the zygote intern table. The back of table is modified when strings are interned.
     dchecked_vector<InternalTable> tables_;
 
+    friend class CompilerDriver;
     friend class InternTable;
     friend class linker::ImageWriter;
     ART_FRIEND_TEST(InternTableTest, CrossHash);
@@ -327,6 +329,7 @@ class InternTable {
   // Weak root state, used for concurrent system weak processing and more.
   gc::WeakRootState weak_root_state_ GUARDED_BY(Locks::intern_table_lock_);
 
+  friend class CompilerDriver;
   friend class gc::space::ImageSpace;
   friend class linker::ImageWriter;
   friend class Transaction;

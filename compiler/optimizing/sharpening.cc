@@ -495,7 +495,7 @@ void HSharpening::ProcessLoadString(
         desired_load_kind = HLoadString::LoadKind::kBootImageRelRo;
       } else if (com::android::art::flags::load_string_img_rel_ro() &&
                  compiler_options.IsRequiredAppImage() &&
-                 (com::android::art::flags::weak_const_string() || string != nullptr)) {
+                 string != nullptr) {
         desired_load_kind = HLoadString::LoadKind::kAppImageRelRo;
       } else {
         desired_load_kind = HLoadString::LoadKind::kBssEntry;
