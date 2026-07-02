@@ -125,9 +125,6 @@ uint32_t Thumb2RelativePatcher::MaxPositiveDisplacement(const ThunkKey& key) {
     case ThunkType::kInterfaceCheck:
       LOG(FATAL) << "Unsupported ThunkType::kInterfaceCheck for Thumb2";
       UNREACHABLE();
-    case ThunkType::kClassInitializationCheck:
-      LOG(FATAL) << "Unsupported ThunkType::kClassInitializationCheck for Thumb2";
-      UNREACHABLE();
   }
 }
 
@@ -140,9 +137,6 @@ uint32_t Thumb2RelativePatcher::MaxNegativeDisplacement(const ThunkKey& key) {
       return kMaxBcondNegativeDisplacement;
     case ThunkType::kInterfaceCheck:
       LOG(FATAL) << "Unsupported ThunkType::kInterfaceCheck for Thumb2";
-      UNREACHABLE();
-    case ThunkType::kClassInitializationCheck:
-      LOG(FATAL) << "Unsupported ThunkType::kClassInitializationCheck for Thumb2";
       UNREACHABLE();
   }
 }

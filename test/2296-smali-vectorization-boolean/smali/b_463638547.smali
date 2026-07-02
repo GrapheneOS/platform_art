@@ -48,3 +48,19 @@
 :break
   return-void
 .end method
+
+.method static testMulInLoop(Z)V
+   .registers 4
+   const/4 v0, 0x0
+:loop
+   const/16 v1, 0x80
+   if-ge v0, v1, :break
+   sget-object v1, LB463638547;->a:[Z
+   aget-boolean v2, v1, v0
+   mul-int/2addr v2, p0
+   aput-boolean v2, v1, v0
+   add-int/lit8 v0, v0, 0x1
+ goto :loop
+:break
+  return-void
+.end method

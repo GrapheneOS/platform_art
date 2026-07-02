@@ -1127,15 +1127,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
   // for AOT. `class_reg` contains the class register to be used in the stub.
   void EmitCheckCastStubBranch(HCheckCast* instruction, uint32_t class_reg);
 
-  // Emit the BL instruction for the class initialization check stub branch and record the
-  // associated patch for AOT. `class_reg` contains the class register to be used in the stub.
-  void EmitClinitCheckStubBranch(HInstruction* instruction, uint32_t class_reg);
-
-  void GenerateClinitCheck(vixl::aarch64::MacroAssembler* masm,
-                           vixl::aarch64::Label* slow_path,
-                           vixl::aarch64::Register class_reg,
-                           vixl::aarch64::Register temp_reg);
-
   vixl::aarch64::Literal<uint32_t>* DeduplicateBootImageAddressLiteral(uint64_t address) {
     return jit_patches_.DeduplicateBootImageAddressLiteral(address);
   }
@@ -1424,10 +1415,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
                             uint32_t encoded_data,
                             /*out*/ std::string* debug_name);
 
-  void CompileClinitCheckStub(Arm64Assembler& assembler,
-                              uint32_t encoded_data,
-                              /*out*/ std::string* debug_name);
-
   // The PcRelativePatchInfo is used for PC-relative addressing of methods/strings/types,
   // whether through .data.img.rel.ro, .bss, or directly in the boot image.
   struct PcRelativePatchInfo : PatchInfo<vixl::aarch64::Label> {
@@ -1446,12 +1433,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
 
   struct CheckCastStubPatchInfo {
     explicit CheckCastStubPatchInfo(uint32_t data) : label(), custom_data(data) {}
-    vixl::aarch64::Label label;
-    uint32_t custom_data;
-  };
-
-  struct ClinitCheckStubPatchInfo {
-    explicit ClinitCheckStubPatchInfo(uint32_t data) : label(), custom_data(data) {}
     vixl::aarch64::Label label;
     uint32_t custom_data;
   };
@@ -1519,8 +1500,6 @@ class CodeGeneratorARM64 : public CodeGenerator {
   ArenaDeque<BakerReadBarrierPatchInfo> baker_read_barrier_patches_;
   // Check cast stub patch info.
   ArenaDeque<CheckCastStubPatchInfo> check_cast_stub_patches_;
-  // Class initialization check stub patch info.
-  ArenaDeque<ClinitCheckStubPatchInfo> clinit_check_stub_patches_;
 
   JitPatchesARM64 jit_patches_;
 

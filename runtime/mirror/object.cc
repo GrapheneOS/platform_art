@@ -202,7 +202,7 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
                                                  << other->GetClass()->PrettyClass();
   DCHECK(that->GetClass()->IsValueClass()) << that->GetClass()->PrettyClass();
 
-  ScopedAssertNoThreadSuspension sants (__FUNCTION__);
+  ScopedAssertNoThreadSuspension sants(__FUNCTION__);
 
   std::vector<std::pair<ObjPtr<mirror::Object>, ObjPtr<mirror::Object>>> worklog;
   worklog.emplace_back(that, other);

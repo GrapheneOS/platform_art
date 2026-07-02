@@ -124,27 +124,48 @@ Instrumentation::Instrumentation()
       quick_alloc_entry_points_instrumentation_counter_(0),
       alloc_entrypoints_instrumented_(false) {}
 
-bool Instrumentation::ProcessMethodUnwindCallback(Thread* self,
-                                                  ArtMethod* method,
-                                                  Handle<mirror::Throwable> exception) {
+bool Instrumentation::ProcessMethodUnwindCallbacks(Thread* self,
+                                                   std::queue<ArtMethod*>& methods,
+                                                   MutableHandle<mirror::Throwable>& exception) {
   DCHECK(!self->IsExceptionPending());
   if (!HasMethodUnwindListeners()) {
     return true;
   }
+  if (kVerboseInstrumentation) {
+    LOG(INFO) << "Popping frames for exception " << exception->Dump();
+  }
   // The instrumentation events expect the exception to be set.
   self->SetException(exception.Get());
+  bool new_exception_thrown = false;
 
-  // Notify listeners of method unwind. The Jvmti method unwind event doesn't use the dex pc, so
-  // just use kDexNoIndex. It is possible to compute the correct dex_pc here but is not required.
-  // TODO: consider removing dex_pc from the callback if it is not used.
-  uint32_t dex_pc = dex::kDexNoIndex;
-  MethodUnwindEvent(self, method, dex_pc);
-  if (self->GetException() != exception.Get()) {
-    return false;
+  // Process callbacks for all methods that would be unwound until a new exception is thrown.
+  while (!methods.empty()) {
+    ArtMethod* method = methods.front();
+    methods.pop();
+    if (kVerboseInstrumentation) {
+      LOG(INFO) << "Popping for unwind " << method->PrettyMethod();
+    }
+
+    if (method->IsRuntimeMethod()) {
+      continue;
+    }
+
+    // Notify listeners of method unwind.
+    // TODO: improve the dex_pc information here.
+    uint32_t dex_pc = dex::kDexNoIndex;
+    MethodUnwindEvent(self, method, dex_pc);
+    new_exception_thrown = self->GetException() != exception.Get();
+    if (new_exception_thrown) {
+      break;
+    }
   }
 
+  exception.Assign(self->GetException());
   self->ClearException();
-  return true;
+  if (kVerboseInstrumentation && new_exception_thrown) {
+    LOG(INFO) << "Did partial pop of frames due to new exception";
+  }
+  return !new_exception_thrown;
 }
 
 void Instrumentation::InstallStubsForClass(ObjPtr<mirror::Class> klass) {
