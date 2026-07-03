@@ -1353,7 +1353,9 @@ bool HInliner::TryDevirtualize(HInvoke* invoke_instruction,
   if (method->IsDefaultConflicting()) {
     return false;
   }
-  DCHECK(!method->IsProxyMethod());
+  if (method->IsProxyMethod()) {
+    return false;
+  }
   ClassLinker* cl = Runtime::Current()->GetClassLinker();
   PointerSize pointer_size = cl->GetImagePointerSize();
   // The sharpening logic assumes the caller isn't passing a copied method.

@@ -1795,6 +1795,10 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
 
   target_sdk_version_ = runtime_options.GetOrDefault(Opt::TargetSdkVersion);
 
+  if (runtime_options.Exists(Opt::SdkVersion)) {
+    sdk_version_ = runtime_options.GetOrDefault(Opt::SdkVersion);
+  }
+
   // Set hidden API enforcement policy. The checks are disabled by default and
   // we only enable them if:
   // (a) runtime was started with a command line flag that enables the checks, or
