@@ -159,7 +159,7 @@ template <typename IterLeft, typename IterRight>
 class ZipLeftIter {
  public:
   using iterator_category = std::forward_iterator_tag;
-  using value_type = std::pair<typename IterLeft::value_type, typename IterRight::value_type>;
+  using value_type = std::pair<std::iter_reference_t<IterLeft>, std::iter_reference_t<IterRight>>;
   using difference_type = ptrdiff_t;
   using pointer = void;
   using reference = void;
@@ -181,9 +181,7 @@ class ZipLeftIter {
   bool operator!=(const ZipLeftIter<IterLeft, IterRight>& other) const {
     return !(*this == other);
   }
-  std::pair<typename IterLeft::value_type, typename IterRight::value_type> operator*() const {
-    return std::make_pair(*left_iter_, *right_iter_);
-  }
+  value_type operator*() const { return value_type(*left_iter_, *right_iter_); }
 
  private:
   IterLeft left_iter_;
