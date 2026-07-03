@@ -129,15 +129,17 @@ if [[ $build_host == "no" ]] && [[ $build_target == "no" ]]; then
   build_target="yes"
 fi
 
+# Partial Compile makes D8 generate only one DEX file for MultiDex jars.
+extra_args="SOONG_PARTIAL_COMPILE=false"
 if [ -f frameworks/base/Android.bp ]; then
   # In full manifest branches, build the implementation libraries from source
   # instead of using prebuilts.
   common_targets="$common_targets"
 else
   # Necessary to build successfully in master-art.
-  extra_args="SOONG_ALLOW_MISSING_DEPENDENCIES=true"
+  extra_args+=" SOONG_ALLOW_MISSING_DEPENDENCIES=true"
   # Switch the build system to unbundled mode in the reduced manifest branch.
-  extra_args="$extra_args TARGET_BUILD_UNBUNDLED=true"
+  extra_args+=" TARGET_BUILD_UNBUNDLED=true"
 fi
 
 apexes=(
