@@ -121,6 +121,8 @@ static constexpr uint32_t kAccCorePlatformApi =       0x20000000;  // field, met
 // For methods which we'd like to share memory between zygote and apps.
 // Uses an intrinsic bit but that's OK as intrinsics are always in the boot image.
 static constexpr uint32_t kAccMemorySharedMethod =       0x40000000;
+// Stable field's value won't change once it is set to a non-default value.
+static constexpr uint32_t kAccStable             =       0x40000000;  // field (runtime)
 
 // Set by the compiler driver when compiling boot classes with intrinsic methods.
 static constexpr uint32_t kAccIntrinsic  =            0x80000000;  // method (runtime)
