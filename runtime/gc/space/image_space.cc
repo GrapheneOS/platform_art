@@ -461,7 +461,7 @@ class ImageSpace::Relocator::PatchObjectVisitor final {
   }
 
   template <typename T>
-  T* operator()(T* ptr) const {
+  T* operator()(T* ptr, [[maybe_unused]] void** dest_addr) const {
     return (ptr != nullptr) ? visitor_(ptr) : nullptr;
   }
 
