@@ -810,6 +810,7 @@
     .endif
 #ifdef VALUE_CLASSES_ARE_ENABLED
     lw      t1, MIRROR_OBJECT_CLASS_OFFSET(\obj)
+    UNPOISON_HEAP_REF t1
     lw      t1, MIRROR_CLASS_FLAGS_OFFSET(t1)
     bexti   t1, t1, CLASS_FLAGS_CLASS_IS_VALUE_BIT
     bnez    t1, \slow_lock
@@ -855,6 +856,7 @@
     .endif
 #ifdef VALUE_CLASSES_ARE_ENABLED
     lw      t1, MIRROR_OBJECT_CLASS_OFFSET(\obj)
+    UNPOISON_HEAP_REF t1
     lw      t1, MIRROR_CLASS_FLAGS_OFFSET(t1)
     bexti   t1, t1, CLASS_FLAGS_CLASS_IS_VALUE_BIT
     bnez    t1, \slow_unlock

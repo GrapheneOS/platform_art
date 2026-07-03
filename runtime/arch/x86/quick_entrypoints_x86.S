@@ -1199,6 +1199,7 @@ DEFINE_FUNCTION art_quick_lock_object
     jz   SYMBOL(art_quick_lock_object_no_inline)
 #ifdef VALUE_CLASSES_ARE_ENABLED
     movl  MIRROR_OBJECT_CLASS_OFFSET(%eax), %edx
+    UNPOISON_HEAP_REF edx
     testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%edx)
     jnz   SYMBOL(art_quick_lock_object_no_inline)
 #endif // VALUE_CLASSES_ARE_ENABLED
@@ -1237,6 +1238,7 @@ DEFINE_FUNCTION art_quick_unlock_object
     jz   SYMBOL(art_quick_unlock_object_no_inline)
 #ifdef VALUE_CLASSES_ARE_ENABLED
     movl  MIRROR_OBJECT_CLASS_OFFSET(%eax), %edx
+    UNPOISON_HEAP_REF edx
     testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%edx)
     jnz   SYMBOL(art_quick_unlock_object_no_inline)
 #endif // VALUE_CLASSES_ARE_ENABLED

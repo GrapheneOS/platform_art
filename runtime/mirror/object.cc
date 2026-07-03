@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 
+#include <cstdint>
 #include <ctime>
+#include <string.h>
 #include <utility>
 #include <vector>
 
@@ -23,6 +25,8 @@
 #include "array-inl.h"
 #include "art_field-inl.h"
 #include "art_field.h"
+#include "base/bit_utils.h"
+#include "base/offsets.h"
 #include "class-inl.h"
 #include "class.h"
 #include "class_linker-inl.h"
@@ -33,6 +37,7 @@
 #include "gc/verify_object.h"
 #include "handle_scope-inl.h"
 #include "iftable-inl.h"
+#include "mirror/class_flags.h"
 #include "monitor.h"
 #include "object-inl.h"
 #include "object-refvisitor-inl.h"
@@ -203,6 +208,18 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
   DCHECK(that->GetClass()->IsValueClass()) << that->GetClass()->PrettyClass();
 
   ScopedAssertNoThreadSuspension sants(__FUNCTION__);
+
+  // Access flags and object size can be read w/o barrier.
+  Class* klazz = that->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>();
+
+  if ((klazz->GetAccessFlags() & kClassFlagNoReferenceFields) != 0) {
+    constexpr uint32_t start = mirror::Object::InstanceSize();
+    uint32_t end = RoundUp(klazz->GetObjectSize(), kObjectAlignment);
+
+    uint8_t* lhs = reinterpret_cast<uint8_t*>(that.Ptr()) + start;
+    uint8_t* rhs = reinterpret_cast<uint8_t*>(other.Ptr()) + start;
+    return memcmp(lhs, rhs, end - start) == 0;
+  }
 
   std::vector<std::pair<ObjPtr<mirror::Object>, ObjPtr<mirror::Object>>> worklog;
   worklog.emplace_back(that, other);

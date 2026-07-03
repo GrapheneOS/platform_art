@@ -731,4 +731,8 @@ extern "C" JNIEXPORT jboolean Java_Main_valueClassesEnabled(JNIEnv*, jclass) {
   return com::android::art::flags::value_classes();
 }
 
+extern "C" JNIEXPORT jstring JNICALL Java_Main_getCurrentQuickInstructionSet(JNIEnv* env, jclass) {
+  return env->NewStringUTF(GetInstructionSetString(kRuntimeQuickCodeISA));
+}
+
 }  // namespace art

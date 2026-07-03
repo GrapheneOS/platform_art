@@ -2569,6 +2569,28 @@ ENTRY art_quick_update_inline_cache
     // Don't update the cache if we are marking.
     cbnz wMR, .Ldone
 #endif
+#if defined(ART_USE_RESTRICTED_MODE)
+    // The simulator can't accurately simulate load/store exclusive instructions so update the
+    // inline cache in a runtime helper which can use host synchronisation methods.
+    .extern artUpdateInlineCacheFromCode
+
+    // The inline cache update runs in the middle of invoke setup. The invoke
+    // arguments are still live in x1-x7 and d0-d7, and x0 still holds the
+    // receiver class that we need after the helper returns. Save those live
+    // caller-saved registers plus LR across the helper call.
+    SAVE_ALL_ARGS_INCREASE_FRAME /*padding*/ 8 + /*LR*/ 8
+    SAVE_REG xLR, ALL_ARGS_SIZE + /*padding*/ 8
+
+    // x0 already holds the class reference.
+    mov x1, x8                                // InlineCache* inline_cache
+    CALL_SYMBOL artUpdateInlineCacheFromCode  // artUpdateInlineCacheFromCode(cls, inline_cache)
+
+    // Restore the live invoke state and continue with the invoke.
+    RESTORE_REG xLR, ALL_ARGS_SIZE + /*padding*/ 8
+    RESTORE_ALL_ARGS_DECREASE_FRAME /*padding*/ 8 + /*LR*/ 8
+
+    ret
+#else
 .Lentry1:
     ldr w9, [x8, #INLINE_CACHE_CLASSES_OFFSET]
     cmp w9, w0
@@ -2618,6 +2640,7 @@ ENTRY art_quick_update_inline_cache
     str  w0, [x8, #INLINE_CACHE_CLASSES_OFFSET+16]
 .Ldone:
     ret
+#endif  // defined(ART_USE_RESTRICTED_MODE)
 END art_quick_update_inline_cache
 
 // On entry, method is at the bottom of the stack.

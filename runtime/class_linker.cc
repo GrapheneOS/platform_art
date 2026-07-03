@@ -1265,26 +1265,21 @@ void ClassLinker::RunRootClinits(Thread* self) {
   for (ArtMethod* method : methods_of_classes_to_initialize) {
     EnsureRootInitialized(this, self, method->GetDeclaringClass());
   }
-  ArtField* fields_of_classes_to_initialize[] = {
-      // Ensure classes used by class loaders are initialized (avoid check at runtime).
-      WellKnownClasses::dalvik_system_DexFile_cookie,
-      WellKnownClasses::dalvik_system_DexPathList_dexElements,
-      WellKnownClasses::dalvik_system_DexPathList__Element_dexFile,
-      // Ensure `VMRuntime` is initialized (avoid check at runtime).
-      WellKnownClasses::dalvik_system_VMRuntime_nonSdkApiUsageConsumer,
-      // Initialize empty arrays needed by `StackOverflowError`.
-      WellKnownClasses::java_util_Collections_EMPTY_LIST,
-      WellKnownClasses::libcore_util_EmptyArray_STACK_TRACE_ELEMENT,
-      // Initialize boxing caches needed by the compiler.
-      WellKnownClasses::java_lang_Byte_ByteCache_cache,
-      WellKnownClasses::java_lang_Character_CharacterCache_cache,
-      WellKnownClasses::java_lang_Integer_IntegerCache_cache,
-      WellKnownClasses::java_lang_Long_LongCache_cache,
-      WellKnownClasses::java_lang_Short_ShortCache_cache,
-  };
-  for (ArtField* field : fields_of_classes_to_initialize) {
-    EnsureRootInitialized(this, self, field->GetDeclaringClassDeprecated());
-  }
+  // Ensure classes used by class loaders are initialized (avoid check at runtime).
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_DexFile.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_DexPathList.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_DexPathList__Element.Get());
+  // Ensure `VMRuntime` is initialized (avoid check at runtime).
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_VMRuntime.Get());
+  // Initialize empty arrays needed by `StackOverflowError`.
+  EnsureRootInitialized(this, self, WellKnownClasses::java_util_Collections.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::libcore_util_EmptyArray.Get());
+  // Initialize boxing caches needed by the compiler.
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Byte_ByteCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Character_CharacterCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Integer_IntegerCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Long_LongCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Short_ShortCache.Get());
 }
 
 ALWAYS_INLINE
@@ -11112,6 +11107,17 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForMethod(
                                                 referrer,
                                                 InvokeType::kSuper);
         if (UNLIKELY(target_method == nullptr)) {
+          break;
+        }
+        // invoke-super shall call virtual methods defined in supoerclasses. const-method-handle
+        // should mimic that behaviour.
+        if (!target_method->GetDeclaringClass()->IsAssignableFrom(referrer->GetDeclaringClass())) {
+          ThrowIllegalAccessError(referrer->GetDeclaringClass(),
+                                  "Caller class (%s) must be a subclass of the"
+                                  " class where %s is declared",
+                                  referrer->GetDeclaringClass()->PrettyClass().c_str(),
+                                  target_method->PrettyMethod().c_str());
+          target_method = nullptr;
           break;
         }
         // Find the method specified in the parent in referring class

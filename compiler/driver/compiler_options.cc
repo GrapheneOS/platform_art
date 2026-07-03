@@ -45,7 +45,8 @@ CompilerOptions::CompilerOptions()
       inline_max_instructions_for_small_method_(kInlineMaximumNumberOfInstructionsForSmallMethod),
       inline_max_cumulated_dex_registers_(kInlineMaximumNumberOfCumulatedDexRegisters),
       inline_max_recursive_calls_(kInlineMaximumNumberOfRecursiveCalls),
-      instruction_set_(kRuntimeISA == InstructionSet::kArm ? InstructionSet::kThumb2 : kRuntimeISA),
+      instruction_set_(kRuntimeQuickCodeISA == InstructionSet::kArm ? InstructionSet::kThumb2
+                                                                    : kRuntimeQuickCodeISA),
       instruction_set_features_(nullptr),
       no_inline_from_(),
       dex_files_for_oat_file_(),

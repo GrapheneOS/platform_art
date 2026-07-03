@@ -2181,6 +2181,41 @@ TEST_F(ProfileCompilationInfoTest, NoPreloadClasses) {
   ASSERT_TRUE(info2.Equals(info1));
 }
 
+// Verify that merging classes with extra descriptors works correctly.
+TEST_F(ProfileCompilationInfoTest, MergeClassesWithExtraDescriptors) {
+  ProfileCompilationInfo info1;
+  ProfileCompilationInfo info2;
+
+  // Add a class that is not in dex1 to info1. This will create an extra descriptor.
+  std::string extra_class1 = "LExtraClass1;";
+  ASSERT_TRUE(info1.AddClass(*dex1, extra_class1));
+  EXPECT_EQ(1u, info1.GetNumberOfResolvedClasses());
+
+  // Add a different extra descriptor to info2, and also the same one.
+  // This ensures that info2 has a different extra descriptor index mapping.
+  std::string extra_class2 = "LExtraClass2;";
+  ASSERT_TRUE(info2.AddClass(*dex1, extra_class2));
+  ASSERT_TRUE(info2.AddClass(*dex1, extra_class1));
+  EXPECT_EQ(2u, info2.GetNumberOfResolvedClasses());
+
+  // Merge info2 into info1.
+  // This will exercise the `extra_descriptors_remap` logic in the `merge` lambda.
+  ASSERT_TRUE(info1.MergeWith(info2));
+
+  // info1 should now have both extra classes.
+  EXPECT_EQ(2u, info1.GetNumberOfResolvedClasses());
+
+  // Verify that saving and loading works correctly, which validates the internal state.
+  ScratchFile profile;
+  ASSERT_TRUE(info1.Save(profile.GetFd()));
+  ASSERT_EQ(0, profile.GetFile()->Flush());
+
+  ProfileCompilationInfo loaded_info;
+  ASSERT_TRUE(loaded_info.Load(profile.GetFd()));
+  EXPECT_EQ(2u, loaded_info.GetNumberOfResolvedClasses());
+  ASSERT_TRUE(loaded_info.Equals(info1));
+}
+
 TEST_F(ProfileCompilationInfoTest, GetLocationBasename) {
   EXPECT_EQ("base.apk", ProfileCompilationInfo::GetLocationBasename("base.apk"));
   EXPECT_EQ("base.apk", ProfileCompilationInfo::GetLocationBasename("/dir/base.apk"));

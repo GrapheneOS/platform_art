@@ -201,6 +201,8 @@ Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromBitmap(uint32_t bitmap) 
 }
 
 Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromCppDefines() {
+  DCHECK_EQ(kRuntimeISA, kRuntimeQuickCodeISA);
+
   // For more details about ARM feature macros, refer to
   // Arm C Language Extensions Documentation (ACLE).
   // https://developer.arm.com/docs/101028/latest
@@ -243,11 +245,14 @@ Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromCppDefines() {
 }
 
 Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromCpuInfo() {
+  DCHECK_EQ(kRuntimeISA, kRuntimeQuickCodeISA);
   UNIMPLEMENTED(WARNING);
   return FromCppDefines();
 }
 
 Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromHwcap() {
+  DCHECK_EQ(kRuntimeISA, kRuntimeQuickCodeISA);
+
   bool needs_a53_835769_fix = false;  // No HWCAP for this.
   bool needs_a53_843419_fix = false;  // No HWCAP for this.
   bool has_crc = false;
@@ -280,6 +285,8 @@ Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromAssembly() {
 }
 
 Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromCpuFeatures() {
+  DCHECK_EQ(kRuntimeISA, kRuntimeQuickCodeISA);
+
 #ifdef CPU_FEATURES_ARCH_AARCH64
   auto features = cpu_features::GetAarch64Info().features;
   return Arm64FeaturesUniquePtr(new Arm64InstructionSetFeatures(false,

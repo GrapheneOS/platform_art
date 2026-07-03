@@ -373,6 +373,7 @@
     .endif
 #ifdef VALUE_CLASSES_ARE_ENABLED
     ldr    \tmp2, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    UNPOISON_HEAP_REF \tmp2
     ldr    \tmp2, [\tmp2, #MIRROR_CLASS_FLAGS_OFFSET]
     tst    \tmp2, #CLASS_FLAGS_CLASS_IS_VALUE
     bne    \slow_lock
@@ -420,6 +421,7 @@
     .endif
 #ifdef VALUE_CLASSES_ARE_ENABLED
     ldr    \tmp2, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    UNPOISON_HEAP_REF \tmp2
     ldr    \tmp2, [\tmp2, #MIRROR_CLASS_FLAGS_OFFSET]
     tst    \tmp2, #CLASS_FLAGS_CLASS_IS_VALUE
     bne    \slow_unlock

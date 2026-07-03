@@ -587,6 +587,7 @@ reloc_addr\@:
     .endif
 #ifdef VALUE_CLASSES_ARE_ENABLED
     ldr w8, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    UNPOISON_HEAP_REF w8
     ldr w8, [x8, #MIRROR_CLASS_FLAGS_OFFSET]
     tst w8, #CLASS_FLAGS_CLASS_IS_VALUE
     b.ne \slow_lock
@@ -652,6 +653,7 @@ reloc_addr\@:
     .endif
 #ifdef VALUE_CLASSES_ARE_ENABLED
     ldr w8, [\obj, #MIRROR_OBJECT_CLASS_OFFSET]
+    UNPOISON_HEAP_REF w8
     ldr w8, [x8, #MIRROR_CLASS_FLAGS_OFFSET]
     tst w8, #CLASS_FLAGS_CLASS_IS_VALUE
     b.ne \slow_unlock

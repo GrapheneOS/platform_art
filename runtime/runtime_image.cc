@@ -681,11 +681,6 @@ class RuntimeImageHelper {
    public:
     explicit NativePointerVisitor(RuntimeImageHelper* helper) : helper_(helper) {}
 
-    template <typename T>
-    T* operator()(T* ptr, [[maybe_unused]] void** dest_addr) const {
-      return helper_->NativeLocationInImage(ptr, /* must_have_relocation= */ true);
-    }
-
     template <typename T> T* operator()(T* ptr, bool must_have_relocation = true) const {
       return helper_->NativeLocationInImage(ptr, must_have_relocation);
     }

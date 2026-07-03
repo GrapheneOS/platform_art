@@ -643,7 +643,12 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
     "TARGET_ARCH": isa,
     "TMPDIR": Path(getcwd()) / "tmp",
   }
-  for variant in TRADEFED_VARIANTS:
+  variants = TRADEFED_VARIANTS
+  # TODO(b/530799320): Re-enable speed profile variant on no-root.
+  # It is disabled for now, because profman requires root/selinux.
+  if not root:
+    variants = [v for v in variants if "--speed-profile" not in v]
+  for variant in variants:
     args = [
       f"--run-test-option=--create-runner={out}",
       f"-j={cpu_count()}",

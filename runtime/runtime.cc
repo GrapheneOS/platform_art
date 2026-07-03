@@ -2012,10 +2012,9 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
     jit_arena_pool_.reset(new MemMapArenaPool(/* low_4gb= */ false, "CompilerMetadata"));
   }
 
-  // For 64 bit compilers, it needs to be in low 4GB in the case where we are cross compiling for a
-  // 32 bit target. In this case, we have 32 bit pointers in the dex cache arrays which can't hold
-  // when we have 64 bit ArtMethod pointers.
-  const bool low_4gb = IsAotCompiler() && Is64BitInstructionSet(kRuntimeISA);
+  // We allocate LinearAlloc in low 4GB on 64-bit instruction sets so that pointers to
+  // LinearAlloc (like methods_ and fields_ in Class) can compress to 32-bit.
+  const bool low_4gb = Is64BitInstructionSet(kRuntimeISA);
   if (gUseUserfaultfd) {
     linear_alloc_arena_pool_.reset(new GcVisitedArenaPool(low_4gb, IsZygote()));
   } else if (low_4gb) {

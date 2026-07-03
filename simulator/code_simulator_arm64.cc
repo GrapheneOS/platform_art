@@ -39,6 +39,7 @@ static constexpr bool kSimDebuggerEnabled = false;
 
 extern "C" const void* GetQuickInvokeStub();
 extern "C" const void* GetQuickInvokeStaticStub();
+extern "C" const void* GetQuickOsrStub();
 extern "C" const void* GetQuickThrowNullPointerExceptionFromSignal();
 extern "C" const void* GetQuickThrowStackOverflow();
 extern "C" const void* GetQuickImplicitSuspend();
@@ -336,6 +337,38 @@ void CodeSimulatorArm64::Invoke(ArtMethod* method,
 
   int64_t quick_code = isStatic ? reinterpret_cast<int64_t>(GetQuickInvokeStaticStub())
                                 : reinterpret_cast<int64_t>(GetQuickInvokeStub());
+
+  DCHECK_NE(quick_code, 0);
+  RunFrom(quick_code);
+}
+
+void CodeSimulatorArm64::DoOsr(void** stack,
+                               size_t stack_size_in_bytes,
+                               const uint8_t* native_pc,
+                               JValue* result,
+                               const char* shorty,
+                               Thread* self)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  /*  extern "C"
+   *     void art_quick_osr_stub(void** stack,                x0
+   *                             size_t stack_size_in_bytes,  x1
+   *                             const uint8_t* native_pc,    x2
+   *                             JValue* result,              x3
+   *                             const char* shorty,          x4
+   *                             Thread* self);               x5 */
+  ARTSimulator* simulator = GetSimulator();
+  size_t arg_no = 0;
+  simulator->WriteXRegister(arg_no++, reinterpret_cast<uint64_t>(stack));
+  simulator->WriteXRegister(arg_no++, stack_size_in_bytes);
+  simulator->WriteXRegister(arg_no++, reinterpret_cast<uint64_t>(native_pc));
+  simulator->WriteXRegister(arg_no++, reinterpret_cast<uint64_t>(result));
+  simulator->WriteXRegister(arg_no++, reinterpret_cast<uint64_t>(shorty));
+  simulator->WriteXRegister(arg_no++, reinterpret_cast<uint64_t>(self));
+
+  // The simulator will stop (and return from RunFrom) when it encounters pc == 0.
+  simulator->WriteLr(0);
+
+  int64_t quick_code = reinterpret_cast<int64_t>(GetQuickOsrStub());
 
   DCHECK_NE(quick_code, 0);
   RunFrom(quick_code);
