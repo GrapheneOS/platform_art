@@ -130,6 +130,12 @@ activate_apex art_fake_com.android.os.statsd com.android.os.statsd
 
 # Generate primary boot images on device for testing.
 for b in {32,64}; do
+  if [[ -z "$ART_TEST_ON_VM" && -z "$ART_TEST_ON_SBC" ]]; then
+    zygote_val=$(adb shell getprop ro.zygote)
+    if [[ "$zygote_val" != *"$b"* ]]; then
+      continue
+    fi
+  fi
   basename="generate-boot-image$b"
   bin_on_host="$ANDROID_PRODUCT_OUT/system/bin/$basename"
   bin_on_device="/data/local/tmp/$basename"

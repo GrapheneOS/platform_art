@@ -1065,6 +1065,38 @@ bool IsFieldAnnotationPresent(Handle<mirror::Class> declaring_class,
   return annotation_item != nullptr;
 }
 
+bool IsFieldAnnotationPresent(const DexFile& dex_file,
+                              Handle<mirror::Class> declaring_class,
+                              ArtField* field,
+                              std::string_view annotation_descriptor) {
+  DCHECK(!declaring_class->IsProxyClass());
+  const dex::ClassDef* class_def = declaring_class->GetClassDef();
+  DCHECK(class_def != nullptr);
+  const AnnotationSetItem* annotation_set = FindAnnotationSetForField(dex_file,
+                                                                      *class_def,
+                                                                      field->GetDexFieldIndex());
+
+  if (annotation_set == nullptr) {
+    return false;
+  }
+
+  for (uint32_t i = 0; i < annotation_set->size_; ++i) {
+    const AnnotationItem* annotation_item = dex_file.GetAnnotationItem(annotation_set, i);
+    if (!IsVisibilityCompatible(static_cast<DexFile::DexVisibility>(annotation_item->visibility_),
+                                DexFile::DexVisibility::kRuntime)) {
+      continue;
+    }
+    const uint8_t* annotation = annotation_item->annotation_;
+    uint32_t type_index = DecodeUnsignedLeb128(&annotation);
+    std::string_view type_descriptor = dex_file.GetTypeDescriptorView(dex::TypeIndex(type_index));
+    if (type_descriptor == annotation_descriptor) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 ObjPtr<mirror::Object> GetAnnotationDefaultValue(ArtMethod* method) {
   const ClassData klass(method);
   const DexFile* dex_file = &klass.GetDexFile();

@@ -25,6 +25,7 @@
 #include "class_linker-inl.h"
 #include "class_root.h"
 #include "dex/dex_file-inl.h"
+#include "dex/modifiers.h"
 #include "dex/primitive.h"
 #include "gc/accounting/card_table-inl.h"
 #include "gc_root-inl.h"
@@ -486,6 +487,12 @@ inline void ArtField::SetMonotonicField() {
   DCHECK_EQ(access_flags_ & kAccMonotonic, 0u);
   DCHECK(IsFinal());
   uint32_t new_access_flags = access_flags_ | kAccMonotonic;
+  SetAccessFlags(new_access_flags);
+}
+
+inline void ArtField::SetStableField() {
+  DCHECK_EQ(access_flags_ & kAccStable, 0u);
+  uint32_t new_access_flags = access_flags_ | kAccStable;
   SetAccessFlags(new_access_flags);
 }
 

@@ -51,6 +51,11 @@ bool IsFieldAnnotationPresent(Handle<mirror::Class> declaring_class,
                               ArtField* field,
                               Handle<mirror::Class> annotation_class)
     REQUIRES_SHARED(Locks::mutator_lock_);
+bool IsFieldAnnotationPresent(const DexFile& dex_file,
+                              Handle<mirror::Class> declaring_class,
+                              ArtField* field,
+                              std::string_view annotation_descriptor)
+    REQUIRES_SHARED(Locks::mutator_lock_);
 
 // Method annotations.
 ObjPtr<mirror::Object> GetAnnotationDefaultValue(ArtMethod* method)

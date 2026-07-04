@@ -3782,6 +3782,9 @@ ObjPtr<mirror::Class> ClassLinker::DefineClass(Thread* self,
              && !h_new_class->IsArrayClass()
              && !h_new_class->IsPrimitive()
              && !h_new_class->IsProxyClass()) {
+    // Final fields of certain BCP classes are treated specially: runtime assumes that their value
+    // never changes to do more aggressive constant-folding and other optimizations.
+
     // `final` fields in box and Atomic*FieldUpdater implementation classes and classes defined in
     // java.lang.invoke package classes are unmodifiable too.
     std::string_view class_name = h_new_class->GetDescriptorView();
@@ -3844,6 +3847,22 @@ ObjPtr<mirror::Class> ClassLinker::DefineClass(Thread* self,
     for (ArtField& field : h_new_class->GetFields()) {
       if (field.IsFinal()) {
         field.SetMonotonicField();
+      }
+    }
+  }
+
+  // We currently only support @Stable on BCP classes. Non-BCP support will be added later.
+  // Primitive and array classes have no fields. Proxy classes fields are not annotated with
+  // @Stable.
+  if (h_new_class->IsBootStrapClassLoaded() &&
+      !h_new_class->IsArrayClass() &&
+      !h_new_class->IsPrimitive() &&
+      !h_new_class->IsProxyClass()) {
+    static constexpr const std::string_view kStableAnnotation =
+        "Ljdk/internal/vm/annotation/Stable;"sv;
+    for (ArtField& field : h_new_class->GetFields()) {
+      if (annotations::IsFieldAnnotationPresent(dex_file, h_new_class, &field, kStableAnnotation)) {
+        field.SetStableField();
       }
     }
   }

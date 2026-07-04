@@ -72,6 +72,8 @@ class EXPORT ArtField final {
 
   void SetMonotonicField();
 
+  void SetStableField();
+
   bool IsPublic() {
     return (GetAccessFlags() & kAccPublic) != 0;
   }
@@ -90,6 +92,10 @@ class EXPORT ArtField final {
 
   bool IsMonotonic() {
     return (GetAccessFlags() & kAccMonotonic) != 0;
+  }
+
+  bool IsStable() {
+    return (GetAccessFlags() & kAccStable) != 0;
   }
 
   uint32_t GetDexFieldIndex() {
