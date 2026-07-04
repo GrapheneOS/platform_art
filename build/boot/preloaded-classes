@@ -835,6 +835,8 @@ java.lang.MatchException
 java.lang.Math$$ExternalSyntheticBackport0
 java.lang.Math$$ExternalSyntheticBackport1
 java.lang.Math$$ExternalSyntheticBackport2
+java.lang.Math$$ExternalSyntheticBackport3
+java.lang.Math$$ExternalSyntheticBackport4
 java.lang.Math$RandomNumberGeneratorHolder
 java.lang.Math
 java.lang.NegativeArraySizeException
@@ -882,7 +884,9 @@ java.lang.StackWalker$Option
 java.lang.StackWalker$StackFrame
 java.lang.StackWalker
 java.lang.StrictMath$$ExternalSyntheticBackport11
+java.lang.StrictMath$$ExternalSyntheticBackport13
 java.lang.StrictMath$$ExternalSyntheticBackport4
+java.lang.StrictMath$$ExternalSyntheticBackport5
 java.lang.StrictMath
 java.lang.String$$ExternalSyntheticBackport0
 java.lang.String$$ExternalSyntheticBackport1
@@ -2073,6 +2077,7 @@ java.util.TreeMap
 java.util.TreeSet
 java.util.Tripwire$$ExternalSyntheticLambda0
 java.util.Tripwire
+java.util.UUID$$ExternalSyntheticBackportWithForwarding0
 java.util.UUID$Holder
 java.util.UUID
 java.util.UnknownFormatConversionException
@@ -2436,7 +2441,9 @@ java.util.stream.Collectors$$ExternalSyntheticLambda25
 java.util.stream.Collectors$$ExternalSyntheticLambda26
 java.util.stream.Collectors$$ExternalSyntheticLambda27
 java.util.stream.Collectors$$ExternalSyntheticLambda28
+java.util.stream.Collectors$$ExternalSyntheticLambda29
 java.util.stream.Collectors$$ExternalSyntheticLambda30
+java.util.stream.Collectors$$ExternalSyntheticLambda32
 java.util.stream.Collectors$$ExternalSyntheticLambda34
 java.util.stream.Collectors$$ExternalSyntheticLambda37
 java.util.stream.Collectors$$ExternalSyntheticLambda39
@@ -2454,12 +2461,15 @@ java.util.stream.Collectors$$ExternalSyntheticLambda53
 java.util.stream.Collectors$$ExternalSyntheticLambda54
 java.util.stream.Collectors$$ExternalSyntheticLambda56
 java.util.stream.Collectors$$ExternalSyntheticLambda57
+java.util.stream.Collectors$$ExternalSyntheticLambda62
 java.util.stream.Collectors$$ExternalSyntheticLambda63
 java.util.stream.Collectors$$ExternalSyntheticLambda64
 java.util.stream.Collectors$$ExternalSyntheticLambda65
 java.util.stream.Collectors$$ExternalSyntheticLambda66
+java.util.stream.Collectors$$ExternalSyntheticLambda67
 java.util.stream.Collectors$$ExternalSyntheticLambda68
 java.util.stream.Collectors$$ExternalSyntheticLambda69
+java.util.stream.Collectors$$ExternalSyntheticLambda71
 java.util.stream.Collectors$$ExternalSyntheticLambda72
 java.util.stream.Collectors$$ExternalSyntheticLambda73
 java.util.stream.Collectors$$ExternalSyntheticLambda74
@@ -2820,7 +2830,6 @@ jdk.internal.math.FloatingDecimal$ASCIIToBinaryConverter
 jdk.internal.math.FloatingDecimal$BinaryToASCIIBuffer
 jdk.internal.math.FloatingDecimal$BinaryToASCIIConverter
 jdk.internal.math.FloatingDecimal$ExceptionalBinaryToASCIIBuffer
-jdk.internal.math.FloatingDecimal$HexFloatPattern
 jdk.internal.math.FloatingDecimal$PreparedASCIIToBinaryBuffer
 jdk.internal.math.FloatingDecimal
 jdk.internal.math.FormattedFPDecimal
@@ -2828,6 +2837,7 @@ jdk.internal.math.FormattedFloatingDecimal$1
 jdk.internal.math.FormattedFloatingDecimal$Form
 jdk.internal.math.FormattedFloatingDecimal
 jdk.internal.math.MathUtils
+jdk.internal.math.ToDecimal
 jdk.internal.misc.CarrierThreadLocal
 jdk.internal.misc.ScopedMemoryAccess$ScopedAccessError
 jdk.internal.misc.TerminatingThreadLocal$1
@@ -2842,6 +2852,7 @@ jdk.internal.ref.CleanerImpl
 jdk.internal.ref.PhantomCleanable
 jdk.internal.reflect.Reflection
 jdk.internal.util.ArraysSupport
+jdk.internal.util.ByteArrayLittleEndian
 jdk.internal.util.NullableKeyValueHolder
 jdk.internal.util.Preconditions$1
 jdk.internal.util.Preconditions$2
