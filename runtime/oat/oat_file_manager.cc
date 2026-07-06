@@ -234,7 +234,6 @@ bool OatFileManager::ShouldLoadAppImage(const OatFile& oat_file,
                                         std::string_view dex_location,
                                         std::string* out_skip_reason) const {
   DCHECK(out_skip_reason != nullptr);
-  out_skip_reason->clear();
   Runtime* const runtime = Runtime::Current();
   if (!kEnableAppImage || runtime->IsJavaDebuggableAtInit()) {
     *out_skip_reason = "disabled_runtime";
