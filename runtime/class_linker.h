@@ -271,9 +271,6 @@ class ClassLinker {
   // storing the result in the DexCache. The `referrer` is used to identify the target DexCache
   // to use for resolution.
   ObjPtr<mirror::String> ResolveString(dex::StringIndex string_idx,
-                                       ArtField* referrer)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-  ObjPtr<mirror::String> ResolveString(dex::StringIndex string_idx,
                                        ArtMethod* referrer)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
@@ -910,11 +907,11 @@ class ClassLinker {
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!Locks::dex_lock_, !Roles::uninterruptible_);
 
-  // Verifies if the method is accessible according to the SdkChecker (if installed).
-  virtual bool DenyAccessBasedOnPublicSdk(ArtMethod* art_method) const
+  virtual bool DenyAccessBasedOnPublicSdk(ObjPtr<mirror::Class> declaring_class,
+                                          ArtMethod* art_method) const
       REQUIRES_SHARED(Locks::mutator_lock_);
-  // Verifies if the field is accessible according to the SdkChecker (if installed).
-  virtual bool DenyAccessBasedOnPublicSdk(ArtField* art_field) const
+  virtual bool DenyAccessBasedOnPublicSdk(ObjPtr<mirror::Class> declaring_class,
+                                          ArtField* art_field) const
       REQUIRES_SHARED(Locks::mutator_lock_);
   // Verifies if the descriptor is accessible according to the SdkChecker (if installed).
   virtual bool DenyAccessBasedOnPublicSdk(std::string_view type_descriptor) const;

@@ -3543,7 +3543,7 @@ class VerifyReferenceCardVisitor {
               if (is_static == field.IsStatic() &&
                   field.GetOffset().Int32Value() == offset.Int32Value()) {
                 LOG(ERROR) << (is_static ? "Static " : "") << "field in the live stack is "
-                           << field.PrettyField();
+                           << field.PrettyField(klass);
                 break;
               }
             }

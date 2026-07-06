@@ -75,15 +75,20 @@ inline ObjPtr<ObjectArray<VirtualThreadFrame>> VirtualThreadContext::GetFramesAr
   if (parked_states.IsNull()) {
     return nullptr;
   }
-  return WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames->GetObject(parked_states)
+  ArtField* const frames_field = WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames;
+  ObjPtr<mirror::Class> states_class =
+      WellKnownClasses::dalvik_system_VirtualThreadParkedStates.Get();
+  return frames_field->GetObject(states_class, parked_states)
       ->AsObjectArray<VirtualThreadFrame>();
 }
 template <bool kTransactionActive>
 inline void VirtualThreadContext::SetFramesArray(
     ObjPtr<Object> parked_states, ObjPtr<ObjectArray<mirror::VirtualThreadFrame>> frames) {
   DCHECK(!parked_states.IsNull());
-  WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames->SetObject<kTransactionActive>(
-      parked_states, frames);
+  ArtField* const frames_field = WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames;
+  ObjPtr<mirror::Class> states_class =
+      WellKnownClasses::dalvik_system_VirtualThreadParkedStates.Get();
+  frames_field->SetObject<kTransactionActive>(states_class, parked_states, frames);
   SetParkedStates<kTransactionActive>(parked_states);
 }
 

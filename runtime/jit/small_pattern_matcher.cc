@@ -377,7 +377,7 @@ const void* SmallPatternMatcher::TryMatch(ArtMethod* method) REQUIRES_SHARED(Loc
           if (offset > 64) {
             return nullptr;
           }
-          field_type = field->GetTypeAsPrimitiveType();
+          field_type = field->GetTypeAsPrimitiveType(cls);
           is_final = field->IsFinal();
           break;
         }

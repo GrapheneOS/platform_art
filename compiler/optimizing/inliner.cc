@@ -804,17 +804,17 @@ HInstanceFieldGet* HInliner::BuildGetReceiverClass(HInstruction* receiver,
                                                    uint32_t dex_pc) const {
   ArtField* field = WellKnownClasses::java_lang_Object_shadowKlass;
   ObjPtr<mirror::Class> cls = GetClassRoot<mirror::Object>();
-  HInstanceFieldGet* result = new (graph_->GetAllocator()) HInstanceFieldGet(
-      receiver,
-      field,
-      cls,
-      DataType::Type::kReference,
-      field->GetOffset(),
-      field->IsVolatile(),
-      field->GetDexFieldIndex(),
-      cls->GetDexClassDefIndex(),
-      *field->GetDexFile(),
-      dex_pc);
+  HInstanceFieldGet* result =
+      new (graph_->GetAllocator()) HInstanceFieldGet(receiver,
+                                                     field,
+                                                     cls,
+                                                     DataType::Type::kReference,
+                                                     field->GetOffset(),
+                                                     field->IsVolatile(),
+                                                     field->GetDexFieldIndex(),
+                                                     cls->GetDexClassDefIndex(),
+                                                     *field->GetDexFile(cls),
+                                                     dex_pc);
   // The class of a field is effectively final, and does not have any memory dependencies.
   result->SetSideEffects(SideEffects::None());
   return result;
@@ -1869,19 +1869,19 @@ HInstanceFieldGet* HInliner::CreateInstanceFieldGet(uint32_t field_index,
   auto [cls, resolved_field] =
       class_linker->LookupResolvedField(field_index, referrer, /* is_static= */ false);
   DCHECK(resolved_field != nullptr);
-  HInstanceFieldGet* iget = new (graph_->GetAllocator()) HInstanceFieldGet(
-      obj,
-      resolved_field,
-      cls,
-      DataType::FromShorty(resolved_field->GetTypeDescriptor()[0]),
-      resolved_field->GetOffset(),
-      resolved_field->IsVolatile(),
-      field_index,
-      cls->GetDexClassDefIndex(),
-      *referrer->GetDexFile(),
-      // Read barrier generates a runtime call in slow path and we need a valid
-      // dex pc for the associated stack map. 0 is bogus but valid. Bug: 26854537.
-      /* dex_pc= */ 0);
+  HInstanceFieldGet* iget = new (graph_->GetAllocator())
+      HInstanceFieldGet(obj,
+                        resolved_field,
+                        cls,
+                        DataType::FromShorty(resolved_field->GetTypeDescriptor(cls)[0]),
+                        resolved_field->GetOffset(),
+                        resolved_field->IsVolatile(),
+                        field_index,
+                        cls->GetDexClassDefIndex(),
+                        *referrer->GetDexFile(),
+                        // Read barrier generates a runtime call in slow path and we need a valid
+                        // dex pc for the associated stack map. 0 is bogus but valid. Bug: 26854537.
+                        /* dex_pc= */ 0);
   if (iget->GetType() == DataType::Type::kReference) {
     // Use the same dex_cache that we used for field lookup as the hint_dex_cache.
     Handle<mirror::DexCache> dex_cache =
@@ -1909,19 +1909,19 @@ HInstanceFieldSet* HInliner::CreateInstanceFieldSet(uint32_t field_index,
     DCHECK(referrer->IsConstructor());
     *is_final = resolved_field->IsFinal();
   }
-  HInstanceFieldSet* iput = new (graph_->GetAllocator()) HInstanceFieldSet(
-      obj,
-      value,
-      resolved_field,
-      DataType::FromShorty(resolved_field->GetTypeDescriptor()[0]),
-      resolved_field->GetOffset(),
-      resolved_field->IsVolatile(),
-      field_index,
-      cls->GetDexClassDefIndex(),
-      *referrer->GetDexFile(),
-      // Read barrier generates a runtime call in slow path and we need a valid
-      // dex pc for the associated stack map. 0 is bogus but valid. Bug: 26854537.
-      /* dex_pc= */ 0);
+  HInstanceFieldSet* iput = new (graph_->GetAllocator())
+      HInstanceFieldSet(obj,
+                        value,
+                        resolved_field,
+                        DataType::FromShorty(resolved_field->GetTypeDescriptor(cls)[0]),
+                        resolved_field->GetOffset(),
+                        resolved_field->IsVolatile(),
+                        field_index,
+                        cls->GetDexClassDefIndex(),
+                        *referrer->GetDexFile(),
+                        // Read barrier generates a runtime call in slow path and we need a valid
+                        // dex pc for the associated stack map. 0 is bogus but valid. Bug: 26854537.
+                        /* dex_pc= */ 0);
   return iput;
 }
 

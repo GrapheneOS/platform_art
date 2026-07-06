@@ -2252,56 +2252,71 @@ class ImageDumper {
     }
   }
 
-  static void PrintField(std::ostream& os, ArtField* field, ObjPtr<mirror::Object> obj)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    os << StringPrintf("%s: ", field->GetName());
-    switch (field->GetTypeAsPrimitiveType()) {
+  static void PrintField(std::ostream& os,
+                         ArtField* field,
+                         ObjPtr<mirror::Class> declaring_class,
+                         ObjPtr<mirror::Object> obj) REQUIRES_SHARED(Locks::mutator_lock_) {
+    os << StringPrintf("%s: ", field->GetName(declaring_class));
+    switch (field->GetTypeAsPrimitiveType(declaring_class)) {
       case Primitive::kPrimLong:
-        os << StringPrintf("%" PRId64 " (0x%" PRIx64 ")\n", field->Get64(obj), field->Get64(obj));
+        os << StringPrintf("%" PRId64 " (0x%" PRIx64 ")\n",
+                           field->Get64(declaring_class, obj),
+                           field->Get64(declaring_class, obj));
         break;
       case Primitive::kPrimDouble:
-        os << StringPrintf("%f (%a)\n", field->GetDouble(obj), field->GetDouble(obj));
+        os << StringPrintf("%f (%a)\n",
+                           field->GetDouble(declaring_class, obj),
+                           field->GetDouble(declaring_class, obj));
         break;
       case Primitive::kPrimFloat:
-        os << StringPrintf("%f (%a)\n", field->GetFloat(obj), field->GetFloat(obj));
+        os << StringPrintf("%f (%a)\n",
+                           field->GetFloat(declaring_class, obj),
+                           field->GetFloat(declaring_class, obj));
         break;
       case Primitive::kPrimInt:
-        os << StringPrintf("%d (0x%x)\n", field->Get32(obj), field->Get32(obj));
+        os << StringPrintf(
+            "%d (0x%x)\n", field->Get32(declaring_class, obj), field->Get32(declaring_class, obj));
         break;
       case Primitive::kPrimChar:
-        os << StringPrintf("%u (0x%x)\n", field->GetChar(obj), field->GetChar(obj));
+        os << StringPrintf("%u (0x%x)\n",
+                           field->GetChar(declaring_class, obj),
+                           field->GetChar(declaring_class, obj));
         break;
       case Primitive::kPrimShort:
-        os << StringPrintf("%d (0x%x)\n", field->GetShort(obj), field->GetShort(obj));
+        os << StringPrintf("%d (0x%x)\n",
+                           field->GetShort(declaring_class, obj),
+                           field->GetShort(declaring_class, obj));
         break;
       case Primitive::kPrimBoolean:
-        os << StringPrintf("%s (0x%x)\n", field->GetBoolean(obj) ? "true" : "false",
-            field->GetBoolean(obj));
+        os << StringPrintf("%s (0x%x)\n",
+                           field->GetBoolean(declaring_class, obj) ? "true" : "false",
+                           field->GetBoolean(declaring_class, obj));
         break;
       case Primitive::kPrimByte:
-        os << StringPrintf("%d (0x%x)\n", field->GetByte(obj), field->GetByte(obj));
+        os << StringPrintf("%d (0x%x)\n",
+                           field->GetByte(declaring_class, obj),
+                           field->GetByte(declaring_class, obj));
         break;
       case Primitive::kPrimNot: {
         // Get the value, don't compute the type unless it is non-null as we don't want
         // to cause class loading.
-        ObjPtr<mirror::Object> value = field->GetObj(obj);
+        ObjPtr<mirror::Object> value = field->GetObj(declaring_class, obj);
+        const char* type_desc = field->GetTypeDescriptor(declaring_class);
         if (value == nullptr) {
-          os << StringPrintf("null   %s\n", PrettyDescriptor(field->GetTypeDescriptor()).c_str());
+          os << StringPrintf("null   %s\n", PrettyDescriptor(type_desc).c_str());
         } else {
           // Grab the field type without causing resolution.
-          ObjPtr<mirror::Class> field_type = field->LookupResolvedType();
+          ObjPtr<mirror::Class> field_type = field->LookupResolvedType(declaring_class);
           if (field_type != nullptr) {
             PrettyObjectValue(os, field_type, value);
           } else {
-            os << StringPrintf("%p   %s\n",
-                               value.Ptr(),
-                               PrettyDescriptor(field->GetTypeDescriptor()).c_str());
+            os << StringPrintf("%p   %s\n", value.Ptr(), PrettyDescriptor(type_desc).c_str());
           }
         }
         break;
       }
       default:
-        os << "unexpected field type: " << field->GetTypeDescriptor() << "\n";
+        os << "unexpected field type: " << field->GetTypeDescriptor(declaring_class) << "\n";
         break;
     }
   }
@@ -2314,7 +2329,7 @@ class ImageDumper {
     }
     for (ArtField& field : klass->GetFields()) {
       if (field.IsValid() && !field.IsStatic()) {
-        PrintField(os, &field, obj);
+        PrintField(os, &field, klass, obj);
       }
     }
   }
@@ -2434,7 +2449,7 @@ class ImageDumper {
         ScopedIndentation indent2(&vios_);
         for (ArtField& field : klass->GetFields()) {
           if (field.IsValid() && field.IsStatic()) {
-            PrintField(os, &field, klass);
+            PrintField(os, &field, klass, klass);
           }
         }
       }

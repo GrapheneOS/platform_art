@@ -93,11 +93,12 @@ void ClassLoaderHelper::UpdateJavaDexFile(art::ObjPtr<art::mirror::Object> java_
   art::ArtField* cookie_field = java_dex_file->GetClass()->FindDeclaredInstanceField(
       "mCookie", "Ljava/lang/Object;");
   CHECK(internal_cookie_field != nullptr);
+  art::ObjPtr<art::mirror::Class> dex_file_class = java_dex_file->GetClass();
   art::ObjPtr<art::mirror::LongArray> orig_cookie(
-      cookie_field->GetObject(java_dex_file)->AsLongArray());
-  internal_cookie_field->SetObject<false>(java_dex_file, new_cookie);
+      cookie_field->GetObject(dex_file_class, java_dex_file)->AsLongArray());
+  internal_cookie_field->SetObject<false>(dex_file_class, java_dex_file, new_cookie);
   if (!orig_cookie.IsNull()) {
-    cookie_field->SetObject<false>(java_dex_file, new_cookie);
+    cookie_field->SetObject<false>(dex_file_class, java_dex_file, new_cookie);
   }
 }
 
@@ -110,7 +111,8 @@ art::ObjPtr<art::mirror::LongArray> ClassLoaderHelper::GetDexFileCookie(
       "mInternalCookie", "Ljava/lang/Object;");
   // TODO Add check that mCookie is either null or same as mInternalCookie
   CHECK(internal_cookie_field != nullptr);
-  return internal_cookie_field->GetObject(java_dex_file_obj.Get())->AsLongArray();
+  return internal_cookie_field->GetObject(java_dex_file_obj->GetClass(), java_dex_file_obj.Get())
+      ->AsLongArray();
 }
 
 art::ObjPtr<art::mirror::LongArray> ClassLoaderHelper::AllocateNewDexFileCookie(
@@ -160,11 +162,13 @@ art::ObjPtr<art::mirror::ObjectArray<art::mirror::Object>> ClassLoaderHelper::Ge
     return nullptr;
   }
   // Start navigating the fields of the loader (now known to be a BaseDexClassLoader derivative)
-  art::Handle<art::mirror::Object> path_list(
-      hs.NewHandle(path_list_field->GetObject(loader.Get())));
+  art::Handle<art::mirror::Object> path_list(hs.NewHandle(path_list_field->GetObject(
+      art::WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), loader.Get())));
   CHECK(path_list != nullptr);
   art::ObjPtr<art::mirror::ObjectArray<art::mirror::Object>> dex_elements_list =
-      dex_path_list_element_field->GetObject(path_list.Get())->AsObjectArray<art::mirror::Object>();
+      dex_path_list_element_field
+          ->GetObject(art::WellKnownClasses::dalvik_system_DexPathList.Get(), path_list.Get())
+          ->AsObjectArray<art::mirror::Object>();
   return dex_elements_list;
 }
 

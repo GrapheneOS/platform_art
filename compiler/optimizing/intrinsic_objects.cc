@@ -41,7 +41,7 @@ static int32_t FillIntrinsicsObjects(
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ObjPtr<mirror::ObjectArray<mirror::Object>> cache =
       ObjPtr<mirror::ObjectArray<mirror::Object>>::DownCast(
-          cache_field->GetObject(cache_field_class));
+          cache_field->GetObject(cache_field_class, cache_field_class));
   int32_t length = expected_high - expected_low + 1;
   DCHECK_EQ(length, cache->GetLength());
   for (int32_t i = 0; i != length; ++i) {
@@ -56,16 +56,17 @@ void IntrinsicObjects::FillIntrinsicObjects(
     ObjPtr<mirror::ObjectArray<mirror::Object>> boot_image_live_objects, size_t start_index) {
   DCHECK_EQ(start_index, ImageHeader::kIntrinsicObjectsStart);
   int32_t index = dchecked_integral_cast<int32_t>(start_index);
-#define FILL_OBJECTS(name, low, high, type, offset) \
-  index = FillIntrinsicsObjects( \
-      WellKnownClasses::java_lang_ ##name ##_ ##name ##Cache.Get(), \
-      WellKnownClasses::java_lang_ ##name ##_ ##name ##Cache_cache, \
-      boot_image_live_objects, \
-      low, \
-      high, \
+#define FILL_OBJECTS(name, low, high, type, offset)                                            \
+  index = FillIntrinsicsObjects(                                                               \
+      WellKnownClasses::java_lang_##name##_##name##Cache.Get(),                                \
+      WellKnownClasses::java_lang_##name##_##name##Cache_cache,                                \
+      boot_image_live_objects,                                                                 \
+      low,                                                                                     \
+      high,                                                                                    \
       [](ObjPtr<mirror::Object> obj, int32_t expected) REQUIRES_SHARED(Locks::mutator_lock_) { \
-        CHECK_EQ(expected, WellKnownClasses::java_lang_ ##name ##_value->Get ##name(obj)); \
-      }, \
+        ArtField* field = WellKnownClasses::java_lang_##name##_value;                          \
+        CHECK_EQ(expected, field->Get##name(WellKnownClasses::java_lang_##name.Get(), obj));   \
+      },                                                                                       \
       index);
   BOXED_TYPES(FILL_OBJECTS)
 #undef FILL_OBJECTS

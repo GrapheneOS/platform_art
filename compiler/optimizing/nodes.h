@@ -961,8 +961,7 @@ class SideEffects final : public ValueObject {
       DCHECK(declaring_class != nullptr);
       if (!declaring_class->IsRecordClass()) {
         // Currently we only support non-record monotonic fields in BCP.
-        DCHECK(declaring_class->IsBootStrapClassLoaded())
-            << field->PrettyField();
+        DCHECK(declaring_class->IsBootStrapClassLoaded()) << field->PrettyField(declaring_class);
         return SideEffects::None();
       }
     }

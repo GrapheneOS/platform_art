@@ -820,10 +820,10 @@ static bool IsUnmodifiableAndInitialized(ObjPtr<mirror::Class> declaring_class,
                                          ArtField* field,
                                          const CompilerOptions& compiler_options)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCHECK(field->IsStatic()) << field->PrettyField();
-  DCHECK(field->IsFinal()) << field->PrettyField();
+  DCHECK(field->IsStatic()) << field->PrettyField(declaring_class);
+  DCHECK(field->IsFinal()) << field->PrettyField(declaring_class);
 
-  if (field->IsWriteProtected()) {
+  if (field->IsWriteProtected(declaring_class)) {
     return false;
   }
 
@@ -842,7 +842,7 @@ static bool IsUnmodifiableAndInitialized(ObjPtr<mirror::Class> declaring_class,
     return false;
   }
 
-  ObjPtr<mirror::Class> field_type = field->LookupResolvedType();
+  ObjPtr<mirror::Class> field_type = field->LookupResolvedType(declaring_class);
   if (field_type == nullptr) {
     return false;
   }
@@ -954,57 +954,58 @@ void HConstantFoldingVisitor::VisitLoadConstantTableEntry(HLoadConstantTableEntr
 void HConstantFoldingVisitor::FoldFieldValue(HFieldAccess* instruction,
                                              ObjPtr<mirror::Object> receiver) {
   ArtField* field = instruction->GetFieldInfo().GetField();
+  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
   if (kIsDebugBuild && field->IsStatic()) {
     HLoadClass* load_class = instruction->AsStaticFieldGet()->GetLoadClass();
     CHECK(IsUnmodifiableAndInitialized(load_class->GetClass().Get(), field, compiler_options_))
-        << field->PrettyField();
+        << field->PrettyField(declaring_class);
   }
-  DCHECK_IMPLIES(!field->IsStatic(), field->IsMonotonic()) << field->PrettyField();
+  DCHECK_IMPLIES(!field->IsStatic(), field->IsMonotonic()) << field->PrettyField(declaring_class);
   DCHECK(!receiver.IsNull());
   HConstant* constant = nullptr;
   switch (instruction->GetFieldType()) {
     case DataType::Type::kBool: {
-      uint8_t value = field->GetBoolean(receiver);
+      uint8_t value = field->GetBoolean(declaring_class, receiver);
       constant = GetGraph()->GetConstant(DataType::Type::kBool, value);
       break;
     }
     case DataType::Type::kInt8: {
-      int8_t value = field->GetByte(receiver);
+      int8_t value = field->GetByte(declaring_class, receiver);
       constant = GetGraph()->GetConstant(DataType::Type::kInt8, value);
       break;
     }
     case DataType::Type::kUint16: {
-      uint16_t value = field->GetChar(receiver);
+      uint16_t value = field->GetChar(declaring_class, receiver);
       constant = GetGraph()->GetConstant(DataType::Type::kUint16, value);
       break;
     }
     case DataType::Type::kInt16: {
-      int16_t value = field->GetShort(receiver);
+      int16_t value = field->GetShort(declaring_class, receiver);
       constant = GetGraph()->GetConstant(DataType::Type::kInt16, value);
       break;
     }
     case DataType::Type::kInt32: {
-      uint32_t value = field->Get32(receiver);
+      uint32_t value = field->Get32(declaring_class, receiver);
       constant = GetGraph()->GetIntConstant(value);
       break;
     }
     case DataType::Type::kFloat32: {
       // On x86-32 ArtField::GetFloat might canonicalize NaNs when floats are put and read
       // back from FP register stack.
-      uint32_t raw_bits = field->Get32(receiver);
+      uint32_t raw_bits = field->Get32(declaring_class, receiver);
       float value = bit_cast<float, uint32_t>(raw_bits);
       constant = GetGraph()->GetFloatConstant(value);
       break;
     }
     case DataType::Type::kInt64: {
-      uint64_t value = field->Get64(receiver);
+      uint64_t value = field->Get64(declaring_class, receiver);
       constant = GetGraph()->GetLongConstant(static_cast<int64_t>(value));
       break;
     }
     case DataType::Type::kFloat64: {
       // On x86-32 ArtField::GetDouble might canonicalize NaNs when doubles are put and read
       // back from FP register stack.
-      uint64_t raw_bits = field->Get64(receiver);
+      uint64_t raw_bits = field->Get64(declaring_class, receiver);
       double value = bit_cast<double, uint64_t>(raw_bits);
       constant = GetGraph()->GetDoubleConstant(value);
       break;
@@ -1013,10 +1014,10 @@ void HConstantFoldingVisitor::FoldFieldValue(HFieldAccess* instruction,
       if (instruction->HasConstantValue()) {
         // Constant folding is run multiple times. Setting value only once, but making sure that
         // its value is still the same.
-        DCHECK_EQ(field->GetObject(receiver),
+        DCHECK_EQ(field->GetObject(declaring_class, receiver),
                   instruction->GetConstantValue().Get());
       } else {
-        ObjPtr<mirror::Object> obj = field->GetObject(receiver);
+        ObjPtr<mirror::Object> obj = field->GetObject(declaring_class, receiver);
         if (obj.IsNull()) {
           constant = GetGraph()->GetNullConstant();
         } else {

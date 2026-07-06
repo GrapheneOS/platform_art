@@ -704,15 +704,16 @@ void* Thread::CreateCallback(void* arg) {
       // we don't observe the unparkedBeforeStart field before the unparker writes to it,
       // which could cause a lost unpark.
       art::MutexLock mu(soa.Self(), *art::Locks::thread_list_lock_);
-      should_unpark = unparkedField->GetBoolean(self->tlsPtr_.opeer) == JNI_TRUE;
+      should_unpark = unparkedField->GetBoolean(WellKnownClasses::java_lang_Thread.Get(),
+                                                self->tlsPtr_.opeer) == JNI_TRUE;
     }
     if (should_unpark) {
       self->Unpark();
     }
 
     ObjPtr<mirror::Object> receiver = self->tlsPtr_.opeer;
-    ObjPtr<mirror::Object> runnable =
-        WellKnownClasses::java_lang_Thread_target->GetObject(receiver);
+    ObjPtr<mirror::Object> runnable = WellKnownClasses::java_lang_Thread_target->GetObject(
+        WellKnownClasses::java_lang_Thread.Get(), receiver);
     // When the runnable is a VirtualThreadContext, don't run thread.run() and treat it as a virtual
     // thread.
     if (kIsVirtualThreadEnabled &&
@@ -755,7 +756,8 @@ void* Thread::CreateCallback(void* arg) {
 
 Thread* Thread::FromManagedThread(Thread* self, ObjPtr<mirror::Object> thread_peer) {
   ArtField* f = WellKnownClasses::java_lang_Thread_nativePeer;
-  Thread* result = reinterpret_cast64<Thread*>(f->GetLong(thread_peer));
+  Thread* result = reinterpret_cast64<Thread*>(
+      f->GetLong(WellKnownClasses::java_lang_Thread.Get(), thread_peer));
   // Check that if we have a result it is either suspended or we hold the thread_list_lock_
   // to stop it from going away.
   if (kIsDebugBuild) {
@@ -940,9 +942,11 @@ static void SetNativePeer(ObjPtr<mirror::Object> java_peer, Thread* thread)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ArtField* field = WellKnownClasses::java_lang_Thread_nativePeer;
   if (kSupportTransaction && Runtime::Current()->IsActiveTransaction()) {
-    field->SetLong</*kTransactionActive=*/ true>(java_peer, reinterpret_cast<jlong>(thread));
+    field->SetLong</*kTransactionActive=*/true>(
+        WellKnownClasses::java_lang_Thread.Get(), java_peer, reinterpret_cast<jlong>(thread));
   } else {
-    field->SetLong</*kTransactionActive=*/ false>(java_peer, reinterpret_cast<jlong>(thread));
+    field->SetLong</*kTransactionActive=*/false>(
+        WellKnownClasses::java_lang_Thread.Get(), java_peer, reinterpret_cast<jlong>(thread));
   }
 }
 
@@ -959,8 +963,9 @@ void Thread::CreateNativeThread(JNIEnv* env, jobject java_peer, size_t stack_siz
     ScopedObjectAccess soa(env);
 
     ArtField* f = WellKnownClasses::java_lang_Thread_name;
-    ObjPtr<mirror::String> java_name =
-        f->GetObject(soa.Decode<mirror::Object>(java_peer))->AsString();
+    ObjPtr<mirror::String> java_name = f->GetObject(WellKnownClasses::java_lang_Thread.Get(),
+                                                    soa.Decode<mirror::Object>(java_peer))
+                                           ->AsString();
     std::string thread_name;
     if (java_name != nullptr) {
       thread_name = java_name->ToModifiedUtf8();
@@ -1434,18 +1439,23 @@ void Thread::InitPeer(ObjPtr<mirror::Object> peer,
                       ObjPtr<mirror::String> thread_name,
                       jint thread_priority,
                       jint thread_niceness) {
-  WellKnownClasses::java_lang_Thread_daemon->SetBoolean<kTransactionActive>(peer,
-      static_cast<uint8_t>(as_daemon ? 1u : 0u));
-  WellKnownClasses::java_lang_Thread_group->SetObject<kTransactionActive>(peer, thread_group);
-  WellKnownClasses::java_lang_Thread_name->SetObject<kTransactionActive>(peer, thread_name);
+  ObjPtr<mirror::Class> thread_class = WellKnownClasses::java_lang_Thread.Get();
+  WellKnownClasses::java_lang_Thread_daemon->SetBoolean<kTransactionActive>(
+      thread_class, peer, static_cast<uint8_t>(as_daemon ? 1u : 0u));
+  WellKnownClasses::java_lang_Thread_group->SetObject<kTransactionActive>(
+      thread_class, peer, thread_group);
+  WellKnownClasses::java_lang_Thread_name->SetObject<kTransactionActive>(
+      thread_class, peer, thread_name);
   // Setting niceness and priority here is partially redundant. But this is unlikely to be a hot
   // path.
   DCHECK_GE(thread_priority, kMinThreadPriority);
   DCHECK_LE(thread_priority, kMaxThreadPriority);
   DCHECK_GE(thread_niceness, kMinNiceness);
   DCHECK_LE(thread_niceness, kMaxNiceness);
-  WellKnownClasses::java_lang_Thread_priority->SetInt<kTransactionActive>(peer, thread_priority);
-  WellKnownClasses::java_lang_Thread_niceness->SetInt<kTransactionActive>(peer, thread_niceness);
+  WellKnownClasses::java_lang_Thread_priority->SetInt<kTransactionActive>(
+      thread_class, peer, thread_priority);
+  WellKnownClasses::java_lang_Thread_niceness->SetInt<kTransactionActive>(
+      thread_class, peer, thread_niceness);
 }
 
 void Thread::SetCachedThreadName(const char* name) {
@@ -1678,7 +1688,8 @@ ObjPtr<mirror::String> Thread::GetThreadName() const {
   if (tlsPtr_.opeer == nullptr) {
     return nullptr;
   }
-  ObjPtr<mirror::Object> name = WellKnownClasses::java_lang_Thread_name->GetObject(tlsPtr_.opeer);
+  ObjPtr<mirror::Object> name = WellKnownClasses::java_lang_Thread_name->GetObject(
+      WellKnownClasses::java_lang_Thread.Get(), tlsPtr_.opeer);
   return name == nullptr ? nullptr : name->AsString();
 }
 
@@ -2262,15 +2273,18 @@ void Thread::DumpState(std::ostream& os, const Thread* thread, pid_t tid) {
     } else if ((peer = thread->tlsPtr_.opeer) != nullptr) {
       // Flip is initiated with all threads suspended, and we're not suspended.
       // So no flip can be requested while we hold the mutator lock.
-      priority = NicenessToPriority(WellKnownClasses::java_lang_Thread_niceness->GetInt(peer));
-      is_daemon = WellKnownClasses::java_lang_Thread_daemon->GetBoolean(peer);
+      priority = NicenessToPriority(WellKnownClasses::java_lang_Thread_niceness->GetInt(
+          WellKnownClasses::java_lang_Thread.Get(), peer));
+      is_daemon = WellKnownClasses::java_lang_Thread_daemon->GetBoolean(
+          WellKnownClasses::java_lang_Thread.Get(), peer);
 
-      ObjPtr<mirror::Object> thread_group =
-          WellKnownClasses::java_lang_Thread_group->GetObject(peer);
+      ObjPtr<mirror::Object> thread_group = WellKnownClasses::java_lang_Thread_group->GetObject(
+          WellKnownClasses::java_lang_Thread.Get(), peer);
 
       if (thread_group != nullptr) {
         ObjPtr<mirror::Object> group_name_object =
-            WellKnownClasses::java_lang_ThreadGroup_name->GetObject(thread_group);
+            WellKnownClasses::java_lang_ThreadGroup_name->GetObject(
+                WellKnownClasses::java_lang_ThreadGroup.Get(), thread_group);
         group_name = (group_name_object != nullptr)
                          ? group_name_object->AsString()->ToModifiedUtf8()
                          : "<null>";
@@ -2767,7 +2781,8 @@ void Thread::NotifyThreadGroup(ScopedObjectAccessAlreadyRunnable& soa, jobject t
   ObjPtr<mirror::Object> thread_group_object = soa.Decode<mirror::Object>(thread_group);
   if (thread_group == nullptr || kIsDebugBuild) {
     // There is always a group set. Retrieve it.
-    thread_group_object = WellKnownClasses::java_lang_Thread_group->GetObject(thread_object);
+    thread_group_object = WellKnownClasses::java_lang_Thread_group->GetObject(
+        WellKnownClasses::java_lang_Thread.Get(), thread_object);
     if (kIsDebugBuild && thread_group != nullptr) {
       CHECK(thread_group_object == soa.Decode<mirror::Object>(thread_group));
     }
@@ -2928,8 +2943,9 @@ void Thread::Destroy(bool should_run_callbacks) {
 
     // Thread.join() is implemented as an Object.wait() on the Thread.lock object. Signal anyone
     // who is waiting.
+    ArtField* const lock_field = WellKnownClasses::java_lang_Thread_lock;
     ObjPtr<mirror::Object> lock =
-        WellKnownClasses::java_lang_Thread_lock->GetObject(tlsPtr_.opeer);
+        lock_field->GetObject(WellKnownClasses::java_lang_Thread.Get(), tlsPtr_.opeer);
     // (This conditional is only needed for tests, where Thread.lock won't have been set.)
     if (lock != nullptr) {
       StackHandleScope<1> hs(self);
@@ -3034,8 +3050,9 @@ void Thread::RemoveFromThreadGroup() {
   DCHECK_EQ(self, Thread::Current());
   // this.group.threadTerminated(this);
   // group can be null if we're in the compiler or a test.
+  ArtField* const group_field = WellKnownClasses::java_lang_Thread_group;
   ObjPtr<mirror::Object> group =
-      WellKnownClasses::java_lang_Thread_group->GetObject(tlsPtr_.opeer);
+      group_field->GetObject(WellKnownClasses::java_lang_Thread.Get(), tlsPtr_.opeer);
   if (group != nullptr) {
     WellKnownClasses::java_lang_ThreadGroup_threadTerminated->InvokeVirtual<'V', 'L'>(
         self, group, tlsPtr_.opeer);
@@ -3825,7 +3842,9 @@ jobjectArray Thread::CreateAnnotatedStackTrace(const ScopedObjectAccessAlreadyRu
 
     // Set stack trace element.
     stack_trace_element_field->SetObject<false>(
-        handle.Get(), soa.Decode<mirror::Object>(dumper.stack_trace_elements_[i].get()));
+        h_aste_class.Get(),
+        handle.Get(),
+        soa.Decode<mirror::Object>(dumper.stack_trace_elements_[i].get()));
 
     // Create locked-on array.
     if (!dumper.lock_objects_[i].empty()) {
@@ -3844,14 +3863,15 @@ jobjectArray Thread::CreateAnnotatedStackTrace(const ScopedObjectAccessAlreadyRu
         DCHECK(!soa.Self()->IsExceptionPending());
         j++;
       }
-      held_locks_field->SetObject<false>(handle.Get(), handle2.Get());
+      held_locks_field->SetObject<false>(h_aste_class.Get(), handle.Get(), handle2.Get());
     }
 
     // Set blocked-on object.
     if (i == 0) {
       if (dumper.block_jobject_ != nullptr) {
-        blocked_on_field->SetObject<false>(
-            handle.Get(), soa.Decode<mirror::Object>(dumper.block_jobject_.get()));
+        blocked_on_field->SetObject<false>(h_aste_class.Get(),
+                                           handle.Get(),
+                                           soa.Decode<mirror::Object>(dumper.block_jobject_.get()));
       }
     }
 
@@ -5194,7 +5214,9 @@ bool Thread::IsSystemDaemon() const {
   if (GetPeer() == nullptr) {
     return false;
   }
-  return WellKnownClasses::java_lang_Thread_systemDaemon->GetBoolean(GetPeer());
+  ArtField* const system_daemon_field = WellKnownClasses::java_lang_Thread_systemDaemon;
+  return system_daemon_field->GetBoolean(WellKnownClasses::java_lang_Thread.Get(),
+                                         GetPeer());
 }
 
 std::string Thread::StateAndFlagsAsHexString() const {
@@ -5213,7 +5235,8 @@ int Thread::GetCachedNiceness() const {
     return 0;
   }
   // Respects the fact that the `niceness` field is volatile.
-  return WellKnownClasses::java_lang_Thread_niceness->GetInt(peer);
+  ArtField* const niceness_field = WellKnownClasses::java_lang_Thread_niceness;
+  return niceness_field->GetInt(WellKnownClasses::java_lang_Thread.Get(), peer);
 }
 
 ScopedExceptionStorage::ScopedExceptionStorage(art::Thread* self)

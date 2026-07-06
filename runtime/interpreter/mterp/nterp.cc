@@ -668,7 +668,7 @@ extern "C" uint64_t NterpGetStaticField(Thread* self,
       caller->GetDeclaringClass()->HasTypeChecksFailure()) {
     StackHandleScope<1> hs(self);
     HandleWrapperObjPtr<mirror::Class> h_class(hs.NewHandleWrapper(&declaring_class));
-    if (resolved_field->ResolveType() == nullptr) {
+    if (resolved_field->ResolveType(declaring_class) == nullptr) {
       DCHECK(self->IsExceptionPending());
       if (resolve_field_type) {
         return 0;
@@ -800,7 +800,7 @@ extern "C" uint32_t NterpGetInstanceFieldOffset(Thread* self,
   bool update_cache = true;
   if (opcode == Instruction::IPUT_OBJECT &&
       caller->GetDeclaringClass()->HasTypeChecksFailure() &&
-      resolved_field->ResolveType() == nullptr) {
+      resolved_field->ResolveType(cls) == nullptr) {
     DCHECK(self->IsExceptionPending());
     if (registers[inst->VRegA_22c()] != 0u) {
       return 0;

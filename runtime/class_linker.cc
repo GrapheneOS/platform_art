@@ -3149,7 +3149,8 @@ bool ClassLinker::FindClassInSharedLibrariesHelper(Thread* self,
                                                    Handle<mirror::ClassLoader> class_loader,
                                                    ArtField* field,
                                                    /*out*/ ObjPtr<mirror::Class>* result) {
-  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(class_loader.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), class_loader.Get());
   if (raw_shared_libraries == nullptr) {
     return true;
   }
@@ -5907,11 +5908,8 @@ ObjPtr<mirror::Class> ClassLinker::CreateProxyClass(ScopedObjectAccessAlreadyRun
   CHECK_NE(temp_klass.Get(), klass.Get());
 
   interfaces_sfield.SetObject<false>(
-      klass.Get(),
-      soa.Decode<mirror::ObjectArray<mirror::Class>>(interfaces));
-  throws_sfield.SetObject<false>(
-      klass.Get(),
-      proxied_throws.Get());
+      klass.Get(), klass.Get(), soa.Decode<mirror::ObjectArray<mirror::Class>>(interfaces));
+  throws_sfield.SetObject<false>(klass.Get(), klass.Get(), proxied_throws.Get());
 
   Runtime::Current()->GetRuntimeCallbacks()->ClassPrepare(temp_klass, klass);
 
@@ -5949,11 +5947,11 @@ ObjPtr<mirror::Class> ClassLinker::CreateProxyClass(ScopedObjectAccessAlreadyRun
     Handle<mirror::String> decoded_name = hs2.NewHandle(soa.Decode<mirror::String>(name));
     std::string interfaces_field_name(StringPrintf("java.lang.Class[] %s.interfaces",
                                                    decoded_name->ToModifiedUtf8().c_str()));
-    CHECK_EQ(ArtField::PrettyField(klass->GetField(0)), interfaces_field_name);
+    CHECK_EQ(ArtField::PrettyField(klass->GetField(0), klass.Get()), interfaces_field_name);
 
     std::string throws_field_name(StringPrintf("java.lang.Class[][] %s.throws",
                                                decoded_name->ToModifiedUtf8().c_str()));
-    CHECK_EQ(ArtField::PrettyField(klass->GetField(1)), throws_field_name);
+    CHECK_EQ(ArtField::PrettyField(klass->GetField(1), klass.Get()), throws_field_name);
 
     CHECK_EQ(klass.Get()->GetProxyInterfaces(),
              soa.Decode<mirror::ObjectArray<mirror::Class>>(interfaces));
@@ -9765,7 +9763,9 @@ class ClassLinker::LinkFieldsHelper {
   static FieldTypeOrder FieldTypeOrderFromFirstDescriptorCharacter(char first_char);
 
   template <size_t kSize>
-  static MemberOffset AssignFieldOffset(ArtField* field, MemberOffset field_offset)
+  static MemberOffset AssignFieldOffset(ObjPtr<mirror::Class> declaring_class,
+                                        ArtField* field,
+                                        MemberOffset field_offset)
       REQUIRES_SHARED(Locks::mutator_lock_);
 };
 
@@ -9917,12 +9917,11 @@ class ClassLinker::LinkFieldsHelper::FieldGaps {
 };
 
 template <size_t kSize>
-ALWAYS_INLINE
-MemberOffset ClassLinker::LinkFieldsHelper::AssignFieldOffset(ArtField* field,
-                                                              MemberOffset field_offset) {
+ALWAYS_INLINE MemberOffset ClassLinker::LinkFieldsHelper::AssignFieldOffset(
+    ObjPtr<mirror::Class> declaring_class, ArtField* field, MemberOffset field_offset) {
   DCHECK_ALIGNED(field_offset.Uint32Value(), kSize);
-  DCHECK_EQ(Primitive::ComponentSize(field->GetTypeAsPrimitiveType()), kSize);
-  field->SetOffset(field_offset);
+  DCHECK_EQ(Primitive::ComponentSize(field->GetTypeAsPrimitiveType(declaring_class)), kSize);
+  field->SetOffset(declaring_class, field_offset);
   return MemberOffset(field_offset.Uint32Value() + kSize);
 }
 
@@ -9994,7 +9993,7 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
     if (!field->IsValid() || field->IsStatic() != is_static) {
       continue;
     }
-    const char* descriptor = field->GetTypeDescriptor();
+    const char* descriptor = field->GetTypeDescriptor(klass.Get());
     FieldTypeOrder field_type_order = FieldTypeOrderFromFirstDescriptorCharacter(descriptor[0]);
     uint16_t field_index = dchecked_integral_cast<uint16_t>(i);
     // Insert references to the start, other fields to the end.
@@ -10013,11 +10012,11 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
   DCHECK(std::is_sorted(
       sorted_fields.begin(),
       sorted_fields.begin() + num_reference_fields,
-      [fields](const auto& lhs, const auto& rhs) REQUIRES_SHARED(Locks::mutator_lock_) {
+      [fields, klass](const auto& lhs, const auto& rhs) REQUIRES_SHARED(Locks::mutator_lock_) {
         ArtField* lhs_field = &fields->At(lhs.field_index);
         ArtField* rhs_field = &fields->At(rhs.field_index);
-        CHECK_EQ(lhs_field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
-        CHECK_EQ(rhs_field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
+        CHECK_EQ(lhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
+        CHECK_EQ(rhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
         CHECK_EQ(lhs_field->GetDexFieldIndex() < rhs_field->GetDexFieldIndex(),
                  lhs.field_index < rhs.field_index);
         return lhs_field->GetDexFieldIndex() < rhs_field->GetDexFieldIndex();
@@ -10026,11 +10025,11 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
   DCHECK(std::is_sorted(
       sorted_fields.begin() + primitive_fields_start,
       sorted_fields.end(),
-      [fields](const auto& lhs, const auto& rhs) REQUIRES_SHARED(Locks::mutator_lock_) {
+      [fields, klass](const auto& lhs, const auto& rhs) REQUIRES_SHARED(Locks::mutator_lock_) {
         ArtField* lhs_field = &fields->At(lhs.field_index);
         ArtField* rhs_field = &fields->At(rhs.field_index);
-        CHECK_NE(lhs_field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
-        CHECK_NE(rhs_field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
+        CHECK_NE(lhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
+        CHECK_NE(rhs_field->GetTypeAsPrimitiveType(klass.Get()), Primitive::kPrimNot);
         CHECK_EQ(lhs_field->GetDexFieldIndex() > rhs_field->GetDexFieldIndex(),
                  lhs.field_index > rhs.field_index);
         return lhs.field_index > rhs.field_index;
@@ -10049,12 +10048,12 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
   DCHECK(std::is_sorted(
       sorted_fields.begin() + primitive_fields_start,
       sorted_fields.end(),
-      [fields](const auto& lhs, const auto& rhs) REQUIRES_SHARED(Locks::mutator_lock_) {
+      [fields, klass](const auto& lhs, const auto& rhs) REQUIRES_SHARED(Locks::mutator_lock_) {
         ArtField* lhs_field = &fields->At(lhs.field_index);
         ArtField* rhs_field = &fields->At(rhs.field_index);
-        Primitive::Type lhs_type = lhs_field->GetTypeAsPrimitiveType();
+        Primitive::Type lhs_type = lhs_field->GetTypeAsPrimitiveType(klass.Get());
         CHECK_NE(lhs_type, Primitive::kPrimNot);
-        Primitive::Type rhs_type = rhs_field->GetTypeAsPrimitiveType();
+        Primitive::Type rhs_type = rhs_field->GetTypeAsPrimitiveType(klass.Get());
         CHECK_NE(rhs_type, Primitive::kPrimNot);
         if (lhs_type != rhs_type) {
           size_t lhs_size = Primitive::ComponentSize(lhs_type);
@@ -10073,7 +10072,7 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
     field_offset = field_gaps.AlignFieldOffset<kReferenceSize>(field_offset);
     for (; index != num_reference_fields; ++index) {
       ArtField* field = &fields->At(sorted_fields[index].field_index);
-      field_offset = AssignFieldOffset<kReferenceSize>(field, field_offset);
+      field_offset = AssignFieldOffset<kReferenceSize>(klass.Get(), field, field_offset);
     }
   }
   // Process 64-bit fields.
@@ -10083,7 +10082,7 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
     while (index != num_fields &&
            sorted_fields[index].field_type_order <= FieldTypeOrder::kLast64BitType) {
       ArtField* field = &fields->At(sorted_fields[index].field_index);
-      field_offset = AssignFieldOffset<8u>(field, field_offset);
+      field_offset = AssignFieldOffset<8u>(klass.Get(), field, field_offset);
       ++index;
     }
   }
@@ -10093,14 +10092,15 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
     field_offset = field_gaps.AlignFieldOffset<4u>(field_offset);
     if (field_gaps.HasGap<4u>()) {
       ArtField* field = &fields->At(sorted_fields[index].field_index);
-      AssignFieldOffset<4u>(field, field_gaps.ReleaseGap<4u>());  // Ignore return value.
+      AssignFieldOffset<4u>(
+          klass.Get(), field, field_gaps.ReleaseGap<4u>());  // Ignore return value.
       ++index;
       DCHECK(!field_gaps.HasGap<4u>());  // There can be only one gap for a 32-bit field.
     }
     while (index != num_fields &&
            sorted_fields[index].field_type_order <= FieldTypeOrder::kLast32BitType) {
       ArtField* field = &fields->At(sorted_fields[index].field_index);
-      field_offset = AssignFieldOffset<4u>(field, field_offset);
+      field_offset = AssignFieldOffset<4u>(klass.Get(), field, field_offset);
       ++index;
     }
   }
@@ -10112,24 +10112,25 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
            sorted_fields[index].field_type_order <= FieldTypeOrder::kLast16BitType &&
            field_gaps.HasGap<2u>()) {
       ArtField* field = &fields->At(sorted_fields[index].field_index);
-      AssignFieldOffset<2u>(field, field_gaps.ReleaseGap<2u>());  // Ignore return value.
+      AssignFieldOffset<2u>(
+          klass.Get(), field, field_gaps.ReleaseGap<2u>());  // Ignore return value.
       ++index;
     }
     while (index != num_fields &&
            sorted_fields[index].field_type_order <= FieldTypeOrder::kLast16BitType) {
       ArtField* field = &fields->At(sorted_fields[index].field_index);
-      field_offset = AssignFieldOffset<2u>(field, field_offset);
+      field_offset = AssignFieldOffset<2u>(klass.Get(), field, field_offset);
       ++index;
     }
   }
   // Process 8-bit fields.
   for (; index != num_fields && field_gaps.HasGap<1u>(); ++index) {
     ArtField* field = &fields->At(sorted_fields[index].field_index);
-    AssignFieldOffset<1u>(field, field_gaps.ReleaseGap<1u>());  // Ignore return value.
+    AssignFieldOffset<1u>(klass.Get(), field, field_gaps.ReleaseGap<1u>());  // Ignore return value.
   }
   for (; index != num_fields; ++index) {
     ArtField* field = &fields->At(sorted_fields[index].field_index);
-    field_offset = AssignFieldOffset<1u>(field, field_offset);
+    field_offset = AssignFieldOffset<1u>(klass.Get(), field, field_offset);
   }
 
   self->EndAssertNoThreadSuspension(old_no_suspend_cause);
@@ -10144,9 +10145,9 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
     // Note that we cannot use WellKnownClasses fields yet, as this is not
     // initialized.
     CHECK_EQ(num_reference_fields, num_fields) << klass->PrettyClass();
-    CHECK_STREQ(fields->At(klass->NumFields() - 2).GetName(), "referent");
+    CHECK_STREQ(fields->At(klass->NumFields() - 2).GetName(klass.Get()), "referent");
     CHECK(!fields->At(klass->NumFields() - 2).IsStatic());
-    CHECK_STREQ(fields->At(klass->NumFields() - 1).GetName(), "slowPathEnabled");
+    CHECK_STREQ(fields->At(klass->NumFields() - 1).GetName(klass.Get()), "slowPathEnabled");
     CHECK(fields->At(klass->NumFields() - 1).IsStatic());
     --num_reference_fields;
   }
@@ -10212,18 +10213,20 @@ bool ClassLinker::LinkFieldsHelper::LinkFields(ClassLinker* class_linker,
         continue;
       }
       VLOG(class_linker) << "LinkFields: " << (is_static ? "static" : "instance")
-          << " class=" << klass->PrettyClass() << " field=" << field->PrettyField()
-          << " offset=" << field->GetOffsetDuringLinking();
+                         << " class=" << klass->PrettyClass()
+                         << " field=" << field->PrettyField(klass.Get())
+                         << " offset=" << field->GetOffsetDuringLinking(klass.Get());
       // NOTE: The field names can be the same. This is not possible in the Java language
       // but it's valid Java/dex bytecode and for example proguard can generate such bytecode.
-      DCHECK_IMPLIES(prev_field != nullptr, strcmp(prev_field->GetName(), field->GetName()) <= 0);
-      Primitive::Type type = field->GetTypeAsPrimitiveType();
+      DCHECK_IMPLIES(prev_field != nullptr,
+                     strcmp(prev_field->GetName(klass.Get()), field->GetName(klass.Get())) <= 0);
+      Primitive::Type type = field->GetTypeAsPrimitiveType(klass.Get());
       bool is_primitive = type != Primitive::kPrimNot;
       if (klass->DescriptorEquals("Ljava/lang/ref/Reference;") &&
-          strcmp("referent", field->GetName()) == 0) {
+          strcmp("referent", field->GetName(klass.Get())) == 0) {
         is_primitive = true;  // We lied above, so we have to expect a lie here.
       }
-      MemberOffset offset = field->GetOffsetDuringLinking();
+      MemberOffset offset = field->GetOffsetDuringLinking(klass.Get());
       if (is_primitive) {
         if (offset.Uint32Value() < end_ref_offset.Uint32Value()) {
           // Shuffled before references.
@@ -11066,14 +11069,14 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForField(
   auto [target_class, target_field] =
       ResolveField(method_handle.field_or_method_idx_, referrer, is_static);
   if (LIKELY(target_field != nullptr)) {
-    DCHECK_EQ(is_static, target_field->IsStatic()) << target_field->PrettyField();
+    DCHECK_EQ(is_static, target_field->IsStatic()) << target_field->PrettyField(target_class);
     ObjPtr<mirror::Class> referring_class = referrer->GetDeclaringClass();
     if (UNLIKELY(!referring_class->CanAccessMember(target_class, target_field->GetAccessFlags()))) {
-      ThrowIllegalAccessErrorField(referring_class, target_field);
+      ThrowIllegalAccessErrorField(referring_class, target_class, target_field);
       return nullptr;
     }
     if (UNLIKELY(is_put && target_field->IsFinal())) {
-      ThrowIllegalAccessErrorField(referring_class, target_field);
+      ThrowIllegalAccessErrorField(referring_class, target_class, target_field);
       return nullptr;
     }
   } else {
@@ -11094,23 +11097,23 @@ ObjPtr<mirror::MethodHandle> ClassLinker::ResolveMethodHandleForField(
   Handle<mirror::Class> return_type;
   switch (handle_type) {
     case DexFile::MethodHandleType::kStaticPut: {
-      method_params->Set(0, target_field->ResolveType());
+      method_params->Set(0, target_field->ResolveType(h_target_class.Get()));
       return_type = hs.NewHandle(GetClassRoot(ClassRoot::kPrimitiveVoid, this));
       break;
     }
     case DexFile::MethodHandleType::kStaticGet: {
-      return_type = hs.NewHandle(target_field->ResolveType());
+      return_type = hs.NewHandle(target_field->ResolveType(h_target_class.Get()));
       break;
     }
     case DexFile::MethodHandleType::kInstancePut: {
       method_params->Set(0, h_target_class.Get());
-      method_params->Set(1, target_field->ResolveType());
+      method_params->Set(1, target_field->ResolveType(h_target_class.Get()));
       return_type = hs.NewHandle(GetClassRoot(ClassRoot::kPrimitiveVoid, this));
       break;
     }
     case DexFile::MethodHandleType::kInstanceGet: {
       method_params->Set(0, h_target_class.Get());
-      return_type = hs.NewHandle(target_field->ResolveType());
+      return_type = hs.NewHandle(target_field->ResolveType(h_target_class.Get()));
       break;
     }
     case DexFile::MethodHandleType::kInvokeStatic:
@@ -11523,7 +11526,8 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
 
   ArtField* dex_elements_field = WellKnownClasses::dalvik_system_DexPathList_dexElements;
 
-  Handle<mirror::Class> dex_elements_class(hs.NewHandle(dex_elements_field->ResolveType()));
+  Handle<mirror::Class> dex_elements_class(hs.NewHandle(
+      dex_elements_field->ResolveType(WellKnownClasses::dalvik_system_DexPathList.Get())));
   DCHECK(dex_elements_class != nullptr);
   DCHECK(dex_elements_class->IsArrayClass());
   Handle<mirror::ObjectArray<mirror::Object>> h_dex_elements(hs.NewHandle(
@@ -11537,7 +11541,8 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
 
   ArtField* cookie_field = WellKnownClasses::dalvik_system_DexFile_cookie;
   DCHECK_EQ(WellKnownClasses::dalvik_system_DexFile.Get(),
-            element_file_field->LookupResolvedType());
+            element_file_field->LookupResolvedType(
+                WellKnownClasses::dalvik_system_DexPathList__Element.Get()));
 
   ArtField* file_name_field = WellKnownClasses::dalvik_system_DexFile_fileName;
 
@@ -11559,16 +11564,20 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
     Handle<mirror::Object> h_dex_file = hs2.NewHandle(
         WellKnownClasses::dalvik_system_DexFile->AllocObject(self));
     DCHECK(h_dex_file != nullptr);
-    cookie_field->SetObject<false>(h_dex_file.Get(), h_long_array.Get());
+    cookie_field->SetObject<false>(
+        WellKnownClasses::dalvik_system_DexFile.Get(), h_dex_file.Get(), h_long_array.Get());
 
     Handle<mirror::String> h_file_name = hs2.NewHandle(
         mirror::String::AllocFromModifiedUtf8(self, dex_file->GetLocation().c_str()));
     DCHECK(h_file_name != nullptr);
-    file_name_field->SetObject<false>(h_dex_file.Get(), h_file_name.Get());
+    file_name_field->SetObject<false>(
+        WellKnownClasses::dalvik_system_DexFile.Get(), h_dex_file.Get(), h_file_name.Get());
 
     Handle<mirror::Object> h_element = hs2.NewHandle(h_dex_element_class->AllocObject(self));
     DCHECK(h_element != nullptr);
-    element_file_field->SetObject<false>(h_element.Get(), h_dex_file.Get());
+    element_file_field->SetObject<false>(WellKnownClasses::dalvik_system_DexPathList__Element.Get(),
+                                         h_element.Get(),
+                                         h_dex_file.Get());
 
     h_dex_elements->Set(index, h_element.Get());
     index++;
@@ -11580,7 +11589,9 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
       WellKnownClasses::dalvik_system_DexPathList.Get()->AllocObject(self));
   DCHECK(h_dex_path_list != nullptr);
   // Set elements.
-  dex_elements_field->SetObject<false>(h_dex_path_list.Get(), h_dex_elements.Get());
+  dex_elements_field->SetObject<false>(WellKnownClasses::dalvik_system_DexPathList.Get(),
+                                       h_dex_path_list.Get(),
+                                       h_dex_elements.Get());
   // Create an empty List for the "nativeLibraryDirectories," required for native tests.
   // Note: this code is uncommon(oatdump)/testing-only, so don't add further WellKnownClasses
   //       elements.
@@ -11602,7 +11613,8 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
     //       is fine for testing. While it violates a Java-code invariant (the elementData field is
     //       normally never null), as long as one does not try to add elements, this will still
     //       work.
-    native_lib_dirs->SetObject<false>(h_dex_path_list.Get(), list_object);
+    native_lib_dirs->SetObject<false>(
+        WellKnownClasses::dalvik_system_DexPathList.Get(), h_dex_path_list.Get(), list_object);
   }
 
   // Create the class loader..
@@ -11612,7 +11624,9 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
   // Set DexPathList.
   ArtField* path_list_field = WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList;
   DCHECK(path_list_field != nullptr);
-  path_list_field->SetObject<false>(h_class_loader.Get(), h_dex_path_list.Get());
+  path_list_field->SetObject<false>(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                    h_class_loader.Get(),
+                                    h_dex_path_list.Get());
 
   // Make a pretend boot-classpath.
   // TODO: Should we scan the image?
@@ -11621,21 +11635,27 @@ ObjPtr<mirror::ClassLoader> ClassLinker::CreateWellKnownClassLoader(
   if (parent_loader.Get() == nullptr) {
     ObjPtr<mirror::Object> boot_loader(
         WellKnownClasses::java_lang_BootClassLoader->AllocObject(self));
-    parent_field->SetObject<false>(h_class_loader.Get(), boot_loader);
+    parent_field->SetObject<false>(
+        WellKnownClasses::java_lang_ClassLoader.Get(), h_class_loader.Get(), boot_loader);
   } else {
-    parent_field->SetObject<false>(h_class_loader.Get(), parent_loader.Get());
+    parent_field->SetObject<false>(
+        WellKnownClasses::java_lang_ClassLoader.Get(), h_class_loader.Get(), parent_loader.Get());
   }
 
   ArtField* shared_libraries_field =
       WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders;
   DCHECK(shared_libraries_field != nullptr);
-  shared_libraries_field->SetObject<false>(h_class_loader.Get(), shared_libraries.Get());
+  shared_libraries_field->SetObject<false>(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                           h_class_loader.Get(),
+                                           shared_libraries.Get());
 
   ArtField* shared_libraries_after_field =
         WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoadersAfter;
   DCHECK(shared_libraries_after_field != nullptr);
-  shared_libraries_after_field->SetObject<false>(h_class_loader.Get(),
-                                                 shared_libraries_after.Get());
+  shared_libraries_after_field->SetObject<false>(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+      h_class_loader.Get(),
+      shared_libraries_after.Get());
   return h_class_loader.Get();
 }
 
@@ -11877,14 +11897,16 @@ ObjPtr<mirror::ClassLoader> ClassLinker::GetHoldingClassLoaderOfCopiedMethod(Thr
       Runtime::Current()->GetJavaVM()->DecodeWeakGlobalAsStrong(result));
 }
 
-bool ClassLinker::DenyAccessBasedOnPublicSdk([[maybe_unused]] ArtMethod* art_method) const
+bool ClassLinker::DenyAccessBasedOnPublicSdk([[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
+                                             [[maybe_unused]] ArtMethod* art_method) const
     REQUIRES_SHARED(Locks::mutator_lock_) {
   // Should not be called on ClassLinker, only on AotClassLinker that overrides this.
   LOG(FATAL) << "UNREACHABLE";
   UNREACHABLE();
 }
 
-bool ClassLinker::DenyAccessBasedOnPublicSdk([[maybe_unused]] ArtField* art_field) const
+bool ClassLinker::DenyAccessBasedOnPublicSdk([[maybe_unused]] ObjPtr<mirror::Class> declaring_class,
+                                             [[maybe_unused]] ArtField* art_field) const
     REQUIRES_SHARED(Locks::mutator_lock_) {
   // Should not be called on ClassLinker, only on AotClassLinker that overrides this.
   LOG(FATAL) << "UNREACHABLE";

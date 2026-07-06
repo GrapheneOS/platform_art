@@ -39,6 +39,8 @@
 #include "thread-inl.h"
 #include "utils/arm64/assembler_arm64.h"
 
+#include <tuple>
+
 
 using namespace vixl::aarch64;  // NOLINT(build/namespaces)
 using vixl::ExactAssemblyScope;
@@ -371,6 +373,7 @@ class FastCompilerARM64 : public FastCompiler {
              const Instruction* next);
   bool DoPut(const MemOperand& mem,
              Register holder,
+             Handle<mirror::Class> declaring_class,
              ArtField* field,
              Instruction::Code opcode,
              int32_t source_reg,
@@ -2593,22 +2596,24 @@ bool FastCompilerARM64::BuildInstanceFieldSet(const Instruction& instruction,
   uint16_t field_index = instruction.VRegC_22c();
   bool can_receiver_be_null = CanBeNull(obj_reg);
   ArtField* field = nullptr;
+  Handle<mirror::Class> declaring_class;
   {
     ScopedObjectAccess soa(Thread::Current());
-    auto pair = ResolveFieldWithAccessChecks(soa.Self(),
+    ObjPtr<mirror::Class> cls = nullptr;
+    std::tie(cls, field) = ResolveFieldWithAccessChecks(soa.Self(),
                                          dex_compilation_unit_.GetClassLinker(),
                                          field_index,
                                          method_,
                                          /* is_static= */ false,
                                          /* is_put= */ true,
                                          /* resolve_field_type= */ is_object);
-    field = pair.second;
     if (field == nullptr) {
       // Clear potential resolution exception.
       Thread::Current()->ClearException();
       unimplemented_reason_ = "UnresolvedField";
       return false;
     }
+    declaring_class = handles_->NewHandle(cls);
   }
 
   if (can_receiver_be_null) {
@@ -2628,6 +2633,7 @@ bool FastCompilerARM64::BuildInstanceFieldSet(const Instruction& instruction,
 
   bool result = DoPut(mem,
                       holder,
+                      declaring_class,
                       field,
                       instruction.Opcode(),
                       source_reg,
@@ -2641,6 +2647,7 @@ bool FastCompilerARM64::BuildInstanceFieldSet(const Instruction& instruction,
 
 bool FastCompilerARM64::DoPut(const MemOperand& base,
                               Register holder,
+                              Handle<mirror::Class> declaring_class,
                               ArtField* field,
                               Instruction::Code opcode,
                               int32_t source_reg,
@@ -2694,7 +2701,7 @@ bool FastCompilerARM64::DoPut(const MemOperand& base,
       {
         ScopedObjectAccess soa(Thread::Current());
         if (method_->GetDeclaringClass()->HasTypeChecksFailure() &&
-            field->ResolveType() == nullptr) {
+            field->ResolveType(declaring_class.Get()) == nullptr) {
           soa.Self()->ClearException();
           unimplemented_reason_ = "UnresolvedFieldType";
           return false;
@@ -2806,16 +2813,17 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
   bool generate_clinit_check = false;
   bool is_volatile = false;
   ArtField* field = nullptr;
+  Handle<mirror::Class> declaring_class;
   {
     ScopedObjectAccess soa(Thread::Current());
-    auto pair = ResolveFieldWithAccessChecks(soa.Self(),
+    ObjPtr<mirror::Class> cls = nullptr;
+    std::tie(cls, field) = ResolveFieldWithAccessChecks(soa.Self(),
                                          dex_compilation_unit_.GetClassLinker(),
                                          field_index,
                                          method_,
                                          /* is_static= */ true,
                                          is_put,
                                          /* resolve_field_type= */ 0u);
-    field = pair.second;
     if (field == nullptr) {
       // Clear potential resolution exception.
       Thread::Current()->ClearException();
@@ -2823,11 +2831,11 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
       return false;
     }
     is_volatile = field->IsVolatile();
-    Handle<mirror::Class> h_klass = handles_->NewHandle(pair.first);
-    generate_clinit_check = !h_klass->IsVisiblyInitialized();
-    __ Ldr(temp.W(), jit_patches_.DeduplicateJitClassLiteral(h_klass->GetDexFile(),
-                                                             h_klass->GetDexTypeIndex(),
-                                                             h_klass,
+    declaring_class = handles_->NewHandle(cls);
+    generate_clinit_check = !declaring_class->IsVisiblyInitialized();
+    __ Ldr(temp.W(), jit_patches_.DeduplicateJitClassLiteral(declaring_class->GetDexFile(),
+                                                             declaring_class->GetDexTypeIndex(),
+                                                             declaring_class,
                                                              code_generation_data_.get()));
     __ Ldr(temp.W(), MemOperand(temp.X()));
     DoReadBarrierOn(temp);
@@ -2850,6 +2858,7 @@ bool FastCompilerARM64::BuildStaticFieldAccess(const Instruction& instruction,
   if (is_put) {
     return DoPut(mem,
                  temp,
+                 declaring_class,
                  field,
                  instruction.Opcode(),
                  source_or_dest_reg,

@@ -120,7 +120,7 @@ ALWAYS_INLINE bool DoFieldGet(Thread* self,
       cls = pair.first.Ptr();
       if (obj == nullptr) {
         ThrowNullPointerExceptionForFieldAccess(
-            field, shadow_frame.GetMethod(), /* is_read= */ true);
+            cls, field, shadow_frame.GetMethod(), /* is_read= */ true);
         return false;
       }
       // Reload in case suspension happened during field resolution.
@@ -230,7 +230,7 @@ ALWAYS_INLINE bool DoFieldPut(Thread* self,
       cls = pair.first.Ptr();
       if (UNLIKELY(obj == nullptr)) {
         ThrowNullPointerExceptionForFieldAccess(
-            field, shadow_frame.GetMethod(), /* is_read= */ false);
+            cls, field, shadow_frame.GetMethod(), /* is_read= */ false);
         return false;
       }
       // Reload in case suspension happened during field resolution.

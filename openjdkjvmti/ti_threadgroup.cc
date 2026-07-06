@@ -109,7 +109,8 @@ jvmtiError ThreadGroupUtil::GetThreadGroupInfo(jvmtiEnv* env,
     art::ArtField* name_field = art::WellKnownClasses::java_lang_ThreadGroup_name;
     CHECK(name_field != nullptr);
     art::ObjPtr<art::mirror::String> name_obj =
-        art::ObjPtr<art::mirror::String>::DownCast(name_field->GetObject(thread_group.Get()));
+        art::ObjPtr<art::mirror::String>::DownCast(name_field->GetObject(
+            art::WellKnownClasses::java_lang_ThreadGroup.Get(), thread_group.Get()));
     std::string tmp_str;
     const char* tmp_cstr;
     if (name_obj == nullptr) {
@@ -130,7 +131,8 @@ jvmtiError ThreadGroupUtil::GetThreadGroupInfo(jvmtiEnv* env,
   {
     art::ArtField* parent_field = art::WellKnownClasses::java_lang_ThreadGroup_parent;
     CHECK(parent_field != nullptr);
-    art::ObjPtr<art::mirror::Object> parent_group = parent_field->GetObject(thread_group.Get());
+    art::ObjPtr<art::mirror::Object> parent_group = parent_field->GetObject(
+        art::WellKnownClasses::java_lang_ThreadGroup.Get(), thread_group.Get());
     info_ptr->parent = parent_group == nullptr
                            ? nullptr
                            : soa.AddLocalReference<jthreadGroup>(parent_group);
@@ -140,14 +142,16 @@ jvmtiError ThreadGroupUtil::GetThreadGroupInfo(jvmtiEnv* env,
   {
     art::ArtField* prio_field = tg_class->FindDeclaredInstanceField("maxPriority", "I");
     CHECK(prio_field != nullptr);
-    info_ptr->max_priority = static_cast<jint>(prio_field->GetInt(thread_group.Get()));
+    info_ptr->max_priority =
+        static_cast<jint>(prio_field->GetInt(tg_class.Get(), thread_group.Get()));
   }
 
   // Daemon.
   {
     art::ArtField* daemon_field = tg_class->FindDeclaredInstanceField("daemon", "Z");
     CHECK(daemon_field != nullptr);
-    info_ptr->is_daemon = daemon_field->GetBoolean(thread_group.Get()) == 0 ? JNI_FALSE : JNI_TRUE;
+    info_ptr->is_daemon =
+        daemon_field->GetBoolean(tg_class.Get(), thread_group.Get()) == 0 ? JNI_FALSE : JNI_TRUE;
   }
 
   return ERR(NONE);
@@ -161,7 +165,8 @@ static bool IsInDesiredThreadGroup(art::Handle<art::mirror::Object> desired_thre
 
   art::ArtField* thread_group_field = art::WellKnownClasses::java_lang_Thread_group;
   DCHECK(thread_group_field != nullptr);
-  art::ObjPtr<art::mirror::Object> group = thread_group_field->GetObject(peer);
+  art::ObjPtr<art::mirror::Object> group =
+      thread_group_field->GetObject(art::WellKnownClasses::java_lang_Thread.Get(), peer);
   return (group == desired_thread_group.Get());
 }
 
@@ -202,7 +207,8 @@ static void GetChildThreadGroups(art::Handle<art::mirror::Object> thread_group,
 
   // Get the ThreadGroup[] "groups" out of this thread group...
   art::ArtField* groups_field = art::WellKnownClasses::java_lang_ThreadGroup_groups;
-  art::ObjPtr<art::mirror::Object> groups_array = groups_field->GetObject(thread_group.Get());
+  art::ObjPtr<art::mirror::Object> groups_array = groups_field->GetObject(
+      art::WellKnownClasses::java_lang_ThreadGroup.Get(), thread_group.Get());
 
   if (groups_array == nullptr) {
     return;

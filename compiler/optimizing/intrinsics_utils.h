@@ -224,7 +224,8 @@ static inline ObjPtr<mirror::FieldVarHandle> GetImageVarHandle(HInvoke* invoke)
   DCHECK(field->IsFinal());
   HLoadClass* load_class = var_handle_instruction->AsStaticFieldGet()->GetLoadClass();
   DCHECK(load_class->IsInImage());
-  ObjPtr<mirror::Object> var_handle = field->GetObject(load_class->GetClass().Get());
+  ObjPtr<mirror::Object> var_handle =
+      field->GetObject(load_class->GetClass().Get(), load_class->GetClass().Get());
   DCHECK(var_handle->GetClass() ==
          (GetExpectedVarHandleCoordinatesCount(invoke) == 0u
              ? GetClassRoot<mirror::StaticFieldVarHandle>()

@@ -1234,7 +1234,7 @@ void Hprof::DumpHeapClass(mirror::Class* klass) {
   for (ArtField& class_field : klass->GetFields()) {
     if (class_field.IsStatic()) {
       size_t size = 0;
-      SignatureToBasicTypeAndSize(class_field.GetTypeDescriptor(), &size);
+      SignatureToBasicTypeAndSize(class_field.GetTypeDescriptor(klass), &size);
       class_static_fields_size += size;
     }
   }
@@ -1356,34 +1356,35 @@ void Hprof::DumpHeapClass(mirror::Class* klass) {
   // Helper lambda to emit the given static field. The second argument name_fn will be called to
   // generate the name to emit. This can be used to emit something else than the field's actual
   // name.
-  auto static_field_writer = [&](ArtField& field, auto name_fn)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    __ AddStringId(LookupStringId(name_fn(field)));
+  auto static_field_writer = [&](ArtField& field,
+                                 ObjPtr<mirror::Class> declaring_class,
+                                 auto name_fn) REQUIRES_SHARED(Locks::mutator_lock_) {
+    __ AddStringId(LookupStringId(name_fn(field, declaring_class)));
 
     size_t size;
-    HprofBasicType t = SignatureToBasicTypeAndSize(field.GetTypeDescriptor(), &size);
+    HprofBasicType t = SignatureToBasicTypeAndSize(field.GetTypeDescriptor(declaring_class), &size);
     __ AddU1(t);
     switch (t) {
       case hprof_basic_byte:
-        __ AddU1(field.GetByte(klass));
+        __ AddU1(field.GetByte(declaring_class, klass));
         return;
       case hprof_basic_boolean:
-        __ AddU1(field.GetBoolean(klass));
+        __ AddU1(field.GetBoolean(declaring_class, klass));
         return;
       case hprof_basic_char:
-        __ AddU2(field.GetChar(klass));
+        __ AddU2(field.GetChar(declaring_class, klass));
         return;
       case hprof_basic_short:
-        __ AddU2(field.GetShort(klass));
+        __ AddU2(field.GetShort(declaring_class, klass));
         return;
       case hprof_basic_float:
       case hprof_basic_int:
       case hprof_basic_object:
-        __ AddU4(field.Get32(klass));
+        __ AddU4(field.Get32(declaring_class, klass));
         return;
       case hprof_basic_double:
       case hprof_basic_long:
-        __ AddU8(field.Get64(klass));
+        __ AddU8(field.Get64(declaring_class, klass));
         return;
     }
     LOG(FATAL) << "Unexpected size " << size;
@@ -1391,28 +1392,33 @@ void Hprof::DumpHeapClass(mirror::Class* klass) {
   };
 
   {
-    auto class_instance_field_name_fn = [](ArtField& field) REQUIRES_SHARED(Locks::mutator_lock_) {
-      return std::string("$class$") + field.GetName();
+    auto class_instance_field_name_fn = [](ArtField& field,
+                                           ObjPtr<mirror::Class> declaring_class)
+        REQUIRES_SHARED(Locks::mutator_lock_) {
+      return std::string("$class$") + field.GetName(declaring_class);
     };
     for (ArtField& class_field : class_class->GetFields()) {
       if (!class_field.IsStatic()) {
-        static_field_writer(class_field, class_instance_field_name_fn);
+        static_field_writer(class_field, class_class, class_instance_field_name_fn);
       }
     }
     for (ArtField& object_field : class_class->GetSuperClass()->GetFields()) {
       if (!object_field.IsStatic()) {
-        static_field_writer(object_field, class_instance_field_name_fn);
+        static_field_writer(
+            object_field, class_class->GetSuperClass(), class_instance_field_name_fn);
       }
     }
   }
 
   {
-    auto class_static_field_name_fn = [](ArtField& field) REQUIRES_SHARED(Locks::mutator_lock_) {
-      return field.GetName();
+    auto class_static_field_name_fn = [](ArtField& field,
+                                         ObjPtr<mirror::Class> declaring_class)
+        REQUIRES_SHARED(Locks::mutator_lock_) {
+      return field.GetName(declaring_class);
     };
     for (ArtField& class_field : klass->GetFields()) {
       if (class_field.IsStatic()) {
-        static_field_writer(class_field, class_static_field_name_fn);
+        static_field_writer(class_field, klass, class_static_field_name_fn);
       }
     }
   }
@@ -1432,8 +1438,8 @@ void Hprof::DumpHeapClass(mirror::Class* klass) {
     if (!f->IsValid() || f->IsStatic()) {
       continue;
     }
-    __ AddStringId(LookupStringId(f->GetName()));
-    HprofBasicType t = SignatureToBasicTypeAndSize(f->GetTypeDescriptor(), nullptr);
+    __ AddStringId(LookupStringId(f->GetName(klass)));
+    HprofBasicType t = SignatureToBasicTypeAndSize(f->GetTypeDescriptor(klass), nullptr);
     __ AddU1(t);
   }
   // Add native value character array for strings / byte array for compressed strings.
@@ -1523,19 +1529,19 @@ void Hprof::DumpHeapInstanceObject(mirror::Object* obj,
         continue;
       }
       size_t size;
-      HprofBasicType t = SignatureToBasicTypeAndSize(f->GetTypeDescriptor(), &size);
+      HprofBasicType t = SignatureToBasicTypeAndSize(f->GetTypeDescriptor(klass), &size);
       switch (t) {
       case hprof_basic_byte:
-        __ AddU1(f->GetByte(obj));
+        __ AddU1(f->GetByte(klass, obj));
         break;
       case hprof_basic_boolean:
-        __ AddU1(f->GetBoolean(obj));
+        __ AddU1(f->GetBoolean(klass, obj));
         break;
       case hprof_basic_char:
-        __ AddU2(f->GetChar(obj));
+        __ AddU2(f->GetChar(klass, obj));
         break;
       case hprof_basic_short:
-        __ AddU2(f->GetShort(obj));
+        __ AddU2(f->GetShort(klass, obj));
         break;
       case hprof_basic_int:
         if (klass->IsStringClass() &&
@@ -1547,11 +1553,11 @@ void Hprof::DumpHeapInstanceObject(mirror::Object* obj,
         FALLTHROUGH_INTENDED;
       case hprof_basic_float:
       case hprof_basic_object:
-        __ AddU4(f->Get32(obj));
+        __ AddU4(f->Get32(klass, obj));
         break;
       case hprof_basic_double:
       case hprof_basic_long:
-        __ AddU8(f->Get64(obj));
+        __ AddU8(f->Get64(klass, obj));
         break;
       }
     }

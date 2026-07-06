@@ -41,6 +41,7 @@ EXPORT ObjPtr<mirror::Object> BoxPrimitive(Primitive::Type src_class, JValue val
 
 EXPORT bool UnboxPrimitiveForField(ObjPtr<mirror::Object> o,
                                    ObjPtr<mirror::Class> dst_class,
+                                   ObjPtr<mirror::Class> declaring_class,
                                    ArtField* f,
                                    JValue* unboxed_value) REQUIRES_SHARED(Locks::mutator_lock_);
 

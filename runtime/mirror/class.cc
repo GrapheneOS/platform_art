@@ -431,7 +431,7 @@ void Class::DumpClass(std::ostream& os, int flags) {
           os << StringPrintf("    %2zd: %s %s\n",
                              i,
                              field->IsStatic() ? "static" : "instance",
-                             ArtField::PrettyField(field).c_str());
+                             ArtField::PrettyField(field, this).c_str());
         }
       } else {
         os << "    <not yet available>";
@@ -1066,7 +1066,8 @@ ArtMethod* Class::FindClassInitializer(PointerSize pointer_size) {
   return nullptr;
 }
 
-static std::tuple<bool, ArtField*> FindFieldByNameAndType(const DexFile& dex_file,
+static std::tuple<bool, ArtField*> FindFieldByNameAndType(ObjPtr<mirror::Class> declaring_class,
+                                                          const DexFile& dex_file,
                                                           LengthPrefixedArray<ArtField>* fields,
                                                           std::string_view name,
                                                           std::string_view type)
@@ -1087,7 +1088,7 @@ static std::tuple<bool, ArtField*> FindFieldByNameAndType(const DexFile& dex_fil
     while (!field->IsValid()) {
       field = &fields->At(--temp);
     }
-    DCHECK(field->GetDexFile() == &dex_file);
+    DCHECK(field->GetDexFile(declaring_class) == &dex_file);
     return dex_file.GetFieldId(field->GetDexFieldIndex());
   };
   auto name_cmp = [&](uint32_t mid) REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE {
@@ -1118,14 +1119,15 @@ static std::tuple<bool, ArtField*> FindFieldByNameAndType(const DexFile& dex_fil
   if (kIsDebugBuild) {
     ArtField* found = nullptr;
     for (ArtField& field : MakeIterationRangeFromLengthPrefixedArray(fields)) {
-      if (field.IsValid() && name == field.GetName() && type == field.GetTypeDescriptor()) {
+      if (field.IsValid() && name == field.GetName(declaring_class) &&
+          type == field.GetTypeDescriptor(declaring_class)) {
         found = &field;
         break;
       }
     }
 
-    CHECK_EQ(found, ret)
-        << "Found " << ArtField::PrettyField(found) << " vs " << ArtField::PrettyField(ret);
+    CHECK_EQ(found, ret) << "Found " << ArtField::PrettyField(found, declaring_class) << " vs "
+                         << ArtField::PrettyField(ret, declaring_class);
   }
 
   return {success, ret};
@@ -1138,7 +1140,7 @@ ArtField* Class::FindDeclaredField(std::string_view name, std::string_view type)
     return nullptr;
   }
   DCHECK(!IsProxyClass());
-  auto [success, field] = FindFieldByNameAndType(GetDexFile(), fields, name, type);
+  auto [success, field] = FindFieldByNameAndType(this, GetDexFile(), fields, name, type);
   DCHECK_EQ(success, field != nullptr);
   return field;
 }
@@ -1183,11 +1185,11 @@ ArtField* Class::FindDeclaredStaticField(std::string_view name, std::string_view
     // `FindFieldByNameAndType()`. However, each proxy class has exactly
     // the same artificial fields created by the `ClassLinker`.
     DCHECK_EQ(fields->size(), 2u);
-    DCHECK_EQ(strcmp(fields->At(0).GetName(), "interfaces"), 0);
-    DCHECK_EQ(strcmp(fields->At(0).GetTypeDescriptor(), "[Ljava/lang/Class;"), 0);
+    DCHECK_EQ(strcmp(fields->At(0).GetName(this), "interfaces"), 0);
+    DCHECK_EQ(strcmp(fields->At(0).GetTypeDescriptor(this), "[Ljava/lang/Class;"), 0);
     DCHECK(fields->At(0).IsStatic());
-    DCHECK_EQ(strcmp(fields->At(1).GetName(), "throws"), 0);
-    DCHECK_EQ(strcmp(fields->At(1).GetTypeDescriptor(), "[[Ljava/lang/Class;"), 0);
+    DCHECK_EQ(strcmp(fields->At(1).GetName(this), "throws"), 0);
+    DCHECK_EQ(strcmp(fields->At(1).GetTypeDescriptor(this), "[[Ljava/lang/Class;"), 0);
     DCHECK(fields->At(1).IsStatic());
     if (name == "interfaces") {
       return (type == "[Ljava/lang/Class;") ? &fields->At(0) : nullptr;
@@ -1356,7 +1358,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> FindFieldImpl(ObjPtr<mirror::Class> 
     }
     ensure_name_and_type_initialized();
     const DexFile& k_dex_file = *k_dex_cache->GetDexFile();
-    auto [success, field] = FindFieldByNameAndType(k_dex_file, k->GetFieldsPtr(), name, type);
+    auto [success, field] = FindFieldByNameAndType(k, k_dex_file, k->GetFieldsPtr(), name, type);
     DCHECK_EQ(success, field != nullptr);
     return {success, field};
   };
@@ -2292,7 +2294,7 @@ bool Class::EnsureInstanceFieldIds(Handle<Class> h_this) {
 uint32_t Class::GetFieldIndex(ArtField* field) {
   ArraySlice<ArtField> fields(GetFieldsPtr());
   DCHECK(fields.Contains(field))
-      << "field not part of the current class. " << field->PrettyField() << " class is "
+      << "field not part of the current class. " << field->PrettyField(this) << " class is "
       << PrettyClass();
   return dchecked_integral_cast<uint32_t>(fields.OffsetOf(field));
 }

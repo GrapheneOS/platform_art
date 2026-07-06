@@ -44,7 +44,8 @@ ALWAYS_INLINE static inline std::pair<ObjPtr<mirror::Class>, ArtField*> FindInst
   HandleWrapper<mirror::Object> h(hs.NewHandleWrapper(obj));
   auto [cls, field] = FindFieldFromCode<type>(field_idx, referrer, self, should_resolve_type);
   if (LIKELY(field != nullptr) && UNLIKELY(h == nullptr)) {
-    ThrowNullPointerExceptionForFieldAccess(field, referrer, (type & FindFieldFlags::ReadBit) != 0);
+    ThrowNullPointerExceptionForFieldAccess(
+        cls, field, referrer, (type & FindFieldFlags::ReadBit) != 0);
     return std::make_pair(nullptr, nullptr);
   }
   return std::make_pair(cls, field);
@@ -78,7 +79,7 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
         FindFieldFromCode<Static ## PrimitiveOrObject ## Read>(                \
             field_idx, referrer, self);                                        \
     if (LIKELY(field != nullptr)) {                                            \
-      return field->Get ## Kind (cls)Ptr;  /* NOLINT */                        \
+      return field->Get ## Kind (cls, cls)Ptr;  /* NOLINT */                   \
     }                                                                          \
     /* Will throw exception by checking with Thread::Current. */               \
     return 0;                                                                  \
@@ -94,7 +95,7 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
         FindInstanceField<Instance ## PrimitiveOrObject ## Read>(              \
             field_idx, referrer, self, &obj);                                  \
     if (LIKELY(field != nullptr)) {                                            \
-      return field->Get ## Kind (obj)Ptr;  /* NOLINT */                        \
+      return field->Get ## Kind (cls, obj)Ptr;  /* NOLINT */                   \
     }                                                                          \
     /* Will throw exception by checking with Thread::Current. */               \
     return 0;                                                                  \
@@ -127,7 +128,7 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
     if (UNLIKELY(field == nullptr)) {                                          \
       return -1;                                                               \
     }                                                                          \
-    field->Set ## Kind <false>(cls, new_value);                                \
+    field->Set ## Kind <false>(cls, cls, new_value);                           \
     return 0;                                                                  \
   }                                                                            \
                                                                                \
@@ -160,7 +161,7 @@ static ArtMethod* GetReferrer(Thread* self) REQUIRES_SHARED(Locks::mutator_lock_
     if (UNLIKELY(field == nullptr)) {                                          \
       return -1;                                                               \
     }                                                                          \
-    field->Set ## Kind<false>(obj, new_value);                                 \
+    field->Set ## Kind<false>(cls, obj, new_value);                            \
     return 0;                                                                  \
   }                                                                            \
                                                                                \

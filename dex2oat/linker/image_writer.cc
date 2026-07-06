@@ -24,6 +24,7 @@
 #include <charconv>
 #include <memory>
 #include <numeric>
+#include <tuple>
 #include <vector>
 
 #include "android-base/strings.h"
@@ -186,7 +187,7 @@ std::optional<DirtyEntry> ParseDirtyEntry(std::string_view entry_str) {
 // Doesn't work with ObjectArray instances, because array elements don't have ArtField.
 class ReferenceFieldVisitor {
  public:
-  using VisitFunc = std::function<void(mirror::Object&, ArtField&)>;
+  using VisitFunc = std::function<void(mirror::Object&, ObjPtr<mirror::Class>, ArtField&)>;
 
   explicit ReferenceFieldVisitor(VisitFunc visit_func) : visit_func_(std::move(visit_func)) {}
 
@@ -204,19 +205,23 @@ class ReferenceFieldVisitor {
       return;
     }
 
+    ObjPtr<mirror::Class> declaring_class = nullptr;
     ArtField* field = nullptr;
     // Don't use Object::FindFieldByOffset, because it can't find instance fields in classes.
     // field = obj->FindFieldByOffset(offset);
     if (is_static) {
       CHECK(obj->IsClass());
-      field = ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value()).second;
+      std::tie(declaring_class, field) =
+          ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value());
     } else {
-      field = ArtField::
-          FindInstanceFieldWithOffset</*kExactOffset*/ true, kVerifyNone, kWithoutReadBarrier>(
-              obj->GetClass<kVerifyNone, kWithoutReadBarrier>(), offset.Uint32Value()).second;
+      std::tie(declaring_class, field) =
+          ArtField::FindInstanceFieldWithOffset<
+              /*kExactOffset*/ true, kVerifyNone, kWithoutReadBarrier>(
+                  obj->GetClass<kVerifyNone, kWithoutReadBarrier>(), offset.Uint32Value());
     }
     DCHECK(field != nullptr);
-    visit_func_(*field_obj, *field);
+    DCHECK(declaring_class != nullptr);
+    visit_func_(*field_obj, declaring_class, *field);
   }
 
   void operator()([[maybe_unused]] ObjPtr<mirror::Class> klass, ObjPtr<mirror::Reference> ref) const
@@ -309,10 +314,12 @@ HashMap<mirror::Object*, uint32_t> MatchDirtyObjectPaths(
           REQUIRES_SHARED(Locks::mutator_lock_) {
             mirror::Object* next_obj = nullptr;
             ReferenceFieldVisitor::VisitFunc visit_func =
-                [&](mirror::Object& ref_obj, ArtField& ref_field)
+                [&](mirror::Object& ref_obj,
+                    ObjPtr<mirror::Class> declaring_class,
+                    ArtField& ref_field)
                     REQUIRES_SHARED(Locks::mutator_lock_) {
-                      if (ref_field.GetName() == ref_info.name &&
-                          ref_field.GetTypeDescriptor() == ref_info.type) {
+                      if (ref_field.GetName(declaring_class) == ref_info.name &&
+                          ref_field.GetTypeDescriptor(declaring_class) == ref_info.type) {
                         next_obj = &ref_obj;
                       }
                     };
@@ -449,7 +456,7 @@ static void ClearDexFileCookies() REQUIRES_SHARED(Locks::mutator_lock_) {
     if (klass == WellKnownClasses::dalvik_system_DexFile) {
       ArtField* field = WellKnownClasses::dalvik_system_DexFile_cookie;
       // Null out the cookie to enable determinism. b/34090128
-      field->SetObject</*kTransactionActive*/false>(obj, nullptr);
+      field->SetObject</*kTransactionActive*/ false>(klass, obj, nullptr);
     }
   };
   Runtime::Current()->GetHeap()->VisitObjects(visitor);
@@ -2357,7 +2364,8 @@ void ImageWriter::LayoutHelper::VerifyImageBinSlotsAssigned() {
           ArtField* ref_field = reference_class->FindDeclaredInstanceField(
               "referent", "Ljava/lang/Object;");
           CHECK(ref_field != nullptr);
-          ObjPtr<mirror::Object> ref = ref_field->GetObject<kWithoutReadBarrier>(obj);
+          ObjPtr<mirror::Object> ref =
+              ref_field->GetObject<kWithoutReadBarrier>(reference_class, obj);
           CHECK(ref != nullptr);
           CHECK(image_writer_->IsImageBinSlotAssigned(ref.Ptr()));
           ObjPtr<mirror::Class> ref_klass = ref->GetClass<kVerifyNone, kWithoutReadBarrier>();
@@ -2366,7 +2374,7 @@ void ImageWriter::LayoutHelper::VerifyImageBinSlotsAssigned() {
           // class loader, the dex file cookie is cleared and therefore we do not need
           // to run the finalizer even if we implement app image objects collection.
           ArtField* field = WellKnownClasses::dalvik_system_DexFile_cookie;
-          CHECK(field->GetObject<kWithoutReadBarrier>(ref) == nullptr);
+          CHECK(field->GetObject<kWithoutReadBarrier>(ref_klass, ref) == nullptr);
           return;
         }
         if (klass->IsStringClass()) {

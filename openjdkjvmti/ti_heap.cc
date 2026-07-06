@@ -357,7 +357,7 @@ class FieldVisitor {
         continue;
       }
       if (field.IsStatic()) {
-        if (field.IsPrimitiveType()) {
+        if (field.IsPrimitiveType(klass)) {
           if (static_prim_visitor(obj,
                                   klass,
                                   field,
@@ -375,7 +375,7 @@ class FieldVisitor {
           }
         }
       } else {
-        if (field.IsPrimitiveType()) {
+        if (field.IsPrimitiveType(klass)) {
           if (instance_prim_visitor(obj,
                                     klass,
                                     field,
@@ -483,11 +483,8 @@ struct DumpVisitor {
                        size_t field_index,
                        [[maybe_unused]] void* user_data)
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
-    LOG(ERROR) << (kStatic ? "static " : "instance ")
-               << (kRef ? "ref " : "primitive ")
-               << field.PrettyField()
-               << " @ "
-               << field_index;
+    LOG(ERROR) << (kStatic ? "static " : "instance ") << (kRef ? "ref " : "primitive ")
+               << field.PrettyField(klass) << " @ " << field_index;
     return false;
   }
 };
@@ -556,7 +553,7 @@ class ReportPrimitiveField {
                                            size_t field_index,
                                            ReportPrimitiveField* user_data)
       REQUIRES_SHARED(art::Locks::mutator_lock_) {
-    art::Primitive::Type art_prim_type = field.GetTypeAsPrimitiveType();
+    art::Primitive::Type art_prim_type = field.GetTypeAsPrimitiveType(klass);
     jvmtiPrimitiveType prim_type =
         static_cast<jvmtiPrimitiveType>(art::Primitive::Descriptor(art_prim_type)[0]);
     DCHECK(prim_type == JVMTI_PRIMITIVE_TYPE_BOOLEAN ||
@@ -575,28 +572,28 @@ class ReportPrimitiveField {
     art::ObjPtr<art::mirror::Object> src = kReportStatic ? klass : obj;
     switch (art_prim_type) {
       case art::Primitive::Type::kPrimBoolean:
-        value.z = field.GetBoolean(src) == 0 ? JNI_FALSE : JNI_TRUE;
+        value.z = field.GetBoolean(klass, src) == 0 ? JNI_FALSE : JNI_TRUE;
         break;
       case art::Primitive::Type::kPrimByte:
-        value.b = field.GetByte(src);
+        value.b = field.GetByte(klass, src);
         break;
       case art::Primitive::Type::kPrimChar:
-        value.c = field.GetChar(src);
+        value.c = field.GetChar(klass, src);
         break;
       case art::Primitive::Type::kPrimShort:
-        value.s = field.GetShort(src);
+        value.s = field.GetShort(klass, src);
         break;
       case art::Primitive::Type::kPrimInt:
-        value.i = field.GetInt(src);
+        value.i = field.GetInt(klass, src);
         break;
       case art::Primitive::Type::kPrimLong:
-        value.j = field.GetLong(src);
+        value.j = field.GetLong(klass, src);
         break;
       case art::Primitive::Type::kPrimFloat:
-        value.f = field.GetFloat(src);
+        value.f = field.GetFloat(klass, src);
         break;
       case art::Primitive::Type::kPrimDouble:
-        value.d = field.GetDouble(src);
+        value.d = field.GetDouble(klass, src);
         break;
       case art::Primitive::Type::kPrimVoid:
       case art::Primitive::Type::kPrimNot: {
@@ -1126,7 +1123,7 @@ class FollowReferencesHelper final {
             size_t field_index,
             [[maybe_unused]] void* user_data) REQUIRES_SHARED(art::Locks::mutator_lock_)
             REQUIRES(!*tag_table_->GetAllowDisallowLock()) {
-              art::ObjPtr<art::mirror::Object> field_value = field.GetObject(src);
+              art::ObjPtr<art::mirror::Object> field_value = field.GetObject(obj_klass, src);
               if (field_value != nullptr) {
                 jvmtiHeapReferenceInfo reference_info;
                 memset(&reference_info, 0, sizeof(reference_info));
@@ -1267,7 +1264,7 @@ class FollowReferencesHelper final {
             size_t field_index,
             [[maybe_unused]] void* user_data) REQUIRES_SHARED(art::Locks::mutator_lock_)
             REQUIRES(!*tag_table_->GetAllowDisallowLock()) {
-              art::ObjPtr<art::mirror::Object> field_value = field.GetObject(obj_klass);
+              art::ObjPtr<art::mirror::Object> field_value = field.GetObject(obj_klass, obj_klass);
               if (field_value != nullptr) {
                 jvmtiHeapReferenceInfo reference_info;
                 memset(&reference_info, 0, sizeof(reference_info));

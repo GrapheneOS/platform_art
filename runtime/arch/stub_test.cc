@@ -1101,8 +1101,12 @@ static void GetSetByteStatic(ArtField* f, Thread* self, ArtMethod* referrer,
 }
 
 
-static void GetSetBooleanInstance(Handle<mirror::Object>* obj, ArtField* f, Thread* self,
-                                  ArtMethod* referrer, StubTest* test)
+static void GetSetBooleanInstance(Handle<mirror::Object>* obj,
+                                  Handle<mirror::Class> declaring_class,
+                                  ArtField* f,
+                                  Thread* self,
+                                  ArtMethod* referrer,
+                                  StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
@@ -1116,10 +1120,10 @@ static void GetSetBooleanInstance(Handle<mirror::Object>* obj, ArtField* f, Thre
                               self,
                               referrer);
 
-    uint8_t res = f->GetBoolean(obj->Get());
+    uint8_t res = f->GetBoolean(declaring_class.Get(), obj->Get());
     EXPECT_EQ(values[i], res) << "Iteration " << i;
 
-    f->SetBoolean<false>(obj->Get(), res);
+    f->SetBoolean<false>(declaring_class.Get(), obj->Get(), res);
 
     size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
                                             reinterpret_cast<size_t>(obj->Get()),
@@ -1130,14 +1134,18 @@ static void GetSetBooleanInstance(Handle<mirror::Object>* obj, ArtField* f, Thre
     EXPECT_EQ(res, static_cast<uint8_t>(res2));
   }
 #else
-  UNUSED(obj, f, self, referrer, test);
+  UNUSED(obj, f, declaring_class, self, referrer, test);
   LOG(INFO) << "Skipping set_boolean_instance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_boolean_instance as I don't know how to do that on " << kRuntimeISA << std::endl;
 #endif
 }
-static void GetSetByteInstance(Handle<mirror::Object>* obj, ArtField* f,
-                             Thread* self, ArtMethod* referrer, StubTest* test)
+static void GetSetByteInstance(Handle<mirror::Object>* obj,
+                               Handle<mirror::Class> declaring_class,
+                               ArtField* f,
+                               Thread* self,
+                               ArtMethod* referrer,
+                               StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
@@ -1151,9 +1159,9 @@ static void GetSetByteInstance(Handle<mirror::Object>* obj, ArtField* f,
                               self,
                               referrer);
 
-    int8_t res = f->GetByte(obj->Get());
+    int8_t res = f->GetByte(declaring_class.Get(), obj->Get());
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
-    f->SetByte<false>(obj->Get(), ++res);
+    f->SetByte<false>(declaring_class.Get(), obj->Get(), ++res);
 
     size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
                                             reinterpret_cast<size_t>(obj->Get()),
@@ -1164,7 +1172,7 @@ static void GetSetByteInstance(Handle<mirror::Object>* obj, ArtField* f,
     EXPECT_EQ(res, static_cast<int8_t>(res2));
   }
 #else
-  UNUSED(obj, f, self, referrer, test);
+  UNUSED(obj, f, declaring_class, self, referrer, test);
   LOG(INFO) << "Skipping set_byte_instance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_byte_instance as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1232,8 +1240,12 @@ static void GetSetShortStatic(ArtField* f, Thread* self,
 #endif
 }
 
-static void GetSetCharInstance(Handle<mirror::Object>* obj, ArtField* f,
-                               Thread* self, ArtMethod* referrer, StubTest* test)
+static void GetSetCharInstance(Handle<mirror::Object>* obj,
+                               Handle<mirror::Class> declaring_class,
+                               ArtField* f,
+                               Thread* self,
+                               ArtMethod* referrer,
+                               StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
@@ -1247,9 +1259,9 @@ static void GetSetCharInstance(Handle<mirror::Object>* obj, ArtField* f,
                               self,
                               referrer);
 
-    uint16_t res = f->GetChar(obj->Get());
+    uint16_t res = f->GetChar(declaring_class.Get(), obj->Get());
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
-    f->SetChar<false>(obj->Get(), ++res);
+    f->SetChar<false>(declaring_class.Get(), obj->Get(), ++res);
 
     size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
                                             reinterpret_cast<size_t>(obj->Get()),
@@ -1260,14 +1272,18 @@ static void GetSetCharInstance(Handle<mirror::Object>* obj, ArtField* f,
     EXPECT_EQ(res, static_cast<uint16_t>(res2));
   }
 #else
-  UNUSED(obj, f, self, referrer, test);
+  UNUSED(obj, f, declaring_class, self, referrer, test);
   LOG(INFO) << "Skipping set_char_instance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_char_instance as I don't know how to do that on " << kRuntimeISA << std::endl;
 #endif
 }
-static void GetSetShortInstance(Handle<mirror::Object>* obj, ArtField* f,
-                             Thread* self, ArtMethod* referrer, StubTest* test)
+static void GetSetShortInstance(Handle<mirror::Object>* obj,
+                                Handle<mirror::Class> declaring_class,
+                                ArtField* f,
+                                Thread* self,
+                                ArtMethod* referrer,
+                                StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
@@ -1281,9 +1297,9 @@ static void GetSetShortInstance(Handle<mirror::Object>* obj, ArtField* f,
                               self,
                               referrer);
 
-    int16_t res = f->GetShort(obj->Get());
+    int16_t res = f->GetShort(declaring_class.Get(), obj->Get());
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
-    f->SetShort<false>(obj->Get(), ++res);
+    f->SetShort<false>(declaring_class.Get(), obj->Get(), ++res);
 
     size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
                                             reinterpret_cast<size_t>(obj->Get()),
@@ -1294,7 +1310,7 @@ static void GetSetShortInstance(Handle<mirror::Object>* obj, ArtField* f,
     EXPECT_EQ(res, static_cast<int16_t>(res2));
   }
 #else
-  UNUSED(obj, f, self, referrer, test);
+  UNUSED(obj, f, declaring_class, self, referrer, test);
   LOG(INFO) << "Skipping set_short_instance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_short_instance as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1333,8 +1349,12 @@ static void GetSet32Static(ArtField* f, Thread* self, ArtMethod* referrer,
 }
 
 
-static void GetSet32Instance(Handle<mirror::Object>* obj, ArtField* f,
-                             Thread* self, ArtMethod* referrer, StubTest* test)
+static void GetSet32Instance([[maybe_unused]] Handle<mirror::Object>* obj,
+                             [[maybe_unused]] Handle<mirror::Class> declaring_class,
+                             [[maybe_unused]] ArtField* f,
+                             [[maybe_unused]] Thread* self,
+                             [[maybe_unused]] ArtMethod* referrer,
+                             [[maybe_unused]] StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
@@ -1348,11 +1368,11 @@ static void GetSet32Instance(Handle<mirror::Object>* obj, ArtField* f,
                               self,
                               referrer);
 
-    int32_t res = f->GetInt(obj->Get());
+    int32_t res = f->GetInt(declaring_class.Get(), obj->Get());
     EXPECT_EQ(res, static_cast<int32_t>(values[i])) << "Iteration " << i;
 
     res++;
-    f->SetInt<false>(obj->Get(), res);
+    f->SetInt<false>(declaring_class.Get(), obj->Get(), res);
 
     size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
                                             reinterpret_cast<size_t>(obj->Get()),
@@ -1363,7 +1383,6 @@ static void GetSet32Instance(Handle<mirror::Object>* obj, ArtField* f,
     EXPECT_EQ(res, static_cast<int32_t>(res2));
   }
 #else
-  UNUSED(obj, f, self, referrer, test);
   LOG(INFO) << "Skipping set32instance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set32instance as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1423,7 +1442,8 @@ static void GetSetObjStatic(ArtField* f, Thread* self, ArtMethod* referrer,
 
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
-static void set_and_check_instance(ArtField* f,
+static void set_and_check_instance(Handle<mirror::Class> declaring_class,
+                                   ArtField* f,
                                    ObjPtr<mirror::Object> trg,
                                    ObjPtr<mirror::Object> val,
                                    Thread* self,
@@ -1449,24 +1469,27 @@ static void set_and_check_instance(ArtField* f,
 
   EXPECT_EQ(res, reinterpret_cast<size_t>(h_val.Get())) << "Value " << h_val.Get();
 
-  EXPECT_OBJ_PTR_EQ(h_val.Get(), f->GetObj(h_trg.Get()));
+  EXPECT_OBJ_PTR_EQ(h_val.Get(), f->GetObj(declaring_class.Get(), h_trg.Get()));
 }
 #endif
 
-static void GetSetObjInstance(Handle<mirror::Object>* obj, ArtField* f,
-                              Thread* self, ArtMethod* referrer, StubTest* test)
+static void GetSetObjInstance([[maybe_unused]] Handle<mirror::Object>* obj,
+                              [[maybe_unused]] Handle<mirror::Class> declaring_class,
+                              [[maybe_unused]] ArtField* f,
+                              [[maybe_unused]] Thread* self,
+                              [[maybe_unused]] ArtMethod* referrer,
+                              [[maybe_unused]] StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
-  set_and_check_instance(f, obj->Get(), nullptr, self, referrer, test);
+  set_and_check_instance(declaring_class, f, obj->Get(), nullptr, self, referrer, test);
 
   // Allocate a string object for simplicity.
   ObjPtr<mirror::String> str = mirror::String::AllocFromModifiedUtf8(self, "Test");
-  set_and_check_instance(f, obj->Get(), str, self, referrer, test);
+  set_and_check_instance(declaring_class, f, obj->Get(), str, self, referrer, test);
 
-  set_and_check_instance(f, obj->Get(), nullptr, self, referrer, test);
+  set_and_check_instance(declaring_class, f, obj->Get(), nullptr, self, referrer, test);
 #else
-  UNUSED(obj, f, self, referrer, test);
   LOG(INFO) << "Skipping setObjinstance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping setObjinstance as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1508,8 +1531,12 @@ static void GetSet64Static(ArtField* f, Thread* self, ArtMethod* referrer,
 }
 
 
-static void GetSet64Instance(Handle<mirror::Object>* obj, ArtField* f,
-                             Thread* self, ArtMethod* referrer, StubTest* test)
+static void GetSet64Instance([[maybe_unused]] Handle<mirror::Object>* obj,
+                             [[maybe_unused]] Handle<mirror::Class> declaring_class,
+                             [[maybe_unused]] ArtField* f,
+                             [[maybe_unused]] Thread* self,
+                             [[maybe_unused]] ArtMethod* referrer,
+                             [[maybe_unused]] StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if (defined(__x86_64__) && !defined(__APPLE__)) || defined(__aarch64__)
   uint64_t values[] = { 0, 1, 2, 255, 32768, 1000000, 0xFFFFFFFF, 0xFFFFFFFFFFFF };
@@ -1522,11 +1549,11 @@ static void GetSet64Instance(Handle<mirror::Object>* obj, ArtField* f,
                               self,
                               referrer);
 
-    int64_t res = f->GetLong(obj->Get());
+    int64_t res = f->GetLong(declaring_class.Get(), obj->Get());
     EXPECT_EQ(res, static_cast<int64_t>(values[i])) << "Iteration " << i;
 
     res++;
-    f->SetLong<false>(obj->Get(), res);
+    f->SetLong<false>(declaring_class.Get(), obj->Get(), res);
 
     size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
                                             reinterpret_cast<size_t>(obj->Get()),
@@ -1537,7 +1564,6 @@ static void GetSet64Instance(Handle<mirror::Object>* obj, ArtField* f,
     EXPECT_EQ(res, static_cast<int64_t>(res2));
   }
 #else
-  UNUSED(obj, f, self, referrer, test);
   LOG(INFO) << "Skipping set64instance as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set64instance as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1567,7 +1593,7 @@ static void TestFields(Thread* self, StubTest* test, Primitive::Type test_type) 
     if (!f.IsStatic()) {
       continue;
     }
-    Primitive::Type type = f.GetTypeAsPrimitiveType();
+    Primitive::Type type = f.GetTypeAsPrimitiveType(c.Get());
     if (test_type != type) {
      continue;
     }
@@ -1592,7 +1618,7 @@ static void TestFields(Thread* self, StubTest* test, Primitive::Type test_type) 
         break;
       case Primitive::Type::kPrimNot:
         // Don't try array.
-        if (f.GetTypeDescriptor()[0] != '[') {
+        if (f.GetTypeDescriptor(c.Get())[0] != '[') {
           GetSetObjStatic(&f, self, m, test);
         }
         break;
@@ -1606,33 +1632,33 @@ static void TestFields(Thread* self, StubTest* test, Primitive::Type test_type) 
     if (f.IsStatic()) {
       continue;
     }
-    Primitive::Type type = f.GetTypeAsPrimitiveType();
+    Primitive::Type type = f.GetTypeAsPrimitiveType(c.Get());
     if (test_type != type) {
       continue;
     }
     switch (type) {
       case Primitive::Type::kPrimBoolean:
-        GetSetBooleanInstance(&obj, &f, self, m, test);
+        GetSetBooleanInstance(&obj, c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimByte:
-        GetSetByteInstance(&obj, &f, self, m, test);
+        GetSetByteInstance(&obj, c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimChar:
-        GetSetCharInstance(&obj, &f, self, m, test);
+        GetSetCharInstance(&obj, c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimShort:
-        GetSetShortInstance(&obj, &f, self, m, test);
+        GetSetShortInstance(&obj, c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimInt:
-        GetSet32Instance(&obj, &f, self, m, test);
+        GetSet32Instance(&obj, c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimLong:
-        GetSet64Instance(&obj, &f, self, m, test);
+        GetSet64Instance(&obj, c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimNot:
         // Don't try array.
-        if (f.GetTypeDescriptor()[0] != '[') {
-          GetSetObjInstance(&obj, &f, self, m, test);
+        if (f.GetTypeDescriptor(c.Get())[0] != '[') {
+          GetSetObjInstance(&obj, c, &f, self, m, test);
         }
         break;
       default:

@@ -49,7 +49,7 @@ ObjPtr<mirror::Field> Field::CreateFromArtField(Thread* self,
                                                 bool force_resolve) {
   StackHandleScope<2> hs(self);
   // Try to resolve type before allocating since this is a thread suspension point.
-  Handle<mirror::Class> type = hs.NewHandle(field->ResolveType());
+  Handle<mirror::Class> type = hs.NewHandle(field->ResolveType(declaring_class.Get()));
 
   if (type == nullptr) {
     DCHECK(self->IsExceptionPending());

@@ -653,7 +653,7 @@ TEST_F(HiddenApiTest, CheckMemberSignatureForProxyClass) {
   ArtField* field = nullptr;
   for (size_t i = 0; i < proxyClass->NumFields(); ++i) {
     ArtField* f = proxyClass->GetField(i);
-    if (strcmp("interfaces", f->GetName()) == 0) {
+    if (strcmp("interfaces", f->GetName(proxyClass.Get())) == 0) {
       field = f;
       break;
     }

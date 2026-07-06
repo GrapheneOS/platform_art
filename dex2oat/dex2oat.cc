@@ -452,7 +452,7 @@ class ThreadLocalHashOverride {
                                           "Ljava/util/concurrent/atomic/AtomicInteger;")
         : nullptr;
     old_field_value_ =
-        hs_->NewHandle(field_ != nullptr ? field_->GetObject(klass_.Get()) : nullptr);
+        hs_->NewHandle(field_ != nullptr ? field_->GetObject(klass_.Get(), klass_.Get()) : nullptr);
     if (old_field_value_ != nullptr) {
       gc::AllocatorType allocator_type = runtime->GetHeap()->GetCurrentAllocator();
       StackHandleScope<1u> hs2(self);
@@ -468,7 +468,8 @@ class ThreadLocalHashOverride {
       JValue result;
       constructor->Invoke(self, args, sizeof(args), &result, /*shorty=*/ "VI");
       CHECK(!self->IsExceptionPending());
-      field_->SetObject</*kTransactionActive=*/ false>(klass_.Get(), new_field_value.Get());
+      field_->SetObject</*kTransactionActive=*/false>(
+          klass_.Get(), klass_.Get(), new_field_value.Get());
     }
     if (apply && old_field_value_ == nullptr) {
       if ((klass_ != nullptr) && klass_->IsVisiblyInitialized()) {
@@ -485,7 +486,8 @@ class ThreadLocalHashOverride {
     ScopedObjectAccess soa(hs_->Self());
     if (old_field_value_ != nullptr) {
       // Allow the overriding object to be collected.
-      field_->SetObject</*kTransactionActive=*/ false>(klass_.Get(), old_field_value_.Get());
+      field_->SetObject</*kTransactionActive=*/false>(
+          klass_.Get(), klass_.Get(), old_field_value_.Get());
     }
     hs_.reset();  // While holding the mutator lock.
   }

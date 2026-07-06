@@ -49,11 +49,14 @@ ALWAYS_INLINE inline static bool VerifyFieldAccess(Thread* self,
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (kIsSet && field->IsFinal()) {
     ThrowIllegalAccessException(
-            StringPrintf("Cannot set %s field %s of class %s",
-                PrettyJavaAccessFlags(field->GetAccessFlags()).c_str(),
-                ArtField::PrettyField(field->GetArtField()).c_str(),
-                field->GetDeclaringClass() == nullptr ? "null" :
-                    field->GetDeclaringClass()->PrettyClass().c_str()).c_str());
+        StringPrintf(
+            "Cannot set %s field %s of class %s",
+            PrettyJavaAccessFlags(field->GetAccessFlags()).c_str(),
+            ArtField::PrettyField(field->GetArtField(), field->GetDeclaringClass()).c_str(),
+            field->GetDeclaringClass() == nullptr
+                ? "null"
+                : field->GetDeclaringClass()->PrettyClass().c_str())
+            .c_str());
     return false;
   }
   ObjPtr<mirror::Class> calling_class;
@@ -64,12 +67,15 @@ ALWAYS_INLINE inline static bool VerifyFieldAccess(Thread* self,
                     &calling_class,
                     1)) {
     ThrowIllegalAccessException(
-            StringPrintf("Class %s cannot access %s field %s of class %s",
-                calling_class == nullptr ? "null" : calling_class->PrettyClass().c_str(),
-                PrettyJavaAccessFlags(field->GetAccessFlags()).c_str(),
-                ArtField::PrettyField(field->GetArtField()).c_str(),
-                field->GetDeclaringClass() == nullptr ? "null" :
-                    field->GetDeclaringClass()->PrettyClass().c_str()).c_str());
+        StringPrintf(
+            "Class %s cannot access %s field %s of class %s",
+            calling_class == nullptr ? "null" : calling_class->PrettyClass().c_str(),
+            PrettyJavaAccessFlags(field->GetAccessFlags()).c_str(),
+            ArtField::PrettyField(field->GetArtField(), field->GetDeclaringClass()).c_str(),
+            field->GetDeclaringClass() == nullptr
+                ? "null"
+                : field->GetDeclaringClass()->PrettyClass().c_str())
+            .c_str());
     return false;
   }
   return true;
@@ -132,7 +138,8 @@ ALWAYS_INLINE inline static bool GetFieldValue(const ScopedFastNativeObjectAcces
   }
   ThrowIllegalArgumentException(
       StringPrintf("Not a primitive field: %s",
-                   ArtField::PrettyField(f->GetArtField()).c_str()).c_str());
+                   ArtField::PrettyField(f->GetArtField(), f->GetDeclaringClass()).c_str())
+          .c_str());
   return false;
 }
 
@@ -336,16 +343,18 @@ ALWAYS_INLINE inline static void SetFieldValue(ObjPtr<mirror::Object> o,
     // Never okay.
     ThrowIllegalArgumentException(
         StringPrintf("Not a primitive field: %s",
-                     ArtField::PrettyField(f->GetArtField()).c_str()).c_str());
+                     ArtField::PrettyField(f->GetArtField(), f->GetDeclaringClass()).c_str())
+            .c_str());
     return;
   }
 }
 
 static bool IsUnmodifiable(ObjPtr<mirror::Field> field) REQUIRES_SHARED(Locks::mutator_lock_) {
-  return field->GetArtField()->IsUnmodifiable([field]() REQUIRES_SHARED(Locks::mutator_lock_) {
-    DCHECK(field->GetType() != nullptr);
-    return field->GetType();
-  });
+  return field->GetArtField()->IsUnmodifiable(field->GetDeclaringClass(),
+                                              [field]() REQUIRES_SHARED(Locks::mutator_lock_) {
+                                                DCHECK(field->GetType() != nullptr);
+                                                return field->GetType();
+                                              });
 }
 
 ALWAYS_INLINE inline static bool ThrowIAEIfFieldIsNotOverwritable(ObjPtr<mirror::Field> field)
@@ -362,7 +371,7 @@ ALWAYS_INLINE inline static bool ThrowIAEIfFieldIsNotOverwritable(ObjPtr<mirror:
 
   // Write-protected fields can be modified via System.setIn/setOut/setErr methods only.
   // However, before Android C, reflection and JNI APIs were allowed to modify them.
-  if (art_field->IsWriteProtected()) {
+  if (art_field->IsWriteProtected(field->GetDeclaringClass())) {
     // See `ArtField::IsUnmodifiable()`.
     uint32_t target_sdk_version = Runtime::Current()->GetTargetSdkVersion();
     if (IsSdkVersionSetAndAtMost(target_sdk_version, SdkVersion::kB)) {
@@ -379,9 +388,10 @@ ALWAYS_INLINE inline static bool ThrowIAEIfFieldIsNotOverwritable(ObjPtr<mirror:
 
   ThrowIllegalAccessException(
       StringPrintf("Cannot set %s field %s of class %s",
-          PrettyJavaAccessFlags(art_field->GetAccessFlags()).c_str(),
-          ArtField::PrettyField(art_field).c_str(),
-          field->GetDeclaringClass()->PrettyClass().c_str()).c_str());
+                   PrettyJavaAccessFlags(art_field->GetAccessFlags()).c_str(),
+                   ArtField::PrettyField(art_field, field->GetDeclaringClass()).c_str(),
+                   field->GetDeclaringClass()->PrettyClass().c_str())
+          .c_str());
   return true;
 }
 
@@ -399,7 +409,7 @@ static void Field_set(JNIEnv* env, jobject javaField, jobject javaObj, jobject j
     return;
   }
   ObjPtr<mirror::Class> field_type;
-  const char* field_type_descriptor = f->GetArtField()->GetTypeDescriptor();
+  const char* field_type_descriptor = f->GetArtField()->GetTypeDescriptor(f->GetDeclaringClass());
   Primitive::Type field_prim_type = Primitive::GetType(field_type_descriptor[0]);
   if (field_prim_type == Primitive::kPrimNot) {
     field_type = f->GetType();
@@ -414,6 +424,7 @@ static void Field_set(JNIEnv* env, jobject javaField, jobject javaObj, jobject j
   JValue unboxed_value;
   if (!UnboxPrimitiveForField(boxed_value,
                               field_type,
+                              f->GetDeclaringClass(),
                               f->GetArtField(),
                               &unboxed_value)) {
     DCHECK(soa.Self()->IsExceptionPending());
@@ -451,7 +462,8 @@ static void SetPrimitiveField(JNIEnv* env,
   if (UNLIKELY(field_type == Primitive::kPrimNot)) {
     ThrowIllegalArgumentException(
         StringPrintf("Not a primitive field: %s",
-                     ArtField::PrettyField(f->GetArtField()).c_str()).c_str());
+                     ArtField::PrettyField(f->GetArtField(), f->GetDeclaringClass()).c_str())
+            .c_str());
     return;
   }
 
@@ -541,8 +553,9 @@ static jlong Field_getArtField(JNIEnv* env, jobject javaField) {
 
 static jstring Field_getNameInternal(JNIEnv* env, jobject javaField) {
   ScopedFastNativeObjectAccess soa(env);
-  ArtField* field = soa.Decode<mirror::Field>(javaField)->GetArtField();
-  return soa.AddLocalReference<jstring>(field->ResolveNameString());
+  ObjPtr<mirror::Field> f = soa.Decode<mirror::Field>(javaField);
+  return soa.AddLocalReference<jstring>(
+      f->GetArtField()->ResolveNameString(f->GetDeclaringClass()));
 }
 
 static jobjectArray Field_getDeclaredAnnotations(JNIEnv* env, jobject javaField) {

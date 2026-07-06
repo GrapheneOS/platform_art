@@ -1474,7 +1474,8 @@ Thread* ThreadList::SuspendThreadByPeer(jobject peer, SuspendReason reason) {
   Thread* thread = Thread::FromManagedThread(self, thread_ptr);
   if (thread == nullptr || !Contains(thread)) {
     if (thread == nullptr) {
-      ObjPtr<mirror::Object> name = WellKnownClasses::java_lang_Thread_name->GetObject(thread_ptr);
+      ObjPtr<mirror::Object> name = WellKnownClasses::java_lang_Thread_name->GetObject(
+          WellKnownClasses::java_lang_Thread.Get(), thread_ptr);
       std::string thr_name = (name == nullptr ? "<unknown>" : name->AsString()->ToModifiedUtf8());
       LOG(WARNING) << "No such thread for suspend"
                    << ": " << peer << ":" << thr_name;

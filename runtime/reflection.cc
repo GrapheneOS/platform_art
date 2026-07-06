@@ -267,13 +267,13 @@ class ArgArray {
           if (LIKELY(arg != nullptr && \
                      arg->GetClass() == WellKnownClasses::java_lang_##boxed)) { \
             ArtField* primitive_field = WellKnownClasses::java_lang_##boxed##_value; \
-            append(primitive_field-> get_fn(arg.Get()));
+            append(primitive_field->get_fn(arg->GetClass(), arg.Get()));
 
 #define DO_ARG(boxed, get_fn, append) \
           } else if (LIKELY(arg != nullptr && \
                             arg->GetClass() == WellKnownClasses::java_lang_##boxed)) { \
             ArtField* primitive_field = WellKnownClasses::java_lang_##boxed##_value; \
-            append(primitive_field-> get_fn(arg.Get()));
+            append(primitive_field->get_fn(arg->GetClass(), arg.Get()));
 
 #define DO_FAIL(expected) \
           } else { \
@@ -1140,16 +1140,17 @@ static ObjPtr<mirror::Object> AllocBoxedPrimitive(ArtMethod* alloc_class_valueOf
       });
 }
 
-static std::string UnboxingFailureKind(ArtField* f)
+static std::string UnboxingFailureKind(ObjPtr<mirror::Class> declaring_class, ArtField* f)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (f != nullptr) {
-    return "field " + f->PrettyField(false);
+    return "field " + f->PrettyField(declaring_class, false);
   }
   return "result";
 }
 
 static bool UnboxPrimitive(ObjPtr<mirror::Object> o,
                            ObjPtr<mirror::Class> dst_class,
+                           ObjPtr<mirror::Class> declaring_class,
                            ArtField* f,
                            JValue* unboxed_value)
     REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -1159,7 +1160,7 @@ static bool UnboxPrimitive(ObjPtr<mirror::Object> o,
       if (!unbox_for_result) {
         ThrowIllegalArgumentException(
             StringPrintf("%s has type %s, got %s",
-                         UnboxingFailureKind(f).c_str(),
+                         UnboxingFailureKind(declaring_class, f).c_str(),
                          dst_class->PrettyDescriptor().c_str(),
                          o->PrettyTypeOf().c_str()).c_str());
       } else {
@@ -1174,15 +1175,16 @@ static bool UnboxPrimitive(ObjPtr<mirror::Object> o,
     return true;
   }
   if (UNLIKELY(dst_class->GetPrimitiveType() == Primitive::kPrimVoid)) {
-    ThrowIllegalArgumentException(StringPrintf("Can't unbox %s to void",
-                                               UnboxingFailureKind(f).c_str()).c_str());
+    ThrowIllegalArgumentException(
+        StringPrintf("Can't unbox %s to void",
+                     UnboxingFailureKind(declaring_class, f).c_str()).c_str());
     return false;
   }
   if (UNLIKELY(o == nullptr)) {
     if (!unbox_for_result) {
       ThrowIllegalArgumentException(
           StringPrintf("%s has type %s, got null",
-                       UnboxingFailureKind(f).c_str(),
+                       UnboxingFailureKind(declaring_class, f).c_str(),
                        dst_class->PrettyDescriptor().c_str()).c_str());
     } else {
       ThrowNullPointerException(
@@ -1197,34 +1199,35 @@ static bool UnboxPrimitive(ObjPtr<mirror::Object> o,
   Primitive::Type primitive_type;
   if (klass == WellKnownClasses::java_lang_Boolean) {
     primitive_type = Primitive::kPrimBoolean;
-    boxed_value.SetZ(WellKnownClasses::java_lang_Boolean_value->GetBoolean(o));
+    boxed_value.SetZ(WellKnownClasses::java_lang_Boolean_value->GetBoolean(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Byte) {
     primitive_type = Primitive::kPrimByte;
-    boxed_value.SetB(WellKnownClasses::java_lang_Byte_value->GetByte(o));
+    boxed_value.SetB(WellKnownClasses::java_lang_Byte_value->GetByte(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Character) {
     primitive_type = Primitive::kPrimChar;
-    boxed_value.SetC(WellKnownClasses::java_lang_Character_value->GetChar(o));
+    boxed_value.SetC(WellKnownClasses::java_lang_Character_value->GetChar(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Float) {
     primitive_type = Primitive::kPrimFloat;
-    boxed_value.SetF(WellKnownClasses::java_lang_Float_value->GetFloat(o));
+    boxed_value.SetF(WellKnownClasses::java_lang_Float_value->GetFloat(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Double) {
     primitive_type = Primitive::kPrimDouble;
-    boxed_value.SetD(WellKnownClasses::java_lang_Double_value->GetDouble(o));
+    boxed_value.SetD(WellKnownClasses::java_lang_Double_value->GetDouble(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Integer) {
     primitive_type = Primitive::kPrimInt;
-    boxed_value.SetI(WellKnownClasses::java_lang_Integer_value->GetInt(o));
+    boxed_value.SetI(WellKnownClasses::java_lang_Integer_value->GetInt(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Long) {
     primitive_type = Primitive::kPrimLong;
-    boxed_value.SetJ(WellKnownClasses::java_lang_Long_value->GetLong(o));
+    boxed_value.SetJ(WellKnownClasses::java_lang_Long_value->GetLong(klass, o));
   } else if (klass == WellKnownClasses::java_lang_Short) {
     primitive_type = Primitive::kPrimShort;
-    boxed_value.SetS(WellKnownClasses::java_lang_Short_value->GetShort(o));
+    boxed_value.SetS(WellKnownClasses::java_lang_Short_value->GetShort(klass, o));
   } else {
     std::string temp;
     ThrowIllegalArgumentException(
-        StringPrintf("%s has type %s, got %s", UnboxingFailureKind(f).c_str(),
-            dst_class->PrettyDescriptor().c_str(),
-            PrettyDescriptor(o->GetClass()->GetDescriptor(&temp)).c_str()).c_str());
+        StringPrintf("%s has type %s, got %s",
+                     UnboxingFailureKind(declaring_class, f).c_str(),
+                     dst_class->PrettyDescriptor().c_str(),
+                     PrettyDescriptor(o->GetClass()->GetDescriptor(&temp)).c_str()).c_str());
     return false;
   }
 
@@ -1236,16 +1239,17 @@ static bool UnboxPrimitive(ObjPtr<mirror::Object> o,
 
 bool UnboxPrimitiveForField(ObjPtr<mirror::Object> o,
                             ObjPtr<mirror::Class> dst_class,
+                            ObjPtr<mirror::Class> declaring_class,
                             ArtField* f,
                             JValue* unboxed_value) {
   DCHECK(f != nullptr);
-  return UnboxPrimitive(o, dst_class, f, unboxed_value);
+  return UnboxPrimitive(o, dst_class, declaring_class, f, unboxed_value);
 }
 
 bool UnboxPrimitiveForResult(ObjPtr<mirror::Object> o,
                              ObjPtr<mirror::Class> dst_class,
                              JValue* unboxed_value) {
-  return UnboxPrimitive(o, dst_class, nullptr, unboxed_value);
+  return UnboxPrimitive(o, dst_class, nullptr, nullptr, unboxed_value);
 }
 
 ObjPtr<mirror::Class> GetCallingClass(Thread* self, size_t num_frames) {

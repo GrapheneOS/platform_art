@@ -125,7 +125,8 @@ TEST_F(ThreadTest, ScopedPriorityChangeTest) {
   int initial_niceness = self->GetCachedNiceness();
   // Set java.lang.Thread cached niceness and Linux niceness to match.
   // O.w. ScopedPriorityChage does nothing.
-  WellKnownClasses::java_lang_Thread_niceness->SetInt<false>(peer, 5);
+  WellKnownClasses::java_lang_Thread_niceness->SetInt<false>(
+      WellKnownClasses::java_lang_Thread.Get(), peer, 5);
   int ret = setpriority(PRIO_PROCESS, 0, 5);
   ASSERT_EQ(ret, 0);
   ASSERT_EQ(getpriority(PRIO_PROCESS, 0), 5);
@@ -150,7 +151,8 @@ TEST_F(ThreadTest, ScopedPriorityChangeTest) {
   }
   ASSERT_EQ(getpriority(PRIO_PROCESS, 0), 5);
   ASSERT_EQ(self->GetNicenessBeforeBoost(), Thread::kNotBoosted);
-  WellKnownClasses::java_lang_Thread_niceness->SetInt<false>(peer, initial_niceness);
+  WellKnownClasses::java_lang_Thread_niceness->SetInt<false>(
+      WellKnownClasses::java_lang_Thread.Get(), peer, initial_niceness);
   ret = setpriority(PRIO_PROCESS, 0, initial_niceness);
   ASSERT_EQ(ret, 0);
 #endif  // ART_TARGET_ANDROID

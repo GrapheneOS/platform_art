@@ -71,12 +71,16 @@ inline RetType VisitClassLoaderDexElements(Thread* self,
                                            Visitor fn,
                                            RetType defaultReturn)
     REQUIRES_SHARED(Locks::mutator_lock_) {
+  ArtField* const path_list_field = WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList;
+  ObjPtr<mirror::Class> loader_class = WellKnownClasses::dalvik_system_BaseDexClassLoader.Get();
   ObjPtr<mirror::Object> dex_path_list =
-      WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList->GetObject(class_loader.Get());
+      path_list_field->GetObject(loader_class, class_loader.Get());
   if (dex_path_list != nullptr) {
     // DexPathList has an array dexElements of Elements[] which each contain a dex file.
-    ObjPtr<mirror::Object> dex_elements_obj =
-        WellKnownClasses::dalvik_system_DexPathList_dexElements->GetObject(dex_path_list);
+    ArtField* const dex_elements_field = WellKnownClasses::dalvik_system_DexPathList_dexElements;
+    ObjPtr<mirror::Class> dex_path_list_class = WellKnownClasses::dalvik_system_DexPathList.Get();
+    ObjPtr<mirror::Object> dex_elements_obj = dex_elements_field->GetObject(
+        dex_path_list_class, dex_path_list);
     // Loop through each dalvik.system.DexPathList$Element's dalvik.system.DexFile and look
     // at the mCookie which is a DexFile vector.
     if (dex_elements_obj != nullptr) {
@@ -115,13 +119,17 @@ inline RetType VisitClassLoaderDexFiles(Thread* self,
   if (dex_file_field == nullptr || cookie_field == nullptr) {
     return defaultReturn;
   }
-  auto visit_dex_files = [&](ObjPtr<mirror::Object> element, RetType* ret)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    ObjPtr<mirror::Object> dex_file = dex_file_field->GetObject(element);
+  auto visit_dex_files = [&](ObjPtr<mirror::Object> element,
+                             RetType* ret) REQUIRES_SHARED(Locks::mutator_lock_) {
+    ObjPtr<mirror::Class> element_class =
+        WellKnownClasses::dalvik_system_DexPathList__Element.Get();
+    ObjPtr<mirror::Object> dex_file = dex_file_field->GetObject(element_class, element);
     if (dex_file != nullptr) {
-      StackHandleScope<1> hs(self);
-      Handle<mirror::LongArray> long_array =
-          hs.NewHandle(cookie_field->GetObject(dex_file)->AsLongArray());
+      StackHandleScope<2> hs(self);
+      Handle<mirror::Class> dex_file_class =
+          hs.NewHandle(WellKnownClasses::dalvik_system_DexFile.Get());
+      Handle<mirror::LongArray> long_array = hs.NewHandle(
+          cookie_field->GetObject(dex_file_class.Get(), dex_file)->AsLongArray());
       if (long_array == nullptr) {
         // This should never happen so log a warning.
         LOG(WARNING) << "Null DexFile::mCookie";

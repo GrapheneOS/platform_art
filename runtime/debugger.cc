@@ -225,11 +225,15 @@ bool Dbg::DdmHandleChunk(JNIEnv* env,
    *
    * So we're pretty much stuck with copying data around multiple times.
    */
+  ObjPtr<mirror::Class> chunk_class = chunk->GetClass();
   ObjPtr<mirror::ByteArray> reply_data = ObjPtr<mirror::ByteArray>::DownCast(
-      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_data->GetObject(chunk));
-  jint offset = WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_offset->GetInt(chunk);
-  jint length = WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_length->GetInt(chunk);
-  *out_type = WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_type->GetInt(chunk);
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_data->GetObject(chunk_class, chunk));
+  jint offset =
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_offset->GetInt(chunk_class, chunk);
+  jint length =
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_length->GetInt(chunk_class, chunk);
+  *out_type =
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_type->GetInt(chunk_class, chunk);
 
   VLOG(jdwp) << StringPrintf("DDM reply: type=0x%08x data=%p offset=%d length=%d",
                              type,

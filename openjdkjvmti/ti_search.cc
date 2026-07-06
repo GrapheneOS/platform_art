@@ -78,7 +78,7 @@ static art::ObjPtr<art::mirror::Object> GetSystemProperties(art::Thread* self,
       system_class->FindDeclaredStaticField("props", "Ljava/util/Properties;");
   DCHECK(props_field != nullptr);
 
-  art::ObjPtr<art::mirror::Object> props_obj = props_field->GetObject(system_class);
+  art::ObjPtr<art::mirror::Object> props_obj = props_field->GetObject(system_class, system_class);
   DCHECK(props_obj != nullptr);
 
   return props_obj;
@@ -108,7 +108,8 @@ static void Update() REQUIRES_SHARED(art::Locks::mutator_lock_) {
         properties_class->FindDeclaredInstanceField("defaults", "Ljava/util/Properties;");
     DCHECK(defaults_field != nullptr);
 
-    art::ObjPtr<art::mirror::Object> defaults_obj = defaults_field->GetObject(props_obj);
+    art::ObjPtr<art::mirror::Object> defaults_obj =
+        defaults_field->GetObject(properties_class, props_obj);
     DCHECK(defaults_obj != nullptr);
     defaults_jobj.reset(self->GetJniEnv()->AddLocalReference<jobject>(defaults_obj));
   }

@@ -981,7 +981,9 @@ static bool CollectDexFilesFromJavaDexFile(ObjPtr<mirror::Object> java_dex_file,
     return true;
   }
   // On the Java side, the dex files are stored in the cookie field.
-  ObjPtr<mirror::LongArray> long_array = cookie_field->GetObject(java_dex_file)->AsLongArray();
+  ObjPtr<mirror::Class> dex_file_class = WellKnownClasses::dalvik_system_DexFile.Get();
+  ObjPtr<mirror::LongArray> long_array =
+      cookie_field->GetObject(dex_file_class, java_dex_file)->AsLongArray();
   if (long_array == nullptr) {
     // This should never happen so log a warning.
     LOG(ERROR) << "Unexpected null cookie";
@@ -1014,8 +1016,9 @@ static bool CollectDexFilesFromSupportedClassLoader(Thread* self,
   // We need to get the DexPathList and loop through it.
   ArtField* const cookie_field = WellKnownClasses::dalvik_system_DexFile_cookie;
   ArtField* const dex_file_field = WellKnownClasses::dalvik_system_DexPathList__Element_dexFile;
-  ObjPtr<mirror::Object> dex_path_list =
-      WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList->GetObject(class_loader.Get());
+  ArtField* const path_list_field = WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList;
+  ObjPtr<mirror::Object> dex_path_list = path_list_field->GetObject(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), class_loader.Get());
   CHECK(cookie_field != nullptr);
   CHECK(dex_file_field != nullptr);
   if (dex_path_list == nullptr) {
@@ -1024,8 +1027,9 @@ static bool CollectDexFilesFromSupportedClassLoader(Thread* self,
     return true;
   }
   // DexPathList has an array dexElements of Elements[] which each contain a dex file.
-  ObjPtr<mirror::Object> dex_elements_obj =
-      WellKnownClasses::dalvik_system_DexPathList_dexElements->GetObject(dex_path_list);
+  ArtField* const dex_elements_field = WellKnownClasses::dalvik_system_DexPathList_dexElements;
+  ObjPtr<mirror::Object> dex_elements_obj = dex_elements_field->GetObject(
+      WellKnownClasses::dalvik_system_DexPathList.Get(), dex_path_list);
   // Loop through each dalvik.system.DexPathList$Element's dalvik.system.DexFile and look
   // at the mCookie which is a DexFile vector.
   if (dex_elements_obj == nullptr) {
@@ -1045,7 +1049,8 @@ static bool CollectDexFilesFromSupportedClassLoader(Thread* self,
         LOG(ERROR) << "Unexpected null in the dex element list";
         return false;
       }
-      ObjPtr<mirror::Object> dex_file = dex_file_field->GetObject(element);
+      ObjPtr<mirror::Object> dex_file = dex_file_field->GetObject(
+          WellKnownClasses::dalvik_system_DexPathList__Element.Get(), element);
       if (!CollectDexFilesFromJavaDexFile(dex_file, cookie_field, out_dex_files)) {
         return false;
       }
@@ -1079,7 +1084,7 @@ static bool GetDexFilesFromDexElementsArray(
     // a historical glitch. All the java code opens dex files using an array of Elements.
     ObjPtr<mirror::Object> dex_file;
     if (element_class == element->GetClass()) {
-      dex_file = dex_file_field->GetObject(element);
+      dex_file = dex_file_field->GetObject(element_class, element);
     } else if (dexfile_class == element->GetClass()) {
       dex_file = element;
     } else {
@@ -1177,9 +1182,12 @@ bool ClassLoaderContext::CreateInfoFromClassLoader(
   ScopedNullHandle<mirror::ObjectArray<mirror::Object>> null_dex_elements;
 
   // Add the shared libraries.
-  StackHandleScope<5> hs(Thread::Current());
+  StackHandleScope<6> hs(Thread::Current());
+  Handle<mirror::Class> loader_class =
+      hs.NewHandle(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get());
   ArtField* field = WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders;
-  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(class_loader.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries =
+      field->GetObject(loader_class.Get(), class_loader.Get());
   if (raw_shared_libraries != nullptr) {
     Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries =
         hs.NewHandle(raw_shared_libraries->AsObjectArray<mirror::ClassLoader>());
@@ -1197,7 +1205,8 @@ bool ClassLoaderContext::CreateInfoFromClassLoader(
     }
   }
   ArtField* field2 = WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoadersAfter;
-  ObjPtr<mirror::Object> raw_shared_libraries_after = field2->GetObject(class_loader.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries_after =
+      field2->GetObject(loader_class.Get(), class_loader.Get());
   if (raw_shared_libraries_after != nullptr) {
     Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries_after =
         hs.NewHandle(raw_shared_libraries_after->AsObjectArray<mirror::ClassLoader>());

@@ -60,7 +60,8 @@ inline void ClassLoaderHelper::VisitDexFileObjects(art::Thread* self,
   // Iterate over the DexPathList$Element to find the right one
   for (auto current_element : dex_elements_list.Iterate<art::mirror::Object>()) {
     CHECK(!current_element.IsNull());
-    art::ObjPtr<art::mirror::Object> dex_file(element_dex_file_field->GetObject(current_element));
+    art::ObjPtr<art::mirror::Object> dex_file(element_dex_file_field->GetObject(
+        art::WellKnownClasses::dalvik_system_DexPathList__Element.Get(), current_element));
     if (!dex_file.IsNull()) {
       if (!visitor(dex_file)) {
         return;

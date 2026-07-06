@@ -149,25 +149,25 @@ static ALWAYS_INLINE bool DoFieldGetCommon(Thread* self,
 
   switch (field_type) {
     case Primitive::kPrimBoolean:
-      result->SetZ(field->GetBoolean(obj));
+      result->SetZ(field->GetBoolean(declaring_class, obj));
       break;
     case Primitive::kPrimByte:
-      result->SetB(field->GetByte(obj));
+      result->SetB(field->GetByte(declaring_class, obj));
       break;
     case Primitive::kPrimChar:
-      result->SetC(field->GetChar(obj));
+      result->SetC(field->GetChar(declaring_class, obj));
       break;
     case Primitive::kPrimShort:
-      result->SetS(field->GetShort(obj));
+      result->SetS(field->GetShort(declaring_class, obj));
       break;
     case Primitive::kPrimInt:
-      result->SetI(field->GetInt(obj));
+      result->SetI(field->GetInt(declaring_class, obj));
       break;
     case Primitive::kPrimLong:
-      result->SetJ(field->GetLong(obj));
+      result->SetJ(field->GetLong(declaring_class, obj));
       break;
     case Primitive::kPrimNot:
-      result->SetL(field->GetObject(obj));
+      result->SetL(field->GetObject(declaring_class, obj));
       break;
     case Primitive::kPrimVoid:
       LOG(FATAL) << "Unreachable " << field_type;
@@ -221,22 +221,22 @@ ALWAYS_INLINE bool DoFieldPutCommon(Thread* self,
 
   switch (field_type) {
     case Primitive::kPrimBoolean:
-      field->SetBoolean<transaction_active>(obj, value.GetZ());
+      field->SetBoolean<transaction_active>(declaring_class, obj, value.GetZ());
       break;
     case Primitive::kPrimByte:
-      field->SetByte<transaction_active>(obj, value.GetB());
+      field->SetByte<transaction_active>(declaring_class, obj, value.GetB());
       break;
     case Primitive::kPrimChar:
-      field->SetChar<transaction_active>(obj, value.GetC());
+      field->SetChar<transaction_active>(declaring_class, obj, value.GetC());
       break;
     case Primitive::kPrimShort:
-      field->SetShort<transaction_active>(obj, value.GetS());
+      field->SetShort<transaction_active>(declaring_class, obj, value.GetS());
       break;
     case Primitive::kPrimInt:
-      field->SetInt<transaction_active>(obj, value.GetI());
+      field->SetInt<transaction_active>(declaring_class, obj, value.GetI());
       break;
     case Primitive::kPrimLong:
-      field->SetLong<transaction_active>(obj, value.GetJ());
+      field->SetLong<transaction_active>(declaring_class, obj, value.GetJ());
       break;
     case Primitive::kPrimNot: {
       ObjPtr<mirror::Object> reg = value.GetL();
@@ -245,12 +245,14 @@ ALWAYS_INLINE bool DoFieldPutCommon(Thread* self,
         // object in the destructor.
         ObjPtr<mirror::Class> field_class;
         {
-          StackHandleScope<2> hs(self);
+          StackHandleScope<3> hs(self);
           StackArtFieldHandleScope<1> rhs(self);
           HandleWrapperObjPtr<mirror::Object> h_reg(hs.NewHandleWrapper(&reg));
           HandleWrapperObjPtr<mirror::Object> h_obj(hs.NewHandleWrapper(&obj));
+          HandleWrapperObjPtr<mirror::Class> h_declaring_class(
+              hs.NewHandleWrapper(&declaring_class));
           ReflectiveHandleWrapper<ArtField> fh(rhs.NewReflectiveHandleWrapper(&field));
-          field_class = field->ResolveType();
+          field_class = field->ResolveType(declaring_class);
         }
         // ArtField::ResolveType() may fail as evidenced with a dexing bug (b/78788577).
         if (UNLIKELY(field_class.IsNull())) {
@@ -264,11 +266,11 @@ ALWAYS_INLINE bool DoFieldPutCommon(Thread* self,
                                    "Put '%s' that is not instance of field '%s' in '%s'",
                                    reg->GetClass()->GetDescriptor(&temp1),
                                    field_class->GetDescriptor(&temp2),
-                                   field->GetDeclaringClassDescriptor());
+                                   field->GetDeclaringClassDescriptor(declaring_class));
           return false;
         }
       }
-      field->SetObj<transaction_active>(obj, reg);
+      field->SetObj<transaction_active>(declaring_class, obj, reg);
       break;
     }
     case Primitive::kPrimVoid: {

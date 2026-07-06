@@ -1390,13 +1390,17 @@ void FillVirtualThreadFrame(Thread* self, ShadowFrame* frame) {
   ObjPtr<mirror::Object> jpeer = self->GetPeer();
   ObjPtr<mirror::VirtualThreadContext> v_context;
   if (self->AreVirtualThreadFlagsEnabled(kContinuation)) {
-    ObjPtr<mirror::Object> cont = WellKnownClasses::java_lang_Thread_cont->GetObject(jpeer);
+    ObjPtr<mirror::Object> cont = WellKnownClasses::java_lang_Thread_cont->GetObject(
+        WellKnownClasses::java_lang_Thread.Get(), jpeer);
     DCHECK(!cont.IsNull());
     v_context = ObjPtr<mirror::VirtualThreadContext>::DownCast(
-        WellKnownClasses::jdk_internal_vm_Continuation_virtualThreadContext->GetObject(cont));
+        WellKnownClasses::jdk_internal_vm_Continuation_virtualThreadContext->GetObject(
+            WellKnownClasses::jdk_internal_vm_Continuation.Get(),
+            cont));
   } else {
     v_context = ObjPtr<mirror::VirtualThreadContext>::DownCast(
-        WellKnownClasses::java_lang_Thread_target->GetObject(jpeer));
+        WellKnownClasses::java_lang_Thread_target->GetObject(
+            WellKnownClasses::java_lang_Thread.Get(), jpeer));
   }
   DCHECK(v_context->InstanceOf(GetClassRoot<mirror::VirtualThreadContext>()))
       << frame->GetMethod()->PrettyMethod();

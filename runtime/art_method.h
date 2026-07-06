@@ -971,6 +971,10 @@ class EXPORT ArtMethod final {
 
   const char* GetDeclaringClassDescriptor() REQUIRES_SHARED(Locks::mutator_lock_);
   std::string_view GetDeclaringClassDescriptorView() REQUIRES_SHARED(Locks::mutator_lock_);
+  const DexFile* GetDexFile(ObjPtr<mirror::Class> declaring_class)
+      REQUIRES_SHARED(Locks::mutator_lock_);
+  std::string_view GetDeclaringClassDescriptorView(ObjPtr<mirror::Class> declaring_class)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   ALWAYS_INLINE const char* GetShorty() REQUIRES_SHARED(Locks::mutator_lock_);
 

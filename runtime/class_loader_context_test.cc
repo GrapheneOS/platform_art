@@ -918,7 +918,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibraries) {
 
   // Verify the shared libraries.
   ArtField* field = WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders;
-  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(class_loader_1.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), class_loader_1.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
 
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries(
@@ -933,7 +934,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibraries) {
                             class_loader_2,
                             WellKnownClasses::dalvik_system_DelegateLastClassLoader.Get(),
                             class_loader_2_dex_files);
-  raw_shared_libraries = field->GetObject(class_loader_2.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_2.Get());
   ASSERT_TRUE(raw_shared_libraries == nullptr);
 
   // Verify the second shared library.
@@ -944,7 +946,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibraries) {
                             class_loader_3,
                             WellKnownClasses::dalvik_system_PathClassLoader.Get(),
                             class_loader_3_dex_files);
-  raw_shared_libraries = field->GetObject(class_loader_3.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_3.Get());
   ASSERT_TRUE(raw_shared_libraries == nullptr);
 
   // All class loaders should have the BootClassLoader as a parent.
@@ -1002,7 +1005,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesInParentToo) 
 
   // Verify its shared library.
   ArtField* field = WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders;
-  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(class_loader_1.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), class_loader_1.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
 
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries(
@@ -1016,7 +1020,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesInParentToo) 
                             class_loader_2,
                             WellKnownClasses::dalvik_system_PathClassLoader.Get(),
                             class_loader_2_dex_files);
-  raw_shared_libraries = field->GetObject(class_loader_2.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_2.Get());
   ASSERT_TRUE(raw_shared_libraries == nullptr);
 
   // Verify the parent.
@@ -1029,7 +1034,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesInParentToo) 
                             class_loader_3_dex_files);
 
   // Verify its shared library.
-  raw_shared_libraries = field->GetObject(class_loader_3.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_3.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
 
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries_2(
@@ -1043,7 +1049,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesInParentToo) 
                             class_loader_4,
                             WellKnownClasses::dalvik_system_PathClassLoader.Get(),
                             class_loader_4_dex_files);
-  raw_shared_libraries = field->GetObject(class_loader_4.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_4.Get());
   ASSERT_TRUE(raw_shared_libraries == nullptr);
 
   // Class loaders should have the BootClassLoader as a parent.
@@ -1101,7 +1108,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesDependencies)
 
   // Verify its shared library.
   ArtField* field = WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders;
-  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(class_loader_1.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), class_loader_1.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
 
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries(
@@ -1117,7 +1125,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesDependencies)
                             class_loader_2_dex_files);
 
   // Verify the shared library dependency of the shared library.
-  raw_shared_libraries = field->GetObject(class_loader_2.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_2.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
 
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries_2(
@@ -1131,7 +1140,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesDependencies)
                             class_loader_3,
                             WellKnownClasses::dalvik_system_PathClassLoader.Get(),
                             class_loader_3_dex_files);
-  raw_shared_libraries = field->GetObject(class_loader_3.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_3.Get());
   ASSERT_TRUE(raw_shared_libraries == nullptr);
 
   // Verify the parent.
@@ -1142,7 +1152,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSharedLibrariesDependencies)
                             class_loader_4,
                             WellKnownClasses::dalvik_system_PathClassLoader.Get(),
                             class_loader_4_dex_files);
-  raw_shared_libraries = field->GetObject(class_loader_4.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_4.Get());
   ASSERT_TRUE(raw_shared_libraries == nullptr);
 
   // Class loaders should have the BootClassLoader as a parent.
@@ -1215,7 +1226,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSameSharedLibraries) {
 
   // Verify its shared library.
   ArtField* field = WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders;
-  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(class_loader_1.Get());
+  ObjPtr<mirror::Object> raw_shared_libraries = field->GetObject(
+      WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(), class_loader_1.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
 
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries(
@@ -1240,7 +1252,8 @@ TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSameSharedLibraries) {
                             class_loader_3_dex_files);
 
   // Verify its shared library is the same as the child.
-  raw_shared_libraries = field->GetObject(class_loader_3.Get());
+  raw_shared_libraries = field->GetObject(WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+                                          class_loader_3.Get());
   ASSERT_TRUE(raw_shared_libraries != nullptr);
   Handle<mirror::ObjectArray<mirror::ClassLoader>> shared_libraries_2(
       hs.NewHandle(raw_shared_libraries->AsObjectArray<mirror::ClassLoader>()));

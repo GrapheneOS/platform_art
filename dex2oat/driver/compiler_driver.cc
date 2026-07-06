@@ -16,14 +16,14 @@
 
 #include "compiler_driver.h"
 
+#include <android-base/logging.h>
+#include <android-base/strings.h>
 #include <malloc.h>  // For mallinfo
 #include <unistd.h>
 
 #include <string_view>
+#include <tuple>
 #include <vector>
-
-#include <android-base/logging.h>
-#include <android-base/strings.h>
 
 #include "aot_class_linker.h"
 #include "art_field-inl.h"
@@ -1404,16 +1404,20 @@ static void AddClassLoaderClasses(/* out */ ImageClassMap* image_classes) {
   // Well known classes have been loaded and shall be added to image classes
   // by the `RecordImageClassesVisitor`. However, there are fields with array
   // types which we need to add to the image classes explicitly.
-  std::pair<ArtField*, ObjPtr<mirror::Class>> class_loader_array_fields[] = {
-      { WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders,
-        WellKnownClasses::java_lang_ClassLoader.Get() },
-      // BaseDexClassLoader.sharedLibraryLoadersAfter has the same array type as above.
-      { WellKnownClasses::dalvik_system_DexPathList_dexElements,
-        WellKnownClasses::dalvik_system_DexPathList__Element.Get() },
-  };
-  for (auto [array_field, component_type] : class_loader_array_fields) {
-    DCHECK(array_field->GetTypeDescriptorView().starts_with('['));
-    DCHECK_EQ(array_field->GetTypeDescriptorView().substr(1u), component_type->GetDescriptorView());
+  std::tuple<ArtField*, ObjPtr<mirror::Class>, ObjPtr<mirror::Class>> class_loader_array_fields[] =
+      {
+          {WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders,
+           WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+           WellKnownClasses::java_lang_ClassLoader.Get()},
+          // BaseDexClassLoader.sharedLibraryLoadersAfter has the same array type as above.
+          {WellKnownClasses::dalvik_system_DexPathList_dexElements,
+           WellKnownClasses::dalvik_system_DexPathList.Get(),
+           WellKnownClasses::dalvik_system_DexPathList__Element.Get()},
+      };
+  for (auto [array_field, declaring_class, component_type] : class_loader_array_fields) {
+    DCHECK(array_field->GetTypeDescriptorView(declaring_class).starts_with('['));
+    DCHECK_EQ(array_field->GetTypeDescriptorView(declaring_class).substr(1u),
+              component_type->GetDescriptorView());
     TypeReference type_ref(&component_type->GetDexFile(), component_type->GetDexTypeIndex());
     image_classes->Add(type_ref, /*array_dim=*/ 1u);
   }
@@ -1438,26 +1442,34 @@ static void VerifyClassLoaderClassesAreImageClasses(/* out */ ImageClassMap* ima
     TypeReference type_ref(&klass->GetDexFile(), klass->GetDexTypeIndex());
     CHECK(image_classes->Contains(type_ref, /*array_dim=*/ 0u));
   }
-  std::pair<ArtField*, ObjPtr<mirror::Class>> class_loader_fields[] = {
-      { WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList,
-        WellKnownClasses::dalvik_system_DexPathList.Get() },
-      { WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders,
-        WellKnownClasses::java_lang_ClassLoader.Get() },
-      { WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoadersAfter,
-        WellKnownClasses::java_lang_ClassLoader.Get() },
-      { WellKnownClasses::dalvik_system_DexFile_cookie,
-        GetClassRoot<mirror::Object>() },
-      { WellKnownClasses::dalvik_system_DexFile_fileName,
-        GetClassRoot<mirror::String>() },
-      { WellKnownClasses::dalvik_system_DexPathList_dexElements,
-        WellKnownClasses::dalvik_system_DexPathList__Element.Get() },
-      { WellKnownClasses::dalvik_system_DexPathList__Element_dexFile,
-        WellKnownClasses::dalvik_system_DexFile.Get() },
-      { WellKnownClasses::java_lang_ClassLoader_parent,
-        WellKnownClasses::java_lang_ClassLoader.Get() },
+  std::tuple<ArtField*, ObjPtr<mirror::Class>, ObjPtr<mirror::Class>> class_loader_fields[] = {
+      {WellKnownClasses::dalvik_system_BaseDexClassLoader_pathList,
+       WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+       WellKnownClasses::dalvik_system_DexPathList.Get()},
+      {WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoaders,
+       WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+       WellKnownClasses::java_lang_ClassLoader.Get()},
+      {WellKnownClasses::dalvik_system_BaseDexClassLoader_sharedLibraryLoadersAfter,
+       WellKnownClasses::dalvik_system_BaseDexClassLoader.Get(),
+       WellKnownClasses::java_lang_ClassLoader.Get()},
+      {WellKnownClasses::dalvik_system_DexFile_cookie,
+       WellKnownClasses::dalvik_system_DexFile.Get(),
+       GetClassRoot<mirror::Object>()},
+      {WellKnownClasses::dalvik_system_DexFile_fileName,
+       WellKnownClasses::dalvik_system_DexFile.Get(),
+       GetClassRoot<mirror::String>()},
+      {WellKnownClasses::dalvik_system_DexPathList_dexElements,
+       WellKnownClasses::dalvik_system_DexPathList.Get(),
+       WellKnownClasses::dalvik_system_DexPathList__Element.Get()},
+      {WellKnownClasses::dalvik_system_DexPathList__Element_dexFile,
+       WellKnownClasses::dalvik_system_DexPathList__Element.Get(),
+       WellKnownClasses::dalvik_system_DexFile.Get()},
+      {WellKnownClasses::java_lang_ClassLoader_parent,
+       WellKnownClasses::java_lang_ClassLoader.Get(),
+       WellKnownClasses::java_lang_ClassLoader.Get()},
   };
-  for (auto [field, component_type] : class_loader_fields) {
-    std::string_view field_type_descriptor = field->GetTypeDescriptor();
+  for (auto [field, declaring_class, component_type] : class_loader_fields) {
+    std::string_view field_type_descriptor = field->GetTypeDescriptor(declaring_class);
     size_t array_dim = field_type_descriptor.find_first_not_of('[');
     CHECK_NE(array_dim, std::string_view::npos);
     field_type_descriptor.remove_prefix(array_dim);

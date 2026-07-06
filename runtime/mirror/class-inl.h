@@ -410,7 +410,7 @@ inline bool Class::ResolvedFieldAccessTest(ObjPtr<Class> access_to,
     return true;
   }
   if (throw_on_failure) {
-    ThrowIllegalAccessErrorField(this, field);
+    ThrowIllegalAccessErrorField(this, access_to, field);
   }
   return false;
 }
@@ -989,7 +989,7 @@ inline ObjPtr<ObjectArray<Class>> Class::GetProxyInterfaces() {
   CHECK(IsProxyClass());
   // First field.
   ArtField* field = GetField(0);
-  DCHECK_STREQ(field->GetName(), "interfaces");
+  DCHECK_STREQ(field->GetName(this), "interfaces");
   MemberOffset field_offset = field->GetOffset();
   return GetFieldObject<ObjectArray<Class>>(field_offset);
 }
@@ -998,7 +998,7 @@ inline ObjPtr<ObjectArray<ObjectArray<Class>>> Class::GetProxyThrows() {
   CHECK(IsProxyClass());
   // Second field.
   ArtField* field = GetField(1);
-  DCHECK_STREQ(field->GetName(), "throws");
+  DCHECK_STREQ(field->GetName(this), "throws");
   MemberOffset field_offset = field->GetOffset();
   return GetFieldObject<ObjectArray<ObjectArray<Class>>>(field_offset);
 }
@@ -1414,7 +1414,7 @@ ALWAYS_INLINE FLATTEN inline ArtField* Class::FindDeclaredField(uint32_t dex_fie
   if (index < size) {
     ArtField& field = array->At(index);
     if (field.IsValid()) {
-      DCHECK_EQ(field.GetDexFieldIndex(), dex_field_idx) << field.PrettyField();
+      DCHECK_EQ(field.GetDexFieldIndex(), dex_field_idx) << field.PrettyField(this);
       return &field;
     }
   }

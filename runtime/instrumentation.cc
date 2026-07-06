@@ -82,7 +82,7 @@ void InstrumentationListener::FieldWritten(Thread* thread,
                                            Handle<mirror::Class> declaring_class,
                                            ArtField* field,
                                            Handle<mirror::Object> field_value) {
-  DCHECK(!field->IsPrimitiveType());
+  DCHECK(!field->IsPrimitiveType(declaring_class.Get()));
   JValue v;
   v.SetL(field_value.Get());
   FieldWritten(thread, this_object, method, dex_pc, declaring_class, field, v);
@@ -1595,7 +1595,7 @@ void Instrumentation::FieldWriteEventImpl(Thread* thread,
   StackHandleScope<3> hs(self);
   Handle<mirror::Object> thiz(hs.NewHandle(this_object));
   Handle<mirror::Class> cls(hs.NewHandle(declaring_class));
-  if (field->IsPrimitiveType()) {
+  if (field->IsPrimitiveType(declaring_class)) {
     for (InstrumentationListener* listener : field_write_listeners_) {
       if (listener != nullptr) {
         listener->FieldWritten(thread, thiz, method, dex_pc, cls, field, field_value);

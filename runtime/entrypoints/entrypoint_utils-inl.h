@@ -403,7 +403,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldWithAccessChecks(
   }
 
   if (UNLIKELY(resolved_field->IsStatic() != is_static)) {
-    ThrowIncompatibleClassChangeErrorField(resolved_field, is_static, caller);
+    ThrowIncompatibleClassChangeErrorField(field_class, resolved_field, is_static, caller);
     return std::make_pair(nullptr, nullptr);
   }
   ObjPtr<mirror::Class> referring_class = caller->GetDeclaringClass();
@@ -414,8 +414,8 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldWithAccessChecks(
     DCHECK(self->IsExceptionPending());
     return std::make_pair(nullptr, nullptr);
   }
-  if (UNLIKELY(is_put && !resolved_field->CanBeChangedBy(caller))) {
-    ThrowIllegalAccessErrorFinalField(caller, resolved_field);
+  if (UNLIKELY(is_put && !resolved_field->CanBeChangedBy(field_class, caller))) {
+    ThrowIllegalAccessErrorFinalField(caller, field_class, resolved_field);
     return std::make_pair(nullptr, nullptr);
   }
 
@@ -424,7 +424,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ResolveFieldWithAccessChecks(
     Handle<mirror::Class> h_field_class(hs.NewHandle(field_class));
     StackArtFieldHandleScope<1> rhs(self);
     ReflectiveHandle<ArtField> field_handle(rhs.NewHandle(resolved_field));
-    if (resolved_field->ResolveType().IsNull()) {
+    if (resolved_field->ResolveType(field_class).IsNull()) {
       DCHECK(self->IsExceptionPending());
       return std::make_pair(nullptr, nullptr);
     }

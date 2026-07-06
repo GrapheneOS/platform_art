@@ -296,7 +296,8 @@ jvmtiError ThreadUtil::GetThreadInfo(jvmtiEnv* env, jthread thread, jvmtiThreadI
     if (peer != nullptr) {
       art::ArtField* f = art::WellKnownClasses::java_lang_Thread_group;
       CHECK(f != nullptr);
-      art::ObjPtr<art::mirror::Object> group = f->GetObject(peer);
+      art::ObjPtr<art::mirror::Object> group =
+          f->GetObject(art::WellKnownClasses::java_lang_Thread.Get(), peer);
       info_ptr->thread_group = group == nullptr
                                    ? nullptr
                                    : soa.AddLocalReference<jthreadGroup>(group);
@@ -306,9 +307,10 @@ jvmtiError ThreadUtil::GetThreadInfo(jvmtiEnv* env, jthread thread, jvmtiThreadI
 
     // Context classloader.
     DCHECK(context_class_loader_ != nullptr);
-    art::ObjPtr<art::mirror::Object> ccl = peer != nullptr
-        ? context_class_loader_->GetObject(peer)
-        : nullptr;
+    art::ObjPtr<art::mirror::Object> ccl =
+        peer != nullptr
+            ? context_class_loader_->GetObject(art::WellKnownClasses::java_lang_Thread.Get(), peer)
+            : nullptr;
     info_ptr->context_class_loader = ccl == nullptr
                                          ? nullptr
                                          : soa.AddLocalReference<jobject>(ccl);
@@ -321,7 +323,8 @@ jvmtiError ThreadUtil::GetThreadInfo(jvmtiEnv* env, jthread thread, jvmtiThreadI
     {
       art::ArtField* f = art::WellKnownClasses::java_lang_Thread_name;
       CHECK(f != nullptr);
-      art::ObjPtr<art::mirror::Object> name = f->GetObject(peer);
+      art::ObjPtr<art::mirror::Object> name =
+          f->GetObject(art::WellKnownClasses::java_lang_Thread.Get(), peer);
       std::string name_cpp;
       const char* name_cstr;
       if (name != nullptr) {
@@ -342,21 +345,25 @@ jvmtiError ThreadUtil::GetThreadInfo(jvmtiEnv* env, jthread thread, jvmtiThreadI
     {
       art::ArtField* f = art::WellKnownClasses::java_lang_Thread_niceness;
       CHECK(f != nullptr);
-      info_ptr->priority = static_cast<jint>(art::Thread::NicenessToPriority(f->GetInt(peer)));
+      info_ptr->priority = static_cast<jint>(art::Thread::NicenessToPriority(
+          f->GetInt(art::WellKnownClasses::java_lang_Thread.Get(), peer)));
     }
 
     // Daemon.
     {
       art::ArtField* f = art::WellKnownClasses::java_lang_Thread_daemon;
       CHECK(f != nullptr);
-      info_ptr->is_daemon = f->GetBoolean(peer) == 0 ? JNI_FALSE : JNI_TRUE;
+      info_ptr->is_daemon = f->GetBoolean(art::WellKnownClasses::java_lang_Thread.Get(), peer) == 0
+                                ? JNI_FALSE
+                                : JNI_TRUE;
     }
 
     // ThreadGroup.
     {
       art::ArtField* f = art::WellKnownClasses::java_lang_Thread_group;
       CHECK(f != nullptr);
-      art::ObjPtr<art::mirror::Object> group = f->GetObject(peer);
+      art::ObjPtr<art::mirror::Object> group =
+          f->GetObject(art::WellKnownClasses::java_lang_Thread.Get(), peer);
       info_ptr->thread_group = group == nullptr
                                    ? nullptr
                                    : soa.AddLocalReference<jthreadGroup>(group);
@@ -364,9 +371,10 @@ jvmtiError ThreadUtil::GetThreadInfo(jvmtiEnv* env, jthread thread, jvmtiThreadI
 
     // Context classloader.
     DCHECK(context_class_loader_ != nullptr);
-    art::ObjPtr<art::mirror::Object> ccl = peer != nullptr
-        ? context_class_loader_->GetObject(peer)
-        : nullptr;
+    art::ObjPtr<art::mirror::Object> ccl =
+        peer != nullptr
+            ? context_class_loader_->GetObject(art::WellKnownClasses::java_lang_Thread.Get(), peer)
+            : nullptr;
     info_ptr->context_class_loader = ccl == nullptr
                                          ? nullptr
                                          : soa.AddLocalReference<jobject>(ccl);
@@ -623,7 +631,7 @@ jvmtiError ThreadUtil::GetThreadState([[maybe_unused]] jvmtiEnv* env,
   }
   art::ArtField* started_field = thread_klass->FindDeclaredInstanceField("started", "Z");
   CHECK(started_field != nullptr);
-  bool started = started_field->GetBoolean(peer.Get()) != 0;
+  bool started = started_field->GetBoolean(thread_klass, peer.Get()) != 0;
   constexpr jint kStartedState = JVMTI_JAVA_LANG_THREAD_STATE_NEW;
   constexpr jint kTerminatedState = JVMTI_THREAD_STATE_TERMINATED |
                                     JVMTI_JAVA_LANG_THREAD_STATE_TERMINATED;
@@ -863,9 +871,8 @@ jvmtiError ThreadUtil::RunAgentThread(jvmtiEnv* jvmti_env,
     data->java_vm = runtime->GetJavaVM();
     data->jvmti_env = jvmti_env;
     data->priority = priority;
-    art::ObjPtr<art::mirror::Object> name =
-        art::WellKnownClasses::java_lang_Thread_name->GetObject(
-            soa.Decode<art::mirror::Object>(thread));
+    art::ObjPtr<art::mirror::Object> name = art::WellKnownClasses::java_lang_Thread_name->GetObject(
+        art::WellKnownClasses::java_lang_Thread.Get(), soa.Decode<art::mirror::Object>(thread));
     if (name == nullptr) {
       data->name = "JVMTI Agent Thread";
     } else {
