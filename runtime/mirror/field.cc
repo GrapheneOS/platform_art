@@ -28,14 +28,14 @@ namespace mirror {
 void Field::VisitTarget(ReflectiveValueVisitor* v) {
   HeapReflectiveSourceInfo hrsi(kSourceJavaLangReflectField, this);
   ArtField* orig = GetArtField();
-  std::optional<RedefinedFieldInfo> field_info = v->VisitField(orig, hrsi);
-  if (field_info.has_value()) {
-    SetOffset<false>(field_info->new_field->GetOffset().Int32Value());
-    SetDeclaringClass<false>(field_info->new_class);
-    SetArtFieldIndex<false>(GetDeclaringClass()->GetFieldIndex(field_info->new_field));
+  ArtField* new_value = v->VisitField(orig, hrsi);
+  if (orig != new_value) {
+    SetOffset<false>(new_value->GetOffset().Int32Value());
+    SetDeclaringClass<false>(new_value->GetDeclaringClassDeprecated());
+    SetArtFieldIndex<false>(GetDeclaringClass()->GetFieldIndex(new_value));
     WriteBarrier::ForEveryFieldWrite(this);
   }
-  DCHECK_EQ(field_info.has_value() ? field_info->new_field : orig, GetArtField());
+  DCHECK_EQ(new_value, GetArtField());
 }
 
 ArtField* Field::GetArtField() {
