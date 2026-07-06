@@ -1,0 +1,2 @@
+Test that concurrent mutation of dimensions array during Array.newInstance
+does not lead to negative-length array allocation.

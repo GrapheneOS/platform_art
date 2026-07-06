@@ -362,7 +362,6 @@ Heap::Heap(size_t initial_size,
       last_reported_heap_size_(0),
       native_bytes_registered_(0),
       min_native_bytes_since_last_gc_(0),
-      min_native_bytes_since_last_full_gc_(0),
       native_objects_notified_(0),
       num_bytes_freed_revoke_(0),
       num_bytes_alive_after_gc_(0),
@@ -393,8 +392,7 @@ Heap::Heap(size_t initial_size,
       min_free_(min_free),
       max_free_(max_free),
       target_utilization_(target_utilization),
-      enable_time_based_gc_trigger_(enable_time_based_gc_trigger),
-      time_based_gc_threshold_factor_(ComputeTimeBasedGcThresholdFactor(memory_gc_cost_factor)),
+      time_based_gc_trigger_(enable_time_based_gc_trigger, memory_gc_cost_factor),
       foreground_heap_growth_multiplier_(foreground_heap_growth_multiplier),
       stop_for_native_allocs_(stop_for_native_allocs),
       total_wait_time_(0),
@@ -3068,12 +3066,6 @@ collector::GcType Heap::CollectGarbageInternal(collector::GcType gc_type,
     // Grow the heap so that we know when to perform the next GC.
     GrowForUtilization(collector, bytes_allocated_before_gc);
 
-    size_t native_bytes = GetNativeBytes();
-    min_native_bytes_since_last_gc_.store(native_bytes);
-    if (collector->GetGcType() != collector::kGcTypeSticky) {
-      min_native_bytes_since_last_full_gc_.store(native_bytes);
-    }
-
     LogGC(gc_cause, collector);
     FinishGC(self, gc_type);
     // We're suspended up to this point.
@@ -3992,6 +3984,9 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
   // This doesn't actually resize any memory. It just lets the heap grow more when necessary.
   const size_t bytes_allocated = GetBytesAllocated();
 
+  size_t native_bytes = GetNativeBytes();
+  min_native_bytes_since_last_gc_.store(native_bytes);
+
   uint64_t target_size, grow_bytes;
   collector::GcType gc_type = collector_ran->GetGcType();
   Thread* self = Thread::Current();
@@ -4074,13 +4069,8 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
       // bytes allocated during GC.
       num_bytes_alive_after_gc_ = UnsignedDifference(bytes_allocated_before_gc, freed_bytes);
 
-      if (gc_type != collector::kGcTypeSticky ||
-          num_bytes_alive_after_gc_ < num_bytes_alive_after_full_gc_) {
-        num_bytes_alive_after_full_gc_ = num_bytes_alive_after_gc_;
-      }
-
       if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
-          enable_time_based_gc_trigger_) {
+          time_based_gc_trigger_.IsEnabled()) {
         // Time based GC triggering isn't based on target footprint. Set a
         // generous value for target footprint as a fallback to ensure we
         // start concurrent GC before running out of heap and provide
@@ -4088,64 +4078,23 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
         SetIdealFootprint(growth_limit_);
 
         uint64_t expected_gc_cost_ms = NsToMs(current_gc_iteration_.GetThreadCpuTimeNs());
-        time_based_gc_threshold_ = time_based_gc_threshold_factor_ * expected_gc_cost_ms;
-        last_gc_start_time_ = current_gc_iteration_.GetStartTime();
-        if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-          time_based_gc_threshold_progress_.Reset();
-          time_based_gc_threshold_native_progress_.Reset();
-        }
+        uint64_t last_gc_start_time = current_gc_iteration_.GetStartTime();
+        collector::GarbageCollector* full_collector = non_sticky_collector;
+        double collector_ran_cpu_time = collector_ran->GetMeanCpuTime();
+        double full_cpu_time = full_collector->GetMeanCpuTime();
+        time_based_gc_trigger_.GcCompleted(gc_type != collector::kGcTypeSticky,
+                                           last_gc_start_time,
+                                           num_bytes_alive_after_gc_,
+                                           native_bytes,
+                                           expected_gc_cost_ms,
+                                           collector_ran_cpu_time,
+                                           full_cpu_time);
 
         if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
-          // Compute the threshold of bytes allocated needed at time of
-          // triggering GC for expected collection throughput of a young GC to
-          // exceed the expected throughput of a full GC.
-          gc_type_bytes_allocated_threshold_ = 0;
+          // Time based GC triggering assumes young GC is selected as the
+          // default type of next gc, and overrides it with a full GC at time
+          // of triggering GC if it thinks that's a better choice.
           next_gc_type_ = collector::kGcTypeSticky;
-
-          // Right after a full GC we want to do a young GC. Keep the
-          // threshold at 0 in that case. We only need to update the threshold
-          // if we just did a young GC.
-          gc_type_native_bytes_allocated_scale_factor_ = 0.0;
-          if (gc_type == collector::kGcTypeSticky) {
-            // Expected collection throughputs for young and full GCs are:
-            //   young: bytes_allocated_since_last_gc / young_cpu_time
-            //   full:  bytes_allocated_since_last_full_gc / full_cpu_time
-            collector::GarbageCollector* young_collector = collector_ran;
-            collector::GarbageCollector* full_collector = non_sticky_collector;
-            double young_cpu_time = young_collector->GetMeanCpuTime();
-            double full_cpu_time = full_collector->GetMeanCpuTime();
-            gc_type_native_bytes_allocated_scale_factor_ = young_cpu_time / full_cpu_time;
-
-            // X: bytes allocated
-            // Ny: num bytes alive after last gc
-            // Nf: num bytes alive after last full gc
-            // Ey: expected young cpu time
-            // Ef: expected full cpu time
-            //
-            // Expected collection throughputs:
-            //  young: (X - Ny) / Ey
-            //  full:  (X - Nf) / Ef
-            //
-            // Prefer young GC when young throughput exceeds full throughput:
-            //  (X - Ny) / Ey > (X - Nf) / Ef
-            //
-            // Solving for X beyond which we should prefer young GC:
-            //  (X - Ny) / Ey > (X - Nf) / Ef
-            //  X * Ef - Ny * Ef > X * Ey - Nf * Ey
-            //  X * (Ef - Ey) > Ny * Ef - Nf * Ey
-            //  X > (Ny * Ef - Nf * Ey) / (Ef - Ey)
-            double threshold = (num_bytes_alive_after_gc_ * full_cpu_time -
-                                num_bytes_alive_after_full_gc_ * young_cpu_time) /
-                               (full_cpu_time - young_cpu_time);
-
-            if (young_cpu_time < full_cpu_time && !std::isnan(threshold) && threshold > 0.0 &&
-                threshold < std::numeric_limits<size_t>::max()) {
-              gc_type_bytes_allocated_threshold_ = static_cast<size_t>(threshold);
-            } else {
-              // If full GC is faster than young, we'll just use full.
-              gc_type_bytes_allocated_threshold_ = std::numeric_limits<size_t>::max();
-            }
-          }
         }
 
         RequestTimeBasedGcThresholdCheck(self);
@@ -4522,39 +4471,6 @@ void Heap::RevokeAllThreadLocalBuffers() {
   }
 }
 
-size_t Heap::ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor) {
-  // memory_gc_cost_factor = (C/T) / (G/M), by definition
-  //  where C is the cost of a single GC.
-  //        T is the time between GCs.
-  //        C / T is fraction of a CPU spent doing GC.
-  //        G is memory saved by doing the GC.
-  //        M is total memory on device
-  //        G / M is fraction of device memory saved doing GC.
-  // time_based_gc_threshold = G * T, by definition.
-  // time_based_gc_threshold_factor = G * T / C, by definition.
-  //
-  // Solving for time_based_gc_threshold_factor in terms of
-  // memory_gc_cost_factor gives:
-  //   G * T / C = M / memory_gc_cost_factor
-  double num_pages = static_cast<double>(sysconf(_SC_PHYS_PAGES));
-  double page_size = static_cast<double>(sysconf(_SC_PAGESIZE));
-  double total_memory_kb = num_pages * page_size / KB;
-
-  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-    // The time weighted average of Java heap is half the max value for apps
-    // that allocate at a constant rate. Adjust the memory_gc_cost_factor
-    // accordingly to allow for fair comparison between the two approaches.
-    memory_gc_cost_factor *= 2.0;
-  }
-
-  return static_cast<size_t>(total_memory_kb / memory_gc_cost_factor);
-}
-
-void Heap::TimeIntegral::Reset() {
-  integral_.store(0);
-  time_.store(NanoTime());
-}
-
 class Heap::TimeBasedGcThresholdCheckTask : public HeapTask {
  public:
   explicit TimeBasedGcThresholdCheckTask(uint64_t target_time) : HeapTask(target_time) {}
@@ -4574,8 +4490,7 @@ void Heap::RequestTimeBasedGcThresholdCheck(Thread* self) {
   TimeBasedGcThresholdCheckTask* added_task = nullptr;
   {
     MutexLock mu(self, *pending_task_lock_);
-    next_time_based_gc_threshold_check_ = target_time;
-    bytes_allocated_at_last_gc_threshold_check_ = 0;
+    time_based_gc_trigger_.ThresholdCheckScheduled(target_time, 0);
 
     if (pending_time_based_gc_threshold_check_ != nullptr) {
       task_processor_->UpdateTargetRunTime(
@@ -4588,194 +4503,74 @@ void Heap::RequestTimeBasedGcThresholdCheck(Thread* self) {
   task_processor_->AddTask(self, added_task);
 }
 
-uint64_t Heap::TimeIntegral::AddSample(uint64_t value) {
-  uint64_t before = time_.load(std::memory_order_relaxed);
-  uint64_t now = NanoTime();
-  uint64_t time_delta_ms = NsToMs(now - before);
-  if (time_delta_ms > 0 && time_.compare_exchange_weak(before, now, std::memory_order_relaxed)) {
-    uint64_t integral_delta = time_delta_ms * value;
-    return integral_.fetch_add(integral_delta, std::memory_order_relaxed) + integral_delta;
-  }
-  return integral_.load(std::memory_order_relaxed);
-}
-
 void Heap::TimeBasedGcThresholdCheck(Thread* self) {
   ScopedTrace trace(__FUNCTION__);
 
-  if (time_based_gc_threshold_ == 0) {
-    // Time based GC triggering isn't enabled. Nothing to do here but remove the task.
-    MutexLock mu(self, *pending_task_lock_);
-    pending_time_based_gc_threshold_check_ = nullptr;
-    return;
-  }
-
   size_t bytes_allocated = GetBytesAllocated();
-  size_t bytes_allocated_since_last_gc_kb = (bytes_allocated - num_bytes_alive_after_gc_) / KB;
-  uint64_t now = NanoTime();
-  uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
+  uint64_t target_time;
+  TimeBasedGcTrigger::NeedGc need_gc =
+      time_based_gc_trigger_.ThresholdCheck(bytes_allocated, &target_time);
 
-  uint64_t threshold_progress;
-  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-    threshold_progress =
-        time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
-  } else {
-    threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+  if (need_gc == TimeBasedGcTrigger::kNoNeedGc) {
+    MutexLock mu(self, *pending_task_lock_);
+    pending_time_based_gc_threshold_check_ = nullptr;
+    time_based_gc_trigger_.ThresholdCheckScheduled(std::numeric_limits<uint64_t>::max(),
+                                                   bytes_allocated);
+    return;
   }
 
-  bool force_full = false;
-  if (bytes_allocated < gc_type_bytes_allocated_threshold_) {
-    force_full = true;
-    threshold_progress +=
-        time_since_last_gc_ms * ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
-  }
-
-  if (threshold_progress >= time_based_gc_threshold_) {
+  if (need_gc == TimeBasedGcTrigger::kNeedGc || need_gc == TimeBasedGcTrigger::kNeedFullGc) {
     ScopedTrace t2("PureTimeGcTrigger");
-    RequestConcurrentGC(self, kGcCauseBackground, force_full, GetCurrentGcNum());
+    RequestConcurrentGC(
+        self, kGcCauseBackground, need_gc == TimeBasedGcTrigger::kNeedFullGc, GetCurrentGcNum());
 
+    // Note: we aren't calling ThresholdCheckScheduled in this case because
+    // we want to wait for the requested GC to trigger the next threshold
+    // check rather than have it be scheduled by the next allocation.
     MutexLock mu(self, *pending_task_lock_);
     pending_time_based_gc_threshold_check_ = nullptr;
     return;
   }
 
-  if (bytes_allocated_since_last_gc_kb == 0 || !CanAddHeapTask(self) ||
-      !task_processor_->IsRunning()) {
-    // The timeout threshold will not be reached until another allocation
-    // takes place.
+  if (!CanAddHeapTask(self) || !task_processor_->IsRunning()) {
     MutexLock mu(self, *pending_task_lock_);
-    next_time_based_gc_threshold_check_ = std::numeric_limits<uint64_t>::max();
     pending_time_based_gc_threshold_check_ = nullptr;
+    time_based_gc_trigger_.ThresholdCheckScheduled(std::numeric_limits<uint64_t>::max(),
+                                                   bytes_allocated);
     return;
   }
-
-  uint64_t time_delta_ms;
-  if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-    time_delta_ms = time_since_last_gc_ms + (time_based_gc_threshold_ - threshold_progress) /
-                                                bytes_allocated_since_last_gc_kb;
-  } else {
-    time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
-  }
-
-  if (bytes_allocated > bytes_allocated_at_last_gc_threshold_check_) {
-    // There have been allocations since the last check, which suggests the
-    // application is actively allocating objects. Schedule the next check
-    // earlier than we would otherwise to avoid having to reschedule the task
-    // on every allocation.
-    //
-    // Say T time has passed and B bytes have been allocated since the last
-    // GC and our threshold is M. If we keep allocating at the same rate,
-    // we'll reach the threshold when K*T time has passed and K*B bytes have
-    // been allocated for some value K. Schedule the next check for time K*T.
-    //
-    //   (K*T) * (K*B) = M
-    //   K = sqrt(M/(T*B))
-    //   K*T = sqrt(T*M/B)
-    //
-    // Where T is time_since_last_gc_ms and M/B is what we calculated for the
-    // original time_delta_ms value.
-    time_delta_ms = static_cast<uint64_t>(std::sqrt(time_since_last_gc_ms * time_delta_ms));
-  }
-  uint64_t target_time = last_gc_start_time_ + MsToNs(time_delta_ms);
 
   TimeBasedGcThresholdCheckTask* added_task = nullptr;
   {
     MutexLock mu(self, *pending_task_lock_);
-    next_time_based_gc_threshold_check_ = target_time;
-    bytes_allocated_at_last_gc_threshold_check_ = bytes_allocated;
-
-    // Throttle threshold checks to avoid spamming them. Being within 10ms of
-    // the pure time trigger is plenty good.
-    target_time = std::max(target_time, now + MsToNs(10));
-
+    time_based_gc_trigger_.ThresholdCheckScheduled(target_time, bytes_allocated);
     added_task = new TimeBasedGcThresholdCheckTask(target_time);
     pending_time_based_gc_threshold_check_ = added_task;
   }
   task_processor_->AddTask(self, added_task);
 }
 
-Heap::NeedGc Heap::ShouldConcurrentGCForJava(size_t new_num_bytes_allocated) {
-  if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
-    if (time_based_gc_threshold_ != 0) {
-      NeedGc need_gc = kNeedGc;
-      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
-        need_gc = kNeedFullGc;
-      }
-
-      if (new_num_bytes_allocated >= concurrent_start_bytes_) {
-        // Time based gc triggering sets concurrent_start_bytes_ for use as a
-        // last resort to ensure we start GC before running out of heap
-        // entirely.
-        return need_gc;
-      }
-
-      uint64_t now = NanoTime();
-      uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
-
-      size_t bytes_allocated_since_last_gc_kb =
-          (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
-      uint64_t threshold_progress;
-      if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-        threshold_progress =
-            time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
-      } else {
-        threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
-      }
-
-      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
-        threshold_progress += time_since_last_gc_ms *
-                              ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
-      }
-
-      if (threshold_progress >= time_based_gc_threshold_) {
-        return need_gc;
-      }
-
-      if (bytes_allocated_since_last_gc_kb > 0) {
-        // If the app stops allocating, GC will need to be triggered by the
-        // passage of time. Compute the time at which GC should be triggered
-        // in that case. We need to explicitly request a time-based GC
-        // threshold check if there isn't already one scheduled to run before
-        // then.
-        uint64_t gc_trigger_time;
-        if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-          uint64_t time_delta_ms =
-              (time_based_gc_threshold_ - threshold_progress) / bytes_allocated_since_last_gc_kb;
-          gc_trigger_time = now + MsToNs(time_delta_ms);
-        } else {
-          uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
-          gc_trigger_time = last_gc_start_time_ + MsToNs(time_delta_ms);
-        }
-        if (gc_trigger_time < next_time_based_gc_threshold_check_) {
-          return kNeedGcThresholdCheck;
-        }
-      }
-      return kNoNeedGc;
-    }
-  }
-
-  // For a Java allocation, we only check whether the number of Java allocated bytes excceeds a
-  // threshold. By not considering native allocation here, we (a) ensure that Java heap bounds are
-  // maintained, and (b) reduce the cost of the check here.
-  return new_num_bytes_allocated >= concurrent_start_bytes_ ? kNeedGc : kNoNeedGc;
-}
-
 void Heap::OnBulkAllocation(Thread* self, size_t bytes_tl_bulk_allocated) {
-  NeedGc need_gc = kNoNeedGc;
+  TimeBasedGcTrigger::NeedGc need_gc = TimeBasedGcTrigger::kNoNeedGc;
   uint32_t starting_gc_num = GetCurrentGcNum();  // o.w. GC number at which we observed need for GC.
   size_t new_num_bytes_allocated = UpdateAndReportBytesAllocated(bytes_tl_bulk_allocated);
   // IsGcConcurrent() isn't known at compile time so we can optimize by not checking it for the
   // BumpPointer or TLAB allocators. This is nice since it allows the entire if statement to be
   // optimized out.
   if (IsGcConcurrent()) {
-    need_gc = ShouldConcurrentGCForJava(new_num_bytes_allocated);
+    need_gc = time_based_gc_trigger_.ShouldConcurrentGCForJava(new_num_bytes_allocated,
+                                                               concurrent_start_bytes_);
   }
   GetMetrics()->TotalBytesAllocated()->Add(bytes_tl_bulk_allocated);
   GetMetrics()->TotalBytesAllocatedDelta()->Add(bytes_tl_bulk_allocated);
 
-  if (UNLIKELY(need_gc == kNeedGc || need_gc == kNeedFullGc)) {
-    RequestConcurrentGC(
-        self, kGcCauseBackground, /*force_full=*/need_gc == kNeedFullGc, starting_gc_num);
-  } else if (UNLIKELY(need_gc == kNeedGcThresholdCheck)) {
+  if (UNLIKELY(need_gc == TimeBasedGcTrigger::kNeedGc ||
+               need_gc == TimeBasedGcTrigger::kNeedFullGc)) {
+    RequestConcurrentGC(self,
+                        kGcCauseBackground,
+                        /*force_full=*/need_gc == TimeBasedGcTrigger::kNeedFullGc,
+                        starting_gc_num);
+  } else if (UNLIKELY(need_gc == TimeBasedGcTrigger::kNeedGcThresholdCheck)) {
     RequestTimeBasedGcThresholdCheck(self);
   }
 }
@@ -4811,21 +4606,9 @@ inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes,
   size_t min_native_bytes_since_last_gc =
       min_native_bytes_since_last_gc_.load(std::memory_order_relaxed);
   if (min_native_bytes_since_last_gc > current_native_bytes) {
-    // Net decrease; update old value.
+    // Net decrease; update old value and skip the check.
     // It's OK to lose an update if two stores race.
     min_native_bytes_since_last_gc_.store(current_native_bytes, std::memory_order_relaxed);
-  }
-
-  size_t min_native_bytes_since_last_full_gc =
-      min_native_bytes_since_last_full_gc_.load(std::memory_order_relaxed);
-  if (min_native_bytes_since_last_full_gc > current_native_bytes) {
-    // Net decrease; update old value.
-    // It's OK to lose an update if two stores race.
-    min_native_bytes_since_last_full_gc_.store(current_native_bytes, std::memory_order_relaxed);
-  }
-
-  if (min_native_bytes_since_last_gc > current_native_bytes) {
-    // Net decrease; skip the check.
     return 0.0;
   }
 
@@ -4838,52 +4621,13 @@ inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes,
   size_t weighted_num_bytes_allocated = GetBytesAllocated() + weighted_native_bytes;
 
   if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
-      time_based_gc_threshold_ != 0) {
-    if (weighted_num_bytes_allocated >= java_gc_start_bytes) {
-      // Time based gc triggering sets java_gc_start_bytes for use as a
-      // last resort to ensure we start GC before running out of heap
-      // entirely.
-      return static_cast<float>(weighted_num_bytes_allocated) /
-             static_cast<float>(java_gc_start_bytes);
-    }
-
-    uint64_t time_since_last_gc_ms = NsToMs(NanoTime() - last_gc_start_time_);
-    uint64_t threshold_progress;
-    if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-      size_t bytes_allocated_since_last_gc_kb =
-          (GetBytesAllocated() - num_bytes_alive_after_gc_) / KB;
-      threshold_progress =
-          time_based_gc_threshold_progress_.AddSample(bytes_allocated_since_last_gc_kb);
-      threshold_progress +=
-          time_based_gc_threshold_native_progress_.AddSample(new_native_bytes / KB);
-    } else {
-      size_t new_num_bytes_allocated = GetBytesAllocated() + new_native_bytes;
-      size_t bytes_allocated_since_last_gc_kb =
-          (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
-      threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
-    }
-
-    if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
-      size_t java_bytes_allocated = GetBytesAllocated();
-      size_t growth_since_last_gc =
-          UnsignedDifference(java_bytes_allocated + current_native_bytes,
-                             num_bytes_alive_after_gc_ + min_native_bytes_since_last_gc);
-      size_t growth_since_last_full_gc =
-          UnsignedDifference(java_bytes_allocated + current_native_bytes,
-                             num_bytes_alive_after_full_gc_ + min_native_bytes_since_last_full_gc);
-
-      if (growth_since_last_gc >=
-          growth_since_last_full_gc * gc_type_native_bytes_allocated_scale_factor_) {
-        *prefer_full = false;
-      } else {
-        *prefer_full = true;
-        threshold_progress +=
-            time_since_last_gc_ms *
-            (UnsignedDifference(growth_since_last_full_gc, growth_since_last_gc) / KB);
-      }
-    }
-
-    return static_cast<float>(threshold_progress) / static_cast<float>(time_based_gc_threshold_);
+      time_based_gc_trigger_.IsActive()) {
+    return time_based_gc_trigger_.NativeMemoryOverTarget(GetBytesAllocated(),
+                                                         current_native_bytes,
+                                                         min_native_bytes_since_last_gc,
+                                                         weighted_num_bytes_allocated,
+                                                         java_gc_start_bytes,
+                                                         prefer_full);
   }
 
   size_t add_bytes_allowed =
@@ -5449,11 +5193,7 @@ void Heap::PostForkChildAction(Thread* self) {
     // Clear time_based_gc_threshold_ so we trigger the first concurrent GC
     // based on historical concurrent_start_bytes_ rather than time based
     // thresholding.
-    time_based_gc_threshold_ = 0;
-    if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-      time_based_gc_threshold_progress_.Reset();
-      time_based_gc_threshold_native_progress_.Reset();
-    }
+    time_based_gc_trigger_.Reset();
   }
 
   // Shrink heap after kPostForkMaxHeapDurationMS, to force a memory hog process to GC.

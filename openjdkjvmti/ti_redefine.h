@@ -240,10 +240,9 @@ class Redefiner {
     void UpdateClass(const RedefinitionDataIter& cur_data)
         REQUIRES(art::Locks::mutator_lock_);
 
-    void CollectNewFieldAndMethodMappings(
-        const RedefinitionDataIter& data,
-        std::map<art::ArtMethod*, art::ArtMethod*>* method_map,
-        std::map<art::ArtField*, art::RedefinedFieldInfo>* field_map)
+    void CollectNewFieldAndMethodMappings(const RedefinitionDataIter& data,
+                                          std::map<art::ArtMethod*, art::ArtMethod*>* method_map,
+                                          std::map<art::ArtField*, art::ArtField*>* field_map)
         REQUIRES(art::Locks::mutator_lock_);
 
     void RestoreObsoleteMethodMapsIfUnneeded(const RedefinitionDataIter* cur_data)

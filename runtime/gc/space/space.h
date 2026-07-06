@@ -229,6 +229,7 @@ class AllocSpace {
   virtual size_t Free(Thread* self, mirror::Object* ptr) REQUIRES_SHARED(Locks::mutator_lock_) = 0;
 
   // Free (deallocate) all objects in a list, and return the number of bytes freed.
+  // For best performance, `ptrs` should be sorted on increasing address.
   virtual size_t FreeList(Thread* self, size_t num_ptrs, mirror::Object** ptrs) = 0;
 
   // Revoke any sort of thread-local buffers that are used to speed up allocations for the given

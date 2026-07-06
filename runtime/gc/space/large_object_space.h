@@ -66,6 +66,7 @@ class LargeObjectSpace : public DiscontinuousSpace, public AllocSpace {
     MutexLock mu(Thread::Current(), lock_);
     return total_objects_allocated_;
   }
+  // Free each object referenced by ptrs. This often performs better if ptrs is sorted.
   size_t FreeList(Thread* self, size_t num_ptrs, mirror::Object** ptrs) override
       REQUIRES_SHARED(Locks::mutator_lock_);
   // LargeObjectSpaces don't have thread local state.
@@ -162,6 +163,12 @@ class LargeObjectSpace : public DiscontinuousSpace, public AllocSpace {
 };
 
 // A discontinuous large object space implemented by individual mmap/munmap calls.
+// TODO: This should probably be removed. Performing separate mmap/munmap operations for each
+// allocation/free requires more kernel VMAs. Both mmap and munmap also cause scalability issues
+// due to contention on the process-wide mmap_lock. This is generally less efficient than using
+// madvise with a single large mapping. Now that we merge madvise calls, this also increases the
+// total number of system calls. We know of no circumstances in which this space type is the right
+// choice.
 class LargeObjectMapSpace : public LargeObjectSpace {
  public:
   // Creates a large object space. Allocations into the large object space use memory maps instead
@@ -214,6 +221,8 @@ class FreeListSpace final : public LargeObjectSpace {
                         size_t* usable_size, size_t* bytes_tl_bulk_allocated)
       override REQUIRES(!lock_);
   size_t Free(Thread* self, mirror::Object* obj) override REQUIRES(!lock_);
+  size_t FreeList(Thread* self, size_t num_ptrs, mirror::Object** ptrs) override
+      REQUIRES_SHARED(Locks::mutator_lock_);
   void Walk(DlMallocSpace::WalkCallback callback, void* arg) override REQUIRES(!lock_);
   void Dump(std::ostream& os) const override REQUIRES(!lock_);
   void ForEachMemMap(std::function<void(const MemMap&)> func) const override REQUIRES(!lock_);
@@ -222,6 +231,7 @@ class FreeListSpace final : public LargeObjectSpace {
 
  protected:
   FreeListSpace(const std::string& name, MemMap&& mem_map, uint8_t* begin, uint8_t* end);
+  size_t FreeLockedNoMadvise(mirror::Object* obj) REQUIRES(lock_);
   size_t GetSlotIndexForAddress(uintptr_t address) const {
     DCHECK(Contains(reinterpret_cast<mirror::Object*>(address)));
     return (address - reinterpret_cast<uintptr_t>(Begin())) / ObjectAlignment();
@@ -235,7 +245,7 @@ class FreeListSpace final : public LargeObjectSpace {
   uintptr_t GetAddressForAllocationInfo(const AllocationInfo* info) const {
     return GetAllocationAddressForSlot(GetSlotIndexForAllocationInfo(info));
   }
-  // Removes header from the free blocks set by finding the corresponding iterator and erasing it.
+  // Removes header from the free_blocks_ set by finding the corresponding iterator and erasing it.
   void RemoveFreePrev(AllocationInfo* info) REQUIRES(lock_);
   bool IsZygoteLargeObject(Thread* self, mirror::Object* obj) const override;
   void SetAllLargeObjectsAsZygoteObjects(Thread* self, bool set_mark_bit) override
@@ -253,12 +263,17 @@ class FreeListSpace final : public LargeObjectSpace {
   // There is not footer for any allocations at the end of the space, so we keep track of how much
   // free space there is at the end manually.
   MemMap mem_map_;
-  // Side table for allocation info, one per page.
+  // Side table for allocation info, one per page/unit.
   MemMap allocation_info_map_;
   AllocationInfo* allocation_info_;
 
-  // Free bytes at the end of the space.
+  // Free bytes at the end of the space. The immediately preceding block is guaranteed to be in
+  // use.
   size_t free_end_ GUARDED_BY(lock_);
+
+  // Set of free blocks sorted by size. Each block is represented by a pointer to the
+  // AllocationInfo representing the NEXT (in-use!) block. Thus the comparison operator used for
+  // sorting primarily examines the prev_free_ field in the referenced AllocationInfo.
   FreeBlocks free_blocks_ GUARDED_BY(lock_);
 };
 

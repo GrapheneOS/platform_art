@@ -43,6 +43,7 @@
 #include "gc/space/large_object_space.h"
 #include "gc/space/space.h"
 #include "gc/space/zygote_space.h"
+#include "gc/time_based_gc_trigger.h"
 #include "handle.h"
 #include "obj_ptr.h"
 #include "process_state.h"
@@ -209,11 +210,6 @@ class Heap {
   static size_t GetDefaultStartingSize() {
     return gPageSize;
   }
-
-  // Computes the time_based_gc_threshold_factor used internally for time
-  // based GC triggering based on the user provided memory_gc_cost_factor
-  // tuning knob setting.
-  static size_t ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor);
 
   // Whether the transition-GC heap threshold condition applies or not for non-low memory devices.
   // Stressing GC will bypass the heap threshold condition.
@@ -1152,10 +1148,6 @@ class Heap {
         collector_type == kCollectorTypeHomogeneousSpaceCompact;
   }
 
-  // Checks whether we should garbage collect:
-  enum NeedGc { kNoNeedGc, kNeedGc, kNeedFullGc, kNeedGcThresholdCheck };
-  NeedGc ShouldConcurrentGCForJava(size_t new_num_bytes_allocated);
-
   // Called when new bytes are allocated for bulk thread-local buffer
   // allocations and non-TLAB object allocations. Updates recorded bytes
   // allocated and metrics, and checks for the need to trigger concurrent GC.
@@ -1415,8 +1407,7 @@ class Heap {
   // time. The task will schedule follow up checks as needed, but an explicit
   // check should be requested if the threshold has changed or enough bytes
   // have been allocated that the next check needs to be performed earlier
-  // than previously scheduled. The next_time_based_gc_threshold_check_ field
-  // records the NanoTime for the next time the check is schedule to run.
+  // than previously scheduled.
   EXPORT void RequestTimeBasedGcThresholdCheck(Thread* self) REQUIRES(!*pending_task_lock_);
   void TimeBasedGcThresholdCheck(Thread* self) REQUIRES(!*pending_task_lock_);
 
@@ -1612,9 +1603,6 @@ class Heap {
   // Approximately the smallest value of GetNativeBytes() we've seen since the last GC.
   Atomic<size_t> min_native_bytes_since_last_gc_;
 
-  // Approximately the smallest value of GetNativeBytes() we've seen since the last full GC.
-  Atomic<size_t> min_native_bytes_since_last_full_gc_;
-
   // Total number of native objects of which we were notified since the beginning of time, mod 2^32.
   // Allows us to check for GC only roughly every kNotifyNativeInterval allocations.
   Atomic<uint32_t> native_objects_notified_;
@@ -1716,72 +1704,7 @@ class Heap {
   // Target ideal heap utilization ratio.
   double target_utilization_;
 
-  const bool enable_time_based_gc_trigger_;
-
-  // How much time_based_gc_threshold_ we get for every 1ms CPU spent doing GC.
-  const size_t time_based_gc_threshold_factor_;
-
-  // The time*alloc threshold for when to trigger the next concurrent GC when
-  // using time based GC triggering.
-  // In units of ms * KB, which should give enough space for a worst case
-  // 1 year * 512GB value. When set to 0, falls back to non-time-based GC
-  // triggering.
-  uint64_t time_based_gc_threshold_ = 0;
-
-  // The NanoTime when we started the most recent GC.
-  uint64_t last_gc_start_time_ = 0;
-
-  // Helper class for tracking the area under the curve of memory use over
-  // time, used in time based GC triggering.
-  class TimeIntegral {
-   public:
-    TimeIntegral() { Reset(); }
-
-    // Reset the integral value to zero as of now.
-    void Reset();
-
-    // Update the integral for now assuming 'value' is the current value.
-    // Returns the updated integral.
-    uint64_t AddSample(uint64_t value);
-
-   private:
-    // The total area integrated so far.
-    Atomic<uint64_t> integral_;
-
-    // The NanoTime when we last updated the integral value.
-    Atomic<uint64_t> time_;
-
-    DISALLOW_COPY_AND_ASSIGN(TimeIntegral);
-  };
-
-  // The total time*alloc used so far since last GC for Java heap and native
-  // heap respectively, in units of ms * KB.
-  TimeIntegral time_based_gc_threshold_progress_;
-  TimeIntegral time_based_gc_threshold_native_progress_;
-
-  // The NanoTime of the next scheduled time-based gc threshold check.
-  uint64_t next_time_based_gc_threshold_check_ = 0;
-
-  size_t bytes_allocated_at_last_gc_threshold_check_ = 0;
-
-  // Records the number of bytes allocated at the time of the last full GC,
-  // used to help decide what type of GC to run next in case of time based GC
-  // triggering.
-  size_t num_bytes_alive_after_full_gc_ = 0;
-
-  // When time based gc triggering is enabled, we'll do a full GC next if
-  // bytes allocated is less than this threshold, otherwise we'll do a young
-  // GC.
-  size_t gc_type_bytes_allocated_threshold_ = 0;
-
-  // The next GC for native should be young if the number of bytes allocated
-  // since the last GC is not less than the number of bytes allocated since
-  // last full GC scaled by this factor. This is set in GrowForUtilization and
-  // used in NativeMemoryOverTarget to decide whether the next GC for native
-  // should be young or full. It is set to 0.0 to indicate the next GC should
-  // be young regardless. Otherwise it is the ratio of how much CPU a young GC
-  // takes to how much CPU a full GC takes.
-  double gc_type_native_bytes_allocated_scale_factor_ = 0.0;
+  TimeBasedGcTrigger time_based_gc_trigger_;
 
   // How much more we grow the heap when we are a foreground app instead of background.
   double foreground_heap_growth_multiplier_;

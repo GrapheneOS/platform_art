@@ -733,12 +733,14 @@ void ProfileSaver::GetClassesAndMethodsHelper::UpdateProfile(const std::set<std:
 
   // Use a single string for array descriptors to avoid too many reallocations.
   std::string array_class_descriptor;
-
-  // Collect process name if per-process profiles are enabled.
+  // Retrieve `ProcessInfo` when per-process profiling is enabled (used to record process flags and
+  // startup classes). This pointer is passed to `AddClass` below to associate classes with this
+  // process across the profiled dex files.
+  ProfileCompilationInfo::ProcessInfo* process_info = nullptr;
   if (com::android::art::rw::flags::per_process_profiles_and_app_images()) {
-    ProcessInfo* process_info = profile_info->GetOrAddProcess(ProfileSaver::GetProcessName());
+    process_info = profile_info->GetOrAddProcess(ProfileSaver::GetProcessName());
     if (process_info != nullptr && Runtime::Current()->WasEverJankPerceptible()) {
-      process_info->flags.AddFlag(ProcessFlags::kForeground);
+      process_info->flags.AddFlag(ProfileCompilationInfo::ProcessFlags::kForeground);
     }
   }
 
@@ -770,12 +772,12 @@ void ProfileSaver::GetClassesAndMethodsHelper::UpdateProfile(const std::set<std:
         dex::TypeIndex type_index =
             profile_info->FindOrCreateTypeIndex(*dex_file, array_class_descriptor);
         if (type_index.IsValid()) {
-          profile_info->AddClass(profile_index, type_index);
+          profile_info->AddClass(profile_index, type_index, process_info);
         }
       } else {
         // Non-array class.
         if (ShouldCollectClasses(startup)) {
-          profile_info->AddClass(profile_index, class_record.type_index);
+          profile_info->AddClass(profile_index, class_record.type_index, process_info);
         }
         LengthPrefixedArray<ArtMethod>* methods = class_record.methods;
         if (methods != nullptr) {
@@ -827,7 +829,7 @@ void ProfileSaver::GetClassesAndMethodsHelper::UpdateProfile(const std::set<std:
           dex::TypeIndex type_index =
               profile_info->FindOrCreateTypeIndex(*dex_file, array_class_descriptor);
           if (type_index.IsValid()) {
-            profile_info->AddClass(profile_index, type_index);
+            profile_info->AddClass(profile_index, type_index, process_info);
           }
         }
       }
@@ -1147,6 +1149,9 @@ void ProfileSaver::Start(const ProfileSaverOptions& options,
       code_paths_to_profile.push_back(location);
     }
   }
+
+  // Call `GetProcessName` here to cache it, ensuring consistency if used later.
+  ProfileSaver::GetProcessName();
 
   MutexLock mu(Thread::Current(), *Locks::profiler_lock_);
   // Support getting profile samples for the boot class path. This will be used to generate the boot

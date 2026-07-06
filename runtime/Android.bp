@@ -304,6 +304,7 @@ cc_defaults {
         "gc/space/space.cc",
         "gc/space/zygote_space.cc",
         "gc/task_processor.cc",
+        "gc/time_based_gc_trigger.cc",
         "gc/verification.cc",
         "gc/verify_object.cc",
         "handle.cc",

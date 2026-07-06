@@ -39,7 +39,6 @@ template<typename RT> class ReflectiveHandle;
 namespace jni {
 
 class ScopedEnableSuspendAllJniIdQueries;
-
 class JniIdManager {
  public:
   static constexpr size_t kNumFlagBits = 2;
@@ -82,6 +81,10 @@ class JniIdManager {
                             ReflectiveHandle<ArtType> t)
       REQUIRES(!Locks::jni_id_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
+  template <typename ArtType>
+  ArtType* DecodeGenericId(uintptr_t input) REQUIRES(!Locks::jni_id_lock_);
+  template <typename ArtType> std::vector<ArtType*>& GetGenericMap()
+      REQUIRES(Locks::jni_id_lock_);
   template <typename ArtType> uintptr_t GetNextId(JniIdType id)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(Locks::jni_id_lock_);
@@ -96,12 +99,7 @@ class JniIdManager {
   uintptr_t next_method_id_ GUARDED_BY(Locks::jni_id_lock_) = 1u;
   std::vector<ArtMethod*> method_id_map_ GUARDED_BY(Locks::jni_id_lock_);
   uintptr_t next_field_id_ GUARDED_BY(Locks::jni_id_lock_) = 1u;
-  std::vector<std::pair<GcRoot<mirror::Class>, ArtField*>> field_id_map_
-      GUARDED_BY(Locks::jni_id_lock_);
-  // Cache of declaring classes for fields whose JNI ID allocations were deferred
-  // (allocated while thread suspension was requested/active). Used during EndDefer()
-  // to populate the class JNI ID array.
-  std::vector<GcRoot<mirror::Class>> deferred_field_classes_ GUARDED_BY(Locks::jni_id_lock_);
+  std::vector<ArtField*> field_id_map_ GUARDED_BY(Locks::jni_id_lock_);
 
   // If non-zero indicates that some thread is trying to allocate ids without being able to update
   // the method->id mapping (due to not being able to allocate or something). In this case decode

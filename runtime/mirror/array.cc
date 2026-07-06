@@ -16,6 +16,8 @@
 
 #include "array-inl.h"
 
+#include <array>
+
 #include "array-alloc-inl.h"
 #include "base/utils.h"
 #include "class-inl.h"
@@ -46,10 +48,11 @@ using android::base::StringPrintf;
 // Objects or primitive types.
 static ObjPtr<Array> RecursiveCreateMultiArray(Thread* self,
                                                Handle<Class> array_class,
-                                               int current_dimension,
-                                               Handle<mirror::IntArray> dimensions)
+                                               uint32_t current_dimension,
+                                               uint32_t num_dimensions,
+                                               const int32_t* dimensions)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  int32_t array_length = dimensions->Get(current_dimension);
+  int32_t array_length = dimensions[current_dimension];
   StackHandleScope<2> hs(self);
   Handle<mirror::Class> h_component_type(hs.NewHandle(array_class->GetComponentType()));
   size_t component_size_shift = h_component_type->GetPrimitiveTypeSizeShift();
@@ -60,11 +63,11 @@ static ObjPtr<Array> RecursiveCreateMultiArray(Thread* self,
     CHECK(self->IsExceptionPending());
     return nullptr;
   }
-  if (current_dimension + 1 < dimensions->GetLength()) {
+  if (current_dimension + 1 < num_dimensions) {
     // Create a new sub-array in every element of the array.
     for (int32_t i = 0; i < array_length; i++) {
-      ObjPtr<Array> sub_array =
-          RecursiveCreateMultiArray(self, h_component_type, current_dimension + 1, dimensions);
+      ObjPtr<Array> sub_array = RecursiveCreateMultiArray(
+          self, h_component_type, current_dimension + 1, num_dimensions, dimensions);
       if (UNLIKELY(sub_array == nullptr)) {
         CHECK(self->IsExceptionPending());
         return nullptr;
@@ -83,16 +86,18 @@ ObjPtr<Array> Array::CreateMultiArray(Thread* self,
   //
   // The caller is responsible for verifying that "dimArray" is non-null
   // and has a length > 0 and <= 255.
-  int num_dimensions = dimensions->GetLength();
-  DCHECK_GT(num_dimensions, 0);
-  DCHECK_LE(num_dimensions, 255);
+  static constexpr uint32_t kMaxNumDimensions = 256;
+  uint32_t num_dimensions = static_cast<uint32_t>(dimensions->GetLength());
+  DCHECK_LT(num_dimensions, kMaxNumDimensions);
 
-  for (int i = 0; i < num_dimensions; i++) {
-    int dimension = dimensions->Get(i);
+  std::array<int32_t, kMaxNumDimensions> local_dimensions;
+  for (uint32_t i = 0; i < num_dimensions; i++) {
+    int32_t dimension = dimensions->Get(i);
     if (UNLIKELY(dimension < 0)) {
       ThrowNegativeArraySizeException(StringPrintf("Dimension %d: %d", i, dimension).c_str());
       return nullptr;
     }
+    local_dimensions[i] = dimension;
   }
 
   // Find/generate the array class.
@@ -104,7 +109,7 @@ ObjPtr<Array> Array::CreateMultiArray(Thread* self,
     CHECK(self->IsExceptionPending());
     return nullptr;
   }
-  for (int32_t i = 1; i < dimensions->GetLength(); ++i) {
+  for (uint32_t i = 1; i < num_dimensions; ++i) {
     array_class.Assign(class_linker->FindArrayClass(self, array_class.Get()));
     if (UNLIKELY(array_class == nullptr)) {
       CHECK(self->IsExceptionPending());
@@ -112,7 +117,8 @@ ObjPtr<Array> Array::CreateMultiArray(Thread* self,
     }
   }
   // Create the array.
-  ObjPtr<Array> new_array = RecursiveCreateMultiArray(self, array_class, 0, dimensions);
+  ObjPtr<Array> new_array = RecursiveCreateMultiArray(
+      self, array_class, 0, num_dimensions, local_dimensions.data());
   if (UNLIKELY(new_array == nullptr)) {
     CHECK(self->IsExceptionPending());
   }

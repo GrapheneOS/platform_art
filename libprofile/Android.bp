@@ -189,6 +189,7 @@ art_cc_defaults {
     ],
     static_libs: [
         "libflagtest",
+        "libgmock",
     ],
 }
 
