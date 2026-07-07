@@ -313,6 +313,12 @@ art_cc_defaults {
         // symbols with `--exclude-libs` breaks art_standalone_sigchain_tests.
         "libsigchain",
     ],
+    required: [
+        // Perform the validation when building gtests. Many gtests rely on multidex jars and they
+        // will fail if multidex jars are not actually multidex. This validation gives users a clear
+        // message about the actual issue instead of weird test failures.
+        "art-multidex-build-validation",
+    ],
 }
 
 art_cc_defaults {
@@ -1542,6 +1548,18 @@ java_defaults {
     },
     sdk_version: "core_platform",
     uncompress_dex: false,
+    // Use `--debug` so that the legacy `--main-dex-list` partitioning takes effect, to force
+    // multi-dex generation (classes.dex + classes2.dex). We currently rely on this unfortunately.
+    //
+    // Note: D8 only applies minimal-main-dex splitting (forcing unlisted classes into classes2.dex)
+    // when compiled in `--debug` mode. In `--release` mode, D8 packs all classes into classes.dex
+    // if they fit under the 64k limit. Adding `--debug` ensures multi-dex output is generated
+    // regardless of whether D8 defaults to release mode.
+    //
+    // TODO(b/530933692): Find a better way to generate multi-dex.
+    dxflags: [
+        "--debug",
+    ],
 }
 
 // The following modules are just trivial compilations (non-trivial cases are the end).
@@ -2341,4 +2359,28 @@ phony {
         "art_test_host_run_test_dependencies",
         "art-host-tests",
     ],
+}
+
+genrule {
+    name: "art-multidex-build-validation",
+    device_common_srcs: [
+        ":art-gtest-jars-MultiDex",
+    ],
+    tools: [
+        "dexdump",
+    ],
+    out: ["art-multidex-build-validation.stamp"],
+    cmd: "num_dex=$$($(location dexdump) $(in) | grep -c '^Opened') && " +
+        "if [ \"$${num_dex}\" -lt 2 ]; then " +
+        "echo \"Error: Expected multidex in \"$(in)\" but found $${num_dex}\" DEX; " +
+        "exit 1; " +
+        "fi && " +
+        "touch $(out)",
+    // Include the validation in "device-tests" so that it's run on CI on device build targets (such
+    // as blazer-trunk_staging-userdebug, not test_suites_arm64-trunk_staging). The intention is to
+    // make sure that the multidex jars are good for local testing, where developers use device
+    // build targets.
+    dist: {
+        targets: ["device-tests"],
+    },
 }
