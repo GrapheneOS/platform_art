@@ -1980,6 +1980,9 @@ class JNI {
     ObjPtr<mirror::Class> cls = pair.first;
     ArtField* f = pair.second;
     EnsureModifiable(cls, f);
+    if (UNLIKELY(f->IsStable())) {
+      Runtime::Current()->GetMetrics()->StableFieldOverwrite()->AddOne();
+    }
     NotifySetObjectField(cls, f, nullptr, java_value);
     ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
     f->SetObject<false>(cls, v);
@@ -2111,6 +2114,10 @@ class JNI {
   ObjPtr<mirror::Class> cls = pair.first; \
   ArtField* f = pair.second; \
   EnsureModifiable(cls, f); \
+  if (UNLIKELY(f->IsStable())) { \
+    Runtime::Current()->GetMetrics()->StableFieldOverwrite()->AddOne(); \
+    LOG(FATAL) << f->PrettyField(); \
+  } \
   NotifySetPrimitiveField(cls, f, nullptr, JValue::FromPrimitive<decltype(value)>(value)); \
   f->Set ##fn <false>(cls, value)
 

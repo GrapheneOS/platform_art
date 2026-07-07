@@ -93,7 +93,8 @@
   METRIC(AppSlowPathDuringYoungGcDurationDelta, MetricsDeltaCounter) \
   METRIC(AppSlowPathDuringFullGcDurationDelta, MetricsDeltaCounter)  \
   METRIC(BcpStaticFinalFieldOverwrite, MetricsDeltaCounter)          \
-  METRIC(AppStaticFinalFieldOverwrite, MetricsDeltaCounter)
+  METRIC(AppStaticFinalFieldOverwrite, MetricsDeltaCounter)          \
+  METRIC(StableFieldOverwrite, MetricsDeltaCounter)
 
 #define ART_METRICS(METRIC) \
   ART_EVENT_METRICS(METRIC) \
