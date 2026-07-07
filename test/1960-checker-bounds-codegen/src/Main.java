@@ -97,7 +97,7 @@ public class Main {
   // Currently, the argument payload is 6 bits and can be either a register number
   // or a signed constant. So we cover the following cases:
   // - Array length/index are max/min encodable signed constants (fit in 6 bits)
-  // - Array length/index are non-encodable signed constants (larger than 6 bits):
+  // - Array length/index are non-encodable signed constants (larger than 5 bits):
   //   additional moves are generated in this case
   // - Array length/index are non-constant values
 
@@ -110,10 +110,10 @@ public class Main {
   /// CHECK-FI:
   public static int encodableConstantMinIndexAndMaxLength() {
     try {
-      int[] a = new int[31];
-      a[-32] = 42;
+      int[] a = new int[15];
+      a[-16] = 42;
     } catch (ArrayIndexOutOfBoundsException expected) {
-      checkExceptionMessage(-32, 31, expected);
+      checkExceptionMessage(-16, 15, expected);
       return -1;
     }
     return 0;
@@ -124,16 +124,16 @@ public class Main {
   /// CHECK-NEXT:                b
   /// CHECK:                     BoundsCheckSlowPathARM64
   /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
-  /// CHECK-NEXT:                mov x16, #0xffffffffffffffdf
-  /// CHECK-NEXT:                mov x17, #0x20
+  /// CHECK-NEXT:                mov x16, #0xffffffffffffffef
+  /// CHECK-NEXT:                mov x17, #0x10
   /// CHECK-NEXT:                udf
   /// CHECK-FI:
   public static int nonEncodableConstantIndexAndLength() {
     try {
-      int[] a = new int[32];
-      a[-33] = 42;
+      int[] a = new int[16];
+      a[-17] = 42;
     } catch (ArrayIndexOutOfBoundsException expected) {
-      checkExceptionMessage(-33, 32, expected);
+      checkExceptionMessage(-17, 16, expected);
       return -1;
     }
     return 0;
@@ -168,7 +168,7 @@ public class Main {
 
   /// CHECK-START-ARM64: int Main.$noinline$arrayLengthInLastRegisterArm64(int[], int[]) disassembly (after)
   /// CHECK:                     BoundsCheck
-  /// CHECK-NEXT:                cmp w29, #0x10
+  /// CHECK-NEXT:                cmp w29, #0xf
   /// CHECK:                     BoundsCheckSlowPathARM64
   /// CHECK-IF: os.environ.get('ART_USE_RESTRICTED_MODE') != 'true'
   /// CHECK-NEXT:                udf
@@ -224,7 +224,7 @@ public class Main {
     //
     // Also, we load another value from "a" after accessing "b" and use it in
     // the return expression to keep the array "a" live.
-    int value = b[16];
+    int value = b[15];
     int a29 = a[29];
     return value + a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 +
         a13 + a14 + a15 + a16 + a17 + a18 + a19 + a20 + a21 + a22 + a23 + a24 + a25 +
@@ -235,7 +235,7 @@ public class Main {
     try {
       return $noinline$arrayLengthInLastRegisterArm64(a, b);
     } catch (ArrayIndexOutOfBoundsException expected) {
-      checkExceptionMessage(16, b.length, expected);
+      checkExceptionMessage(15, b.length, expected);
       return -1;
     }
   }

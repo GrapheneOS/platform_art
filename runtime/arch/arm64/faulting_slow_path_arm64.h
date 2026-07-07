@@ -25,12 +25,11 @@ namespace art {
 // Slow paths for which the compiler can emit a faulting instruction (e.g., UDF on Arm64) instead
 // of a call to a quick entrypoint in order to reduce code size.
 enum class FaultingSlowPath {
-  // To ensure the high bits of the faulting-instruction argument field are always set, the
-  // deoptimization type tag is encoded as 0. Because the deoptimization slow path takes only one
-  // parameter, the second argument can be set to all ones in this case. For other slow path types
-  // the arguments may be 0, so they must use a non-zero type tag. See the comment on
-  // Arm64FaultingSlowPathArguments for more information.
-  kDeoptimize = 0,
+  // The encoding is chosen to ensure that at least one of the top bits (15:12) of the
+  // immediate is non-zero. This is achieved by ensuring that the slow path type tag is
+  // never 0, and that it occupies bits 12-15.
+  kDeoptimize = 1,
+  kFirst = kDeoptimize,
   kArrayBoundsCheck,
   kStringBoundsCheck,
   kTypeCheck,
@@ -55,24 +54,21 @@ inline size_t GetNumberOfSlowPathArguments(FaultingSlowPath slow_path) {
 //
 // The encoded context has the following layout:
 //
-//  15   14 13  12                   7   6   5                   0
-// +-------+---+-----------------------+---+-----------------------+
-// |   ST  |T_1|        Arg_1          |T_0|        Arg_0          |
-// +-------+---+-----------------------+---+-----------------------+
+//  15 14 13 12   11   10         6   5   4                   0
+// +-----------+------+-------------+-----+---------------------+
+// |     ST    | T_1  |    Arg_1    | T_0 |        Arg_0        |
+// +-----------+------+-------------+-----+---------------------+
 //
 // where:
-// * ST: slow path type - the ordinal value of FaultingSlowPath (2 bits)
-// * Arg_0 / 1: arguments payload (6 bits). For registers, only 5 bits are used, the MSB is always
-//   set to 1.
+// * ST: slow path type - the ordinal value of FaultingSlowPath (4 bits)
+// * Arg_0 / 1: arguments payload (5 bits).
 // * T_0 / 1: argument types, indicating how to interpret the payload (1 bit):
 //     0 - register number
 //     1 - constant
 //
 // The encoding is chosen to ensure that at least one of the top bits (15:12) of the immediate is
 // non-zero. This helps distinguish between UDF instructions from native code and those generated
-// by ART. Although the runtime relies on the source of the signal (i.e., it calls ART handlers
-// only for signals from generated code), using a different encoding can still be helpful during
-// debugging.
+// by ART.
 class Arm64FaultingSlowPathArguments {
  public:
   using DataType = uint16_t;
@@ -80,16 +76,13 @@ class Arm64FaultingSlowPathArguments {
   class Arg {
    public:
     enum class Type {
-      // To ensure the top bits are always set, the register type is encoded as 0. Since a register
-      // number requires fewer bits than a constant, the top payload bit can be set to 1 in this
-      // case. See the comment for Arm64FaultingSlowPathArguments for the more information.
       kRegister = 0,
       kConstant,
       kLast = kConstant,
     };
     friend std::ostream& operator<<(std::ostream& os, Type rhs);
 
-    static constexpr uintptr_t kBitSize = 7;
+    static constexpr uintptr_t kBitSize = 6;
 
     explicit Arg(uintptr_t data) : data_(data & kMask) { DCHECK(IsValid(data)); }
 
@@ -121,8 +114,6 @@ class Arm64FaultingSlowPathArguments {
 
     static Arg Register(uint32_t regnum) {
       DCHECK(IsValidRegister(regnum)) << regnum;
-      // Set top unused bits to 1s.
-      regnum |= BitFieldClear(PayloadField::Mask(), 0, kRegNumSize);
       uintptr_t data = PayloadField::Update(regnum, 0);
       return Arg(TypeField::Update(Type::kRegister, data));
     }
@@ -134,8 +125,9 @@ class Arm64FaultingSlowPathArguments {
     static bool IsValid(uintptr_t data) {
       Type type = TypeField::Decode(data);
       if (type == Type::kRegister) {
-        // Top bits of the payload should be set to 1s.
-        return (PayloadField::Decode(data) | kRegNumMask) == PayloadField::Mask();
+        // For registers, we use 5 bits so all bit patterns are valid registers.
+        DCHECK(IsValidRegister(PayloadField::Decode(data)));
+        return true;
       } else {
         DCHECK_EQ(type, Type::kConstant);
         // For constants, the entire payload is the value, so any bit pattern is valid.
@@ -152,8 +144,7 @@ class Arm64FaultingSlowPathArguments {
     // There are 32 core registers, so we need 5 bits to encode them.
     static constexpr uintptr_t kRegNumSize = 5;
     static constexpr uintptr_t kRegNumMask = MaskLeastSignificant(kRegNumSize);
-    // We need at least one unused bit that can be set to 1.
-    static_assert(kPayloadSize > kRegNumSize);
+    static_assert(kPayloadSize == kRegNumSize);
 
     using PayloadField = BitField<uintptr_t, 0, kPayloadSize>;
     using TypeField = BitField<Type, kPayloadSize, kTypeSize>;
@@ -162,9 +153,9 @@ class Arm64FaultingSlowPathArguments {
   };
 
   // We use the maximum DataType value as the default so that unused arguments are set to all 1s.
-  explicit Arm64FaultingSlowPathArguments(DataType data = std::numeric_limits<DataType>::max())
-      : data_(data) {
-    DCHECK(IsValid(data));
+  Arm64FaultingSlowPathArguments() : data_(std::numeric_limits<DataType>::max()) {}
+  explicit Arm64FaultingSlowPathArguments(DataType data) : data_(data) {
+    DCHECK(IsValid(data)) << data;
   }
 
   FaultingSlowPath SlowPath() const { return SlowPathField::Decode(data_); }
@@ -199,6 +190,11 @@ class Arm64FaultingSlowPathArguments {
 
   static bool IsValid(DataType data) {
     FaultingSlowPath slow_path = SlowPathField::Decode(data);
+    uint32_t st = static_cast<uint32_t>(slow_path);
+    if (st < static_cast<uint32_t>(FaultingSlowPath::kFirst) ||
+        st > static_cast<uint32_t>(FaultingSlowPath::kLast)) {
+      return false;
+    }
     size_t num_args = GetNumberOfSlowPathArguments(slow_path);
     DCHECK_LE(num_args, kNumArgs);
     return IsValidArgs<Arg0Field, Arg1Field>(data, num_args);
@@ -231,8 +227,7 @@ class Arm64FaultingSlowPathArguments {
     }
   }
 
-  static constexpr size_t kSlowPathBitSize =
-      MinimumBitsToStore(static_cast<uint32_t>(FaultingSlowPath::kLast));
+  static constexpr size_t kSlowPathBitSize = 4;
   static_assert(Arg::kBitSize * kNumArgs + kSlowPathBitSize <= BitSizeOf<DataType>());
   using Arg0Field = BitField<Arg, 0, Arg::kBitSize>;
   using Arg1Field = BitField<Arg, Arg::kBitSize, Arg::kBitSize>;
