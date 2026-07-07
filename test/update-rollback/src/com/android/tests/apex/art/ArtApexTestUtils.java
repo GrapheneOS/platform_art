@@ -24,8 +24,13 @@ import static org.junit.Assume.assumeTrue;
 
 import android.cts.install.lib.host.InstallUtilsHost;
 
+import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice.ApexInfo;
 import com.android.tradefed.invoker.TestInformation;
+import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.RunUtil;
+
+import com.google.common.base.Stopwatch;
 
 import java.io.File;
 import java.time.Duration;
@@ -50,6 +55,7 @@ public class ArtApexTestUtils {
 
     public void installTestApex() throws Exception {
         assumeTrue("Updating APEX is not supported", mInstallUtils.isApexUpdateSupported());
+        waitForDeviceReady();
 
         // Use `InstallUtilsHost.installStagedPackage` instead of `InstallUtilsHost.installApexes`,
         // as the latter does not enable us to check whether the APEX was successfully installed
@@ -61,6 +67,7 @@ public class ArtApexTestUtils {
     }
 
     public void uninstallTestApex() throws Exception {
+        waitForDeviceReady();
         ApexInfo apex = mInstallUtils.getApexInfo(mInstallUtils.getTestFile(APEX_FILENAME));
         mTestInfo.getDevice().uninstallPackage(apex.name);
         reboot();
@@ -71,5 +78,25 @@ public class ArtApexTestUtils {
         boolean success =
                 mTestInfo.getDevice().waitForBootComplete(BOOT_COMPLETE_TIMEOUT.toMillis());
         assertWithMessage("Device didn't boot in %s", BOOT_COMPLETE_TIMEOUT).that(success).isTrue();
+        waitForDeviceReady();
+    }
+
+    private void waitForDeviceReady() throws Exception {
+        Stopwatch stopwatch = Stopwatch.createStarted();
+        Duration timeout = Duration.ofMinutes(5);
+        while (stopwatch.elapsed().compareTo(timeout) <= 0) {
+            try {
+                String bootCompleted =
+                        mTestInfo.getDevice().executeShellCommand("getprop sys.boot_completed");
+                if (bootCompleted != null && "1".equals(bootCompleted.trim())) {
+                    return;
+                }
+            } catch (DeviceNotAvailableException e) {
+                // Ignore temporary disconnections while checking `sys.boot_completed`.
+                CLog.d("Ignored DeviceNotAvailableException while checking sys.boot_completed");
+            }
+            RunUtil.getDefault().sleep(1000);
+        }
+        throw new AssertionError("Timed out waiting for sys.boot_completed=1 after " + timeout);
     }
 }
