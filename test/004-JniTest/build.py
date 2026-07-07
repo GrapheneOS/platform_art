@@ -33,6 +33,6 @@ def build(ctx):
 
   # Remove the *-aotex build artifacts (but keep src-aotex) with dalvik.* annotations.
   shutil.rmtree(ctx.test_dir / "classes-aotex")
-  if not ctx.jvm:
+  if not ctx.is_jvm():
     os.remove(ctx.test_dir / "classes-aotex.jar")
     os.remove(ctx.test_dir / "004-JniTest-aotex.jar")

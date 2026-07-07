@@ -17,7 +17,7 @@ import os
 
 
 def build(ctx):
-  if ctx.jvm:
+  if ctx.is_jvm():
     return  # The test does not build on JVM
 
   # Build the jars twice. First with applying hiddenapi, creating a boot jar, then

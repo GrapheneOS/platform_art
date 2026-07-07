@@ -17,5 +17,5 @@ import os
 
 
 def build(ctx):
-  ctx.bash("./generate-sources --" + ctx.mode)
+  ctx.bash("/bin/bash ./generate-sources --" + ("jvm" if ctx.is_jvm() else "no-jvm"))
   ctx.default_build(api_level="default-methods")

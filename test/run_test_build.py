@@ -75,6 +75,13 @@ TRADEFED_CTS_TESTS = {
 REPORT_SLOW_COMMANDS = False
 
 class BuildTestContext:
+  def is_jvm(self):
+    return self.mode == "jvm"
+  def is_host(self):
+    return self.mode == "host"
+  def is_target(self):
+    return self.mode == "target"
+
   def __init__(self, args, android_build_top, test_dir):
     self.android_build_top = android_build_top.absolute()
     self.bootclasspath = args.bootclasspath.absolute()
@@ -82,10 +89,7 @@ class BuildTestContext:
     self.test_name = test_dir.name
     self.test_dir = test_dir.absolute()
     self.mode = args.mode
-    self.jvm = (self.mode == "jvm")
-    self.host = (self.mode == "host")
-    self.target = (self.mode == "target")
-    assert self.jvm or self.host or self.target
+    assert self.mode in ("jvm", "host", "target")
 
     self.java_home = Path(os.environ.get("JAVA_HOME")).absolute()
     self.java_path = self.java_home / "bin/java"
@@ -282,9 +286,9 @@ class BuildTestContext:
         path = pathlib.Path(filename)
         return path if path.is_absolute() else (self.test_dir / path)
 
-    need_dex = (self.host or self.target) if need_dex is None else need_dex
+    need_dex = (self.is_host() or self.is_target()) if need_dex is None else need_dex
 
-    if self.jvm:
+    if self.is_jvm():
       # No desugaring on jvm because it supports the latest functionality.
       use_desugar = False
 
@@ -340,7 +344,7 @@ class BuildTestContext:
       args = self.javac_args.split(" ") + javac_args
       args += ["-implicit:none", "-encoding", "utf8", "-d", dst_dir]
       args += ["-source", javac_source_arg, "-target", javac_target_arg]
-      if not self.jvm:
+      if not self.is_jvm():
         # Use the bootclasspath/system module that contains libcore classes
         if float(javac_target_arg) < 17.0:
           args += ["-bootclasspath", self.bootclasspath]
@@ -436,7 +440,7 @@ class BuildTestContext:
     # used by the other src-* sources we compile here but everything needed to
     # compile the other src-* sources should be present in src/ (and jasmin*/).
     extra_srcs = ["src-multidex", "src-aotex", "src-bcpex", "src-ex"]
-    replacement_srcs = ["src2", "src-ex2"] + ([] if self.jvm else ["src-art"])
+    replacement_srcs = ["src2", "src-ex2"] + ([] if self.is_jvm() else ["src-art"])
     if (Path("src").exists() and
         any(Path(p).exists() for p in extra_srcs + replacement_srcs)):
       make_java(Path("classes-tmp-all"), Path("src"), *map(Path, extra_srcs))
@@ -456,7 +460,7 @@ class BuildTestContext:
 
     make_java(Path("classes"), Path("src"))
 
-    if not self.jvm:
+    if not self.is_jvm():
       # Do not attempt to build src-art directories on jvm,
       # since it would fail without libcore.
       make_java(Path("classes"), Path("src-art"))
@@ -534,7 +538,7 @@ class BuildTestContext:
         make_hiddenapi(Path("classes.dex"))
 
     # Clean up intermediate files.
-    if self.target or self.host:
+    if self.is_target() or self.is_host():
       for f in self.test_dir.glob("**/*.class"):
         f.unlink()
     if delete_srcs and "-checker-" not in self.test_name:

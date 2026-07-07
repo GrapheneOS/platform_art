@@ -15,6 +15,6 @@
 
 
 def build(ctx):
-  if ctx.jvm:
+  if ctx.is_jvm():
     return  # The test does not build on JVM
   ctx.default_build()

@@ -18,7 +18,7 @@ import os
 
 def build(ctx):
   # Use the jasmin sources for JVM, otherwise the smali sources.
-  if ctx.jvm:
+  if ctx.is_jvm():
     ctx.default_build(use_smali=False)
   else:
     ctx.default_build(use_jasmin=False)

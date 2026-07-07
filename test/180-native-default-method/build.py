@@ -15,7 +15,7 @@
 
 def build(ctx):
   ctx.default_build(d8_dex_container=False)
-  if ctx.jvm:
+  if ctx.is_jvm():
     return
   # Change the generated dex file to have a v35 magic number if it is version 38
   with open(ctx.test_dir / "classes.dex", "rb+") as f:

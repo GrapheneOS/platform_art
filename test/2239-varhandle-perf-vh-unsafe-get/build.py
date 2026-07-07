@@ -16,7 +16,7 @@
 
 def build(ctx):
   ctx.bash("./generate-sources")
-  if ctx.jvm:
+  if ctx.is_jvm():
     return  # The test does not build on JVM
 
   ctx.default_build(api_level="var-handles")
