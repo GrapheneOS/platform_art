@@ -55,6 +55,34 @@ static jint FindLineNumber(jint line_number_count,
   return line_number;
 }
 
+static jint FindFirstLineNumber(jint line_number_count,
+                                jvmtiLineNumberEntry* line_number_table) {
+  if (line_number_table == nullptr || line_number_count == 0) {
+    return -1;
+  }
+  jint first_line_number = line_number_table[0].line_number;
+  for (jint i = 1; i != line_number_count; ++i) {
+    if (line_number_table[i].line_number < first_line_number) {
+      first_line_number = line_number_table[i].line_number;
+    }
+  }
+  return first_line_number;
+}
+
+static std::string FormatLineNumber(jint line_number_count,
+                                    jvmtiLineNumberEntry* line_number_table,
+                                    jlocation location) {
+  jint line_number = FindLineNumber(line_number_count, line_number_table, location);
+  if (line_number < 0) {
+    return StringPrintf("%d", line_number);
+  }
+  jint first_line_number = FindFirstLineNumber(line_number_count, line_number_table);
+  if (first_line_number < 0) {
+    return StringPrintf("%d", line_number);
+  }
+  return StringPrintf("+%d", line_number - first_line_number);
+}
+
 static jobjectArray TranslateJvmtiFrameInfoArray(JNIEnv* env,
                                                  jvmtiFrameInfo* frames,
                                                  jint count) {
@@ -96,10 +124,10 @@ static jobjectArray TranslateJvmtiFrameInfoArray(JNIEnv* env,
         case 2:
           return env->NewStringUTF(StringPrintf("%" PRId64, frames[method_index].location).c_str());
         case 3: {
-          jint line_number = FindLineNumber(line_number_count,
-                                            line_number_table,
-                                            frames[method_index].location);
-          return env->NewStringUTF(StringPrintf("%d", line_number).c_str());
+          std::string line_number_str = FormatLineNumber(line_number_count,
+                                                         line_number_table,
+                                                         frames[method_index].location);
+          return env->NewStringUTF(line_number_str.c_str());
         }
       }
       LOG(FATAL) << "Unreachable";
