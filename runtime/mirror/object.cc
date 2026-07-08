@@ -212,7 +212,7 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
   // Access flags and object size can be read w/o barrier.
   Class* klazz = that->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>();
 
-  if ((klazz->GetAccessFlags() & kClassFlagNoReferenceFields) != 0) {
+  if ((klazz->GetClassFlags() & kClassFlagNoReferenceFields) != 0) {
     constexpr uint32_t start = mirror::Object::InstanceSize();
     uint32_t end = RoundUp(klazz->GetObjectSize(), kObjectAlignment);
 
