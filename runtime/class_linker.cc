@@ -3866,7 +3866,10 @@ ObjPtr<mirror::Class> ClassLinker::DefineClass(Thread* self,
     static constexpr const std::string_view kStableAnnotation =
         "Ljdk/internal/vm/annotation/Stable;"sv;
     for (ArtField& field : h_new_class->GetFields()) {
-      if (annotations::IsFieldAnnotationPresent(dex_file, h_new_class, &field, kStableAnnotation)) {
+      if (annotations::IsFieldAnnotationPresent(*new_dex_file,
+                                                h_new_class,
+                                                &field,
+                                                kStableAnnotation)) {
         field.SetStableField();
       }
     }
