@@ -15,7 +15,7 @@
 
 
 def build(ctx):
-    if ctx.jvm:
+    if ctx.is_jvm():
         return  # The test does not build on JVM
     ctx.default_build(javac_source_arg="21", javac_target_arg="21",
                       api_level=34,

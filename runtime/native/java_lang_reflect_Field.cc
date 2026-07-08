@@ -425,6 +425,10 @@ static void Field_set(JNIEnv* env, jobject javaField, jobject javaObj, jobject j
     return;
   }
 
+  if (UNLIKELY(f->GetArtField()->IsStable())) {
+    Runtime::Current()->GetMetrics()->StableFieldOverwrite()->AddOne();
+  }
+
   SetFieldValue(o, f, field_prim_type, true, unboxed_value);
 }
 

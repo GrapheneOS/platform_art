@@ -434,7 +434,6 @@ class ProfileSaver::GetClassesAndMethodsHelper {
     // We only record classes for the startup case, if the process was ever jank perceptible. This
     // may change in the future.
     return startup && (profile_boot_class_path_ ||
-                       !com::android::art::rw::flags::skip_background_classes_in_profiles() ||
                        Runtime::Current()->WasEverJankPerceptible());
   }
 

@@ -17,8 +17,8 @@ import os
 
 
 def build(ctx):
-  ctx.bash("./generate-sources --" + ctx.mode)
-  if ctx.jvm:
+  ctx.bash("/bin/bash ./generate-sources --" + ("jvm" if ctx.is_jvm() else "no-jvm"))
+  if ctx.is_jvm():
     return
   ctx.default_build(api_level="default-methods",
                     javac_source_arg="21",

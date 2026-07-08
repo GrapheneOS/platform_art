@@ -121,13 +121,6 @@ flag {
 }
 
 flag {
-  name: "skip_background_classes_in_profiles"
-  namespace: "art_performance"
-  description: "Skips adding background classes to the app profiles"
-  bug: "485143995"
-}
-
-flag {
   name: "jfield_id_change"
   namespace: "art_performance"
   description: "Flag for changing the representation of jfieldID"

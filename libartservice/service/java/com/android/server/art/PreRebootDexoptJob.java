@@ -33,6 +33,7 @@ import android.os.CancellationSignal;
 import android.os.PersistableBundle;
 import android.os.RemoteException;
 import android.os.ServiceSpecificException;
+import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.UpdateEngine;
 import android.provider.DeviceConfig;
@@ -549,14 +550,14 @@ public class PreRebootDexoptJob implements ArtServiceJobInterface {
             }
             throw new UpdateEngineException("Failed to trigger postinstall: " + e.getMessage());
         }
-        long startTime = System.currentTimeMillis();
+        long startTime = SystemClock.elapsedRealtime();
         synchronized (this) {
             while (true) {
                 if (mIsUpdateEngineReady || mCancellationSignal.isCanceled()) {
                     return;
                 }
                 long remainingTime =
-                        UPDATE_ENGINE_TIMEOUT_MS - (System.currentTimeMillis() - startTime);
+                        UPDATE_ENGINE_TIMEOUT_MS - (SystemClock.elapsedRealtime() - startTime);
                 if (remainingTime <= 0) {
                     throw new UpdateEngineException("Timed out while waiting for update_engine");
                 }
