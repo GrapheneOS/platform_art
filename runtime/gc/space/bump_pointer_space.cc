@@ -123,12 +123,6 @@ void BumpPointerSpace::Dump(std::ostream& os) const {
       << reinterpret_cast<void*>(Limit());
 }
 
-size_t BumpPointerSpace::RevokeThreadLocalBuffers(Thread* thread) {
-  MutexLock mu(Thread::Current(), lock_);
-  RevokeThreadLocalBuffersLocked(thread);
-  return 0U;
-}
-
 size_t BumpPointerSpace::RevokeAllThreadLocalBuffers() {
   Thread* self = Thread::Current();
   MutexLock mu(self, *Locks::runtime_shutdown_lock_);
@@ -219,19 +213,25 @@ uint64_t BumpPointerSpace::GetObjectsAllocated() {
   return total;
 }
 
-void BumpPointerSpace::RevokeThreadLocalBuffersLocked(Thread* thread) {
+size_t BumpPointerSpace::RevokeThreadLocalBuffers(Thread* thread) {
+  DCHECK(thread == Thread::Current() || thread->IsSuspended() ||
+         thread->ReadFlag(ThreadFlag::kRunningFlipFunction, std::memory_order_relaxed));
   objects_allocated_.fetch_add(thread->GetThreadLocalObjectsAllocated(), std::memory_order_relaxed);
   bytes_allocated_.fetch_add(thread->GetThreadLocalBytesAllocated(), std::memory_order_relaxed);
   thread->ResetTlab();
+  return 0;
 }
 
 bool BumpPointerSpace::AllocNewTlab(Thread* self, size_t bytes, size_t* bytes_tl_bulk_allocated) {
   bytes = RoundUp(bytes, kAlignment);
-  MutexLock mu(Thread::Current(), lock_);
-  RevokeThreadLocalBuffersLocked(self);
-  uint8_t* start = AllocBlock(bytes);
-  if (start == nullptr) {
-    return false;
+  RevokeThreadLocalBuffers(self);
+  uint8_t* start;
+  {
+    MutexLock mu(Thread::Current(), lock_);
+    start = AllocBlock(bytes);
+    if (start == nullptr) {
+      return false;
+    }
   }
   self->SetTlab(start, start + bytes, start + bytes);
   if (bytes_tl_bulk_allocated != nullptr) {

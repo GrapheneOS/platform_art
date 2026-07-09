@@ -26,23 +26,96 @@ namespace art HIDDEN {
 namespace gc {
 namespace collector {
 
-inline void MarkCompact::UpdateClassAfterObjectMap(mirror::Object* obj) {
-  mirror::Class* klass = obj->GetClass<kVerifyNone, kWithoutReadBarrier>();
+template <typename MarkFunc>
+class MarkCompact::RefFieldsVisitor {
+ public:
+  explicit RefFieldsVisitor(MarkCompact* const mark_compact, MarkFunc func)
+      : mark_func_(func),
+        mark_compact_(mark_compact),
+        young_gen_begin_(mark_compact->mid_gen_end_),
+        young_gen_end_(mark_compact->moving_space_end_),
+        // Ideally we should only check for objects outside young-gen. However,
+        // the boundary of young-gen can change later in PrepareForCompaction()
+        // as we need the mid-gen-end to be page-aligned. Since most of the
+        // objects don't have native-roots, it's not too costly to check all
+        // objects being visited during marking.
+        check_native_roots_to_young_gen_(mark_compact->use_generational_) {}
+
+  explicit RefFieldsVisitor(MarkCompact* const mark_compact)
+      : RefFieldsVisitor(mark_compact, MarkFunc()) {}
+
+  bool ShouldDirtyCard() const { return dirty_card_; }
+  void Reset() const { dirty_card_ = false; }
+
+  ALWAYS_INLINE void operator()(mirror::Object* obj,
+                                MemberOffset offset,
+                                [[maybe_unused]] bool is_static) const
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
+    Locks::mutator_lock_->AssertSharedHeld(Thread::Current());
+    Locks::heap_bitmap_lock_->AssertSharedHeld(Thread::Current());
+    mirror::Object* ref =
+        obj->GetFieldObject<mirror::Object, kVerifyNone, kWithoutReadBarrier>(offset);
+    mark_func_(mark_compact_, ref, obj, offset);
+  }
+
+  ALWAYS_INLINE void operator()(ObjPtr<mirror::Class> klass, ObjPtr<mirror::Reference> ref) const
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
+    mark_compact_->DelayReferenceReferent(klass, ref);
+  }
+
+  ALWAYS_INLINE void VisitRootIfNonNull(mirror::CompressedReference<mirror::Object>* root) const
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
+    if (!root->IsNull()) {
+      VisitRoot(root);
+    }
+  }
+
+  ALWAYS_INLINE void VisitRoot(mirror::CompressedReference<mirror::Object>* root) const
+      REQUIRES_SHARED(Locks::heap_bitmap_lock_, Locks::mutator_lock_) {
+    Locks::mutator_lock_->AssertSharedHeld(Thread::Current());
+    Locks::heap_bitmap_lock_->AssertSharedHeld(Thread::Current());
+    mirror::Object* ref = root->AsMirrorPtr();
+    mark_func_(mark_compact_, ref, nullptr, MemberOffset(0));
+    if (check_native_roots_to_young_gen_) {
+      dirty_card_ |= reinterpret_cast<uint8_t*>(ref) >= young_gen_begin_ &&
+                     reinterpret_cast<uint8_t*>(ref) < young_gen_end_;
+    }
+  }
+
+ private:
+  MarkFunc mark_func_;
+  MarkCompact* const mark_compact_;
+  uint8_t* const young_gen_begin_;
+  uint8_t* const young_gen_end_;
+  const bool check_native_roots_to_young_gen_;
+  mutable bool dirty_card_;
+};
+
+template <bool kConcurrent>
+inline void MarkCompact::UpdateClassAfterObjectMap(mirror::Object* obj, mirror::Class* klass) {
   if (UNLIKELY(std::less<mirror::Object*>{}(obj, klass) && HasAddress(klass))) {
+    Thread* self = Thread::Current();
+    if (kConcurrent) {
+      lock_.ExclusiveLock(self);
+    }
     auto [iter, success] = class_after_obj_map_.try_emplace(ObjReference::FromMirrorPtr(klass),
                                                             ObjReference::FromMirrorPtr(obj));
     if (!success && std::less<mirror::Object*>{}(obj, iter->second.AsMirrorPtr())) {
       iter->second = ObjReference::FromMirrorPtr(obj);
     }
+    if (kConcurrent) {
+      lock_.ExclusiveUnlock(self);
+    }
   }
 }
 
 template <size_t kAlignment>
+template <bool kConcurrent>
 inline uintptr_t MarkCompact::LiveWordsBitmap<kAlignment>::SetLiveWords(uintptr_t begin,
                                                                         size_t size) {
   const uintptr_t begin_bit_idx = MemRangeBitmap::BitIndexFromAddr(begin);
-  DCHECK(!Bitmap::TestBit(begin_bit_idx))
-      << "begin:" << begin << " size:" << size << " begin_bit_idx:" << begin_bit_idx;
+  DCHECK(!Bitmap::TestBit(begin_bit_idx)) << std::hex << "begin:" << begin << std::dec
+                                          << " begin_bit_idx:" << begin_bit_idx << " size:" << size;
   // Range to set bit: [begin, end]
   uintptr_t end = begin + size - kAlignment;
   const uintptr_t end_bit_idx = MemRangeBitmap::BitIndexFromAddr(end);
@@ -53,7 +126,12 @@ inline uintptr_t MarkCompact::LiveWordsBitmap<kAlignment>::SetLiveWords(uintptr_
   // Bits that needs to be set in the first word, if it's not also the last word
   mask = ~(mask - 1);
   if (diff > 0) {
-    *begin_bm_address |= mask;
+    if (kConcurrent) {
+      auto atomic_word = std::atomic_ref<uintptr_t>(*begin_bm_address);
+      atomic_word.fetch_or(mask, std::memory_order_relaxed);
+    } else {
+      *begin_bm_address |= mask;
+    }
     mask = ~0;
     // Even though memset can handle the (diff == 1) case but we should avoid the
     // overhead of a function call for this, highly likely (as most of the objects
@@ -76,7 +154,12 @@ inline uintptr_t MarkCompact::LiveWordsBitmap<kAlignment>::SetLiveWords(uintptr_
     }
   }
   uintptr_t end_mask = Bitmap::BitIndexToMask(end_bit_idx);
-  *end_bm_address |= mask & (end_mask | (end_mask - 1));
+  if (kConcurrent) {
+    auto atomic_word = std::atomic_ref<uintptr_t>(*end_bm_address);
+    atomic_word.fetch_or(mask & (end_mask | (end_mask - 1)), std::memory_order_relaxed);
+  } else {
+    *end_bm_address |= mask & (end_mask | (end_mask - 1));
+  }
   return begin_bit_idx;
 }
 

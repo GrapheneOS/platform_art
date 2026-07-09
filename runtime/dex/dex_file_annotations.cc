@@ -151,6 +151,45 @@ bool IsVisibilityCompatible(DexFile::DexVisibility actual, DexFile::DexVisibilit
   return actual == expected;
 }
 
+bool IsObjectType(uint8_t type) {
+  switch (type) {
+    case DexFile::kDexAnnotationString:
+    case DexFile::kDexAnnotationType:
+    case DexFile::kDexAnnotationField:
+    case DexFile::kDexAnnotationMethod:
+    case DexFile::kDexAnnotationEnum:
+    case DexFile::kDexAnnotationArray:
+    case DexFile::kDexAnnotationAnnotation:
+    case DexFile::kDexAnnotationNull:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool IsTypeOk(uint8_t type, Primitive::Type component_prim) {
+  switch (type) {
+    case DexFile::kDexAnnotationByte:
+      return (component_prim == Primitive::kPrimByte);
+    case DexFile::kDexAnnotationShort:
+      return (component_prim == Primitive::kPrimShort);
+    case DexFile::kDexAnnotationChar:
+      return (component_prim == Primitive::kPrimChar);
+    case DexFile::kDexAnnotationInt:
+      return (component_prim == Primitive::kPrimInt);
+    case DexFile::kDexAnnotationLong:
+      return (component_prim == Primitive::kPrimLong);
+    case DexFile::kDexAnnotationFloat:
+      return (component_prim == Primitive::kPrimFloat);
+    case DexFile::kDexAnnotationDouble:
+      return (component_prim == Primitive::kPrimDouble);
+    case DexFile::kDexAnnotationBoolean:
+      return (component_prim == Primitive::kPrimBoolean);
+    default:
+      return false;
+  }
+}
+
 static const AnnotationSetItem* FindAnnotationSetForField(const DexFile& dex_file,
                                                           const dex::ClassDef& class_def,
                                                           uint32_t field_index)
@@ -617,10 +656,34 @@ bool ProcessAnnotationValue(const ClassData& klass,
             return false;
           }
           if (!component_type->IsPrimitive()) {
+            if (!IsObjectType(new_annotation_value.type_)) {
+              std::string msg = StringPrintf(
+                  "Attempt to store primitive value in array of %s",
+                  component_type->PrettyDescriptor().c_str());
+              self->ThrowNewException("Ljava/lang/ArrayStoreException;", msg.c_str());
+              return false;
+            }
             ObjPtr<mirror::Object> obj = new_annotation_value.value_.GetL();
+            if (obj != nullptr && !obj->InstanceOf(component_type.Get())) {
+              std::string msg = StringPrintf(
+                  "Attempt to store value of type %s in array of %s",
+                  obj->PrettyTypeOf().c_str(),
+                  component_type->PrettyDescriptor().c_str());
+              self->ThrowNewException("Ljava/lang/ArrayStoreException;", msg.c_str());
+              return false;
+            }
             new_array->AsObjectArray<mirror::Object>()->
                 SetWithoutChecks<kTransactionActive>(i, obj);
           } else {
+            Primitive::Type component_prim = component_type->GetPrimitiveType();
+            if (!IsTypeOk(new_annotation_value.type_, component_prim)) {
+              std::string msg = StringPrintf(
+                  "Attempt to store value of type %x in primitive array of %s",
+                  new_annotation_value.type_,
+                  component_type->PrettyDescriptor().c_str());
+              self->ThrowNewException("Ljava/lang/ArrayStoreException;", msg.c_str());
+              return false;
+            }
             switch (new_annotation_value.type_) {
               case DexFile::kDexAnnotationByte:
                 new_array->AsByteArray()->SetWithoutChecks<kTransactionActive>(

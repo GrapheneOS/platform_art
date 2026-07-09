@@ -1,0 +1,2 @@
+Tests that we do not attempt to devirtualize interface calls to
+proxy methods, which do not have a real dex file.

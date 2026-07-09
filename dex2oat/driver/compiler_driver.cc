@@ -1977,16 +1977,8 @@ bool CompilerDriver::FastVerify(jobject jclass_loader,
       ClassStatus status = verified_classes[accessor.GetClassDefIndex()]
           ? ClassStatus::kVerifiedNeedsAccessChecks
           : ClassStatus::kRetryVerificationAtRuntime;
-      if (compiler_only_verifies) {
-        // Just update the compiled_classes_ map. The compiler doesn't need to resolve
-        // the type.
-        ClassReference ref(dex_file, accessor.GetClassDefIndex());
-        const ClassStatus existing = ClassStatus::kNotReady;
-        // Note: when dex files are compiled inidividually, the class may have
-        // been verified in a previous stage. This means this insertion can
-        // fail, but that's OK.
-        compiled_classes_.Insert(ref, existing, status);
-      } else {
+      // The compiler doesn't need to resolve the type for verification.
+      if (!compiler_only_verifies) {
         if (is_generating_image &&
             status == ClassStatus::kVerifiedNeedsAccessChecks &&
             GetCompilerOptions().IsImageClass(TypeReference(dex_file, accessor.GetClassIdx()),
@@ -2003,6 +1995,13 @@ bool CompilerDriver::FastVerify(jobject jclass_loader,
         LoadAndUpdateStatus(accessor, status, class_loader, soa.Self());
       }
 
+      ClassReference ref(dex_file, accessor.GetClassDefIndex());
+      // Update the compiled_classes_ map.
+      // Note: when dex files are compiled inidividually, the class may have
+      // been verified in a previous stage. This means this insertion can
+      // fail, but that's OK.
+      compiled_classes_.Insert(ref, ClassStatus::kNotReady, status);
+
       // Vdex marks class as unverified for two reasons only:
       // 1. It has a hard failure, or
       // 2. One of its method needs lock counting.
@@ -2011,7 +2010,6 @@ bool CompilerDriver::FastVerify(jobject jclass_loader,
       // compiling it, so for simplicity just disable any compilation of methods
       // of these classes.
       if (status == ClassStatus::kRetryVerificationAtRuntime) {
-        ClassReference ref(dex_file, accessor.GetClassDefIndex());
         callbacks->AddUncompilableClass(ref);
       }
     }

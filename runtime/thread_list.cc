@@ -607,16 +607,17 @@ void ThreadList::RunEmptyCheckpoint() {
 void ThreadList::FlipThreadRoots(Closure* thread_flip_visitor,
                                  Closure* flip_callback,
                                  gc::collector::GarbageCollector* collector,
-                                 gc::GcPauseListener* pause_listener) {
+                                 gc::GcPauseListener* pause_listener,
+                                 bool addresses_change) {
   TimingLogger::ScopedTiming split("ThreadListFlip", collector->GetTimings());
   Thread* self = Thread::Current();
   Locks::mutator_lock_->AssertNotHeld(self);
   Locks::thread_list_lock_->AssertNotHeld(self);
   Locks::thread_suspend_count_lock_->AssertNotHeld(self);
   CHECK_NE(self->GetState(), ThreadState::kRunnable);
-
-  collector->GetHeap()->ThreadFlipBegin(self);  // Sync with JNI critical calls.
-
+  if (addresses_change) {
+    collector->GetHeap()->ThreadFlipBegin(self);  // Sync with JNI critical calls.
+  }
   // ThreadFlipBegin happens before we suspend all the threads, so it does not
   // count towards the pause.
   const uint64_t suspend_start_time = NanoTime();
@@ -705,9 +706,9 @@ void ThreadList::FlipThreadRoots(Closure* thread_flip_visitor,
   }();
 
   // Concurrent SuspendAll may now see zero suspend_all_count_, but block on mutator_lock_.
-
-  collector->GetHeap()->ThreadFlipEnd(self);
-
+  if (addresses_change) {
+    collector->GetHeap()->ThreadFlipEnd(self);
+  }
   for (int i = 0; i < thread_count; ++i) {
     bool finished;
     Thread::EnsureFlipFunctionStarted(

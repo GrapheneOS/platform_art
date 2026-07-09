@@ -4,74 +4,74 @@
 From top
 ---------
  getStackTrace (Ljava/lang/Thread;II)[[Ljava/lang/String; -1 -2
- print (Ljava/lang/Thread;II)V 0 38
- printOrWait (IILart/ControlData;)V 6 41
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- doTest ()V 31 25
- run ()V 0 31
+ print (Ljava/lang/Thread;II)V 0 +0
+ printOrWait (IILart/ControlData;)V 6 +1
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ doTest ()V 31 +4
+ run ()V 0 +0
 ---------
- print (Ljava/lang/Thread;II)V 0 38
- printOrWait (IILart/ControlData;)V 6 41
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- doTest ()V 35 26
- run ()V 0 31
+ print (Ljava/lang/Thread;II)V 0 +0
+ printOrWait (IILart/ControlData;)V 6 +1
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ doTest ()V 35 +5
+ run ()V 0 +0
 ---------
  getStackTrace (Ljava/lang/Thread;II)[[Ljava/lang/String; -1 -2
- print (Ljava/lang/Thread;II)V 0 38
- printOrWait (IILart/ControlData;)V 6 41
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
+ print (Ljava/lang/Thread;II)V 0 +0
+ printOrWait (IILart/ControlData;)V 6 +1
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
 ---------
- printOrWait (IILart/ControlData;)V 6 41
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
+ printOrWait (IILart/ControlData;)V 6 +1
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
 ---------
- printOrWait (IILart/ControlData;)V 6 41
+ printOrWait (IILart/ControlData;)V 6 +1
 From bottom
 ---------
- run ()V 0 31
+ run ()V 0 +0
 ---------
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- doTest ()V 61 33
- run ()V 0 31
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ doTest ()V 61 +12
+ run ()V 0 +0
 ---------
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ################################
 ### Other thread (suspended) ###
@@ -79,145 +79,145 @@ From bottom
 From top
 ---------
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 28
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 ---------
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 28
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 ---------
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 ---------
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
 ---------
- wait ()V 2 528
+ wait ()V 2 +0
 From bottom
 ---------
- run ()V 4 28
+ run ()V 4 +0
 ---------
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 28
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 ---------
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
 
 ###########################
 ### Other thread (live) ###
 ###########################
 From top
 ---------
- printOrWait (IILart/ControlData;)V 45 55
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 62
+ printOrWait (IILart/ControlData;)V 45 +15
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 ---------
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 62
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 ---------
- printOrWait (IILart/ControlData;)V 45 55
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
+ printOrWait (IILart/ControlData;)V 45 +15
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
 ---------
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 From bottom
 ---------
- run ()V 4 62
+ run ()V 4 +0
 ---------
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 62
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 ---------
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
 
 ################################
 ### Other threads (suspended) ###
@@ -276,102 +276,102 @@ main
 ---------
 AllTraces Thread 0
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 1
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 2
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 3
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 4
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 5
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 6
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 7
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 8
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 AllTraces Thread 9
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 FinalizerDaemon
@@ -391,9 +391,9 @@ Signal Catcher
 ---------
 Test911
  getAllStackTraces (I)[[Ljava/lang/Object; -1 -2
- printAll (I)V 0 75
- doTest ()V 122 59
- run ()V 28 44
+ printAll (I)V 0 +0
+ doTest ()V 122 +33
+ run ()V 28 +13
 
 ---------
 main
@@ -401,232 +401,232 @@ main
 ---------
 AllTraces Thread 0
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 1
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 2
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 3
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 4
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 5
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 6
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 7
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 8
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 AllTraces Thread 9
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 47
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 FinalizerDaemon
@@ -646,9 +646,9 @@ Signal Catcher
 ---------
 Test911
  getAllStackTraces (I)[[Ljava/lang/Object; -1 -2
- printAll (I)V 0 75
- doTest ()V 127 61
- run ()V 28 44
+ printAll (I)V 0 +0
+ doTest ()V 127 +35
+ run ()V 28 +13
 
 ---------
 main
@@ -678,181 +678,181 @@ ThreadListTraces Thread 8
 ---------
 Test911
  getThreadListStackTraces ([Ljava/lang/Thread;I)[[Ljava/lang/Object; -1 -2
- printList ([Ljava/lang/Thread;I)V 0 68
- doTest ()V 112 54
- run ()V 36 49
+ printList ([Ljava/lang/Thread;I)V 0 +0
+ doTest ()V 112 +33
+ run ()V 36 +18
 
 ---------
 ThreadListTraces Thread 0
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 ThreadListTraces Thread 2
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 ThreadListTraces Thread 4
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 ThreadListTraces Thread 6
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 ThreadListTraces Thread 8
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
 
 ---------
 Test911
  getThreadListStackTraces ([Ljava/lang/Thread;I)[[Ljava/lang/Object; -1 -2
- printList ([Ljava/lang/Thread;I)V 0 68
- doTest ()V 117 56
- run ()V 36 49
+ printList ([Ljava/lang/Thread;I)V 0 +0
+ doTest ()V 117 +35
+ run ()V 36 +18
 
 ---------
 ThreadListTraces Thread 0
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 37
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 ThreadListTraces Thread 2
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 37
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 ThreadListTraces Thread 4
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 37
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 ThreadListTraces Thread 6
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 37
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 ---------
 ThreadListTraces Thread 8
  wait (JI)V -1 -2
- wait (J)V 1 390
- wait ()V 2 528
- printOrWait (IILart/ControlData;)V 24 48
- baz (IIILart/ControlData;)Ljava/lang/Object; 2 32
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- baz (IIILart/ControlData;)Ljava/lang/Object; 8 34
- bar (IIILart/ControlData;)J 0 26
- foo (IIILart/ControlData;)I 0 21
- run ()V 4 37
+ wait (J)V 1 +0
+ wait ()V 2 +0
+ printOrWait (IILart/ControlData;)V 24 +8
+ baz (IIILart/ControlData;)Ljava/lang/Object; 2 +1
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ baz (IIILart/ControlData;)Ljava/lang/Object; 8 +3
+ bar (IIILart/ControlData;)J 0 +0
+ foo (IIILart/ControlData;)I 0 +0
+ run ()V 4 +0
 
 
 ###################

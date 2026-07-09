@@ -2116,7 +2116,6 @@ class JNI {
   EnsureModifiable(cls, f); \
   if (UNLIKELY(f->IsStable())) { \
     Runtime::Current()->GetMetrics()->StableFieldOverwrite()->AddOne(); \
-    LOG(FATAL) << f->PrettyField(); \
   } \
   NotifySetPrimitiveField(cls, f, nullptr, JValue::FromPrimitive<decltype(value)>(value)); \
   f->Set ##fn <false>(cls, value)

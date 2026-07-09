@@ -778,8 +778,11 @@ void ConcurrentCopying::FlipThreadRoots() {
   ThreadFlipVisitor thread_flip_visitor(this, heap_->use_tlab_);
   FlipCallback flip_callback(this);
 
-  Runtime::Current()->GetThreadList()->FlipThreadRoots(
-      &thread_flip_visitor, &flip_callback, this, GetHeap()->GetGcPauseListener());
+  Runtime::Current()->GetThreadList()->FlipThreadRoots(&thread_flip_visitor,
+                                                       &flip_callback,
+                                                       this,
+                                                       GetHeap()->GetGcPauseListener(),
+                                                       /*in_flip_critical_section=*/true);
 
   is_asserting_to_space_invariant_ = true;
   QuasiAtomic::ThreadFenceForConstructor();  // TODO: Remove?

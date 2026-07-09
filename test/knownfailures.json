@@ -1154,6 +1154,7 @@
           "2267-class-implements-itself",
           "2276-const-method-type-gc-cleanup",
           "2281-method-handle-invoke-static-class-unload",
+          "2284-checker-proxy-devirtualize",
           "2286-invokevirtual-invokeexact",
           "2287-no-temp-component-class",
           "2288-checker-smali-string-builder-wrong-init",
@@ -1917,6 +1918,11 @@
         "tests": ["2298-iput-missing-field-type"],
         "variant": "jvm",
         "description": ["JVM does not allow loading classes with unresolved field types."]
+    },
+    {
+        "tests": ["2298-annotation-type-confusion"],
+        "variant": "jvm",
+        "description": ["Uses smali-defined annotation that is not compatible with JVM."]
     }
 ]
 
