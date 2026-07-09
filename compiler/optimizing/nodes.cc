@@ -2102,7 +2102,13 @@ bool AlwaysAllowedIntrinsics(Intrinsics intrinsic) {
 
 }
 
-void HInvoke::SetResolvedMethod(ArtMethod* method, bool enable_intrinsic_opt) {
+void HInvoke::SetResolvedMethod(ArtMethod* method, bool enable_intrinsic_opt)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  if (method != nullptr) {
+    resolved_method_reference_ =
+        MethodReference(method->GetDexFile(), method->GetDexMethodIndex());
+  }
+
   if (method != nullptr && method->IsIntrinsic()) {
     Intrinsics intrinsic = method->GetIntrinsic();
     if (enable_intrinsic_opt || AlwaysAllowedIntrinsics(intrinsic)) {
@@ -2110,8 +2116,15 @@ void HInvoke::SetResolvedMethod(ArtMethod* method, bool enable_intrinsic_opt) {
                    NeedsEnvironmentIntrinsic(intrinsic),
                    GetSideEffectsIntrinsic(intrinsic),
                    GetExceptionsIntrinsic(intrinsic));
+      resolved_method_ = method;
+      return;
     }
   }
+  // Reset intrinsic if the new method is not an intrinsic or intrinsic opt is disabled.
+  // We keep the previous recorded side effects and throw status, assuming the caller just
+  // refines the called method.
+  intrinsic_ = Intrinsics::kNone;
+  intrinsic_optimizations_ = 0;
   resolved_method_ = method;
 }
 

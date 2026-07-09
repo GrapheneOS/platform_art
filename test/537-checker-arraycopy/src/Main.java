@@ -19,6 +19,7 @@ public class Main {
   private char[] arrChar;
   private byte[] arrByte;
   private int[] arrInt;
+  private float[] arrFloat;
 
   public static void main(String[] args) {
     arraycopy();
@@ -395,5 +396,54 @@ public class Main {
   public void arraycopyIntSameSrcDstBackward() {
     // overlapping arrays, source position > destination position => intrinsified (no clobber)
     System.arraycopy(arrInt, 1, arrInt, 0, 1);
+  }
+
+  // Test case for Float specialization (which is not an intrinsic).
+  //
+  /// CHECK-START: void Main.arraycopyFloat() instruction_simplifier (after)
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None
+  //
+  /// CHECK-START: void Main.arraycopyFloat() disassembly (after)
+  /// CHECK:      InvokeStaticOrDirect intrinsic:None
+  /// CHECK-NOT:  IntrinsicSlowPath
+  public void arraycopyFloat() {
+    float[] arrFloat2 = new float[1];
+    System.arraycopy(arrFloat, 0, arrFloat2, 0, 1);
+  }
+
+  // Test case to verify shared slow path optimization happens for specialized float arraycopies.
+  // We need at least 2 calls to trigger the shared slow path.
+  //
+  /// CHECK-START: void Main.twoFloatArraycopies() prepare_for_register_allocation (after)
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  //
+  /// CHECK-START-X86_64: void Main.twoFloatArraycopies() disassembly (after)
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      SharedInvokeBssStaticOrDirectSlowPathX86_64
+  /// CHECK-NOT:  SharedInvokeBssStaticOrDirectSlowPathX86_64
+  //
+  /// CHECK-START-ARM64: void Main.twoFloatArraycopies() disassembly (after)
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      SharedInvokeBssStaticOrDirectSlowPathARM64
+  /// CHECK-NOT:  SharedInvokeBssStaticOrDirectSlowPathARM64
+  //
+  /// CHECK-START-ARM: void Main.twoFloatArraycopies() disassembly (after)
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+  /// CHECK-NOT:  SharedInvokeBssStaticOrDirectSlowPathARMVIXL
+  //
+  /// CHECK-START-RISCV64: void Main.twoFloatArraycopies() disassembly (after)
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      InvokeStaticOrDirect method_name:java.lang.System.arraycopy intrinsic:None shared_slow_path:true
+  /// CHECK:      SharedInvokeBssStaticOrDirectSlowPathRISCV64
+  /// CHECK-NOT:  SharedInvokeBssStaticOrDirectSlowPathRISCV64
+  public void twoFloatArraycopies() {
+    float[] arrFloat2 = new float[1];
+    System.arraycopy(arrFloat, 0, arrFloat2, 0, 1);
+    System.arraycopy(arrFloat, 0, arrFloat2, 0, 1);
   }
 }
