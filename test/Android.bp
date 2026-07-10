@@ -1504,6 +1504,7 @@ filegroup {
         ":art-gtest-jars-ImageLayoutB",
         ":art-gtest-jars-IMTA",
         ":art-gtest-jars-IMTB",
+        ":art-gtest-jars-IMTConflict",
         ":art-gtest-jars-InlinedString",
         ":art-gtest-jars-InlinedString2",
         ":art-gtest-jars-Instrumentation",
@@ -1688,6 +1689,12 @@ java_library {
 java_library {
     name: "art-gtest-jars-IMTB",
     srcs: ["IMTB/**/*.java"],
+    defaults: ["art-gtest-jars-defaults"],
+}
+
+java_library {
+    name: "art-gtest-jars-IMTConflict",
+    srcs: ["IMTConflict/**/*.java"],
     defaults: ["art-gtest-jars-defaults"],
 }
 

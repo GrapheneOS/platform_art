@@ -1209,6 +1209,7 @@ art_cc_defaults {
         ":art-gtest-jars-HiddenApiSignatures",
         ":art-gtest-jars-IMTA",
         ":art-gtest-jars-IMTB",
+        ":art-gtest-jars-IMTConflict",
         ":art-gtest-jars-Instrumentation",
         ":art-gtest-jars-Interfaces",
         ":art-gtest-jars-LinkageTest",

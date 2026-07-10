@@ -59,6 +59,7 @@ template<typename T> class LengthPrefixedArray;
 template<class T> class MutableHandle;
 class InternTable;
 class LinearAlloc;
+class ProfileCompilationInfo;
 class OatFile;
 template<class T> class ObjectLock;
 class Runtime;
@@ -780,7 +781,9 @@ class ClassLinker {
 
 
   // Create the IMT and conflict tables for a class.
-  EXPORT void FillIMTAndConflictTables(ObjPtr<mirror::Class> klass)
+  EXPORT void FillIMTAndConflictTables(
+      ObjPtr<mirror::Class> klass,
+      const ProfileCompilationInfo* profile_info = nullptr)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit all of the class tables. This is used by dex2oat to allow pruning dex caches.
@@ -1413,7 +1416,9 @@ class ClassLinker {
                           ObjPtr<mirror::Class> klass,
                           bool create_conflict_tables,
                           /*out*/bool* new_conflict,
-                          /*out*/ArtMethod** imt) REQUIRES_SHARED(Locks::mutator_lock_);
+                          /*out*/ArtMethod** imt,
+                          const ProfileCompilationInfo* profile_info = nullptr)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   ObjPtr<mirror::IfTable> GetArrayIfTable() REQUIRES_SHARED(Locks::mutator_lock_);
   LengthPrefixedArray<ArtField>* GetEmptyFieldArray() REQUIRES_SHARED(Locks::mutator_lock_);
