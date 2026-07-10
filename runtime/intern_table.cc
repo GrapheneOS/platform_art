@@ -119,14 +119,6 @@ ObjPtr<mirror::String> InternTable::LookupStrong(Thread* self, ObjPtr<mirror::St
   return strong_interns_.Find(s, hash);
 }
 
-ObjPtr<mirror::String> InternTable::LookupStrong(Thread* self,
-                                                 uint32_t utf16_length,
-                                                 const char* utf8_data) {
-  uint32_t hash = Utf8String::Hash(utf16_length, utf8_data);
-  MutexLock mu(self, *Locks::intern_table_lock_);
-  return strong_interns_.Find(Utf8String(utf16_length, utf8_data), hash);
-}
-
 ObjPtr<mirror::String> InternTable::LookupWeakLocked(ObjPtr<mirror::String> s) {
   DCHECK(s != nullptr);
   // `String::GetHashCode()` ensures that the stored hash is calculated.
@@ -139,6 +131,24 @@ ObjPtr<mirror::String> InternTable::LookupStrongLocked(ObjPtr<mirror::String> s)
   // `String::GetHashCode()` ensures that the stored hash is calculated.
   uint32_t hash = static_cast<uint32_t>(s->GetHashCode());
   return strong_interns_.Find(s, hash);
+}
+
+ObjPtr<mirror::String> InternTable::Lookup(Thread* self,
+                                           uint32_t utf16_length,
+                                           const char* utf8_data,
+                                           bool search_weak_interns_if_accessible) {
+  uint32_t hash = Utf8String::Hash(utf16_length, utf8_data);
+  MutexLock mu(self, *Locks::intern_table_lock_);
+  ObjPtr<mirror::String> string = strong_interns_.Find(Utf8String(utf16_length, utf8_data), hash);
+  DCHECK_IMPLIES(!com::android::art::flags::weak_const_string(),
+                 !search_weak_interns_if_accessible);
+  if (com::android::art::flags::weak_const_string() &&
+      search_weak_interns_if_accessible &&
+      string == nullptr &&
+      WeakAccessEnabled(self)) {
+    string = weak_interns_.Find(Utf8String(utf16_length, utf8_data), hash);
+  }
+  return string;
 }
 
 void InternTable::AddNewTable() {

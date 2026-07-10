@@ -142,9 +142,6 @@ class InternTable {
   ObjPtr<mirror::String> LookupStrong(Thread* self, ObjPtr<mirror::String> s)
       REQUIRES(!Locks::intern_table_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  ObjPtr<mirror::String> LookupStrong(Thread* self, uint32_t utf16_length, const char* utf8_data)
-      REQUIRES(!Locks::intern_table_lock_)
-      REQUIRES_SHARED(Locks::mutator_lock_);
   ObjPtr<mirror::String> LookupStrongLocked(ObjPtr<mirror::String> s)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::intern_table_lock_);
 
@@ -154,6 +151,16 @@ class InternTable {
       REQUIRES_SHARED(Locks::mutator_lock_);
   ObjPtr<mirror::String> LookupWeakLocked(ObjPtr<mirror::String> s)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(Locks::intern_table_lock_);
+
+  // Lookup an intern, returns null if not found.
+  // Strong interns are always searched, weak interns are searched only if
+  // `search_weak_interns_if_accessible` is true and weak reference access is enabled.
+  ObjPtr<mirror::String> Lookup(Thread* self,
+                                uint32_t utf16_length,
+                                const char* utf8_data,
+                                bool search_weak_interns_if_accessible)
+      REQUIRES(!Locks::intern_table_lock_)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Total number of interned strings.
   EXPORT size_t Size() const REQUIRES(!Locks::intern_table_lock_);

@@ -1974,8 +1974,10 @@ class OatWriter::WriteCodeMethodVisitor : public OrderedMethodVisitor {
       REQUIRES_SHARED(Locks::mutator_lock_) {
     ClassLinker* linker = Runtime::Current()->GetClassLinker();
     StringReference target_string = patch.TargetString();
-    ObjPtr<mirror::String> string =
-        linker->LookupString(target_string.StringIndex(), GetDexCache(target_string.dex_file));
+    ObjPtr<mirror::DexCache> dex_cache = GetDexCache(target_string.dex_file);
+    DCHECK_EQ(Runtime::Current()->GetInternTable()->WeakSize(), 0u);
+    ObjPtr<mirror::String> string = linker->LookupString(
+        target_string.StringIndex(), dex_cache, /*search_weak_interns_if_accessible=*/ false);
     DCHECK(string != nullptr);
     DCHECK(writer_->GetCompilerOptions().IsBootImage() ||
            writer_->GetCompilerOptions().IsBootImageExtension());
@@ -3410,8 +3412,9 @@ size_t OatWriter::WriteDataImgRelRo(OutputStream* out,
       }
       StringReference target_string = app_image_rel_ro_string_entries_sorted_[i]->first;
       update_for_dex_file(target_string.dex_file);
-      ObjPtr<mirror::String> string =
-          class_linker->LookupString(target_string.StringIndex(), dex_cache);
+      DCHECK_EQ(Runtime::Current()->GetInternTable()->WeakSize(), 0u);
+      ObjPtr<mirror::String> string = class_linker->LookupString(
+          target_string.StringIndex(), dex_cache, /*search_weak_interns_if_accessible=*/ false);
       CHECK(string != nullptr);
       uint32_t app_image_offset = image_writer_->GetGlobalImageOffset(string.Ptr());
       data.push_back(app_image_offset);
