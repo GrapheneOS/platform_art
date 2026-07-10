@@ -1238,7 +1238,13 @@ class ResolveCatchBlockExceptionsClassVisitor : public ClassVisitor {
             << dex_cache->GetDexFile()->GetTypeDescriptorView(exception_type_idx);
         self->ClearException();
       } else {
-        DCHECK(GetClassRoot<mirror::Throwable>(class_linker)->IsAssignableFrom(exception_class));
+        if (!GetClassRoot<mirror::Throwable>(class_linker)->IsAssignableFrom(exception_class)) {
+          // We can encounter non-Throwable exception classes here because verification
+          // runs after this phase. A malformed dex file can cause an exception type
+          // to resolve to a non-Throwable class, which the verifier will subsequently reject.
+          LOG(WARNING) << "Exception class " << exception_class->PrettyDescriptor()
+                       << " is not a subclass of Throwable";
+        }
       }
     }
     exception_types_to_resolve_.clear();
