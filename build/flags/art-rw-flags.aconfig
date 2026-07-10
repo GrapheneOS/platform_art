@@ -204,3 +204,13 @@ flag {
   description: "Flag to control per process profiles and app images feature"
   bug: "526074716"
 }
+
+flag {
+  name: "clear_softrefs_early"
+  namespace: "art_performance"
+  description: "Clear SoftReferences before SoftReference leak causes blocking GC"
+  bug: "507052055"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
