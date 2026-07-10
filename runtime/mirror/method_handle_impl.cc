@@ -78,7 +78,8 @@ void MethodHandle::VisitTarget(ReflectiveValueVisitor* v) {
   if (GetHandleKind() < kFirstAccessorKind) {
     result = v->VisitMethod(GetTargetMethod(), hrsi);
   } else {
-    result = v->VisitField(GetTargetField(), hrsi);
+    std::optional<RedefinedFieldInfo> field_info = v->VisitField(GetTargetField(), hrsi);
+    result = field_info.has_value() ? field_info->new_field : GetTargetField();
   }
   if (result != target) {
     SetField64<false>(ArtFieldOrMethodOffset(), reinterpret_cast<uintptr_t>(result));
