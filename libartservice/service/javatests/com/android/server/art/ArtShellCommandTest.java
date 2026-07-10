@@ -414,7 +414,7 @@ public class ArtShellCommandTest {
             assertThat(execution.getStdout().readLine()).contains("Job running...");
             assertThat(execution.getStdout().readLine()).isEqualTo("global_progress 0.000000");
 
-            mMockClock.waitForSleepers(1);
+            mMockClock.waitForSleepers(2);
             mMockClock.advanceTime(120000);
 
             int exitCode = execution.waitAndGetExitCode();
