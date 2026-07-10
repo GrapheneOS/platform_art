@@ -152,6 +152,77 @@ art_cc_binary {
 }
 
 art_cc_binary {
+    name: "profman_multilib",
+    defaults: [
+        "profman-defaults",
+        "art_libz_static_transitive_defaults",
+    ],
+    stem: "profman",
+    multilib: {
+        lib32: {
+            suffix: "32",
+        },
+        lib64: {
+            suffix: "64",
+        },
+    },
+    target: {
+        android: {
+            compile_multilib: "both",
+            shared_libs: [
+                "libartbase",
+                "libdexfile#impl",
+                "libprofile",
+            ],
+        },
+        host: {
+            compile_multilib: "both",
+            static_libs: ["libprofman_static"],
+            stl: "c++_static",
+        },
+    },
+    apex_available: [
+        "com.android.art.debug",
+    ],
+}
+
+art_cc_binary {
+    name: "profmand_multilib",
+    defaults: [
+        "art_debug_defaults",
+        "profman-defaults",
+        "art_libz_static_transitive_defaults",
+    ],
+    stem: "profmand",
+    multilib: {
+        lib32: {
+            suffix: "32",
+        },
+        lib64: {
+            suffix: "64",
+        },
+    },
+    target: {
+        android: {
+            compile_multilib: "both",
+            shared_libs: [
+                "libartbased",
+                "libdexfiled#impl",
+                "libprofiled",
+            ],
+        },
+        host: {
+            compile_multilib: "both",
+            static_libs: ["libprofmand_static"],
+            stl: "c++_static",
+        },
+    },
+    apex_available: [
+        "com.android.art.debug",
+    ],
+}
+
+art_cc_binary {
     name: "profmans",
     defaults: [
         "profman-defaults",
