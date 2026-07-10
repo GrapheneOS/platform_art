@@ -105,10 +105,11 @@ inline ObjPtr<mirror::String> ClassLinker::ResolveString(dex::StringIndex string
 }
 
 inline ObjPtr<mirror::String> ClassLinker::LookupString(dex::StringIndex string_idx,
-                                                        ObjPtr<mirror::DexCache> dex_cache) {
+                                                        ObjPtr<mirror::DexCache> dex_cache,
+                                                        bool search_weak_interns_if_accessible) {
   ObjPtr<mirror::String> resolved = dex_cache->GetResolvedString(string_idx);
   if (resolved == nullptr) {
-    resolved = DoLookupString(string_idx, dex_cache);
+    resolved = DoLookupString(string_idx, dex_cache, search_weak_interns_if_accessible);
   }
   return resolved;
 }

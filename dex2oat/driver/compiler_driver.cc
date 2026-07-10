@@ -60,7 +60,7 @@
 #include "gc/space/image_space.h"
 #include "gc/space/space.h"
 #include "handle_scope-inl.h"
-#include "intern_table.h"
+#include "intern_table-inl.h"
 #include "intrinsics_enum.h"
 #include "intrinsics_list.h"
 #include "jni/jni_internal.h"
@@ -228,7 +228,9 @@ CompilerDriver::CompilerDriver(
       parallel_thread_count_(thread_count),
       stats_(new AOTCompilationStats()),
       compiled_method_storage_(swap_fd),
-      max_arena_alloc_(0) {
+      max_arena_alloc_(0),
+      num_strong_intern_tables_(std::numeric_limits<size_t>::max()),
+      last_strong_intern_table_size_(std::numeric_limits<size_t>::max()) {
   DCHECK(compiler_options_ != nullptr);
 
   compiled_method_storage_.SetDedupeEnabled(compiler_options_->DeduplicateCode());
@@ -601,7 +603,7 @@ void CompilerDriver::CollectStringsForLinkerPatches(
 void CompilerDriver::InternStrings(const DexFileStringReferences& dex_file_string_references,
                                    /*inout*/ TimingLogger* timings) {
   TimingLogger::ScopedTiming t("Intern const-string Strings", timings);
-  InternTable* intern_table = Runtime::Current()->GetClassLinker()->GetInternTable();
+  InternTable* intern_table = Runtime::Current()->GetInternTable();
   ScopedObjectAccess soa(Thread::Current());
   for (const auto& pair : dex_file_string_references) {
     const DexFile* dex_file = pair.first;
@@ -617,9 +619,42 @@ void CompilerDriver::InternStrings(const DexFileStringReferences& dex_file_strin
   }
 }
 
+void CompilerDriver::DowngradeUnreferencedStringsToWeakInterns(
+    const DexFileStringReferences& dex_file_string_references, /*inout*/ TimingLogger* timings) {
+  TimingLogger::ScopedTiming t("Downgrade unreferenced Strings to weak interns", timings);
+  InternTable* intern_table = Runtime::Current()->GetInternTable();
+  ScopedObjectAccess soa(Thread::Current());
+  MutexLock mu(Thread::Current(), *Locks::intern_table_lock_);
+  CHECK_EQ(num_strong_intern_tables_, intern_table->strong_interns_.tables_.size());
+  CHECK_EQ(last_strong_intern_table_size_, intern_table->strong_interns_.tables_.back().Size());
+  InternTable::UnorderedSet* last_strong_set = &intern_table->strong_interns_.tables_.back().set_;
+  DCHECK_EQ(intern_table->weak_interns_.tables_.size(), 1u);
+  InternTable::UnorderedSet* weak_set = &intern_table->weak_interns_.tables_.back().set_;
+
+  DCHECK(weak_set->empty());
+  last_strong_set->swap(*weak_set);
+  for (const auto& pair : dex_file_string_references) {
+    const DexFile* dex_file = pair.first;
+    BitVectorView<size_t> string_indexes(pair.second.get(), dex_file->NumStringIds());
+    for (size_t index : string_indexes.Indexes()) {
+      dex::StringIndex string_index(index);
+      uint32_t utf16_length;
+      const char* utf8_data = dex_file->GetStringDataAndUtf16Length(string_index, &utf16_length);
+      uint32_t hash = InternTable::Utf8String::Hash(utf16_length, utf8_data);
+      auto it = weak_set->FindWithHash(InternTable::Utf8String(utf16_length, utf8_data), hash);
+      if (it != weak_set->end()) {
+        DCHECK_EQ(InternTable::StringHash()(*it), hash);
+        last_strong_set->InsertWithHash(*it, hash);
+        weak_set->erase(it);
+      }
+    }
+  }
+}
+
 void CompilerDriver::ResolveConstStrings(
     const std::vector<const DexFile*>& dex_files,
     bool only_startup_strings,
+    bool only_non_compiled_methods,
     /*inout*/ DexFileStringReferences* dex_file_string_references,
     /*inout*/ TimingLogger* timings) {
   TimingLogger::ScopedTiming t("Resolve const-string Strings", timings);
@@ -639,8 +674,10 @@ void CompilerDriver::ResolveConstStrings(
 
   for (const DexFile* dex_file : dex_files) {
     BitVectorView<size_t> string_indexes;
+    const CompiledMethodArray* compiled_method_array = nullptr;
     if (com::android::art::flags::weak_const_string()) {
       string_indexes = StringIndexesForDexFile(dex_file, dex_file_string_references);
+      compiled_method_array = only_non_compiled_methods ? GetCompiledMethods(dex_file) : nullptr;
     } else {
       dex_cache.Assign(class_linker->FindDexCache(soa.Self(), *dex_file));
     }
@@ -674,12 +711,19 @@ void CompilerDriver::ResolveConstStrings(
               (method.GetAccessFlags() & kMask) == kMask &&
               profile_compilation_info->ContainsClass(profile_index, accessor.GetClassIdx());
 
+          // TODO: Do not process class initializers for classes that are already initialized
+          // in a required image. Let GC collect temporary strings used by `<clinit>()`s.
           if (!is_startup_clinit) {
             uint32_t method_index = method.GetIndex();
             bool process_method = only_startup_strings
                 ? profile_compilation_info->IsStartupMethod(profile_index, method_index)
                 : profile_compilation_info->IsMethodInProfile(profile_index, method_index);
             if (!process_method) {
+              continue;
+            }
+            DCHECK_IMPLIES(!only_non_compiled_methods, compiled_method_array == nullptr);
+            if (compiled_method_array != nullptr &&
+                (*compiled_method_array)[method_index] != nullptr) {
               continue;
             }
           }
@@ -914,12 +958,14 @@ void CompilerDriver::PreCompile(jobject class_loader,
         // Resolve strings from const-string. Do this now to have a deterministic image.
         ResolveConstStrings(dex_files,
                             /*only_startup_strings=*/ false,
+                            /*only_non_compiled_methods=*/ false,
                             /*dex_file_string_references=*/ nullptr,
                             timings);
         VLOG(compiler) << "Resolve const-strings: " << GetMemoryUsageString(false);
       } else if (GetCompilerOptions().ResolveStartupConstStrings()) {
         ResolveConstStrings(dex_files,
                             /*only_startup_strings=*/ true,
+                            /*only_non_compiled_methods=*/ false,
                             /*dex_file_string_references=*/ nullptr,
                             timings);
       }
@@ -980,6 +1026,64 @@ void CompilerDriver::PreCompile(jobject class_loader,
       // classes to be final.
       InitializeTypeCheckBitstrings(this, dex_files, timings);
     }
+
+    if (com::android::art::flags::weak_const_string()) {
+      // For boot image or extension, we shall collect strings referenced by
+      // the compiled code's `LinkerPatch`es and intern them in `PostCompile()`.
+      // Sharpening allows referencing boot image strings without previously
+      // resolving them.
+      //
+      // For app images, collect and intern strings referenced by startup
+      // methods now. Sharpening allows referencing required app image's strings
+      // directly only when they have been previously resolved.
+      //
+      // For required app image, `PostCompile()` shall collect strings
+      // referenced by the compiled code's `LinkerPatch`es as well as from code
+      // of methods that were not actually compiled and keep them strongly
+      // interned; other strings (referenced by code that was eliminated) shall
+      // be downgraded to weak interns and possibly collected.
+      //
+      // For optional app image, we do not have the live strings information in
+      // the `LinkerPatch`es, so we do not perform the downgrade to weak interns
+      // in `PostCompile()` or the temporary upgrade to strong interns here.
+      if (compiler_options_->IsAppImage()) {
+        // Collect startup strings in a separate `InternTable::Table`. For the
+        // demotion to weak interns in `PostCompile()` we do this last in
+        // `PreCompile()` to avoid other work adding entries to this table.
+        Thread* self = Thread::Current();
+        InternTable* intern_table = Runtime::Current()->GetInternTable();
+        if (com::android::art::flags::load_string_img_rel_ro() &&
+            compiler_options_->IsRequiredAppImage()){
+          MutexLock mu(self, *Locks::intern_table_lock_);
+          if (!intern_table->strong_interns_.tables_.back().Empty()) {
+            intern_table->strong_interns_.tables_.emplace_back();
+          }
+          DCHECK(intern_table->strong_interns_.tables_.back().Empty());
+          num_strong_intern_tables_ = intern_table->strong_interns_.tables_.size();
+          // Temporarily promote all weak interns to strong.
+          DCHECK_EQ(intern_table->weak_interns_.tables_.size(), 1u);
+          intern_table->strong_interns_.tables_.back().set_.swap(
+              intern_table->weak_interns_.tables_.back().set_);
+          last_strong_intern_table_size_ = intern_table->strong_interns_.tables_.back().Size();
+        }
+        if (compiler_options_->ResolveStartupConstStrings()) {
+          DexFileStringReferences dex_file_string_references;
+          ResolveConstStrings(dex_files,
+                              /*only_startup_strings=*/ true,
+                              /*only_non_compiled_methods=*/ false,
+                              &dex_file_string_references,
+                              timings);
+          InternStrings(dex_file_string_references, timings);
+
+          if (com::android::art::flags::load_string_img_rel_ro() &&
+              compiler_options_->IsRequiredAppImage()){
+            MutexLock mu(self, *Locks::intern_table_lock_);
+            DCHECK_EQ(intern_table->strong_interns_.tables_.size(), num_strong_intern_tables_);
+            last_strong_intern_table_size_ = intern_table->strong_interns_.tables_.back().Size();
+          }
+        }
+      }
+    }
   }
 }
 
@@ -988,17 +1092,31 @@ void CompilerDriver::PostCompile(const std::vector<const DexFile*>& dex_files,
   if (!com::android::art::flags::weak_const_string()) {
     return;
   }
-  CheckThreadPools();
+  if (!GetCompilerOptions().IsRequiredImage() ||
+      !GetCompilerOptions().IsAnyCompilationEnabled() ||
+      (!com::android::art::flags::load_string_img_rel_ro() &&
+          GetCompilerOptions().IsRequiredAppImage())) {
+    if (kIsDebugBuild) {
+      DexFileStringReferences dex_file_string_references;
+      CollectStringsForLinkerPatches(&dex_file_string_references, timings);
+      CHECK(dex_file_string_references.empty());
+    }
+    return;
+  }
   DexFileStringReferences dex_file_string_references;
-  if (GetCompilerOptions().IsAnyCompilationEnabled() && GetCompilerOptions().IsGeneratingImage()) {
-    CollectStringsForLinkerPatches(&dex_file_string_references, timings);
-  }
-  if (GetCompilerOptions().ResolveStartupConstStrings()) {
-    ResolveConstStrings(
-        dex_files, /*only_startup_strings=*/ true, &dex_file_string_references, timings);
-  }
-  if (!dex_file_string_references.empty()) {
-    InternStrings(dex_file_string_references, timings);
+  CollectStringsForLinkerPatches(&dex_file_string_references, timings);
+  if (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension()) {
+    if (!dex_file_string_references.empty()) {
+      InternStrings(dex_file_string_references, timings);
+    }
+  } else {
+    DCHECK(GetCompilerOptions().IsRequiredAppImage());
+    ResolveConstStrings(dex_files,
+                        /*only_startup_strings=*/ true,
+                        /*only_non_compiled_methods=*/ true,
+                        &dex_file_string_references,
+                        timings);
+    DowngradeUnreferencedStringsToWeakInterns(dex_file_string_references, timings);
   }
 }
 

@@ -1486,8 +1486,13 @@ class RuntimeImageHelper {
           copy->SetFieldObject<false>(offset, nullptr);
           break;
         case EncodedArrayValueIterator::ValueType::kString: {
-          ObjPtr<mirror::String> str =
-              linker->LookupString(dex::StringIndex(it.GetJavaValue().i), cls->GetDexCache());
+          // Search also weak intern table if accessible. We may fail to initialize
+          // the class in case the string is a weak intern but it's not in the dex
+          // cache and weak reference access is currently disabled.
+          ObjPtr<mirror::String> str = linker->LookupString(
+              dex::StringIndex(it.GetJavaValue().i),
+              cls->GetDexCache(),
+              /*search_weak_interns_if_accessible=*/ true);
           mirror::String* str_copy = nullptr;
           if (str == nullptr) {
             // String wasn't created yet.

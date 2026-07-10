@@ -286,6 +286,7 @@ static void EmitFaultingInstructionForSlowPath(CodeGeneratorARM64* codegen,
   ExactAssemblyScope eas(codegen->GetVIXLAssembler(),
                          kInstructionSize,
                          CodeBufferCheckScope::kExactSize);
+  DCHECK(Arm64FaultingSlowPathArguments::IsValid(data)) << data;
   __ udf(data);
   codegen->RecordPcInfo(slow_path->GetInstruction());
 }

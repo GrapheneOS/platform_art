@@ -397,12 +397,13 @@ static void DCheckRootsAreValid(const std::vector<Handle<mirror::Object>>& roots
     // Check that the string is interned. b/32995596
     if (object->IsString()) {
       ObjPtr<mirror::String> str = object->AsString();
-      ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
-      ObjPtr<mirror::String> interned = com::android::art::flags::weak_const_string()
-          ? class_linker->GetInternTable()->LookupWeak(Thread::Current(), str)
-          : nullptr;
-      if (interned == nullptr) {
-        interned = class_linker->GetInternTable()->LookupStrong(Thread::Current(), str);
+      InternTable* intern_table = Runtime::Current()->GetInternTable();
+      MutexLock mu(Thread::Current(), *Locks::intern_table_lock_);
+      ObjPtr<mirror::String> interned = intern_table->LookupStrongLocked(str);
+      if (com::android::art::flags::weak_const_string() && interned == nullptr) {
+        // Note: We search the weak interns even if weak ref access is disabled. If the string
+        // is there, it cannot be sweeped because it's reachable through the handle in `roots`.
+        interned = intern_table->LookupWeakLocked(str);
       }
       CHECK(str == interned);
     }

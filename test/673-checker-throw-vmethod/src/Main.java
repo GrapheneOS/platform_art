@@ -49,11 +49,7 @@ public class Main {
   /// CHECK:                If [<<Tst>>]
   /// CHECK: end_block
   /// CHECK: begin_block
-  /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string') and hasFlag('com.android.art.flags.load_string_img_rel_ro')
-  /// CHECK:                StringBuilderAppend
-  /// CHECK-ELSE:
   /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
-  /// CHECK-FI:
   /// CHECK:                Throw
   /// CHECK: end_block
   //
@@ -64,11 +60,7 @@ public class Main {
   /// CHECK: end_block
   /// CHECK: begin_block
   /// CHECK:   <<Str:l\d+>> LoadString
-  /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string') and hasFlag('com.android.art.flags.load_string_img_rel_ro')
-  /// CHECK:                StringBuilderAppend
-  /// CHECK-ELSE:
   /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
-  /// CHECK-FI:
   /// CHECK:                Throw
   /// CHECK: end_block
   public void doit1(int[] a) {
@@ -119,11 +111,7 @@ public class Main {
   /// CHECK:                If [<<Tst>>]
   /// CHECK: end_block
   /// CHECK: begin_block
-  /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string') and hasFlag('com.android.art.flags.load_string_img_rel_ro')
-  /// CHECK:                StringBuilderAppend
-  /// CHECK-ELSE:
   /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
-  /// CHECK-FI:
   /// CHECK:                Throw
   /// CHECK: end_block
   //
@@ -134,11 +122,7 @@ public class Main {
   /// CHECK: end_block
   /// CHECK: begin_block
   /// CHECK:   <<Str:l\d+>> LoadString
-  /// CHECK-IF: hasFlag('com.android.art.flags.weak_const_string') and hasFlag('com.android.art.flags.load_string_img_rel_ro')
-  /// CHECK:                StringBuilderAppend
-  /// CHECK-ELSE:
   /// CHECK:                InvokeStaticOrDirect [{{l\d+}},<<Str>>] method_name:java.lang.StringBuilder.append
-  /// CHECK-FI:
   /// CHECK:                Throw
   /// CHECK: end_block
   public void doit3(int[] a) {

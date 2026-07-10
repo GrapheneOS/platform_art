@@ -29,6 +29,7 @@
 #include "base/logging.h"  // For VLOG.
 #include "base/mutex.h"
 #include "base/quasi_atomic.h"
+#include "base/sdk_version.h"
 #include "base/stl_util.h"
 #include "base/systrace.h"
 #include "base/time_utils.h"
@@ -1205,8 +1206,12 @@ ObjPtr<mirror::Object> Monitor::MonitorEnter(Thread* self,
   DCHECK(self != nullptr);
   DCHECK(obj != nullptr);
   if (com::android::art::flags::value_classes() && obj->GetClass()->IsValueClass()) {
-    ThrowIdentityException(obj->GetClass());
-    return nullptr;
+    uint32_t sdk_version = Runtime::Current()->GetSdkVersion();
+    // TODO(b/488315413): this is just to move the flag into trunk staging.
+    if (IsSdkVersionUnset(sdk_version) || IsSdkVersionSetAndAtLeast(sdk_version, SdkVersion::kC)) {
+      ThrowIdentityException(obj->GetClass());
+      return nullptr;
+    }
   }
   self->AssertThreadSuspensionIsAllowable();
   obj = FakeLock(obj);
@@ -1369,8 +1374,12 @@ bool Monitor::MonitorExit(Thread* self, ObjPtr<mirror::Object> obj) NO_THREAD_SA
   DCHECK(self != nullptr);
   DCHECK(obj != nullptr);
   if (com::android::art::flags::value_classes() && obj->GetClass()->IsValueClass()) {
-    ThrowIdentityException(obj->GetClass());
-    return false;
+    uint32_t sdk_version = Runtime::Current()->GetSdkVersion();
+    // TODO(b/488315413): this is just to move the flag into trunk staging.
+    if (IsSdkVersionUnset(sdk_version) || IsSdkVersionSetAndAtLeast(sdk_version, SdkVersion::kC)) {
+      ThrowIdentityException(obj->GetClass());
+      return false;
+    }
   }
   self->AssertThreadSuspensionIsAllowable();
   obj = FakeUnlock(obj);

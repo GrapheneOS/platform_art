@@ -1,0 +1,1 @@
+Tests regression for ClassLinker crash when an interface method has a null implementation in a concrete class (due to being private instead of public).

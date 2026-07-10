@@ -277,10 +277,17 @@ class CompilerDriver {
   static void InternStrings(const DexFileStringReferences& dex_file_string_references,
                             /*inout*/ TimingLogger* timings);
 
-  // Resolve const string literals that are loaded from dex code. If only_startup_strings is
-  // specified, only methods that are marked startup in the profile are resolved.
+  // Downgrade strong interns from the last strong `InternTable::Table` to weak interns
+  // except for those referenced by `dex_file_string_references`.
+  void DowngradeUnreferencedStringsToWeakInterns(
+      const DexFileStringReferences& dex_file_string_references, /*inout*/ TimingLogger* timings);
+
+  // Resolve const string literals that are loaded from dex code. If `only_startup_strings`
+  // is specified, only methods that are marked startup in the profile are resolved.
+  // If `only_non_compiled_methods` is specified, compiled methods' code is skipped.
   void ResolveConstStrings(const std::vector<const DexFile*>& dex_files,
                            bool only_startup_strings,
+                           bool only_non_compiled_methods,
                            /*inout*/ DexFileStringReferences* dex_file_string_references,
                            /*inout*/ TimingLogger* timings);
 
@@ -317,6 +324,11 @@ class CompilerDriver {
   CompiledMethodStorage compiled_method_storage_;
 
   size_t max_arena_alloc_;
+
+  // Records for checking in the `DowngradeUnreferencedStringsToWeakInterns()`
+  // that no new strings were interned during compilation for required app image.
+  size_t num_strong_intern_tables_;
+  size_t last_strong_intern_table_size_;
 
   friend class CommonCompilerDriverTest;
   friend class CompileClassVisitor;
