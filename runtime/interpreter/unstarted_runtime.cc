@@ -361,7 +361,7 @@ void UnstartedRuntime::UnstartedClassGetDeclaredField(
   ObjPtr<mirror::String> name2 = shadow_frame->GetVRegReference(arg_offset + 1)->AsString();
   ArtField* found = nullptr;
   for (ArtField& field : klass->GetFields()) {
-    if (name2->Equals(field.GetName())) {
+    if (field.IsValid() && name2->Equals(field.GetName())) {
       found = &field;
       break;
     }
