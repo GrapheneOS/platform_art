@@ -858,8 +858,9 @@ void CompilerDriver::PrepareDexFilesForOatFile([[maybe_unused]] TimingLogger* ti
 
 class CreateConflictTablesVisitor : public ClassVisitor {
  public:
-  explicit CreateConflictTablesVisitor(VariableSizedHandleScope& hs)
-      : hs_(hs) {}
+  explicit CreateConflictTablesVisitor(VariableSizedHandleScope& hs,
+                                      const ProfileCompilationInfo* profile_info = nullptr)
+      : hs_(hs), profile_info_(profile_info) {}
 
   bool operator()(ObjPtr<mirror::Class> klass) override
       REQUIRES_SHARED(Locks::mutator_lock_) {
@@ -892,7 +893,7 @@ class CreateConflictTablesVisitor : public ClassVisitor {
       FillIMTAndConflictTables(klass->GetSuperClass());
     }
     if (!klass->IsTemp()) {
-      Runtime::Current()->GetClassLinker()->FillIMTAndConflictTables(klass);
+      Runtime::Current()->GetClassLinker()->FillIMTAndConflictTables(klass, profile_info_);
     }
     visited_classes_.insert(klass.Ptr());
   }
@@ -900,6 +901,7 @@ class CreateConflictTablesVisitor : public ClassVisitor {
   VariableSizedHandleScope& hs_;
   std::vector<Handle<mirror::Class>> to_visit_;
   HashSet<mirror::Class*> visited_classes_;
+  const ProfileCompilationInfo* profile_info_;
 };
 
 void CompilerDriver::PreCompile(jobject class_loader,
@@ -1007,7 +1009,7 @@ void CompilerDriver::PreCompile(jobject class_loader,
       // always have their conflict tables filled.
       ScopedObjectAccess soa(Thread::Current());
       VariableSizedHandleScope hs(soa.Self());
-      CreateConflictTablesVisitor visitor(hs);
+      CreateConflictTablesVisitor visitor(hs, GetCompilerOptions().GetProfileCompilationInfo());
       Runtime::Current()->GetClassLinker()->VisitClassesWithoutClassesLock(&visitor);
       visitor.FillAllIMTAndConflictTables();
     }
@@ -1236,7 +1238,13 @@ class ResolveCatchBlockExceptionsClassVisitor : public ClassVisitor {
             << dex_cache->GetDexFile()->GetTypeDescriptorView(exception_type_idx);
         self->ClearException();
       } else {
-        DCHECK(GetClassRoot<mirror::Throwable>(class_linker)->IsAssignableFrom(exception_class));
+        if (!GetClassRoot<mirror::Throwable>(class_linker)->IsAssignableFrom(exception_class)) {
+          // We can encounter non-Throwable exception classes here because verification
+          // runs after this phase. A malformed dex file can cause an exception type
+          // to resolve to a non-Throwable class, which the verifier will subsequently reject.
+          LOG(WARNING) << "Exception class " << exception_class->PrettyDescriptor()
+                       << " is not a subclass of Throwable";
+        }
       }
     }
     exception_types_to_resolve_.clear();

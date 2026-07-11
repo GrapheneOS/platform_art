@@ -628,6 +628,7 @@ class TestingChecker:
     self._checker.check_art_test_data('art-gtest-jars-Transaction.jar')
     self._checker.check_art_test_data('art-gtest-jars-VerifierDepsMulti.dex')
     self._checker.check_art_test_data('art-gtest-jars-Nested.jar')
+    self._checker.check_art_test_data('art-gtest-jars-IMTConflict.jar')
     self._checker.check_art_test_data('art-gtest-jars-MyClass.jar')
     self._checker.check_art_test_data('art-gtest-jars-ManyMethods.jar')
     self._checker.check_art_test_data('art-gtest-jars-GetMethodSignature.jar')

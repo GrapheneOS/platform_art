@@ -24,6 +24,7 @@
 #include "art_field-inl.h"
 #include "art_method-inl.h"
 #include "base/pointer_size.h"
+#include "profile/profile_compilation_info.h"
 #include "class_linker-inl.h"
 #include "class_root-inl.h"
 #include "common_runtime_test.h"
@@ -1785,6 +1786,82 @@ TEST_F(ClassLinkerClassLoaderTest, CreateClassLoaderChain) {
 
   // Check that we don't find an undefined class.
   VerifyClassResolution("LNotDefined;", class_loader_d, nullptr, /*should_find=*/ false);
+}
+
+TEST_F(ClassLinkerTest, ProfileGuidedImtConflictTableOrderingHermetic) {
+  Thread* self = Thread::Current();
+  ScopedObjectAccess soa(self);
+  PointerSize pointer_size = class_linker_->GetImagePointerSize();
+
+  // Load the custom hermetic DEX file.
+  jobject jclass_loader = LoadDex("IMTConflict");
+  ASSERT_NE(jclass_loader, nullptr);
+
+  StackHandleScope<1> hs(self);
+  Handle<mirror::ClassLoader> class_loader =
+      hs.NewHandle(ObjPtr<mirror::ClassLoader>::DownCast(self->DecodeJObject(jclass_loader)));
+
+  ObjPtr<mirror::Class> klass = FindClass("LIMTConflict$ConflictingClass;", class_loader);
+  ASSERT_NE(klass, nullptr);
+  class_linker_->FillIMTAndConflictTables(klass);
+  ImTable* imt = klass->GetImt(pointer_size);
+  ASSERT_NE(imt, nullptr);
+
+  // Find the slot containing the conflict table dynamically.
+  size_t target_imt_index = 0;
+  ImtConflictTable* conflict_table = nullptr;
+  for (size_t i = 0; i < ImTable::kSize; ++i) {
+    ArtMethod* method = imt->Get(i, pointer_size);
+    if (method != nullptr && method->IsRuntimeMethod() &&
+        method != runtime_->GetImtUnimplementedMethod() &&
+        method != runtime_->GetImtConflictMethod()) {
+      ImtConflictTable* table = method->GetImtConflictTable(pointer_size);
+      if (table != nullptr && table->NumEntries(pointer_size) >= 2) {
+        target_imt_index = i;
+        conflict_table = table;
+        break;
+      }
+    }
+  }
+
+  ASSERT_NE(conflict_table, nullptr)
+      << "Failed to find an IMT conflict table containing >= 2 entries";
+  size_t num_entries = conflict_table->NumEntries(pointer_size);
+  ASSERT_EQ(num_entries, 4u);  // We designed it to have exactly 4 entries.
+
+  // 1: Capture baseline entry ordering and select the last entry to mark as hot.
+  ArtMethod* orig_iface0 = conflict_table->GetInterfaceMethod(0, pointer_size);
+  ArtMethod* orig_impl0 = conflict_table->GetImplementationMethod(0, pointer_size);
+
+  ArtMethod* orig_iface_last = conflict_table->GetInterfaceMethod(num_entries - 1, pointer_size);
+  ArtMethod* orig_impl_last =
+      conflict_table->GetImplementationMethod(num_entries - 1, pointer_size);
+
+  // 2: Build a profile compilation info object marking the last implementation method as hot.
+  ProfileCompilationInfo profile_info;
+  const DexFile* dex_file = orig_impl_last->GetDexFile();
+  ASSERT_NE(dex_file, nullptr);
+  uint32_t method_idx = orig_impl_last->GetDexMethodIndex();
+
+  std::vector<ProfileMethodInfo> methods;
+  methods.emplace_back(MethodReference(dex_file, method_idx));
+  profile_info.AddMethods(methods, ProfileCompilationInfo::MethodHotness::kFlagHot);
+
+  // 3: Re-run FillIMTAndConflictTables with profile info and verify hot entry moved to index 0.
+  class_linker_->FillIMTAndConflictTables(klass, &profile_info);
+
+  ImTable* updated_imt = klass->GetImt(pointer_size);
+  ArtMethod* updated_conflict_method = updated_imt->Get(target_imt_index, pointer_size);
+  ASSERT_TRUE(updated_conflict_method->IsRuntimeMethod());
+  ImtConflictTable* updated_table = updated_conflict_method->GetImtConflictTable(pointer_size);
+  ASSERT_EQ(updated_table->NumEntries(pointer_size), num_entries);
+
+  EXPECT_EQ(updated_table->GetInterfaceMethod(0, pointer_size), orig_iface_last);
+  EXPECT_EQ(updated_table->GetImplementationMethod(0, pointer_size), orig_impl_last);
+
+  // Verify stable sorting: the original entry 0 should now be at index 1.
+  EXPECT_EQ(updated_table->GetInterfaceMethod(1, pointer_size), orig_iface0);
+  EXPECT_EQ(updated_table->GetImplementationMethod(1, pointer_size), orig_impl0);
 }
 
 }  // namespace art

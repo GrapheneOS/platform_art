@@ -38,6 +38,7 @@
 #include "handle_scope-inl.h"
 #include "iftable-inl.h"
 #include "mirror/class_flags.h"
+#include "mirror/object_reference.h"
 #include "monitor.h"
 #include "object-inl.h"
 #include "object-refvisitor-inl.h"
@@ -211,14 +212,69 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
 
   // Access flags and object size can be read w/o barrier.
   Class* klazz = that->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>();
+  bool object_has_no_references = (klazz->GetClassFlags() & kClassFlagNoReferenceFields) != 0;
 
-  if ((klazz->GetClassFlags() & kClassFlagNoReferenceFields) != 0) {
-    constexpr uint32_t start = mirror::Object::InstanceSize();
-    uint32_t end = RoundUp(klazz->GetObjectSize(), kObjectAlignment);
+  constexpr uint32_t start = mirror::Object::InstanceSize();
+  uint32_t end = RoundUp(klazz->GetObjectSize(), kObjectAlignment);
 
+  if (object_has_no_references) {
     uint8_t* lhs = reinterpret_cast<uint8_t*>(that.Ptr()) + start;
     uint8_t* rhs = reinterpret_cast<uint8_t*>(other.Ptr()) + start;
+
     return memcmp(lhs, rhs, end - start) == 0;
+  }
+
+  uint32_t refs_offset = klazz->GetReferenceInstanceOffsets();
+  if ((refs_offset & Class::kVisitReferencesSlowpathMask) == 0) {
+    // `kVisitReferencesSlowpathMask` check above being true means that
+    //   1) Instances of `klazz` have reference fields, and
+    //   2) There are at most 31 of such fields.
+    // Slow path (when `klazz` has more than 31 reference fields) is not special-cased and is
+    // handled in the field-by-field comparison below: the nature of such value classes is not yet
+    // known.
+    DCHECK_NE(refs_offset, 0u);
+    DCHECK_EQ(sizeof(uint32_t), sizeof(HeapReference<mirror::Object>));
+    bool diff_is_in_a_value_class_field = false;
+    for (uint32_t offset = start; offset < end; offset += sizeof(uint32_t)) {
+      uint32_t lhs = that->GetField32(MemberOffset(offset));
+      uint32_t rhs = other->GetField32(MemberOffset(offset));
+
+      if (lhs != rhs) {
+        uint32_t index = (offset - start) / sizeof(uint32_t);
+        DCHECK_LT(index, 31u);
+        // Difference is in a reference field.
+        if ((refs_offset & (1 << index)) != 0) {
+          // All instance fields in value classes are implicitly final, hence are not volatile.
+          mirror::Object* lhs_ref = that->GetFieldObject<mirror::Object>(MemberOffset(offset));
+          mirror::Object* rhs_ref = other->GetFieldObject<mirror::Object>(MemberOffset(offset));
+
+          // This can be false only in the case of read barriers.
+          if (lhs_ref != rhs_ref) {
+            if (lhs_ref == nullptr || rhs_ref == nullptr) {
+              return false;
+            }
+            if (lhs_ref->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()->IsValueClass() &&
+                rhs_ref->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()->IsValueClass()) {
+              // If both `lhs_ref` and `rhs_ref` are value classes they need to be compared
+              // field-by-field - bailout.
+              diff_is_in_a_value_class_field = true;
+              break;
+            } else {
+              // 1) One reference is value class instance and another is not: they can't be
+              // equal.
+              // 2) Both are identity classes: `lhs_ref != rhs_ref` means that they are
+              // different objects.
+              return false;
+            }
+          }
+        } else {
+          return false;
+        }
+      }
+    }
+    if (!diff_is_in_a_value_class_field) {
+      return true;
+    }
   }
 
   std::vector<std::pair<ObjPtr<mirror::Object>, ObjPtr<mirror::Object>>> worklog;
@@ -240,6 +296,7 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
         if (f.IsStatic() || !f.IsValid()) {
           continue;
         }
+        DCHECK(f.IsFinal()) << f.PrettyField();
         switch (f.GetTypeAsPrimitiveType()) {
           case Primitive::kPrimNot: {
             ObjPtr<mirror::Object> lhs_ref_field = f.GetObject(lhs);
