@@ -1,0 +1,1 @@
+Test for use-after-move in Method.invoke with dynamic type resolution.

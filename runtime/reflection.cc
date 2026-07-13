@@ -139,7 +139,8 @@ class ArgArray {
   }
 
   void BuildArgArrayFromJValues(const ScopedObjectAccessAlreadyRunnable& soa,
-                                ObjPtr<mirror::Object> receiver, const jvalue* args)
+                                ObjPtr<mirror::Object> receiver,
+                                const jvalue* args)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     // Set receiver if non-null (method is not static)
     if (receiver != nullptr) {
@@ -222,26 +223,20 @@ class ArgArray {
                      PrettyDescriptor(found_descriptor).c_str()).c_str());
   }
 
-  bool BuildArgArrayFromObjectArray(ObjPtr<mirror::Object> receiver,
-                                    ObjPtr<mirror::ObjectArray<mirror::Object>> raw_args,
+  bool BuildArgArrayFromObjectArray(Handle<mirror::Object> receiver,
+                                    Handle<mirror::ObjectArray<mirror::Object>> args,
                                     ArtMethod* m,
                                     Thread* self)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     const dex::TypeList* classes = m->GetParameterTypeList();
-    // Set receiver if non-null (method is not static)
-    if (receiver != nullptr) {
-      Append(receiver);
-    }
-    StackHandleScope<2> hs(self);
+    StackHandleScope<1> hs(self);
     MutableHandle<mirror::Object> arg(hs.NewHandle<mirror::Object>(nullptr));
-    Handle<mirror::ObjectArray<mirror::Object>> args(
-        hs.NewHandle<mirror::ObjectArray<mirror::Object>>(raw_args));
+
+    // Resolve parameter types, and check that arguments match.
     for (size_t i = 1, args_offset = 0; i < shorty_len_; ++i, ++args_offset) {
       arg.Assign(args->Get(args_offset));
       if (((shorty_[i] == 'L') && (arg != nullptr)) ||
           ((arg == nullptr && shorty_[i] != 'L'))) {
-        // TODO: The method's parameter's type must have been previously resolved, yet
-        // we've seen cases where it's not b/34440020.
         ObjPtr<mirror::Class> dst_class(
             m->ResolveClassFromTypeIndex(classes->GetTypeItem(args_offset).type_idx_));
         if (dst_class == nullptr) {
@@ -258,6 +253,14 @@ class ArgArray {
           return false;
         }
       }
+    }
+
+    // Set receiver if non-null (method is not static)
+    if (receiver != nullptr) {
+      Append(receiver.Get());
+    }
+    for (size_t i = 1, args_offset = 0; i < shorty_len_; ++i, ++args_offset) {
+      arg.Assign(args->Get(args_offset));
 
 #define DO_FIRST_ARG(boxed, get_fn, append) { \
           if (LIKELY(arg != nullptr && \
@@ -368,6 +371,7 @@ class ArgArray {
 
 void CheckMethodArguments(JavaVMExt* vm, ArtMethod* m, uint32_t* args)
     REQUIRES_SHARED(Locks::mutator_lock_) {
+  ScopedAssertNoThreadSuspension sants("CheckMethodArguments");
   const dex::TypeList* params = m->GetParameterTypeList();
   if (params == nullptr) {
     return;  // No arguments so nothing to check.
@@ -378,22 +382,16 @@ void CheckMethodArguments(JavaVMExt* vm, ArtMethod* m, uint32_t* args)
   if (!m->IsStatic()) {
     offset = 1;
   }
-  // TODO: If args contain object references, it may cause problems.
-  Thread* const self = Thread::Current();
   for (uint32_t i = 0; i < num_params; i++) {
     dex::TypeIndex type_idx = params->GetTypeItem(i).type_idx_;
-    ObjPtr<mirror::Class> param_type(m->ResolveClassFromTypeIndex(type_idx));
+    ObjPtr<mirror::Class> param_type(m->LookupResolvedClassFromTypeIndex(type_idx));
     if (param_type == nullptr) {
-      CHECK(self->IsExceptionPending());
-      LOG(ERROR) << "Internal error: unresolvable type for argument type in JNI invoke: "
-          << m->GetTypeDescriptorFromTypeIdx(type_idx) << "\n"
-          << self->GetException()->Dump();
-      self->ClearException();
-      ++error_count;
+      if (args[i + offset] != 0u) {
+        LOG(ERROR) << "Internal error: unresolved type for argument type in JNI invoke: "
+            << m->GetTypeDescriptorFromTypeIdx(type_idx) << "\n";
+        ++error_count;
+      }
     } else if (!param_type->IsPrimitive()) {
-      // TODO: There is a compaction bug here since GetClassFromTypeIdx can cause thread suspension,
-      // this is a hard to fix problem since the args can contain Object*, we need to save and
-      // restore them by using a visitor similar to the ones used in the trampoline entrypoints.
       ObjPtr<mirror::Object> argument =
           (reinterpret_cast<StackReference<mirror::Object>*>(&args[i + offset]))->AsMirrorPtr();
       if (argument != nullptr && !argument->InstanceOf(param_type)) {
@@ -448,8 +446,10 @@ ArtMethod* FindVirtualMethod(ObjPtr<mirror::Object> receiver, ArtMethod* method)
 
 
 void InvokeWithArgArray(const ScopedObjectAccessAlreadyRunnable& soa,
-                               ArtMethod* method, ArgArray* arg_array, JValue* result,
-                               const char* shorty)
+                        ArtMethod* method,
+                        ArgArray* arg_array,
+                        JValue* result,
+                        const char* shorty)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   uint32_t* args = arg_array->GetArray();
   if (UNLIKELY(soa.Env()->IsCheckJniEnabled())) {
@@ -460,7 +460,7 @@ void InvokeWithArgArray(const ScopedObjectAccessAlreadyRunnable& soa,
 
 ALWAYS_INLINE
 bool CheckArgsForInvokeMethod(ArtMethod* np_method,
-                              ObjPtr<mirror::ObjectArray<mirror::Object>> objects)
+                              Handle<mirror::ObjectArray<mirror::Object>> objects)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   const dex::TypeList* classes = np_method->GetParameterTypeList();
   uint32_t classes_size = (classes == nullptr) ? 0 : classes->Size();
@@ -477,8 +477,8 @@ ALWAYS_INLINE
 bool InvokeMethodImpl(const ScopedObjectAccessAlreadyRunnable& soa,
                       ArtMethod* m,
                       ArtMethod* np_method,
-                      ObjPtr<mirror::Object> receiver,
-                      ObjPtr<mirror::ObjectArray<mirror::Object>> objects,
+                      Handle<mirror::Object> receiver,
+                      Handle<mirror::ObjectArray<mirror::Object>> objects,
                       const char** shorty,
                       JValue* result) REQUIRES_SHARED(Locks::mutator_lock_) {
   // Invoke the method.
@@ -521,6 +521,24 @@ bool InvokeMethodImpl(const ScopedObjectAccessAlreadyRunnable& soa,
   return true;
 }
 
+void MaybeResolveParameterTypes(const ScopedObjectAccessAlreadyRunnable& soa, ArtMethod* method)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  // When check JNI is enabled, we eagerly resolve parameter types, before
+  // creating the arguments array.
+  if (UNLIKELY(soa.Env()->IsCheckJniEnabled())) {
+    method = method->GetInterfaceMethodIfProxy(kRuntimePointerSize);
+    const dex::TypeList* params = method->GetParameterTypeList();
+    if (params != nullptr) {
+      uint32_t num_params = params->Size();
+      for (uint32_t i = 0; i < num_params; i++) {
+        dex::TypeIndex type_idx = params->GetTypeItem(i).type_idx_;
+        method->ResolveClassFromTypeIndex(type_idx);
+        soa.Self()->ClearException();
+      }
+    }
+  }
+}
+
 }  // anonymous namespace
 
 template <>
@@ -536,11 +554,13 @@ JValue InvokeWithVarArgs(const ScopedObjectAccessAlreadyRunnable& soa,
     ThrowStackOverflowError<kNativeStackType>(soa.Self());
     return JValue();
   }
+  MaybeResolveParameterTypes(soa, method);
   bool is_string_init = method->IsStringConstructor();
   if (is_string_init) {
     // Replace calls to String.<init> with equivalent StringFactory call.
     method = WellKnownClasses::StringInitToStringFactory(method);
   }
+
   ObjPtr<mirror::Object> receiver = method->IsStatic() ? nullptr : soa.Decode<mirror::Object>(obj);
   uint32_t shorty_len = 0;
   const char* shorty =
@@ -578,6 +598,7 @@ JValue InvokeWithJValues(const ScopedObjectAccessAlreadyRunnable& soa,
     ThrowStackOverflowError<kNativeStackType>(soa.Self());
     return JValue();
   }
+  MaybeResolveParameterTypes(soa, method);
   bool is_string_init = method->IsStringConstructor();
   if (is_string_init) {
     // Replace calls to String.<init> with equivalent StringFactory call.
@@ -619,6 +640,7 @@ JValue InvokeVirtualOrInterfaceWithJValues(const ScopedObjectAccessAlreadyRunnab
     ThrowStackOverflowError<kNativeStackType>(soa.Self());
     return JValue();
   }
+  MaybeResolveParameterTypes(soa, interface_method);
   ObjPtr<mirror::Object> receiver = soa.Decode<mirror::Object>(obj);
   ArtMethod* method = FindVirtualMethod(receiver, interface_method);
   bool is_string_init = method->IsStringConstructor();
@@ -662,6 +684,7 @@ JValue InvokeVirtualOrInterfaceWithVarArgs(const ScopedObjectAccessAlreadyRunnab
     ThrowStackOverflowError<kNativeStackType>(soa.Self());
     return JValue();
   }
+  MaybeResolveParameterTypes(soa, interface_method);
 
   ObjPtr<mirror::Object> receiver = soa.Decode<mirror::Object>(obj);
   ArtMethod* method = FindVirtualMethod(receiver, interface_method);
@@ -695,8 +718,11 @@ JValue InvokeVirtualOrInterfaceWithVarArgs(const ScopedObjectAccessAlreadyRunnab
 }
 
 template <PointerSize kPointerSize>
-jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa, jobject javaMethod,
-                     jobject javaReceiver, jobject javaArgs, size_t num_frames) {
+jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa,
+                     jobject javaMethod,
+                     jobject javaReceiver,
+                     jobject javaArgs,
+                     size_t num_frames) {
   // We want to make sure that the stack is not within a small distance from the
   // protected region in case we are calling into a leaf function whose stack
   // check has been elided.
@@ -709,21 +735,26 @@ jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa, jobject javaM
   ObjPtr<mirror::Executable> executable = soa.Decode<mirror::Executable>(javaMethod);
   const bool accessible = executable->IsAccessible();
   ArtMethod* m = executable->GetArtMethod();
+  executable = nullptr;  // The following call may suspend, so don't use
+                         // executable from now on.
+  MaybeResolveParameterTypes(soa, m);
 
-  ObjPtr<mirror::Class> declaring_class = m->GetDeclaringClass();
+  StackHandleScope<3> hs(soa.Self());
+  Handle<mirror::Class> declaring_class = hs.NewHandle(m->GetDeclaringClass());
   if (UNLIKELY(!declaring_class->IsVisiblyInitialized())) {
-    Thread* self = soa.Self();
-    StackHandleScope<1> hs(self);
-    HandleWrapperObjPtr<mirror::Class> h_class(hs.NewHandleWrapper(&declaring_class));
     if (UNLIKELY(!Runtime::Current()->GetClassLinker()->EnsureInitialized(
-                      self, h_class, /*can_init_fields=*/ true, /*can_init_parents=*/ true))) {
-      DCHECK(self->IsExceptionPending());
+                      soa.Self(),
+                      declaring_class,
+                      /*can_init_fields=*/ true,
+                      /*can_init_parents=*/ true))) {
+      DCHECK(soa.Self()->IsExceptionPending());
       return nullptr;
     }
-    DCHECK(h_class->IsInitializing());
+    DCHECK(declaring_class->IsInitializing());
   }
 
-  ObjPtr<mirror::Object> receiver;
+  Handle<mirror::Object> receiver = hs.NewHandle(
+      m->IsStatic() ? nullptr : soa.Decode<mirror::Object>(javaReceiver));
   if (!m->IsStatic()) {
     // Replace calls to String.<init> with equivalent StringFactory call.
     if (declaring_class->IsStringClass() && m->IsConstructor()) {
@@ -731,8 +762,7 @@ jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa, jobject javaM
       CHECK(javaReceiver == nullptr);
     } else {
       // Check that the receiver is non-null and an instance of the field's declaring class.
-      receiver = soa.Decode<mirror::Object>(javaReceiver);
-      if (!VerifyObjectIsClass(receiver, declaring_class)) {
+      if (!VerifyObjectIsClass(receiver.Get(), declaring_class.Get())) {
         return nullptr;
       }
 
@@ -742,8 +772,8 @@ jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa, jobject javaM
   }
 
   // Get our arrays of arguments and their types, and check they're the same size.
-  ObjPtr<mirror::ObjectArray<mirror::Object>> objects =
-      soa.Decode<mirror::ObjectArray<mirror::Object>>(javaArgs);
+  Handle<mirror::ObjectArray<mirror::Object>> objects = hs.NewHandle(
+      soa.Decode<mirror::ObjectArray<mirror::Object>>(javaArgs));
   auto* np_method = m->GetInterfaceMethodIfProxy(kPointerSize);
   if (!CheckArgsForInvokeMethod(np_method, objects)) {
     return nullptr;
@@ -752,8 +782,8 @@ jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa, jobject javaM
   // If method is not set to be accessible, verify it can be accessed by the caller.
   ObjPtr<mirror::Class> calling_class;
   if (!accessible && !VerifyAccess(soa.Self(),
-                                   receiver,
-                                   declaring_class,
+                                   receiver.Get(),
+                                   declaring_class.Get(),
                                    m->GetAccessFlags(),
                                    &calling_class,
                                    num_frames)) {
@@ -791,7 +821,7 @@ jobject InvokeMethod<PointerSize::k64>(const ScopedObjectAccessAlreadyRunnable& 
 
 void InvokeConstructor(const ScopedObjectAccessAlreadyRunnable& soa,
                        ArtMethod* constructor,
-                       ObjPtr<mirror::Object> receiver,
+                       jobject javaReceiver,
                        jobject javaArgs) {
   // We want to make sure that the stack is not within a small distance from the
   // protected region in case we are calling into a leaf function whose stack
@@ -811,7 +841,8 @@ void InvokeConstructor(const ScopedObjectAccessAlreadyRunnable& soa,
     CHECK(!declaring_class->IsStringClass());
 
     // Check that the receiver is non-null and an instance of the field's declaring class.
-    CHECK(receiver != nullptr);
+    CHECK(javaReceiver != nullptr);
+    ObjPtr<mirror::Object> receiver = soa.Decode<mirror::Object>(javaReceiver);
     CHECK(VerifyObjectIsClass(receiver, declaring_class));
     CHECK_EQ(constructor,
              receiver->GetClass()->FindVirtualMethodForVirtualOrInterface(constructor,
@@ -819,8 +850,9 @@ void InvokeConstructor(const ScopedObjectAccessAlreadyRunnable& soa,
   }
 
   // Get our arrays of arguments and their types, and check they're the same size.
-  ObjPtr<mirror::ObjectArray<mirror::Object>> objects =
-      soa.Decode<mirror::ObjectArray<mirror::Object>>(javaArgs);
+  StackHandleScope<2> hs(soa.Self());
+  Handle<mirror::ObjectArray<mirror::Object>> objects =
+      hs.NewHandle(soa.Decode<mirror::ObjectArray<mirror::Object>>(javaArgs));
   ArtMethod* np_method = constructor->GetInterfaceMethodIfProxy(kRuntimePointerSize);
   if (!CheckArgsForInvokeMethod(np_method, objects)) {
     return;
@@ -829,6 +861,7 @@ void InvokeConstructor(const ScopedObjectAccessAlreadyRunnable& soa,
   // Invoke the constructor.
   JValue result;
   const char* shorty;
+  Handle<mirror::Object> receiver = hs.NewHandle(soa.Decode<mirror::Object>(javaReceiver));
   InvokeMethodImpl(soa, constructor, np_method, receiver, objects, &shorty, &result);
 }
 

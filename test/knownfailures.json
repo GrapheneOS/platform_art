@@ -1379,7 +1379,8 @@
                   "2398-method-trace-opt-code",
                   "2401-serialize-constructor",
                   "2403-class-isinstance-constant-folding",
-                  "2280-address-of"],
+                  "2280-address-of",
+                  "2422-use-after-move-method-invoke"],
         "variant": "jvm",
         "description": ["Doesn't run on RI."]
     },

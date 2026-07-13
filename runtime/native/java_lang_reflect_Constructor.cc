@@ -118,7 +118,7 @@ static jobject Constructor_newInstance0(JNIEnv* env, jobject javaMethod, jobject
   }
   jobject javaReceiver = soa.AddLocalReference<jobject>(receiver);
 
-  InvokeConstructor(soa, constructor_art_method, receiver, javaArgs);
+  InvokeConstructor(soa, constructor_art_method, javaReceiver, javaArgs);
 
   return javaReceiver;
 }
