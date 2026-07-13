@@ -1674,7 +1674,7 @@ bool FieldVarHandle::Access(AccessMode access_mode,
   if (field->IsStatic()) {
     DCHECK_LE(operands->GetNumberOfOperands(),
               2u * (Primitive::Is64BitType(GetVarType()->GetPrimitiveType()) ? 2u : 1u));
-    obj = ObjPtr<StaticFieldVarHandle>::DownCast(this)->GetDeclaringClass();
+    obj = field->GetDeclaringClassDeprecated();
   } else {
     DCHECK_GE(operands->GetNumberOfOperands(), 1u);
     DCHECK_LE(operands->GetNumberOfOperands(),
@@ -2136,20 +2136,20 @@ bool MemorySegmentVarHandle::Access(AccessMode access_mode,
 
 void FieldVarHandle::VisitTarget(ReflectiveValueVisitor* v) {
   ArtField* orig = GetArtField();
-  std::optional<RedefinedFieldInfo> field_info =
+  ArtField* new_value =
       v->VisitField(orig, HeapReflectiveSourceInfo(kSourceJavaLangInvokeFieldVarHandle, this));
-  if (field_info.has_value()) {
-    SetArtField(field_info->new_field);
+  if (orig != new_value) {
+    SetArtField(new_value);
   }
 }
 
 void StaticFieldVarHandle::VisitTarget(ReflectiveValueVisitor* v) {
   ArtField* orig = GetArtField();
-  std::optional<RedefinedFieldInfo> field_info =
+  ArtField* new_value =
       v->VisitField(orig, HeapReflectiveSourceInfo(kSourceJavaLangInvokeFieldVarHandle, this));
-  if (field_info.has_value()) {
-    SetArtField(field_info->new_field);
-    SetFieldObject<false>(DeclaringClassOffset(), field_info->new_class);
+  if (orig != new_value) {
+    SetArtField(new_value);
+    SetFieldObject<false>(DeclaringClassOffset(), new_value->GetDeclaringClassDeprecated());
   }
 }
 

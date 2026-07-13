@@ -27,7 +27,6 @@
 #include "mirror/class-inl.h"
 #include "mirror/emulated_stack_frame-inl.h"
 #include "mirror/emulated_stack_frame.h"
-#include "mirror/field-inl.h"
 #include "mirror/method_handle_impl-inl.h"
 #include "mirror/method_handle_impl.h"
 #include "mirror/method_type-inl.h"
@@ -637,9 +636,7 @@ bool MethodHandleFieldAccess(Thread* self,
                              JValue* result) REQUIRES_SHARED(Locks::mutator_lock_) {
   const mirror::MethodHandle::Kind handle_kind = method_handle->GetHandleKind();
   ArtField* field = method_handle->GetTargetField();
-  ObjPtr<mirror::Class> declaring_class =
-      ObjPtr<mirror::MethodHandleImpl>::DownCast(method_handle.Get())
-          ->GetField()->GetDeclaringClass();
+  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
   Primitive::Type field_type = field->GetTypeAsPrimitiveType();
   switch (handle_kind) {
     case mirror::MethodHandle::kInstanceGet: {
