@@ -618,6 +618,10 @@ class TestingChecker:
 
     # Check ART test tools.
     self._checker.check_symlinked_multilib_executable('signal_dumper')
+    self._checker.check_executable('profman32')
+    self._checker.check_executable('profman64')
+    self._checker.check_executable('profmand32')
+    self._checker.check_executable('profmand64')
 
     # Check ART jar files which are needed for gtests.
     self._checker.check_art_test_data('art-gtest-jars-AbstractMethod.jar')

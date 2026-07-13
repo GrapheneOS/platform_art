@@ -251,6 +251,7 @@ def default_run(ctx, args, **kwargs):
   WRAP_DEBUGGER_AGENT = args.debug_wrap_agent
   DEX2OAT_NDEBUG_BINARY = "dex2oat32"
   DEX2OAT_DEBUG_BINARY = "dex2oatd32"
+  PROFMAN_BINARY = "profman32"
   EXPERIMENTAL = args.experimental
   FALSE_BIN = "false"
   FLAGS = ""
@@ -384,6 +385,7 @@ def default_run(ctx, args, **kwargs):
     # dex2oat.
     DEX2OAT_DEBUG_BINARY = "dex2oatd"
     DEX2OAT_NDEBUG_BINARY = "dex2oat"
+    PROFMAN_BINARY = "profman"
   if BIONIC:
     # We need to create an ANDROID_ROOT because currently we cannot create
     # the frameworks/libcore with linux_bionic so we need to use the normal
@@ -429,6 +431,7 @@ def default_run(ctx, args, **kwargs):
     GET_DEVICE_ISA_BITNESS_FLAG = "--64"
     DEX2OAT_NDEBUG_BINARY = "dex2oat64"
     DEX2OAT_DEBUG_BINARY = "dex2oatd64"
+    PROFMAN_BINARY = "profman"
   if args.vdex_filter:
     option = args.vdex_filter
     VDEX_ARGS += f" --compiler-filter={option}"
@@ -786,7 +789,7 @@ def default_run(ctx, args, **kwargs):
   # PROFILE takes precedence over RANDOM_PROFILE, since PROFILE tests require a
   # specific profile to run properly.
   if PROFILE or RANDOM_PROFILE:
-    profman_cmdline = f"{ANDROID_ART_BIN_DIR}/profman  \
+    profman_cmdline = f"{ANDROID_ART_BIN_DIR}/{PROFMAN_BINARY}  \
         --apk={DEX_LOCATION}/{TEST_NAME}.jar \
         --dex-location={DEX_LOCATION}/{TEST_NAME}.jar"
     COMPILE_FLAGS = f"{COMPILE_FLAGS} --profile-file={DEX_LOCATION}/{TEST_NAME}.prof"
@@ -800,7 +803,7 @@ def default_run(ctx, args, **kwargs):
           --generate-test-profile-seed=0"
 
     if isfile(f"{TEST_NAME}-ex.jar") and SECONDARY_COMPILATION:
-      profman_cmdline_ex = f"{ANDROID_ART_BIN_DIR}/profman  \
+      profman_cmdline_ex = f"{ANDROID_ART_BIN_DIR}/{PROFMAN_BINARY}  \
           --apk={DEX_LOCATION}/{TEST_NAME}-ex.jar \
           --dex-location={DEX_LOCATION}/{TEST_NAME}-ex.jar"
       COMPILE_FLAGS = f"{COMPILE_FLAGS} --profile-file={DEX_LOCATION}/{TEST_NAME}-ex.prof"

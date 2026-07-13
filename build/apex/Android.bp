@@ -359,7 +359,11 @@ apex_test {
     ],
     multilib: {
         both: {
-            binaries: ["signal_dumper"], // Need signal_dumper for run-tests.
+            binaries: [
+                "signal_dumper", // Need signal_dumper for run-tests.
+                "profman_multilib",
+                "profmand_multilib",
+            ],
         },
         first: {
             tests: art_gtests_first,
