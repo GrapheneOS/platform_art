@@ -3562,6 +3562,9 @@ void FlattenProfileData::ItemMetadata::ExtractInlineCacheInfo(
       continue;
     }
     const Instruction& inst = accessor.InstructionAt(pc);
+    if (!inst.IsInvoke()) {
+      continue;
+    }
     const dex::MethodId& target = dex_file->GetMethodId(inst.VRegB());
     if (ic_data.classes.empty() && !ic_data.is_megamorphic && !ic_data.is_missing_types) {
       continue;
