@@ -33,19 +33,19 @@ class InternTableTest : public CommonRuntimeTest {
     use_boot_image_ = true;  // Make the Runtime creation cheaper.
   }
 
-  void DisallowWeakReferenceAccess() {
+  void DisallowWeakReferenceAccess(InternTable* intern_table) {
     if (gUseReadBarrier) {
       Thread::Current()->SetWeakRefAccessEnabled(false);
     } else {
-      Runtime::Current()->GetInternTable()->ChangeWeakRootState(gc::kWeakRootStateNoReadsOrWrites);
+      intern_table->ChangeWeakRootState(gc::kWeakRootStateNoReadsOrWrites);
     }
   }
 
-  void AllowWeakReferenceAccess() {
+  void AllowWeakReferenceAccess(InternTable* intern_table) {
     if (gUseReadBarrier) {
       Thread::Current()->SetWeakRefAccessEnabled(true);
     } else {
-      Runtime::Current()->GetInternTable()->ChangeWeakRootState(gc::kWeakRootStateNormal);
+      intern_table->ChangeWeakRootState(gc::kWeakRootStateNormal);
     }
   }
 };
@@ -289,11 +289,11 @@ TEST_F(InternTableTest, LookupStrong) {
   EXPECT_TRUE(lookup_strong(6, "foobbS") == nullptr);
   // Try with weak reference access disabled and then enabled again.
   if (com::android::art::flags::weak_const_string()) {
-    DisallowWeakReferenceAccess();
+    DisallowWeakReferenceAccess(&intern_table);
     EXPECT_OBJ_PTR_EQ(foo.Get(), lookup_strong(3, "foo"));
     EXPECT_OBJ_PTR_EQ(bar.Get(), lookup_strong(3, "bar"));
     EXPECT_OBJ_PTR_EQ(foobar.Get(), lookup_strong(6, "foobar"));
-    AllowWeakReferenceAccess();
+    AllowWeakReferenceAccess(&intern_table);
     EXPECT_OBJ_PTR_EQ(foo.Get(), lookup_strong(3, "foo"));
     EXPECT_OBJ_PTR_EQ(bar.Get(), lookup_strong(3, "bar"));
     EXPECT_OBJ_PTR_EQ(foobar.Get(), lookup_strong(6, "foobar"));
@@ -335,11 +335,11 @@ TEST_F(InternTableTest, LookupWeak) {
             ComputeUtf16HashFromModifiedUtf8("foobbS", 6));
   EXPECT_TRUE(lookup_weak(6, "foobbS") == nullptr);
   // Try with weak reference access disabled and then enabled again.
-  DisallowWeakReferenceAccess();
+  DisallowWeakReferenceAccess(&intern_table);
   EXPECT_TRUE(lookup_weak(3, "foo") == nullptr);
   EXPECT_TRUE(lookup_weak(3, "bar") == nullptr);
   EXPECT_TRUE(lookup_weak(6, "foobar") == nullptr);
-  AllowWeakReferenceAccess();
+  AllowWeakReferenceAccess(&intern_table);
   EXPECT_OBJ_PTR_EQ(foo.Get(), lookup_weak(3, "foo"));
   EXPECT_OBJ_PTR_EQ(bar.Get(), lookup_weak(3, "bar"));
   EXPECT_OBJ_PTR_EQ(foobar.Get(), lookup_weak(6, "foobar"));
