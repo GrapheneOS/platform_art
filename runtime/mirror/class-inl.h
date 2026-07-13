@@ -140,8 +140,8 @@ inline ArraySlice<ArtMethod> Class::GetCopiedMethodsSliceUnchecked(PointerSize p
 }
 
 inline LengthPrefixedArray<ArtMethod>* Class::GetMethodsPtr() {
-  return reinterpret_cast<LengthPrefixedArray<ArtMethod>*>(
-      static_cast<uintptr_t>(GetField64(OFFSET_OF_OBJECT_MEMBER(Class, methods_))));
+  uint32_t methods = static_cast<uint32_t>(GetField32(OFFSET_OF_OBJECT_MEMBER(Class, methods_)));
+  return reinterpret_cast<LengthPrefixedArray<ArtMethod>*>(methods);
 }
 
 template<VerifyObjectFlags kVerifyFlags>
@@ -195,8 +195,8 @@ inline void Class::SetMethodsPtrUnchecked(LengthPrefixedArray<ArtMethod>* new_me
                                           [[maybe_unused]] uint32_t num_direct,
                                           [[maybe_unused]] uint32_t num_virtual) {
   DCHECK_LE(num_direct + num_virtual, (new_methods == nullptr) ? 0 : new_methods->size());
-  SetField64<false, false>(OFFSET_OF_OBJECT_MEMBER(Class, methods_),
-                           static_cast<uint64_t>(reinterpret_cast<uintptr_t>(new_methods)));
+  SetField32<false, false>(OFFSET_OF_OBJECT_MEMBER(Class, methods_),
+                           static_cast<uint32_t>(reinterpret_cast<uintptr_t>(new_methods)));
 }
 
 template<VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
@@ -573,7 +573,8 @@ inline void Class::SetIfTable(ObjPtr<IfTable> new_iftable) {
 
 inline LengthPrefixedArray<ArtField>* Class::GetFieldsPtr() {
   DCHECK(IsLoaded() || IsErroneous()) << GetStatus();
-  return GetFieldPtr<LengthPrefixedArray<ArtField>*>(OFFSET_OF_OBJECT_MEMBER(Class, fields_));
+  uint32_t fields = static_cast<uint32_t>(GetField32(OFFSET_OF_OBJECT_MEMBER(Class, fields_)));
+  return reinterpret_cast<LengthPrefixedArray<ArtField>*>(fields);
 }
 
 template<VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
@@ -610,15 +611,17 @@ inline MemberOffset Class::GetFirstReferenceStaticFieldOffsetDuringLinking(
 
 inline void Class::SetFieldsPtr(LengthPrefixedArray<ArtField>* new_fields) {
   DCHECK(GetFieldsPtrUnchecked() == nullptr);
-  return SetFieldPtr<false>(OFFSET_OF_OBJECT_MEMBER(Class, fields_), new_fields);
+  return SetFieldsPtrUnchecked(new_fields);
 }
 
 inline void Class::SetFieldsPtrUnchecked(LengthPrefixedArray<ArtField>* new_fields) {
-  SetFieldPtr<false, false, kVerifyNone>(OFFSET_OF_OBJECT_MEMBER(Class, fields_), new_fields);
+  SetField32<false, false>(OFFSET_OF_OBJECT_MEMBER(Class, fields_),
+                           static_cast<uint32_t>(reinterpret_cast<uintptr_t>(new_fields)));
 }
 
 inline LengthPrefixedArray<ArtField>* Class::GetFieldsPtrUnchecked() {
-  return GetFieldPtr<LengthPrefixedArray<ArtField>*>(OFFSET_OF_OBJECT_MEMBER(Class, fields_));
+  uint32_t fields = static_cast<uint32_t>(GetField32(OFFSET_OF_OBJECT_MEMBER(Class, fields_)));
+  return reinterpret_cast<LengthPrefixedArray<ArtField>*>(fields);
 }
 
 inline ArtField* Class::GetField(uint32_t i) {
@@ -1252,10 +1255,8 @@ inline uint32_t Class::ComputeNumInstanceFields() {
 template <typename T, VerifyObjectFlags kVerifyFlags, typename Visitor>
 inline void Class::FixupNativePointer(
     Class* dest, PointerSize pointer_size, const Visitor& visitor, MemberOffset member_offset) {
-  void** address =
-      reinterpret_cast<void**>(reinterpret_cast<uintptr_t>(dest) + member_offset.Uint32Value());
   T old_value = GetFieldPtrWithSize<T, kVerifyFlags>(member_offset, pointer_size);
-  T new_value = visitor(old_value, address);
+  T new_value = visitor(old_value);
   if (old_value != new_value) {
     dest->SetFieldPtrWithSize</* kTransactionActive= */ false,
                               /* kCheckTransaction= */ true,
@@ -1269,10 +1270,10 @@ inline void Class::FixupNativePointers(Class* dest,
                                        const Visitor& visitor) {
   // Update the field array.
   FixupNativePointer<LengthPrefixedArray<ArtField>*, kVerifyFlags>(
-      dest, pointer_size, visitor, OFFSET_OF_OBJECT_MEMBER(Class, fields_));
+      dest, PointerSize::k32, visitor, OFFSET_OF_OBJECT_MEMBER(Class, fields_));
   // Update method array.
   FixupNativePointer<LengthPrefixedArray<ArtMethod>*, kVerifyFlags>(
-      dest, pointer_size, visitor, OFFSET_OF_OBJECT_MEMBER(Class, methods_));
+      dest, PointerSize::k32, visitor, OFFSET_OF_OBJECT_MEMBER(Class, methods_));
   // Fix up embedded tables.
   if (!IsTemp<kVerifyNone>() && ShouldHaveEmbeddedVTable<kVerifyNone>()) {
     for (int32_t i = 0, count = GetEmbeddedVTableLength<kVerifyFlags>(); i < count; ++i) {
