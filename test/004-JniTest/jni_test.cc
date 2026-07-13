@@ -671,12 +671,12 @@ extern "C" JNIEXPORT void JNICALL Java_Main_testNewStringObject(JNIEnv* env, jcl
   jstring s5 = reinterpret_cast<jstring>(env->AllocObject(c));
   CHECK(s5 != nullptr);
   s5 = reinterpret_cast<jstring>(env->NewGlobalRef(s5));
-  jstring s6 = reinterpret_cast<jstring>(env->AllocObject(c));
-  CHECK(s6 != nullptr);
-  s6 = reinterpret_cast<jstring>(env->NewWeakGlobalRef(s6));
+  jstring s6_local = reinterpret_cast<jstring>(env->AllocObject(c));
+  CHECK(s6_local != nullptr);
 
   env->CallVoidMethod(s5, mid1);
-  env->CallNonvirtualVoidMethod(s6, c, mid2, byte_array);
+  env->CallNonvirtualVoidMethod(s6_local, c, mid2, byte_array);
+  jstring s6 = reinterpret_cast<jstring>(env->NewWeakGlobalRef(s6_local));
   CHECK_EQ(env->GetStringLength(s5), 0);
   CHECK_EQ(env->GetStringLength(s6), byte_array_length);
   const char* chars6 = env->GetStringUTFChars(s6, nullptr);
