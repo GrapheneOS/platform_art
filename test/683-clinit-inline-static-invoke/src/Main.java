@@ -26,6 +26,15 @@ public class Main {
     // TypeId in the current DexFile, we erroneously provided the type index from the
     // declaring DexFile and that caused a crash. This was fixed by changing the
     // ClinitCheck entrypoint to take the Class reference from LoadClass.
-    boolean placeholder = MyCalendarUtils.isJulianLeapYear(-43);
+    ClassLoader bcpCl = art.test.clinit.BcpClass.class.getClassLoader();
+    if (!bcpCl.getClass().getName().equals("java.lang.BootClassLoader")) {
+      throw new RuntimeException("BcpClass was not loaded by BootClassLoader " +
+              "as expected, loaded by: " + bcpCl);
+    }
+    ClassLoader appCl = AppClass.class.getClassLoader();
+    if (appCl.getClass().getName().equals("java.lang.BootClassLoader")) {
+      throw new RuntimeException("AppClass was unexpectedly loaded by BootClassLoader!");
+    }
+    boolean placeholder = AppClass.staticMethod(-43);
   }
 }
