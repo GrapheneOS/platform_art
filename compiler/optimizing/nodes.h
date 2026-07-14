@@ -4028,8 +4028,7 @@ class HInvoke : public HVariableInputSizeInstruction {
   bool IsIntrinsic() const { return intrinsic_ != Intrinsics::kNone; }
 
   ArtMethod* GetResolvedMethod() const { return resolved_method_; }
-  void SetResolvedMethod(ArtMethod* method, bool enable_intrinsic_opt)
-      REQUIRES_SHARED(Locks::mutator_lock_);
+  void SetResolvedMethod(ArtMethod* method, bool enable_intrinsic_opt);
 
   MethodReference GetMethodReference() const { return method_reference_; }
 
@@ -4085,7 +4084,7 @@ class HInvoke : public HVariableInputSizeInstruction {
   ArtMethod* resolved_method_;
   const MethodReference method_reference_;
   // Cached values of the resolved method, to avoid needing the mutator lock.
-  MethodReference resolved_method_reference_;
+  const MethodReference resolved_method_reference_;
 
   uint16_t number_of_arguments_;
   uint16_t number_of_out_vregs_;
