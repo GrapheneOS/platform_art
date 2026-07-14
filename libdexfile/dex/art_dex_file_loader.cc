@@ -67,7 +67,7 @@ std::unique_ptr<const DexFile> ArtDexFileLoader::Open(const std::string& locatio
                                                       bool verify_checksum,
                                                       std::string* error_msg) const {
   ArtDexFileLoader loader(std::move(mem_map));
-  return loader.Open(location, location_checksum, verify, verify_checksum, error_msg);
+  return loader.Open(DexLocation(location), location_checksum, verify, verify_checksum, error_msg);
 }
 
 bool ArtDexFileLoader::Open(const char* filename,

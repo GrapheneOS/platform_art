@@ -580,7 +580,7 @@ bool OatWriter::AddRawDexFileSource(const std::shared_ptr<DexStorage>& storage,
   ArtDexFileLoader loader(storage->Begin(), storage->Size());
   CHECK_GE(dex_file_begin, storage->Begin());
   CHECK_LE(dex_file_begin, storage->End());
-  auto dex_file = loader.OpenOne(location,
+  auto dex_file = loader.OpenOne(DexLocation(location),
                                  dex_file_begin - storage->Begin(),
                                  location_checksum,
                                  nullptr,
@@ -3628,7 +3628,7 @@ bool OatWriter::OpenDexFiles(
     std::string error_msg;
     ArtDexFileLoader dex_file_loader(storage);
     // All dex files have been already verified in WriteDexFiles before we copied them.
-    dex_files.emplace_back(dex_file_loader.OpenOne(oat_dex_file.GetLocation(),
+    dex_files.emplace_back(dex_file_loader.OpenOne(DexLocation(oat_dex_file.GetLocation()),
                                                    oat_dex_file.dex_file_offset_,
                                                    oat_dex_file.dex_file_location_checksum_,
                                                    /*oat_dex_file=*/nullptr,
@@ -3981,7 +3981,7 @@ void OatWriter::SetMultiOatRelativePatcherAdjustment() {
 
 OatWriter::OatDexFile::OatDexFile(std::unique_ptr<const DexFile> dex_file)
     : dex_file_(std::move(dex_file)),
-      dex_file_location_(std::make_unique<std::string>(dex_file_->GetLocation())),
+      dex_file_location_(std::make_unique<std::string>(dex_file_->GetLocation().ToString())),
       dex_file_size_(dex_file_->Size()),
       offset_(0),
       dex_file_location_size_(strlen(dex_file_location_->c_str())),

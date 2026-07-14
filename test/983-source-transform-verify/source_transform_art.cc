@@ -43,7 +43,7 @@ void VerifyClassData(jint class_data_len, const unsigned char* class_data) {
 
   ArtDexFileLoader dex_file_loader(class_data, class_data_len);
   std::string error;
-  std::unique_ptr<const DexFile> dex(dex_file_loader.Open("fake_location.dex",
+  std::unique_ptr<const DexFile> dex(dex_file_loader.Open(DexLocation("fake_location.dex"),
                                                           /*location_checksum*/ 0,
                                                           /*oat_dex_file*/ nullptr,
                                                           /*verify*/ true,

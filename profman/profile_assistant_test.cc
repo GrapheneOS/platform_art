@@ -1778,10 +1778,10 @@ TEST_F(ProfileAssistantTest, MergeProfilesWithFilter) {
   // all profiles while filtering out data not belonging to the dex file.
 
   ProfileCompilationInfo::ProfileLoadFilterFn filter_fn =
-      [&d1, &d2](const std::string& dex_location, uint32_t checksum) -> bool {
-    return (dex_location == ProfileCompilationInfo::GetProfileDexFileBaseKey(&d1) &&
+      [&d1, &d2](const art::DexLocation& dex_location, uint32_t checksum) -> bool {
+    return (dex_location.ToString() == ProfileCompilationInfo::GetProfileDexFileBaseKey(&d1) &&
             checksum == d1.GetLocationChecksum()) ||
-           (dex_location == ProfileCompilationInfo::GetProfileDexFileBaseKey(&d2) &&
+           (dex_location.ToString() == ProfileCompilationInfo::GetProfileDexFileBaseKey(&d2) &&
             checksum == d2.GetLocationChecksum());
   };
 

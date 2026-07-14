@@ -73,9 +73,9 @@ class ClassLoaderContextTest : public CommonRuntimeTest {
 
   void VerifyClassLoaderPCL(ClassLoaderContext* context,
                             size_t index,
-                            const std::string& classpath) {
+                            const DexLocation& classpath) {
     VerifyClassLoaderInfo(
-        context, index, ClassLoaderContext::kPathClassLoader, classpath);
+        context, index, ClassLoaderContext::kPathClassLoader, classpath.ToString());
   }
 
   void VerifyClassLoaderDLC(ClassLoaderContext* context,
@@ -95,10 +95,12 @@ class ClassLoaderContextTest : public CommonRuntimeTest {
   void VerifyClassLoaderSharedLibraryPCL(ClassLoaderContext* context,
                                          size_t loader_index,
                                          size_t shared_library_index,
-                                         const std::string& classpath) {
-    VerifyClassLoaderInfoSL(
-        context, loader_index, shared_library_index, ClassLoaderContext::kPathClassLoader,
-        classpath);
+                                         const DexLocation& classpath) {
+    VerifyClassLoaderInfoSL(context,
+                            loader_index,
+                            shared_library_index,
+                            ClassLoaderContext::kPathClassLoader,
+                            classpath.ToString());
   }
 
   void VerifyClassLoaderSharedLibraryPCLAfter(ClassLoaderContext* context,
@@ -203,7 +205,7 @@ class ClassLoaderContextTest : public CommonRuntimeTest {
         uint32_t opened_checksum = info.checksums[k];
 
         const DexFile* expected_dex_file = primary_dex_files[k];
-        std::string expected_location = expected_dex_file->GetLocation();
+        std::string expected_location(expected_dex_file->GetLocation().c_str());
 
         if (!IsAbsoluteLocation(opened_location)) {
           // If the opened location is relative (it was open from a relative path without a
@@ -223,11 +225,11 @@ class ClassLoaderContextTest : public CommonRuntimeTest {
       ASSERT_EQ(all_dex_files->size(), info.opened_dex_files.size());
 
       for (size_t k = 0; k < all_dex_files->size(); k++) {
-        const std::string& opened_location = info.opened_dex_files[k]->GetLocation();
+        std::string opened_location(info.opened_dex_files[k]->GetLocation().c_str());
         uint32_t opened_checksum = info.opened_dex_files[k]->GetLocationChecksum();
 
         std::unique_ptr<const DexFile>& expected_dex_file = (*all_dex_files)[k];
-        std::string expected_location = expected_dex_file->GetLocation();
+        std::string expected_location(expected_dex_file->GetLocation().c_str());
 
         if (!IsAbsoluteLocation(opened_location)) {
           // If the opened location is relative (it was open from a relative path without a
@@ -494,7 +496,7 @@ TEST_F(ClassLoaderContextTest, ParseValidEmptyContext) {
   std::unique_ptr<ClassLoaderContext> context = ClassLoaderContext::Create("");
   // An empty context should create a single empty PathClassLoader.
   VerifyContextSize(context.get(), 1);
-  VerifyClassLoaderPCL(context.get(), 0, "");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation(""));
 }
 
 TEST_F(ClassLoaderContextTest, ParseInvalidSharedLibraryContext) {
@@ -506,7 +508,7 @@ TEST_F(ClassLoaderContextTest, ParseInvalidSharedLibraryContext) {
 TEST_F(ClassLoaderContextTest, ParseValidContextPCL) {
   std::unique_ptr<ClassLoaderContext> context = ClassLoaderContext::Create("PCL[a.dex]");
   VerifyContextSize(context.get(), 1);
-  VerifyClassLoaderPCL(context.get(), 0, "a.dex");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation("a.dex"));
 }
 
 TEST_F(ClassLoaderContextTest, ParseValidContextDLC) {
@@ -538,9 +540,9 @@ TEST_F(ClassLoaderContextTest, ParseValidContextChain) {
   std::unique_ptr<ClassLoaderContext> context =
       ClassLoaderContext::Create("PCL[a.dex:b.dex];DLC[c.dex:d.dex];PCL[e.dex]");
   VerifyContextSize(context.get(), 3);
-  VerifyClassLoaderPCL(context.get(), 0, "a.dex:b.dex");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation("a.dex:b.dex"));
   VerifyClassLoaderDLC(context.get(), 1, "c.dex:d.dex");
-  VerifyClassLoaderPCL(context.get(), 2, "e.dex");
+  VerifyClassLoaderPCL(context.get(), 2, DexLocation("e.dex"));
 }
 
 TEST_F(ClassLoaderContextTest, ParseSharedLibraries) {
@@ -548,8 +550,8 @@ TEST_F(ClassLoaderContextTest, ParseSharedLibraries) {
       "PCL[a.dex:b.dex]{PCL[s1.dex]#PCL[s2.dex:s3.dex]#~PCL[s5.dex]#~PCL[s6.dex:s7.dex]};"
       "DLC[c.dex:d.dex]{DLC[s4.dex]}");
   VerifyContextSize(context.get(), 2);
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, "s1.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 1, "s2.dex:s3.dex");
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, DexLocation("s1.dex"));
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 1, DexLocation("s2.dex:s3.dex"));
   VerifyClassLoaderSharedLibraryPCLAfter(context.get(), 0, 0, "s5.dex");
   VerifyClassLoaderSharedLibraryPCLAfter(context.get(), 0, 1, "s6.dex:s7.dex");
   VerifyClassLoaderDLC(context.get(), 1, "c.dex:d.dex");
@@ -560,14 +562,14 @@ TEST_F(ClassLoaderContextTest, ParseEnclosingSharedLibraries) {
   std::unique_ptr<ClassLoaderContext> context = ClassLoaderContext::Create(
       "PCL[a.dex:b.dex]{PCL[s1.dex]{PCL[s2.dex:s3.dex];PCL[s4.dex]}}");
   VerifyContextSize(context.get(), 1);
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, "s1.dex");
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, DexLocation("s1.dex"));
 }
 
 TEST_F(ClassLoaderContextTest, ParseComplexSharedLibraries1) {
   std::unique_ptr<ClassLoaderContext> context = ClassLoaderContext::Create(
       "PCL[]{PCL[s4.dex]{PCL[s5.dex]{PCL[s6.dex]}#PCL[s6.dex]}}");
   VerifyContextSize(context.get(), 1);
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, "s4.dex");
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, DexLocation("s4.dex"));
 }
 
 TEST_F(ClassLoaderContextTest, ParseComplexSharedLibraries2) {
@@ -575,11 +577,11 @@ TEST_F(ClassLoaderContextTest, ParseComplexSharedLibraries2) {
       "PCL[]{PCL[s1.dex]{PCL[s2.dex]}#PCL[s2.dex]#"
       "PCL[s3.dex]#PCL[s4.dex]{PCL[s5.dex]{PCL[s6.dex]}#PCL[s6.dex]}#PCL[s5.dex]{PCL[s6.dex]}}");
   VerifyContextSize(context.get(), 1);
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, "s1.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 1, "s2.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 2, "s3.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 3, "s4.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 4, "s5.dex");
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, DexLocation("s1.dex"));
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 1, DexLocation("s2.dex"));
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 2, DexLocation("s3.dex"));
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 3, DexLocation("s4.dex"));
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 4, DexLocation("s5.dex"));
 }
 
 TEST_F(ClassLoaderContextTest, ParseValidEmptyContextDLC) {
@@ -1162,10 +1164,10 @@ TEST_F(ClassLoaderContextTest, RemoveSourceLocations) {
 
   // Nothing should be removed.
   ASSERT_FALSE(context->RemoveLocationsFromClassPaths(compilation_sources));
-  VerifyClassLoaderPCL(context.get(), 0, "a.dex");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation("a.dex"));
   // Classes should be removed.
   ASSERT_TRUE(context->RemoveLocationsFromClassPaths(classpath_dex));
-  VerifyClassLoaderPCL(context.get(), 0, "");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation(""));
 }
 
 TEST_F(ClassLoaderContextTest, CreateClassLoaderWithSameSharedLibraries) {
@@ -1600,7 +1602,7 @@ TEST_F(ClassLoaderContextTest, VerifyClassLoaderContextMatch) {
   PretendContextOpenedDexFilesForChecksums(context.get());
 
   VerifyContextSize(context.get(), 2);
-  VerifyClassLoaderPCL(context.get(), 0, "a.dex:b.dex");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation("a.dex:b.dex"));
   VerifyClassLoaderDLC(context.get(), 1, "c.dex");
 
   ASSERT_EQ(context->VerifyClassLoaderContextMatch(context_spec),
@@ -1643,7 +1645,7 @@ TEST_F(ClassLoaderContextTest, VerifyClassLoaderContextWithIMCMatch) {
   PretendContextOpenedDexFiles(context.get());
 
   VerifyContextSize(context.get(), 3);
-  VerifyClassLoaderPCL(context.get(), 0, "a.dex:b.dex");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation("a.dex:b.dex"));
   VerifyClassLoaderDLC(context.get(), 1, "c.dex");
   VerifyClassLoaderIMC(context.get(), 2, "<unknown>");
 
@@ -1661,10 +1663,10 @@ TEST_F(ClassLoaderContextTest, VerifyClassLoaderContextMatchWithSL) {
   PretendContextOpenedDexFiles(context.get());
 
   VerifyContextSize(context.get(), 2);
-  VerifyClassLoaderPCL(context.get(), 0, "a.dex:b.dex");
+  VerifyClassLoaderPCL(context.get(), 0, DexLocation("a.dex:b.dex"));
   VerifyClassLoaderDLC(context.get(), 1, "c.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, "d.dex");
-  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 1, "f.dex:g.dex");
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 0, DexLocation("d.dex"));
+  VerifyClassLoaderSharedLibraryPCL(context.get(), 0, 1, DexLocation("f.dex:g.dex"));
 
   ASSERT_EQ(context->VerifyClassLoaderContextMatch(context_spec),
             ClassLoaderContext::VerificationResult::kVerifies);

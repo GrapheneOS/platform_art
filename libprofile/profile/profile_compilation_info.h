@@ -563,11 +563,11 @@ class ProfileCompilationInfo {
   // If filter_fn is present, it will be used to filter out profile data belonging
   // to dex file which do not comply with the filter
   // (i.e. for which filter_fn(dex_location, dex_checksum) is false).
-  using ProfileLoadFilterFn = std::function<bool(const std::string&, uint32_t)>;
+  using ProfileLoadFilterFn = std::function<bool(const DexLocation&, uint32_t)>;
   // Profile filter method which accepts all dex locations.
   // This is convenient to use when we need to accept all locations without repeating the same
   // lambda.
-  static bool ProfileFilterFnAcceptAll(const std::string& dex_location, uint32_t checksum);
+  static bool ProfileFilterFnAcceptAll(const DexLocation& dex_location, uint32_t checksum);
 
   bool Load(
       int fd,
