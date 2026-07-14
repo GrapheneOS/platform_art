@@ -1632,10 +1632,10 @@ void Heap::DoPendingCollectorTransition() {
     size_t num_bytes_allocated_since_gc =
         UnsignedDifference(GetBytesAllocated(), num_bytes_alive_after_gc_);
     if (num_bytes_allocated_since_gc <
-            (UnsignedDifference(target_footprint_.load(std::memory_order_relaxed),
-                                num_bytes_alive_after_gc_) /
-             4) &&
-        !kStressCollectorTransition && allow_skipping_transition_gc) {
+        (UnsignedDifference(target_footprint_.load(std::memory_order_relaxed),
+                            num_bytes_alive_after_gc_)/4)
+        && !kStressCollectorTransition
+        && allow_skipping_transition_gc) {
       return;
     }
   }
@@ -3058,12 +3058,7 @@ collector::GcType Heap::CollectGarbageInternal(collector::GcType gc_type,
       Runtime::Current()->GetClassLinker()->PruneDexCacheAndBssStringEntries(self);
     }
 
-    bool should_clear_soft_refs = clear_soft_references || runtime->IsZygote();
-    if (!should_clear_soft_refs && ClearSoftReferencesForHeapOccupancy()) {
-      should_clear_soft_refs = true;
-      LOG(WARNING) << "High heap occupancy forced SoftReference clearing";
-    }
-    collector->Run(gc_cause, should_clear_soft_refs);
+    collector->Run(gc_cause, clear_soft_references || runtime->IsZygote());
     IncrementFreedEver();
     RequestTrim(self);
     // Collect cleared references.
@@ -4678,30 +4673,6 @@ inline void Heap::CheckGCForNative(Thread* self) {
       CollectGarbageInternal(NonStickyGcType(), kGcCauseForNativeAlloc, false, starting_gc_num + 1);
     }
   }
-}
-
-bool Heap::ClearSoftReferencesForHeapOccupancy() const {
-  // We want to clear soft references shortly before we're sufficiently out of memory to risk a
-  // blocking GC.
-#ifdef ART_TARGET_ANDROID
-  if (!com::android::art::rw::flags::clear_softrefs_early()) {
-    return false;
-  }
-#endif
-  static constexpr float kMarginMultiplierForClearSoft = 1.1;
-  size_t target = target_footprint_.load(std::memory_order_relaxed);
-  if (!IsGcConcurrent() || ignore_target_footprint_ || concurrent_start_bytes_ >= target) {
-    // We could also just defer the decision to the OOM handling, since we're blocking anyway.
-    // This seems a little more consistent with the normal concurrent case:
-    size_t bytes_allocated = num_bytes_allocated_.load(std::memory_order_relaxed);
-    return static_cast<float>(bytes_allocated) > growth_limit_ / kMarginMultiplierForClearSoft;
-  }
-  if (kIsDebugBuild && com::android::art::rw::flags::enable_time_based_gc_triggering() &&
-      time_based_gc_trigger_.IsEnabled()) {
-    CHECK_EQ(target, growth_limit_);
-  }
-  float concurrency_margin = kMarginMultiplierForClearSoft * (target - concurrent_start_bytes_);
-  return static_cast<float>(num_bytes_alive_after_gc_) + concurrency_margin > growth_limit_;
 }
 
 // About kNotifyNativeInterval allocations have occurred. Check whether we should garbage collect.
