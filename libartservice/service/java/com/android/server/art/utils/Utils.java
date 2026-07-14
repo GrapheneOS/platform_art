@@ -603,18 +603,23 @@ public final class Utils {
     }
 
     public static List<RunningAppProcessInfo> getRunningProcessInfoForPackage(
-            @NonNull ActivityManager am, @NonNull PackageState pkgState) {
-        return am.getRunningAppProcesses()
-                .stream()
-                .filter(info -> UserHandle.getAppId(info.uid) == pkgState.getAppId())
-                .filter(info
-                        -> Arrays.stream(info.pkgList)
-                                .anyMatch(name -> name.equals(pkgState.getPackageName())))
-                // Filter by importance to only include running processes.
-                // The intention of this filter is to filter out `IMPORTANCE_CACHED`. Cached
-                // processes can be frozen by Cached apps freezer and don't respond to signals.
-                .filter(info -> info.importance <= RunningAppProcessInfo.IMPORTANCE_SERVICE)
-                .toList();
+            @NonNull ActivityManager am, @NonNull PackageState pkgState,
+            boolean includeCachedProcesses) {
+        Stream<RunningAppProcessInfo> stream =
+                am.getRunningAppProcesses()
+                        .stream()
+                        .filter(info -> UserHandle.getAppId(info.uid) == pkgState.getAppId())
+                        .filter(info
+                                -> Arrays.stream(info.pkgList)
+                                        .anyMatch(name -> name.equals(pkgState.getPackageName())));
+        if (!includeCachedProcesses) {
+            // Filter by importance to only include running processes.
+            // The intention of this filter is to filter out `IMPORTANCE_CACHED`. Cached
+            // processes can be frozen by Cached apps freezer and don't respond to signals.
+            stream = stream.filter(
+                    info -> info.importance <= RunningAppProcessInfo.IMPORTANCE_SERVICE);
+        }
+        return stream.toList();
     }
 
     /**

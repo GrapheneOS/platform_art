@@ -98,6 +98,10 @@ android::base::Result<std::string> BuildDexMetadataPath(
 android::base::Result<std::string> BuildProfileOrDmPath(
     const aidl::com::android::server::art::ProfilePath& profile_path);
 
+// Returns the absolute paths to all existing profiles built from the `ProfilePath`.
+android::base::Result<std::vector<std::string>> FindProfilePaths(
+    const aidl::com::android::server::art::ProfilePath& profile_path);
+
 android::base::Result<std::string> BuildVdexPath(
     const aidl::com::android::server::art::VdexPath& vdex_path);
 

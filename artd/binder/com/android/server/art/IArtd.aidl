@@ -71,6 +71,8 @@ interface IArtd {
     /**
      * Returns true if the profile exists and contains entries for the given dex file.
      *
+     * Does not support current profiles.
+     *
      * Throws fatal and non-fatal errors.
      */
     boolean isProfileUsable(in com.android.server.art.ProfilePath profile,
@@ -80,6 +82,8 @@ interface IArtd {
      * Copies the profile and rewrites it for the given dex file. Returns `SUCCESS` and fills
      * `dst.profilePath.id` if the operation succeeds and `src` exists and contains entries that
      * match the given dex file.
+     *
+     * Does not support current profiles.
      *
      * Throws fatal and non-fatal errors, except if the input is a bad profile.
      */
@@ -116,6 +120,8 @@ interface IArtd {
      * Returns the visibility of the profile.
      *
      * Operates on the whole DM file if given one.
+     *
+     * Does not support current profiles.
      *
      * Throws fatal and non-fatal errors.
      */
@@ -195,6 +201,8 @@ interface IArtd {
 
     /**
      * Dexopts a dex file for the given instruction set.
+     *
+     * Does not support current profiles.
      *
      * Throws fatal and non-fatal errors. When dexopt fails, the non-fatal status includes an error
      * message containing a substring formatted as:

@@ -2116,6 +2116,24 @@ TEST_F(ArtdTest, deleteProfile) {
   EXPECT_FALSE(std::filesystem::exists(profile_file));
 }
 
+TEST_F(ArtdTest, deleteProfilePerProcess) {
+  PrimaryCurProfilePath cur_profile_path{
+      .userId = 0, .packageName = "com.android.foo", .profileName = "primary"};
+  std::string profile_file = OR_FATAL(BuildPrimaryCurProfilePath(cur_profile_path));
+  std::string profile_file_proc_1 = profile_file.substr(0, profile_file.size() - 5) + "@proc1.prof";
+  std::string profile_file_proc_2 = profile_file.substr(0, profile_file.size() - 5) + "@proc2.prof";
+  std::string other_file = profile_file.substr(0, profile_file.size() - 5) + ".dm";
+  CreateFile(profile_file_proc_1);
+  CreateFile(profile_file_proc_2);
+  CreateFile(other_file);
+
+  EXPECT_TRUE(artd_->deleteProfile(cur_profile_path).isOk());
+
+  EXPECT_FALSE(std::filesystem::exists(profile_file_proc_1));
+  EXPECT_FALSE(std::filesystem::exists(profile_file_proc_2));
+  EXPECT_TRUE(std::filesystem::exists(other_file));
+}
+
 TEST_F(ArtdTest, deleteProfileDoesNotExist) {
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
   EXPECT_CALL(mock_logger_, Call).Times(0);
@@ -2127,7 +2145,14 @@ TEST_F(ArtdTest, deleteProfileFailed) {
   auto scoped_set_logger = ScopedSetLogger(mock_logger_.AsStdFunction());
   EXPECT_CALL(
       mock_logger_,
-      Call(_, _, _, _, _, ContainsRegex(R"re(Failed to remove .*primary\.prof\.12345\.tmp)re")));
+      Call(
+          _,
+          _,
+          _,
+          _,
+          _,
+          ContainsRegex(
+              R"re(Failed to remove profile: Failed to get status of .*primary\.prof\.12345\.tmp)re")));
 
   std::string profile_file = OR_FATAL(BuildProfileOrDmPath(profile_path_.value()));
   auto scoped_inaccessible = ScopedInaccessible(std::filesystem::path(profile_file).parent_path());
@@ -2355,6 +2380,64 @@ TEST_F(ArtdTest, mergeProfiles) {
   CheckContent(real_path, "merged");
 }
 
+TEST_F(ArtdTest, mergeProfilesPerProcess) {
+  std::string reference_profile_file = OR_FATAL(BuildProfileOrDmPath(profile_path_.value()));
+  CreateFile(reference_profile_file, "abc");
+
+  PrimaryCurProfilePath profile_0_path{
+      .userId = 0, .packageName = "com.android.foo", .profileName = "primary"};
+  std::string profile_0_file = OR_FATAL(BuildPrimaryCurProfilePath(profile_0_path));
+  std::string profile_0_file_proc_1 =
+      profile_0_file.substr(0, profile_0_file.size() - 5) + "@proc1.prof";
+  std::string profile_0_file_proc_2 =
+      profile_0_file.substr(0, profile_0_file.size() - 5) + "@proc2.prof";
+  CreateFile(profile_0_file_proc_1, "def");
+  CreateFile(profile_0_file_proc_2, "ghi");
+
+  OutputProfile output_profile{.profilePath = tmp_profile_path_,
+                               .fsPermission = FsPermission{.uid = -1, .gid = -1}};
+  output_profile.profilePath.id = "";
+  output_profile.profilePath.tmpPath = "";
+
+  std::string dex_file_1 = scratch_path_ + "/a/b.apk";
+  CreateFile(dex_file_1);
+
+  EXPECT_CALL(
+      *mock_exec_utils_,
+      DoExecAndReturnCode(
+          AllOf(WhenSplitBy(
+                    "--",
+                    AllOf(Contains(art_root_ + "/bin/art_exec"), Contains("--drop-capabilities")),
+                    AllOf(Contains(art_root_ + "/bin/profman"),
+                          Not(Contains(Flag("--profile-file-fd=", FdOf(profile_0_file)))),
+                          Contains(Flag("--profile-file-fd=", FdOf(profile_0_file_proc_1))),
+                          Contains(Flag("--profile-file-fd=", FdOf(profile_0_file_proc_2))),
+                          Contains(Flag("--reference-profile-file-fd=", FdHasContent("abc"))),
+                          Contains(Flag("--apk-fd=", FdOf(dex_file_1))),
+                          Not(Contains("--force-merge-and-analyze")),
+                          Not(Contains("--boot-image-merge")))),
+                HasKeepFdsFor("--profile-file-fd=", "--reference-profile-file-fd=", "--apk-fd=")),
+          _,
+          _))
+      .WillOnce(DoAll(WithArg<0>(ClearAndWriteToFdFlag("--reference-profile-file-fd=", "merged")),
+                      Return(ProfmanResult::kCompile)));
+
+  bool result;
+  EXPECT_TRUE(artd_
+                  ->mergeProfiles({profile_0_path},
+                                  profile_path_,
+                                  &output_profile,
+                                  {dex_file_1},
+                                  /*in_options=*/{},
+                                  &result)
+                  .isOk());
+  EXPECT_TRUE(result);
+  EXPECT_THAT(output_profile.profilePath.id, Not(IsEmpty()));
+  std::string real_path = OR_FATAL(BuildTmpProfilePath(output_profile.profilePath));
+  EXPECT_EQ(output_profile.profilePath.tmpPath, real_path);
+  CheckContent(real_path, "merged");
+}
+
 TEST_F(ArtdTest, mergeProfilesEmptyReferenceProfile) {
   PrimaryCurProfilePath profile_0_path{
       .userId = 0, .packageName = "com.android.foo", .profileName = "primary"};
@@ -2563,7 +2646,9 @@ class ArtdCleanupTest : public ArtdTest {
 
     // Files to keep.
     CreateGcKeptFile(android_data_ + "/misc/profiles/cur/1/com.android.foo/primary.prof");
+    CreateGcKeptFile(android_data_ + "/misc/profiles/cur/1/com.android.foo/primary@proc1.prof");
     CreateGcKeptFile(android_data_ + "/misc/profiles/cur/3/com.android.foo/primary.prof");
+    CreateGcKeptFile(android_data_ + "/misc/profiles/cur/3/com.android.foo/primary@proc1.prof");
     CreateGcKeptFile(android_data_ + "/dalvik-cache/arm64/system@app@Foo@Foo.apk@classes.dex");
     CreateGcKeptFile(android_data_ + "/dalvik-cache/arm64/system@app@Foo@Foo.apk@classes.vdex");
     CreateGcKeptFile(android_data_ + "/dalvik-cache/arm64/system@app@Foo@Foo.apk@classes.art");
@@ -2600,6 +2685,7 @@ class ArtdCleanupTest : public ArtdTest {
     // Files to remove.
     CreateGcRemovedFile(android_data_ + "/misc/profiles/ref/com.android.foo/primary.prof");
     CreateGcRemovedFile(android_data_ + "/misc/profiles/cur/2/com.android.foo/primary.prof");
+    CreateGcRemovedFile(android_data_ + "/misc/profiles/cur/2/com.android.foo/primary@proc1.prof");
     CreateGcRemovedFile(android_data_ + "/misc/profiles/cur/3/com.android.bar/primary.prof");
     CreateGcRemovedFile(android_data_ + "/dalvik-cache/arm64/extra.odex");
     CreateGcRemovedFile(android_data_ + "/dalvik-cache/arm64/system@app@Bar@Bar.apk@classes.dex");
@@ -3018,6 +3104,30 @@ TEST_F(ArtdTest, getProfileSize) {
                       &aidl_return)
                   .isOk());
   EXPECT_EQ(aidl_return, 1);
+}
+
+TEST_F(ArtdTest, getProfileSizePerProcess) {
+  CreateFile(android_data_ + "/misc/profiles/cur/0/com.android.foo/primary@proc1.prof",
+             std::string(3, '*'));
+  CreateFile(android_data_ + "/misc/profiles/cur/0/com.android.foo/primary@proc2.prof",
+             std::string(5, '*'));
+
+  // Irrelevant.
+  CreateFile(android_data_ + "/misc/profiles/cur/0/com.android.foo/split_0.split@proc1.prof",
+             std::string(2, '*'));
+  CreateFile(android_data_ + "/misc/profiles/cur/0/com.android.bar/primary@proc1.prof",
+             std::string(4, '*'));
+  CreateFile(android_data_ + "/misc/profiles/ref/com.android.foo/primary@proc1.prof",
+             std::string(8, '*'));
+
+  int64_t aidl_return = -1;
+  ASSERT_TRUE(artd_
+                  ->getProfileSize(
+                      PrimaryCurProfilePath{
+                          .userId = 0, .packageName = "com.android.foo", .profileName = "primary"},
+                      &aidl_return)
+                  .isOk());
+  EXPECT_EQ(aidl_return, 8);
 }
 
 TEST_F(ArtdTest, verifyDexoptArtifactsBothMissing) {

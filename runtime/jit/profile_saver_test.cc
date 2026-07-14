@@ -14,12 +14,16 @@
  * limitations under the License.
  */
 
+#include "profile_saver.h"
+
+#include <flag_macros.h>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "com_android_art_rw_flags.h"
 #include "common_runtime_test.h"
 #include "compiler_callbacks.h"
 #include "jit/jit.h"
-#include "profile_saver.h"
 #include "profile/profile_compilation_info.h"
 
 namespace art HIDDEN {
@@ -45,10 +49,19 @@ class ProfileSaverTest : public CommonRuntimeTest {
         runtime->GetJitCodeCache());
   }
 
+  ProfileSaverTest() {
+#ifdef ART_TARGET_ANDROID
+    saved_prog_name_ = getprogname();
+#endif
+  }
+
   ~ProfileSaverTest() {
     if (profile_saver_ != nullptr) {
       delete profile_saver_;
     }
+#ifdef ART_TARGET_ANDROID
+    setprogname(saved_prog_name_);
+#endif
   }
 
   ProfileCompilationInfo::ProfileSampleAnnotation GetProfileSampleAnnotation() {
@@ -59,7 +72,29 @@ class ProfileSaverTest : public CommonRuntimeTest {
     return profile_saver_->AnnotateSampleFlags(flags);
   }
 
+  void SetProcessName(std::string_view name) {
+    MutexLock mu(Thread::Current(), ProfileSaver::process_name_lock_);
+#ifdef ART_TARGET_ANDROID
+    static std::string prog_name_storage;
+    prog_name_storage = name;
+    setprogname(prog_name_storage.c_str());
+    ProfileSaver::process_name_cache_ = "";
+    ProfileSaver::is_special_process_name_ = false;
+#else
+    ProfileSaver::process_name_cache_ = name;
+    ProfileSaver::is_special_process_name_ =
+        (name == "<host>" || name == "<default>" || name == "<unknown>");
+#endif
+  }
+
+  std::string GetPerProcessProfileFilename(const std::string& filename) {
+    return ProfileSaver::GetPerProcessProfileFilename(filename);
+  }
+
  protected:
+#ifdef ART_TARGET_ANDROID
+  const char* saved_prog_name_ = nullptr;
+#endif
   ProfileSaver* profile_saver_ = nullptr;
 };
 
@@ -101,6 +136,60 @@ TEST_F(ProfileSaverTest, AnnotateSampleFlags) {
   Hotness::Flag actual = AnnotateSampleFlags(Hotness::kFlagHot);
 
   ASSERT_EQ(Hotness::kFlagHot, actual);
+}
+
+TEST_F_WITH_FLAGS(ProfileSaverTest,
+                  GetPerProcessProfileFilename,
+                  REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                      per_process_profiles_and_app_images))) {
+  // 1. Test basic custom process name.
+  SetProcessName("my_process");
+  EXPECT_EQ("/dir/base@my_process.prof", GetPerProcessProfileFilename("/dir/base.prof"));
+  EXPECT_EQ("/dir/primary@my_process.prof", GetPerProcessProfileFilename("/dir/primary"));
+
+  // 2. Test package prefix stripping
+  SetProcessName("com.example.app:player");
+  Runtime::Current()->SetProcessPackageName("com.example.app");
+  EXPECT_EQ("/dir/base@%:player.prof", GetPerProcessProfileFilename("/dir/base.prof"));
+  SetProcessName("com.example.app_player");
+  EXPECT_EQ("/dir/base@%_player.prof", GetPerProcessProfileFilename("/dir/base.prof"));
+  Runtime::Current()->SetProcessPackageName(nullptr);
+
+  // 3. Test long process name exceeding 255 characters to verify hex hash truncation.
+  std::string long_process_name(260, 'a');
+  SetProcessName(long_process_name);
+  std::string long_result = GetPerProcessProfileFilename("/dir/base.prof");
+  std::string basename_result = android::base::Basename(long_result);
+  EXPECT_LE(basename_result.size(), 255u);
+  EXPECT_THAT(long_result, ::testing::MatchesRegex("^/dir/base@a+\\.[0-9a-f]{8}\\.prof$"));
+}
+
+TEST_F_WITH_FLAGS(ProfileSaverTest,
+                  GetPerProcessProfileFilenameDisabled,
+                  REQUIRES_FLAGS_DISABLED(ACONFIG_FLAG(com::android::art::rw::flags,
+                                                       per_process_profiles_and_app_images))) {
+  SetProcessName("my_process");
+  EXPECT_EQ("/dir/base.prof", GetPerProcessProfileFilename("/dir/base.prof"));
+}
+
+TEST_F(ProfileSaverTest, GetProcessName) {
+  SetProcessName("");
+  if (ProfileSaver::GetProcessName() == "<host>") {
+    EXPECT_EQ("<host>", ProfileSaver::GetProcessName());
+    return;
+  }
+
+  Runtime::Current()->SetProcessPackageName("com.example.app");
+  SetProcessName("com.example.app:player");
+  EXPECT_EQ(":player", ProfileSaver::GetProcessName());
+
+  SetProcessName("com.example.app");
+  EXPECT_EQ("<default>", ProfileSaver::GetProcessName());
+
+  SetProcessName("");
+  EXPECT_EQ("<unknown>", ProfileSaver::GetProcessName());
+
+  Runtime::Current()->SetProcessPackageName(nullptr);
 }
 
 }  // namespace art

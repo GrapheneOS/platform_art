@@ -96,6 +96,7 @@ class ProfileCompilationInfo {
   static constexpr uint8_t kIndividualInlineCacheSize = 5;
   static constexpr dex::TypeIndex kNoPreloadMarker{DexFile::kDexNoIndex16};
   static constexpr uint16_t kMaxProcessKeyLength = 1024;
+  static constexpr std::string_view kProfileTempSuffix = ".XXXXXX.tmp";
 
   // Data structures for encoding the offline representation of inline caches.
   // This is exposed as public in order to make it available to dex2oat compilations

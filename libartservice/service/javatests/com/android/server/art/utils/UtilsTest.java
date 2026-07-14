@@ -353,11 +353,58 @@ public class UtilsTest {
                                 UserHandle.of(0).getUid(10001), new String[] {packageName1},
                                 RunningAppProcessInfo.IMPORTANCE_FOREGROUND)));
 
-        assertThat(Utils.getRunningProcessInfoForPackage(am, pkgState1)
+        assertThat(Utils.getRunningProcessInfoForPackage(
+                                am, pkgState1, false /* includeCachedProcesses */)
                            .stream()
                            .map(info -> info.pid)
                            .toList())
                 .containsExactly(1000, 1001, 1002, 1004);
+    }
+
+    @Test
+    public void TestGetRunningProcessInfoForPackageWithCachedProcesses() throws Exception {
+        String packageName1 = "com.example.foo";
+        String packageName2 = "com.example.bar";
+        PackageState pkgState1 = newPackageState(packageName1).setAppId(10000).build();
+
+        var am = mock(ActivityManager.class);
+        when(am.getRunningAppProcesses())
+                .thenReturn(List.of(createProcessInfo(1000 /* pid */, "com.example.foo",
+                                            UserHandle.of(0).getUid(10000),
+                                            new String[] {packageName1, packageName2},
+                                            RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
+                        createProcessInfo(1001 /* pid */, "com.example.foo:service1",
+                                UserHandle.of(0).getUid(10000), new String[] {packageName1},
+                                RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE),
+                        createProcessInfo(1002 /* pid */, "random-name",
+                                UserHandle.of(0).getUid(10000),
+                                new String[] {packageName2, packageName1},
+                                RunningAppProcessInfo.IMPORTANCE_SERVICE),
+                        // Cached process, included because includeCachedProcesses is true.
+                        createProcessInfo(1003 /* pid */, "com.example.foo",
+                                UserHandle.of(0).getUid(10000),
+                                new String[] {packageName2, packageName1},
+                                RunningAppProcessInfo.IMPORTANCE_CACHED),
+                        // User 1.
+                        createProcessInfo(1004 /* pid */, "com.example.foo",
+                                UserHandle.of(1).getUid(10000),
+                                new String[] {packageName1, packageName2},
+                                RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
+                        // Wrong package (the process name doesn't matter).
+                        createProcessInfo(1005 /* pid */, "com.example.foo",
+                                UserHandle.of(0).getUid(10000), new String[] {packageName2},
+                                RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
+                        // Wrong app id.
+                        createProcessInfo(1006 /* pid */, "com.example.foo",
+                                UserHandle.of(0).getUid(10001), new String[] {packageName1},
+                                RunningAppProcessInfo.IMPORTANCE_FOREGROUND)));
+
+        assertThat(Utils.getRunningProcessInfoForPackage(
+                                am, pkgState1, true /* includeCachedProcesses */)
+                           .stream()
+                           .map(info -> info.pid)
+                           .toList())
+                .containsExactly(1000, 1001, 1002, 1003, 1004);
     }
 
     @Test

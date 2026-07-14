@@ -17,6 +17,7 @@
 #include "artd.h"
 
 #include <fcntl.h>
+#include <fnmatch.h>
 #include <poll.h>
 #include <sys/inotify.h>
 #include <sys/mount.h>
@@ -131,6 +132,7 @@ using ::aidl::com::android::server::art::RuntimeArtifactsPath;
 using ::aidl::com::android::server::art::SecureDexMetadataWithCompanionPaths;
 using ::aidl::com::android::server::art::VdexPath;
 using ::android::base::Basename;
+using ::android::base::ConsumeSuffix;
 using ::android::base::Dirname;
 using ::android::base::ErrnoError;
 using ::android::base::Error;
@@ -958,8 +960,14 @@ ndk::ScopedAStatus Artd::commitTmpProfile(const TmpProfilePath& in_profile) {
 
 ndk::ScopedAStatus Artd::deleteProfile(const ProfilePath& in_profile) {
   // `in_profile` can be either a Pre-reboot path or an ordinary one.
-  std::string profile_path = OR_RETURN_FATAL(BuildProfileOrDmPath(in_profile));
-  DeleteFile(profile_path);
+  Result<std::vector<std::string>> paths = FindProfilePaths(in_profile);
+  if (!paths.has_value()) {
+    LOG(ERROR) << ART_FORMAT("Failed to remove profile: {}", paths.error().message());
+    return ScopedAStatus::ok();
+  }
+  for (const std::string& path : paths.value()) {
+    DeleteFile(path);
+  }
 
   return ScopedAStatus::ok();
 }
@@ -1011,11 +1019,13 @@ ndk::ScopedAStatus Artd::mergeProfiles(const std::vector<ProfilePath>& in_profil
   std::vector<std::string> profile_paths;
   for (const ProfilePath& profile : in_profiles) {
     RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(profile, "profiles");
-    std::string profile_path = OR_RETURN_FATAL(BuildProfileOrDmPath(profile));
     if (profile.getTag() == ProfilePath::dexMetadataPath) {
+      std::string profile_path = OR_RETURN_FATAL(BuildProfileOrDmPath(profile));
       return Fatal(ART_FORMAT("Does not support DM file, got '{}'", profile_path));
     }
-    profile_paths.push_back(std::move(profile_path));
+    for (std::string& path : OR_RETURN_NON_FATAL(FindProfilePaths(profile))) {
+      profile_paths.push_back(std::move(path));
+    }
   }
 
   RETURN_FATAL_IF_PRE_REBOOT_MISMATCH(options_, *in_outputProfile, "outputProfile");
@@ -1701,7 +1711,9 @@ ScopedAStatus Artd::cleanup(
   std::unordered_set<std::string> files_to_keep;
   for (const ProfilePath& profile : in_profilesToKeep) {
     RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(profile, "profilesToKeep");
-    files_to_keep.insert(OR_RETURN_FATAL(BuildProfileOrDmPath(profile)));
+    for (std::string& path : OR_RETURN_NON_FATAL(FindProfilePaths(profile))) {
+      files_to_keep.insert(std::move(path));
+    }
   }
   for (const ArtifactsPath& artifacts : in_artifactsToKeep) {
     RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(artifacts, "artifactsToKeep");
@@ -1850,8 +1862,10 @@ ScopedAStatus Artd::getRuntimeArtifactsSize(const RuntimeArtifactsPath& in_runti
 ScopedAStatus Artd::getProfileSize(const ProfilePath& in_profile, int64_t* _aidl_return) {
   RETURN_FATAL_IF_PRE_REBOOT(options_);
   RETURN_FATAL_IF_ARG_IS_PRE_REBOOT(in_profile, "profile");
-  std::string profile_path = OR_RETURN_FATAL(BuildProfileOrDmPath(in_profile));
-  *_aidl_return = GetSize(profile_path).value_or(0);
+  *_aidl_return = 0;
+  for (const std::string& path : OR_RETURN_NON_FATAL(FindProfilePaths(in_profile))) {
+    *_aidl_return += GetSize(path).value_or(0);
+  }
   return ScopedAStatus::ok();
 }
 
@@ -1933,7 +1947,9 @@ ScopedAStatus ArtdNotification::wait(int in_timeoutMs, bool* _aidl_return) {
   std::unique_ptr<uint8_t[]> buf(new (std::align_val_t(alignof(struct inotify_event)))
                                      uint8_t[kBufSize]);
   std::string basename = Basename(path_);
-
+  std::string_view stem = basename;
+  android::base::ConsumeSuffix(&stem, ArtConstants::PROFILE_FILE_EXT);
+  std::string pattern_per_proc = ART_FORMAT("{}@*{}", stem, ArtConstants::PROFILE_FILE_EXT);
   uint64_t start_time = MilliTime();
   int64_t remaining_time_ms = in_timeoutMs;
   while (remaining_time_ms > 0) {
@@ -1956,7 +1972,8 @@ ScopedAStatus ArtdNotification::wait(int in_timeoutMs, bool* _aidl_return) {
       for (uint8_t* ptr = buf.get(); ptr < buf.get() + len;
            ptr += sizeof(struct inotify_event) + event->len) {
         event = (const struct inotify_event*)ptr;
-        if (event->len > 0 && event->name == basename) {
+        if (event->len > 0 && (fnmatch(basename.c_str(), event->name, 0) == 0 ||
+                               fnmatch(pattern_per_proc.c_str(), event->name, 0) == 0)) {
           LOG(INFO) << ART_FORMAT("Received notification '{}'", path_);
           *_aidl_return = true;
           return ScopedAStatus::ok();

@@ -16,7 +16,10 @@
 
 #include "path_utils.h"
 
+#include <filesystem>
+
 #include "aidl/com/android/server/art/BnArtd.h"
+#include "android-base/file.h"
 #include "android-base/result-gmock.h"
 #include "base/common_art_test.h"
 #include "gmock/gmock.h"
@@ -33,7 +36,10 @@ using ::android::base::testing::HasError;
 using ::android::base::testing::HasValue;
 using ::android::base::testing::WithMessage;
 using ::testing::AllOf;
+using ::testing::ElementsAre;
 using ::testing::Field;
+using ::testing::IsEmpty;
+using ::testing::UnorderedElementsAre;
 
 using PrebuiltProfilePath = ProfilePath::PrebuiltProfilePath;
 using PrimaryCurProfilePath = ProfilePath::PrimaryCurProfilePath;
@@ -44,7 +50,21 @@ using TmpProfilePath = ProfilePath::TmpProfilePath;
 
 using std::literals::operator""s;  // NOLINT
 
-class PathUtilsTest : public CommonArtTest {};
+class PathUtilsTest : public CommonArtTest {
+ protected:
+  void TearDown() override {
+    std::error_code ec;
+    std::filesystem::remove_all(android_data_ + "/misc", ec);
+    std::filesystem::remove_all(android_data_ + "/user", ec);
+    CommonArtTest::TearDown();
+  }
+
+  void CreateFile(const std::string& filename, const std::string& content = "") {
+    std::filesystem::path path(filename);
+    std::filesystem::create_directories(path.parent_path());
+    ASSERT_TRUE(android::base::WriteStringToFile(content, filename));
+  }
+};
 
 TEST_F(PathUtilsTest, BuildArtBinPath) {
   auto scratch_dir = std::make_unique<ScratchDir>();
@@ -252,10 +272,66 @@ TEST_F(PathUtilsTest, BuildProfilePath) {
       HasValue(android_data_ + "/misc/profiles/ref/com.android.foo/primary.prof.12345.tmp"));
   EXPECT_THAT(BuildProfileOrDmPath(PrebuiltProfilePath{.dexPath = "/a/b.apk"}),
               HasValue("/a/b.apk.prof"));
-  EXPECT_THAT(BuildProfileOrDmPath(PrimaryCurProfilePath{
-                  .userId = 1, .packageName = "com.android.foo", .profileName = "primary"}),
-              HasValue(android_data_ + "/misc/profiles/cur/1/com.android.foo/primary.prof"));
+  EXPECT_THAT(
+      BuildProfileOrDmPath(PrimaryCurProfilePath{
+          .userId = 1, .packageName = "com.android.foo", .profileName = "primary"}),
+      HasError(WithMessage("Does not support primary cur profile, use FindProfilePaths instead")));
+  EXPECT_THAT(BuildProfileOrDmPath(SecondaryCurProfilePath{
+                  .dexPath = android_data_ + "/user/0/com.android.foo/a.apk"}),
+              HasError(WithMessage(
+                  "Does not support secondary cur profile, use FindProfilePaths instead")));
   EXPECT_THAT(BuildProfileOrDmPath(DexMetadataPath{.dexPath = "/a/b.apk"}), HasValue("/a/b.dm"));
+}
+
+TEST_F(PathUtilsTest, FindProfilePathsRef) {
+  std::string profile = android_data_ + "/misc/profiles/ref/com.instagram.android/primary.prof";
+  CreateFile(profile);
+  EXPECT_THAT(
+      FindProfilePaths(PrimaryRefProfilePath{
+          .packageName = "com.instagram.android", .profileName = "primary", .isPreReboot = false}),
+      HasValue(ElementsAre(profile)));
+}
+
+TEST_F(PathUtilsTest, FindProfilePathsRefNotFound) {
+  EXPECT_THAT(
+      FindProfilePaths(PrimaryRefProfilePath{
+          .packageName = "com.instagram.android", .profileName = "primary", .isPreReboot = false}),
+      HasValue(IsEmpty()));
+}
+
+TEST_F(PathUtilsTest, FindProfilePathsPrimaryCurProfilePath) {
+  std::string profile_0 = android_data_ + "/misc/profiles/cur/0/com.instagram.android/primary.prof";
+  std::string profile_1 =
+      android_data_ + "/misc/profiles/cur/0/com.instagram.android/primary@proc1.prof";
+  std::string profile_2 =
+      android_data_ + "/misc/profiles/cur/0/com.instagram.android/primary@proc2.prof";
+  std::string irrelevant_1 =
+      android_data_ + "/misc/profiles/cur/0/com.instagram.android/primaryfoo.prof";
+  std::string irrelevant_2 =
+      android_data_ + "/misc/profiles/cur/0/com.instagram.android/split_0.split@proc1.prof";
+  CreateFile(profile_0);
+  CreateFile(profile_1);
+  CreateFile(profile_2);
+  CreateFile(irrelevant_1);
+  CreateFile(irrelevant_2);
+
+  EXPECT_THAT(FindProfilePaths(PrimaryCurProfilePath{
+                  .userId = 0, .packageName = "com.instagram.android", .profileName = "primary"}),
+              HasValue(UnorderedElementsAre(profile_0, profile_1, profile_2)));
+}
+
+TEST_F(PathUtilsTest, FindProfilePathsSecondaryCurProfilePath) {
+  std::string profile_0 = android_data_ + "/user/0/com.instagram.android/oat/a.apk.cur.prof";
+  std::string profile_1 = android_data_ + "/user/0/com.instagram.android/oat/a.apk.cur@proc1.prof";
+  std::string irrelevant_1 =
+      android_data_ + "/user/0/com.instagram.android/oat/a.apk.curpotato.prof";
+  CreateFile(profile_0);
+  CreateFile(profile_1);
+  CreateFile(irrelevant_1);
+
+  EXPECT_THAT(FindProfilePaths(SecondaryCurProfilePath{
+                  .dexPath = android_data_ + "/user/0/com.instagram.android/a.apk"}),
+              HasValue(UnorderedElementsAre(profile_0, profile_1)));
 }
 
 TEST_F(PathUtilsTest, BuildVdexPath) {

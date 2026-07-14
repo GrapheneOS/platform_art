@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <zlib.h>
 
 #include <algorithm>
 #include <atomic>
@@ -38,6 +39,7 @@
 #include "art_method-inl.h"
 #include "base/compiler_filter.h"
 #include "base/logging.h"  // For VLOG.
+#include "base/macros.h"
 #include "base/pointer_size.h"
 #include "base/safe_map.h"
 #include "base/scoped_arena_containers.h"
@@ -74,6 +76,7 @@ ProfileSaver* ProfileSaver::instance_ = nullptr;
 pthread_t ProfileSaver::profiler_pthread_ = 0U;
 Mutex ProfileSaver::process_name_lock_("ProfileSaver process name lock");
 std::string_view ProfileSaver::process_name_cache_;
+bool ProfileSaver::is_special_process_name_ = false;
 
 static_assert(ProfileCompilationInfo::kIndividualInlineCacheSize ==
               InlineCache::kIndividualCacheSize,
@@ -674,35 +677,48 @@ std::string_view ProfileSaver::GetProcessName() {
   }
 
   std::string_view process_name;
+  bool is_special = false;
 #ifdef ART_TARGET_ANDROID
   const char* prog_name = getprogname();
-  std::string_view prog_name_view = (prog_name != nullptr) ? prog_name : "<unknown>";
-  const std::string& package_name = Runtime::Current()->GetProcessPackageName();
-  if (!package_name.empty() && prog_name_view.starts_with(package_name)) {
-    if (prog_name_view.size() == package_name.size()) {
-      process_name = "<default>";
-    } else if (prog_name_view[package_name.size()] == ':') {
-      process_name = prog_name_view.substr(package_name.size());
+  if (prog_name == nullptr || prog_name[0] == '\0') {
+    process_name = "<unknown>";
+    is_special = true;
+  } else {
+    std::string_view prog_name_view(prog_name);
+    const std::string& package_name = Runtime::Current()->GetProcessPackageName();
+    if (!package_name.empty() && prog_name_view.starts_with(package_name)) {
+      if (prog_name_view.size() == package_name.size()) {
+        process_name = "<default>";
+        is_special = true;
+      } else if (prog_name_view[package_name.size()] == ':') {
+        process_name = prog_name_view.substr(package_name.size());
+      } else {
+        process_name = prog_name_view;
+      }
     } else {
       process_name = prog_name_view;
     }
-  } else {
-    process_name = prog_name_view;
   }
 #else
   process_name = "<host>";
+  is_special = true;
 #endif
   if (process_name.size() > ProfileCompilationInfo::kMaxProcessKeyLength) {
     process_name = process_name.substr(0, ProfileCompilationInfo::kMaxProcessKeyLength);
-  } else if (process_name.empty()) {
-    process_name = "<unknown>";
   }
 
   {
     MutexLock mu(Thread::Current(), process_name_lock_);
     process_name_cache_ = process_name;
+    is_special_process_name_ = is_special;
   }
   return process_name;
+}
+
+bool ProfileSaver::IsSpecialProcessName() {
+  GetProcessName();
+  MutexLock mu(Thread::Current(), process_name_lock_);
+  return is_special_process_name_;
 }
 
 void ProfileSaver::GetClassesAndMethodsHelper::UpdateProfile(const std::set<std::string>& locations,
@@ -912,12 +928,56 @@ void ProfileSaver::FetchAndCacheResolvedClassesAndMethods(bool startup) {
       number_of_sampled_methods += helper.GetNumberOfSampledMethods();
     }
   }
-  VLOG(profiler) << "Profile saver recorded " << number_of_hot_methods
-                 << " hot methods and " << number_of_sampled_methods
-                 << " sampled methods in " << PrettyDuration(NanoTime() - start_time);
+  VLOG(profiler) << "Profile saver recorded " << number_of_hot_methods << " hot methods and "
+                 << number_of_sampled_methods << " sampled methods in "
+                 << PrettyDuration(NanoTime() - start_time);
 }
 
-bool ProfileSaver::ProcessProfilingInfo(bool force_save, /*out*/uint16_t* number_of_new_methods) {
+std::string ProfileSaver::GetPerProcessProfileFilename(const std::string& filename) {
+  if (!com::android::art::rw::flags::per_process_profiles_and_app_images() ||
+      ProfileSaver::IsSpecialProcessName()) {
+    return filename;
+  }
+
+  std::string_view process_name = ProfileSaver::GetProcessName();
+  std::string_view marker = "@";
+  const std::string& pkg = Runtime::Current()->GetProcessPackageName();
+  if ((!pkg.empty() && android::base::ConsumePrefix(&process_name, pkg)) ||
+      process_name.starts_with(':')) {
+    marker = "@%";
+  }
+
+  size_t slash_pos = filename.find_last_of('/');
+  std::string_view dirname =
+      slash_pos == std::string::npos ? "" : std::string_view(filename).substr(0, slash_pos + 1);
+  std::string_view basename =
+      slash_pos == std::string::npos ? filename : std::string_view(filename).substr(slash_pos + 1);
+
+  constexpr std::string_view prof_extension = ".prof";
+  // Max allowed basename length so `filename + ".XXXXXX.tmp"` <= NAME_MAX (255 - 11 = 244).
+  constexpr size_t max_filename_len = NAME_MAX - ProfileCompilationInfo::kProfileTempSuffix.size();
+
+  android::base::ConsumeSuffix(&basename, prof_extension);
+
+  std::string base_str = ART_FORMAT("{}{}{}", basename, marker, process_name);
+  if (base_str.size() + prof_extension.size() <= max_filename_len) {
+    return ART_FORMAT("{}{}{}", dirname, base_str, prof_extension);
+  }
+  uint32_t process_hash =
+      static_cast<uint32_t>(adler32(adler32(0L, Z_NULL, 0),
+                                    reinterpret_cast<const Bytef*>(process_name.data()),
+                                    process_name.size()));
+  constexpr size_t kHashLen = 9;  // '.' plus 8 hex digits.
+  size_t max_len = max_filename_len - prof_extension.size() - kHashLen;
+  if (basename.size() + marker.size() > max_len) {
+    return filename;
+  }
+  base_str.resize(max_len);
+  return ART_FORMAT("{}{}.{:08x}{}", dirname, base_str, process_hash, prof_extension);
+}
+
+bool ProfileSaver::ProcessProfilingInfo(bool force_save,
+                                        /*out*/ uint16_t* number_of_new_methods) {
   ScopedTrace trace(__PRETTY_FUNCTION__);
 
   // Resolve any new registered locations.
@@ -1304,14 +1364,16 @@ void ProfileSaver::AddTrackedLocations(const std::string& output_filename,
                                        const std::vector<std::string>& code_paths,
                                        const std::string& ref_profile_filename,
                                        AppInfo::CodeType code_type) {
+  std::string per_process_output_filename = GetPerProcessProfileFilename(output_filename);
   // Register the output profile and its reference profile.
-  auto it = tracked_profiles_.find(output_filename);
+  auto it = tracked_profiles_.find(per_process_output_filename);
   if (it == tracked_profiles_.end()) {
-    tracked_profiles_.Put(output_filename, std::make_pair(ref_profile_filename, code_type));
+    tracked_profiles_.Put(per_process_output_filename,
+                          std::make_pair(ref_profile_filename, code_type));
   }
 
   // Add the code paths to the list of tracked location.
-  AddTrackedLocationsToMap(output_filename, code_paths, &tracked_dex_base_locations_);
+  AddTrackedLocationsToMap(per_process_output_filename, code_paths, &tracked_dex_base_locations_);
   // The code paths may contain symlinks which could fool the profiler.
   // If the dex file is compiled with an absolute location but loaded with symlink
   // the profiler could skip the dex due to location mismatch.
@@ -1320,9 +1382,8 @@ void ProfileSaver::AddTrackedLocations(const std::string& output_filename,
   // real paths.
   // Note that we delay taking the realpath to avoid spending more time than needed
   // when registering location (as it is done during app launch).
-  AddTrackedLocationsToMap(output_filename,
-                           code_paths,
-                           &tracked_dex_base_locations_to_be_resolved_);
+  AddTrackedLocationsToMap(
+      per_process_output_filename, code_paths, &tracked_dex_base_locations_to_be_resolved_);
 }
 
 void ProfileSaver::DumpInstanceInfo(std::ostream& os) {
