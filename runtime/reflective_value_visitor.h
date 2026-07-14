@@ -22,6 +22,7 @@
 #include <array>
 #include <compare>
 #include <functional>
+#include <optional>
 #include <stack>
 
 #include "android-base/macros.h"
@@ -44,26 +45,30 @@ class Thread;
 
 class ReflectionSourceInfo;
 
+struct RedefinedFieldInfo {
+  ObjPtr<mirror::Class> old_class;
+  ArtField* old_field;
+  ObjPtr<mirror::Class> new_class;
+  ArtField* new_field;
+};
+
 class ReflectiveValueVisitor : public ValueObject {
  public:
   virtual ~ReflectiveValueVisitor() {}
 
   virtual ArtMethod* VisitMethod(ArtMethod* in, const ReflectionSourceInfo& info)
       REQUIRES_SHARED(Locks::mutator_lock_) = 0;
-  virtual ArtField* VisitField(ArtField* in, const ReflectionSourceInfo& info)
-      REQUIRES_SHARED(Locks::mutator_lock_) = 0;
+  virtual std::optional<RedefinedFieldInfo> VisitField(
+      ArtField* in, const ReflectionSourceInfo& info) REQUIRES_SHARED(Locks::mutator_lock_) = 0;
 
   // Give it an entrypoint through operator() to interact with things that expect lambda-like things
-  template <typename T,
-            typename = typename std::enable_if<std::is_same_v<T, ArtField> ||
-                                               std::is_same_v<T, ArtMethod>>>
-  T* operator()(T* t, const ReflectionSourceInfo& info) REQUIRES_SHARED(Locks::mutator_lock_) {
-    if constexpr (std::is_same_v<T, ArtField>) {
-      return VisitField(t, info);
-    } else {
-      static_assert(std::is_same_v<T, ArtMethod>, "Expected ArtField or ArtMethod");
-      return VisitMethod(t, info);
-    }
+  ArtMethod* operator()(ArtMethod* m, const ReflectionSourceInfo& info)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    return VisitMethod(m, info);
+  }
+  std::optional<RedefinedFieldInfo> operator()(ArtField* f, const ReflectionSourceInfo& info)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    return VisitField(f, info);
   }
 };
 
@@ -71,8 +76,8 @@ template <typename FieldVis, typename MethodVis>
 class FunctionReflectiveValueVisitor : public ReflectiveValueVisitor {
  public:
   FunctionReflectiveValueVisitor(FieldVis fv, MethodVis mv) : fv_(fv), mv_(mv) {}
-  ArtField* VisitField(ArtField* in, const ReflectionSourceInfo& info) override
-      REQUIRES(Locks::mutator_lock_) {
+  std::optional<RedefinedFieldInfo> VisitField(
+      ArtField* in, const ReflectionSourceInfo& info) override REQUIRES(Locks::mutator_lock_) {
     return fv_(in, info);
   }
   ArtMethod* VisitMethod(ArtMethod* in, const ReflectionSourceInfo& info) override
@@ -95,7 +100,6 @@ enum ReflectionSourceType {
   kSourceJniFieldId,
   kSourceJniMethodId,
   kSourceDexCacheResolvedMethod,
-  kSourceDexCacheResolvedField,
   kSourceMiscInternal,
 };
 EXPORT std::ostream& operator<<(std::ostream& os, ReflectionSourceType type);
