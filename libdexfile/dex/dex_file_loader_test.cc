@@ -389,7 +389,7 @@ static std::unique_ptr<const DexFile> OpenDexFileInMemoryBase64(const char* base
 
   std::string error_message;
   DexFileLoader dex_file_loader(dex_bytes->data(), dex_bytes->size());
-  std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(location,
+  std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(DexLocation(location),
                                                                location_checksum,
                                                                /* oat_dex_file= */ nullptr,
                                                                /* verify= */ true,
@@ -555,12 +555,15 @@ TEST_F(DexFileLoaderTest, GetMultiDexLocation) {
 }
 
 TEST(DexFileUtilsTest, GetBaseLocationAndMultiDexSuffix) {
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation("/foo/bar/baz.jar"));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation("/foo/bar/baz.jar!classes.dex"));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation("/foo/bar/baz.jar!classes2.dex"));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation("/foo/bar/baz.jar!classes8.dex"));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation("/foo/bar/baz.jar!0"));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation("/foo/bar/baz.jar!1"));
+  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar")));
+  EXPECT_EQ("/foo/bar/baz.jar",
+            DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!classes.dex")));
+  EXPECT_EQ("/foo/bar/baz.jar",
+            DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!classes2.dex")));
+  EXPECT_EQ("/foo/bar/baz.jar",
+            DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!classes8.dex")));
+  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!0")));
+  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!1")));
   EXPECT_EQ(0u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar").second);
   EXPECT_EQ(0u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!classes.dex").second);
   EXPECT_EQ(1u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!classes2.dex").second);

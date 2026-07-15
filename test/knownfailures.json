@@ -843,7 +843,7 @@
     {
         "tests": ["683-clinit-inline-static-invoke"],
         "variant": "jvm",
-        "description": ["Uses android-specific boot image class."]
+        "description": ["The run-test-jar script does not support *-bcpex.jar for RI."]
     },
     {
         "tests": ["1941-dispose-stress", "522-checker-regression-monitor-exit"],

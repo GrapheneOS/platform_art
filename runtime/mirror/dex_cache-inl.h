@@ -356,7 +356,7 @@ inline ObjPtr<String> DexCache::GetLocation(bool allow_location_mismatch) {
   // TODO(jiakaiz): Remove the AOT compiler and boot classpath checks?
   if (kIsDebugBuild && !allow_location_mismatch && !Runtime::Current()->IsAotCompiler() &&
       GetDexFile() != nullptr && !ClassLinker::IsBootClassLoader(GetClassLoader())) {
-    DCHECK_EQ(location->ToModifiedUtf8(), GetDexFile()->GetLocation());
+    DCHECK_EQ(location->ToModifiedUtf8(), GetDexFile()->GetLocation().ToString());
   }
   return location;
 }

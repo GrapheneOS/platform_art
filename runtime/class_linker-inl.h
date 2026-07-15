@@ -362,7 +362,7 @@ inline std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::ResolveField(
     Handle<mirror::ClassLoader> class_loader,
     bool is_static) {
   DCHECK(dex_cache != nullptr);
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Get());
+  DCHECK(dex_cache->GetClassLoader() == class_loader.Get());
   DCHECK(!Thread::Current()->IsExceptionPending()) << Thread::Current()->GetException()->Dump();
   Thread::PoisonObjectPointersOnCurrentThread();
 

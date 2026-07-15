@@ -508,7 +508,7 @@ art::MemMap Redefiner::MoveDataToMemMap(const std::string& original_location,
   std::string modified_location = StringPrintf("%s-transformed", original_location.c_str());
   // A dangling multi-dex location appended to bootclasspath can cause inaccuracy in oat file
   // validation. For simplicity, just convert it to a normal location.
-  size_t pos = modified_location.find(art::DexFileLoader::kMultiDexSeparator);
+  size_t pos = modified_location.find(art::DexLocation::kSeparator);
   if (pos != std::string::npos) {
     modified_location[pos] = '-';
   }
@@ -708,7 +708,7 @@ jvmtiError Redefiner::AddRedefinition(ArtJvmTiEnv* env, const ArtClassDefinition
   std::string name = map.GetName();
   uint32_t checksum = reinterpret_cast<const art::DexFile::Header*>(map.Begin())->checksum_;
   art::ArtDexFileLoader dex_file_loader(std::move(map));
-  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(name,
+  std::unique_ptr<const art::DexFile> dex_file(dex_file_loader.Open(art::DexLocation(name),
                                                                     checksum,
                                                                     /*verify=*/true,
                                                                     /*verify_checksum=*/true,
@@ -2485,8 +2485,9 @@ jvmtiError Redefiner::Run() {
     if (data.GetSourceClassLoader() == nullptr) {
       // AppendToBootClassPath includes dex file registration.
       const art::DexFile& dex_file = data.GetRedefinition().GetDexFile();
-      runtime_->AppendToBootClassPath(
-          dex_file.GetLocation(), dex_file.GetLocation(), {{&dex_file, data.GetNewDexCache()}});
+      runtime_->AppendToBootClassPath(dex_file.GetLocation().ToString(),
+                                      dex_file.GetLocation(),
+                                      {{&dex_file, data.GetNewDexCache()}});
     } else {
       cl->RegisterExistingDexCache(data.GetNewDexCache(), data.GetSourceClassLoader());
     }
@@ -2631,14 +2632,15 @@ void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> 
 void Redefiner::ClassRedefinition::CollectNewFieldAndMethodMappings(
     const RedefinitionDataIter& data,
     std::map<art::ArtMethod*, art::ArtMethod*>* method_map,
-    std::map<art::ArtField*, art::ArtField*>* field_map) {
+    std::map<art::ArtField*, art::RedefinedFieldInfo>* field_map) {
   for (auto [new_cls, old_cls] :
        art::ZipLeft(data.GetNewClasses()->Iterate(), data.GetOldClasses()->Iterate())) {
     for (art::ArtField& f : old_cls->GetFields()) {
       if (f.IsValid()) {
-        (*field_map)[&f] = f.IsStatic()
+        art::ArtField* new_field = f.IsStatic()
             ? new_cls->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
             : new_cls->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor());
+        (*field_map)[&f] = art::RedefinedFieldInfo{old_cls, &f, new_cls, new_field};
       }
     }
     auto new_methods = new_cls->GetMethods(art::kRuntimePointerSize);
@@ -2789,7 +2791,7 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
   art::ObjPtr<art::mirror::ObjectArray<art::mirror::Class>> old_classes(holder.GetOldClasses());
   // Collect mappings from old to new fields/methods
   std::map<art::ArtMethod*, art::ArtMethod*> method_map;
-  std::map<art::ArtField*, art::ArtField*> field_map;
+  std::map<art::ArtField*, art::RedefinedFieldInfo> field_map;
   CollectNewFieldAndMethodMappings(holder, &method_map, &field_map);
   art::ObjPtr<art::mirror::ObjectArray<art::mirror::Object>> new_instances(
       holder.GetNewInstanceObjects());
@@ -2845,82 +2847,53 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
     }
   }
   // Update live pointers in ART code.
-  auto could_change_resolution_of = [&](art::ObjPtr<art::mirror::Class> f_or_m_class,
-                                        auto* field_or_method,
+  auto could_change_resolution_of = [&](art::ObjPtr<art::mirror::Class> m_class,
+                                        art::ArtMethod* method,
                                         const auto& info) REQUIRES(art::Locks::mutator_lock_) {
     art::ScopedAssertNoThreadSuspension sants(__FUNCTION__);
-    constexpr bool is_method = std::is_same_v<art::ArtMethod*, decltype(field_or_method)>;
-    static_assert(is_method || std::is_same_v<art::ArtField*, decltype(field_or_method)>,
-                  "Input is not field or method!");
     // Only dex-cache is used for resolution
-    if (LIKELY(info.GetType() != art::ReflectionSourceType::kSourceDexCacheResolvedField &&
-               info.GetType() != art::ReflectionSourceType::kSourceDexCacheResolvedMethod)) {
+    if (LIKELY(info.GetType() != art::ReflectionSourceType::kSourceDexCacheResolvedMethod)) {
       return false;
     }
-    if constexpr (is_method) {
-      // Only direct methods are used without further indirection through a vtable/IFTable.
-      // Constructors cannot be shadowed.
-      if (LIKELY(!field_or_method->IsDirect() || field_or_method->IsConstructor())) {
-        return false;
-      }
-    } else {
-      // Only non-private fields can be shadowed in a manner that's visible.
-      if (LIKELY(field_or_method->IsPrivate())) {
-        return false;
-      }
+    // Only direct methods are used without further indirection through a vtable/IFTable.
+    // Constructors cannot be shadowed.
+    if (LIKELY(!method->IsDirect() || method->IsConstructor())) {
+      return false;
     }
     // We can only shadow things from our superclasses
     auto orig_classes_iter = old_classes->Iterate();
     auto replacement_classes_iter = new_classes->Iterate();
-    if (LIKELY(!f_or_m_class->IsAssignableFrom(holder.GetMirrorClass()) &&
-               std::find(orig_classes_iter.begin(), orig_classes_iter.end(), f_or_m_class) ==
+    if (LIKELY(!m_class->IsAssignableFrom(holder.GetMirrorClass()) &&
+               std::find(orig_classes_iter.begin(), orig_classes_iter.end(), m_class) ==
                    orig_classes_iter.end())) {
       return false;
     }
-    if constexpr (is_method) {
-      return std::any_of(
-          replacement_classes_iter.begin(),
-          replacement_classes_iter.end(),
-          [&](art::ObjPtr<art::mirror::Class> cand) REQUIRES(art::Locks::mutator_lock_) {
-            auto methods = cand->GetMethods(art::kRuntimePointerSize);
-            return std::any_of(methods.begin(),
-                               methods.end(),
-                               [&](art::ArtMethod& m) REQUIRES(art::Locks::mutator_lock_) {
-                                 return !m.IsVirtual() &&
-                                        UNLIKELY(m.HasSameNameAndSignature(field_or_method));
-                               });
-          });
-    } else {
-      auto pred = [&](art::ArtField& f) REQUIRES(art::Locks::mutator_lock_) {
-        return f.IsValid() &&
-               f.GetNameView() == field_or_method->GetNameView() &&
-               f.GetTypeDescriptorView() == field_or_method->GetTypeDescriptorView();
-      };
-      return std::any_of(
-            replacement_classes_iter.begin(),
-            replacement_classes_iter.end(),
-            [&](art::ObjPtr<art::mirror::Class> cand) REQUIRES(art::Locks::mutator_lock_) {
-              auto fields = cand->GetFields();
-              return std::find_if(fields.begin(), fields.end(), pred) != fields.end();
-            });
-    }
+    return std::any_of(
+        replacement_classes_iter.begin(),
+        replacement_classes_iter.end(),
+        [&](art::ObjPtr<art::mirror::Class> cand) REQUIRES(art::Locks::mutator_lock_) {
+          auto methods = cand->GetMethods(art::kRuntimePointerSize);
+          return std::any_of(methods.begin(),
+                             methods.end(),
+                             [&](art::ArtMethod& m) REQUIRES(art::Locks::mutator_lock_) {
+                               return !m.IsVirtual() &&
+                                      UNLIKELY(m.HasSameNameAndSignature(method));
+                             });
+        });
   };
   // TODO Performing 2 stack-walks back to back isn't the greatest. We might want to try to combine
   // it with the one ReplaceReferences does. Doing so would be rather complicated though.
   driver_->runtime_->VisitReflectiveTargets(
-      [&](art::ArtField* f, const auto& info) REQUIRES(art::Locks::mutator_lock_) {
+      [&](art::ArtField* f, const auto& info) REQUIRES(art::Locks::mutator_lock_)
+          -> std::optional<art::RedefinedFieldInfo> {
         DCHECK(f != nullptr) << info;
         auto it = field_map.find(f);
-        if (UNLIKELY(could_change_resolution_of(f->GetDeclaringClassDeprecated(), f, info))) {
-          // Dex-cache Resolution might change. Just clear the resolved value.
-          VLOG(plugin) << "Clearing resolution " << info << " for (field) " << f->PrettyField();
-          return static_cast<art::ArtField*>(nullptr);
-        } else if (it != field_map.end()) {
+        if (it != field_map.end()) {
           VLOG(plugin) << "Updating " << info << " object for (field) "
-                       << it->second->PrettyField();
+                       << it->second.new_field->PrettyField();
           return it->second;
         }
-        return f;
+        return std::nullopt;
       },
       [&](art::ArtMethod* m, const auto& info) REQUIRES(art::Locks::mutator_lock_) {
         // For Constructor objects constructed via serializationCopy ArtMethod can be a nullptr.
@@ -2937,7 +2910,7 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
         auto it = method_map.find(m);
         if (it != method_map.end()) {
           VLOG(plugin) << "Updating " << info << " object for (method) "
-                      << it->second->PrettyMethod();
+                       << it->second->PrettyMethod();
           return it->second;
         }
         return m;
@@ -3067,7 +3040,7 @@ void Redefiner::ClassRedefinition::UpdateClassInPlace(const RedefinitionDataIter
   // Update the class fields.
   // Need to update class last since the ArtMethod gets its DexFile from the class (which is needed
   // to call GetReturnTypeDescriptor and GetParameterTypeList above).
-  mclass->SetDexCache(new_dex_cache.Ptr());
+  mclass->SetDexCache(new_dex_cache);
   mclass->SetDexClassDefIndex(dex_file_->GetIndexForClassDef(class_def));
   mclass->SetDexTypeIndex(dex_file_->GetIndexForTypeId(*dex_file_->FindTypeId(class_sig_.c_str())));
 

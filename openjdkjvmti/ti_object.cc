@@ -121,7 +121,7 @@ jvmtiError ObjectUtil::GetObjectMonitorUsage(
       thread_list = art::Runtime::Current()->GetThreadList()->GetList();
     }
     for (art::Thread* thd : thread_list) {
-      if (thd != info.owner_ && target.Ptr() == thd->GetMonitorEnterObject()) {
+      if (thd != info.owner_ && target == thd->GetMonitorEnterObject()) {
         art::mirror::Object* peer = thd->GetPeerFromOtherThread();
         wait.push_back(jni->AddLocalReference<jthread>(peer));
       }

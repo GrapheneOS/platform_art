@@ -91,10 +91,10 @@ extern "C" JNIEXPORT bool JNICALL Java_Main_hasVdexFile(JNIEnv*,
         return true;
       });
 
-  std::string dex_location = dex_files[0]->GetLocation();
+  DexLocation dex_location = dex_files[0]->GetLocation();
   std::string odex_filename;
   std::string error_msg;
-  if (!OatFileAssistant::DexLocationToOdexFilename(dex_location,
+  if (!OatFileAssistant::DexLocationToOdexFilename(dex_location.ToString(),
                                                    kRuntimeQuickCodeISA,
                                                    &odex_filename,
                                                    &error_msg)) {

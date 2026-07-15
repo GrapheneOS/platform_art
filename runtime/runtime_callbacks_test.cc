@@ -272,10 +272,11 @@ class ClassLoadCallbackRuntimeCallbacksTest : public RuntimeCallbacksTest {
                         [[maybe_unused]] /*out*/ DexFile const** final_dex_file,
                         [[maybe_unused]] /*out*/ dex::ClassDef const** final_class_def) override
         REQUIRES_SHARED(Locks::mutator_lock_) {
-      const std::string& location = initial_dex_file.GetLocation();
-      std::string event =
-          std::string("PreDefine:") + descriptor + " <" +
-          location.substr(location.rfind('/') + 1, location.size()) + ">";
+      const DexLocation& location = initial_dex_file.GetLocation();
+      std::string event = std::string("PreDefine:") + descriptor + " <" +
+                          location.ToString().substr(location.ToString().rfind('/') + 1,
+                                                     location.ToString().size()) +
+                          ">";
       data.push_back(event);
     }
 

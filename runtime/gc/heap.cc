@@ -3914,7 +3914,7 @@ void Heap::AddStrayNonMovableObject(mirror::Object* obj) {
 }
 
 bool Heap::IsNonMovable(ObjPtr<mirror::Object> obj) const {
-  DCHECK(!obj.Ptr()->IsClass());  // We do not correctly track classes in zygote space.
+  DCHECK(!obj->IsClass());  // We do not correctly track classes in zygote space.
   if (GetNonMovingSpace()->Contains(obj.Ptr())) {
     return true;
   }
@@ -3946,7 +3946,7 @@ bool Heap::PossiblyAllocatedMovable(ObjPtr<mirror::Object> obj) const {
 
 bool Heap::ObjectMayMove(ObjPtr<mirror::Object> obj) const {
   if (kMovingCollector) {
-    space::Space* space = FindContinuousSpaceFromObject(obj.Ptr(), true);
+    space::Space* space = FindContinuousSpaceFromObject(obj, true);
     if (space != nullptr) {
       // TODO: Check large object?
       return space->CanMoveObjects();
@@ -4077,18 +4077,13 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
         // reasonable values for use in things like GetTotalMemory.
         SetIdealFootprint(growth_limit_);
 
-        uint64_t expected_gc_cost_ms = NsToMs(current_gc_iteration_.GetThreadCpuTimeNs());
+        uint64_t gc_cost_ms = NsToMs(current_gc_iteration_.GetThreadCpuTimeNs());
         uint64_t last_gc_start_time = current_gc_iteration_.GetStartTime();
-        collector::GarbageCollector* full_collector = non_sticky_collector;
-        double collector_ran_cpu_time = collector_ran->GetMeanCpuTime();
-        double full_cpu_time = full_collector->GetMeanCpuTime();
         time_based_gc_trigger_.GcCompleted(gc_type != collector::kGcTypeSticky,
                                            last_gc_start_time,
                                            num_bytes_alive_after_gc_,
                                            native_bytes,
-                                           expected_gc_cost_ms,
-                                           collector_ran_cpu_time,
-                                           full_cpu_time);
+                                           gc_cost_ms);
 
         if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
           // Time based GC triggering assumes young GC is selected as the
@@ -5264,10 +5259,12 @@ bool Heap::HasAppImageSpaceFor(const std::string& dex_location) const {
   ScopedObjectAccess soa(Thread::Current());
   for (space::ContinuousSpace* space : continuous_spaces_) {
     // An image space is either a boot image space or an app image space.
-    if (space->IsImageSpace() &&
-        !IsBootImageAddress(space->Begin()) &&
-        (space->AsImageSpace()->GetOatFile()->GetOatDexFiles()[0]->GetDexFileLocation() ==
-              dex_location)) {
+    if (space->IsImageSpace() && !IsBootImageAddress(space->Begin()) &&
+        (space->AsImageSpace()
+             ->GetOatFile()
+             ->GetOatDexFiles()[0]
+             ->GetDexFileLocation()
+             .ToString() == dex_location)) {
       return true;
     }
   }

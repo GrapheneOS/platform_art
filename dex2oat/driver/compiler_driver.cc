@@ -1108,6 +1108,11 @@ void CompilerDriver::PostCompile(const std::vector<const DexFile*>& dex_files,
   DexFileStringReferences dex_file_string_references;
   CollectStringsForLinkerPatches(&dex_file_string_references, timings);
   if (GetCompilerOptions().IsBootImage() || GetCompilerOptions().IsBootImageExtension()) {
+    ResolveConstStrings(dex_files,
+                        /*only_startup_strings=*/ false,
+                        /*only_non_compiled_methods=*/ true,
+                        &dex_file_string_references,
+                        timings);
     if (!dex_file_string_references.empty()) {
       InternStrings(dex_file_string_references, timings);
     }

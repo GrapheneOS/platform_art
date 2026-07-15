@@ -74,6 +74,12 @@ namespace {
       }
     }
   }
+
+  template <typename T>
+  static inline Atomic<T>* AtomicFieldAddress(ObjPtr<mirror::Object> obj, jlong offset)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
+    return reinterpret_cast<Atomic<T>*>(reinterpret_cast<uint8_t*>(obj.Ptr()) + offset);
+  }
 }  // namespace
 
 static jboolean Unsafe_compareAndSetInt(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -82,8 +88,7 @@ static jboolean Unsafe_compareAndSetInt(JNIEnv* env, jobject, jobject javaObj, j
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-  AtomicInteger* atomic_addr = reinterpret_cast<AtomicInteger*>(raw_addr);
+  AtomicInteger* atomic_addr = AtomicFieldAddress<int32_t>(obj, offset);
 
   bool success = atomic_addr->CompareAndSetStrongSequentiallyConsistent(expectedValue, newValue);
 
@@ -96,8 +101,7 @@ static jboolean Unsafe_compareAndSetLong(JNIEnv* env, jobject, jobject javaObj, 
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-  Atomic<int64_t>* atomic_addr = reinterpret_cast<Atomic<int64_t>*>(raw_addr);
+  Atomic<int64_t>* atomic_addr = AtomicFieldAddress<int64_t>(obj, offset);
   bool success = atomic_addr->CompareAndSetStrongSequentiallyConsistent(expectedValue, newValue);
 
   return success ? JNI_TRUE : JNI_FALSE;
@@ -109,8 +113,7 @@ static jlong Unsafe_compareAndExchangeLong(
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-  Atomic<int64_t>* atomic_addr = reinterpret_cast<Atomic<int64_t>*>(raw_addr);
+  Atomic<int64_t>* atomic_addr = AtomicFieldAddress<int64_t>(obj, offset);
 
   int64_t found_value =
       atomic_addr->CompareAndExchangeStrongSequentiallyConsistent(expectedValue, newValue);
@@ -155,9 +158,7 @@ static jint Unsafe_getInt(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<const Atomic<int32_t>*>(raw_addr)->LoadJavaData();
+  return AtomicFieldAddress<int32_t>(obj, offset)->LoadJavaData();
 }
 
 static jint Unsafe_getIntVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -165,9 +166,7 @@ static jint Unsafe_getIntVolatile(JNIEnv* env, jobject, jobject javaObj, jlong o
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<const Atomic<int32_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  return AtomicFieldAddress<int32_t>(obj, offset)->load(std::memory_order_seq_cst);
 }
 
 static void Unsafe_putInt(JNIEnv* env, jobject, jobject javaObj, jlong offset, jint newValue) {
@@ -175,9 +174,7 @@ static void Unsafe_putInt(JNIEnv* env, jobject, jobject javaObj, jlong offset, j
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<AtomicInteger*>(raw_addr)->StoreJavaData(newValue);
+  AtomicFieldAddress<int32_t>(obj, offset)->StoreJavaData(newValue);
 }
 
 static void Unsafe_putIntVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -186,9 +183,7 @@ static void Unsafe_putIntVolatile(JNIEnv* env, jobject, jobject javaObj, jlong o
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<AtomicInteger*>(raw_addr)->store(newValue, std::memory_order_seq_cst);
+  AtomicFieldAddress<int32_t>(obj, offset)->store(newValue, std::memory_order_seq_cst);
 }
 
 static jlong Unsafe_getLong(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -196,9 +191,7 @@ static jlong Unsafe_getLong(JNIEnv* env, jobject, jobject javaObj, jlong offset)
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<const Atomic<int64_t>*>(raw_addr)->LoadJavaData();
+  return AtomicFieldAddress<int64_t>(obj, offset)->LoadJavaData();
 }
 
 static jlong Unsafe_getLongVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -206,9 +199,7 @@ static jlong Unsafe_getLongVolatile(JNIEnv* env, jobject, jobject javaObj, jlong
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<const Atomic<int64_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  return AtomicFieldAddress<int64_t>(obj, offset)->load(std::memory_order_seq_cst);
 }
 
 static void Unsafe_putLong(JNIEnv* env, jobject, jobject javaObj, jlong offset, jlong newValue) {
@@ -216,9 +207,7 @@ static void Unsafe_putLong(JNIEnv* env, jobject, jobject javaObj, jlong offset, 
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<int64_t>*>(raw_addr)->StoreJavaData(newValue);
+  AtomicFieldAddress<int64_t>(obj, offset)->StoreJavaData(newValue);
 }
 
 static void Unsafe_putLongVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -227,9 +216,7 @@ static void Unsafe_putLongVolatile(JNIEnv* env, jobject, jobject javaObj, jlong 
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<int64_t>*>(raw_addr)->store(newValue, std::memory_order_seq_cst);
+  AtomicFieldAddress<int64_t>(obj, offset)->store(newValue, std::memory_order_seq_cst);
 }
 
 static jobject Unsafe_getReferenceVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -402,9 +389,7 @@ static jboolean Unsafe_getBoolean(JNIEnv* env, jobject, jobject javaObj, jlong o
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<uint8_t>*>(raw_addr)->LoadJavaData();
+  return AtomicFieldAddress<uint8_t>(obj, offset)->LoadJavaData();
 }
 
 static jboolean Unsafe_getBooleanVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -412,9 +397,7 @@ static jboolean Unsafe_getBooleanVolatile(JNIEnv* env, jobject, jobject javaObj,
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<uint8_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  return AtomicFieldAddress<uint8_t>(obj, offset)->load(std::memory_order_seq_cst);
 }
 
 static void Unsafe_putBoolean(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -423,9 +406,7 @@ static void Unsafe_putBoolean(JNIEnv* env, jobject, jobject javaObj, jlong offse
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<uint8_t>*>(raw_addr)->StoreJavaData(newValue);
+  AtomicFieldAddress<uint8_t>(obj, offset)->StoreJavaData(newValue);
 }
 
 static void Unsafe_putBooleanVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -434,9 +415,7 @@ static void Unsafe_putBooleanVolatile(JNIEnv* env, jobject, jobject javaObj, jlo
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<uint8_t>*>(raw_addr)->store(newValue, std::memory_order_seq_cst);
+  return AtomicFieldAddress<uint8_t>(obj, offset)->store(newValue, std::memory_order_seq_cst);
 }
 
 static jbyte Unsafe_getByte(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -444,9 +423,7 @@ static jbyte Unsafe_getByte(JNIEnv* env, jobject, jobject javaObj, jlong offset)
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<int8_t>*>(raw_addr)->LoadJavaData();
+  return AtomicFieldAddress<int8_t>(obj, offset)->LoadJavaData();
 }
 
 static jbyte Unsafe_getByteVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -454,9 +431,7 @@ static jbyte Unsafe_getByteVolatile(JNIEnv* env, jobject, jobject javaObj, jlong
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<int8_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  return AtomicFieldAddress<int8_t>(obj, offset)->load(std::memory_order_seq_cst);
 }
 
 static void Unsafe_putByte(JNIEnv* env, jobject, jobject javaObj, jlong offset, jbyte newValue) {
@@ -464,9 +439,7 @@ static void Unsafe_putByte(JNIEnv* env, jobject, jobject javaObj, jlong offset, 
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<int8_t>*>(raw_addr)->StoreJavaData(newValue);
+  AtomicFieldAddress<int8_t>(obj, offset)->StoreJavaData(newValue);
 }
 
 static void Unsafe_putByteVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -475,9 +448,7 @@ static void Unsafe_putByteVolatile(JNIEnv* env, jobject, jobject javaObj, jlong 
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int8_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<int8_t>*>(raw_addr)->store(newValue, std::memory_order_seq_cst);
+  AtomicFieldAddress<int8_t>(obj, offset)->store(newValue, std::memory_order_seq_cst);
 }
 
 static jchar Unsafe_getChar(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -485,9 +456,7 @@ static jchar Unsafe_getChar(JNIEnv* env, jobject, jobject javaObj, jlong offset)
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<uint16_t>*>(raw_addr)->LoadJavaData();
+  return AtomicFieldAddress<uint16_t>(obj, offset)->LoadJavaData();
 }
 
 static jchar Unsafe_getCharVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -495,9 +464,7 @@ static jchar Unsafe_getCharVolatile(JNIEnv* env, jobject, jobject javaObj, jlong
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<uint16_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  return AtomicFieldAddress<uint16_t>(obj, offset)->load(std::memory_order_seq_cst);
 }
 
 static void Unsafe_putChar(JNIEnv* env, jobject, jobject javaObj, jlong offset, jchar newValue) {
@@ -505,19 +472,16 @@ static void Unsafe_putChar(JNIEnv* env, jobject, jobject javaObj, jlong offset, 
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<uint16_t>*>(raw_addr)->StoreJavaData(newValue);
+  AtomicFieldAddress<uint16_t>(obj, offset)->StoreJavaData(newValue);
 }
 
-static void Unsafe_putCharVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset, jchar newValue) {
+static void Unsafe_putCharVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
+                                   jchar newValue) {
   ScopedFastNativeObjectAccess soa(env);
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<uint16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<uint16_t>*>(raw_addr)->store(newValue, std::memory_order_seq_cst);
+  AtomicFieldAddress<uint16_t>(obj, offset)->store(newValue, std::memory_order_seq_cst);
 }
 
 static jshort Unsafe_getShort(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -525,9 +489,7 @@ static jshort Unsafe_getShort(JNIEnv* env, jobject, jobject javaObj, jlong offse
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<int16_t>*>(raw_addr)->LoadJavaData();
+  return AtomicFieldAddress<int16_t>(obj, offset)->LoadJavaData();
 }
 
 static jshort Unsafe_getShortVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -535,9 +497,7 @@ static jshort Unsafe_getShortVolatile(JNIEnv* env, jobject, jobject javaObj, jlo
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  return reinterpret_cast<Atomic<int16_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  return AtomicFieldAddress<int16_t>(obj, offset)->load(std::memory_order_seq_cst);
 }
 
 static void Unsafe_putShort(JNIEnv* env, jobject, jobject javaObj, jlong offset, jshort newValue) {
@@ -545,9 +505,7 @@ static void Unsafe_putShort(JNIEnv* env, jobject, jobject javaObj, jlong offset,
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<int16_t>*>(raw_addr)->StoreJavaData(newValue);
+  AtomicFieldAddress<int16_t>(obj, offset)->StoreJavaData(newValue);
 }
 
 static void Unsafe_putShortVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -556,9 +514,7 @@ static void Unsafe_putShortVolatile(JNIEnv* env, jobject, jobject javaObj, jlong
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int16_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
-  reinterpret_cast<Atomic<int16_t>*>(raw_addr)->store(newValue, std::memory_order_seq_cst);
+  AtomicFieldAddress<int16_t>(obj, offset)->store(newValue, std::memory_order_seq_cst);
 }
 
 static jfloat Unsafe_getFloat(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -566,10 +522,8 @@ static jfloat Unsafe_getFloat(JNIEnv* env, jobject, jobject javaObj, jlong offse
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int32_t val; jfloat converted;} conv;
-  conv.val = reinterpret_cast<Atomic<int32_t>*>(raw_addr)->LoadJavaData();
+  conv.val = AtomicFieldAddress<int32_t>(obj, offset)->LoadJavaData();
   return conv.converted;
 }
 
@@ -578,10 +532,8 @@ static jfloat Unsafe_getFloatVolatile(JNIEnv* env, jobject, jobject javaObj, jlo
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int32_t val; jfloat converted;} conv;
-  conv.val = reinterpret_cast<Atomic<int32_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  conv.val = AtomicFieldAddress<int32_t>(obj, offset)->load(std::memory_order_seq_cst);
   return conv.converted;
 }
 
@@ -590,11 +542,9 @@ static void Unsafe_putFloat(JNIEnv* env, jobject, jobject javaObj, jlong offset,
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int32_t converted; jfloat val;} conv;
   conv.val = newValue;
-  reinterpret_cast<Atomic<int32_t>*>(raw_addr)->StoreJavaData(conv.converted);
+  AtomicFieldAddress<int32_t>(obj, offset)->StoreJavaData(conv.converted);
 }
 
 static void Unsafe_putFloatVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
@@ -603,11 +553,9 @@ static void Unsafe_putFloatVolatile(JNIEnv* env, jobject, jobject javaObj, jlong
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int32_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int32_t converted; jfloat val;} conv;
   conv.val = newValue;
-  reinterpret_cast<Atomic<int32_t>*>(raw_addr)->store(conv.converted, std::memory_order_seq_cst);
+  AtomicFieldAddress<int32_t>(obj, offset)->store(conv.converted, std::memory_order_seq_cst);
 }
 
 static jdouble Unsafe_getDouble(JNIEnv* env, jobject, jobject javaObj, jlong offset) {
@@ -615,10 +563,8 @@ static jdouble Unsafe_getDouble(JNIEnv* env, jobject, jobject javaObj, jlong off
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int64_t val; jdouble converted;} conv;
-  conv.val = reinterpret_cast<Atomic<int64_t>*>(raw_addr)->LoadJavaData();
+  conv.val = AtomicFieldAddress<int64_t>(obj, offset)->LoadJavaData();
   return conv.converted;
 }
 
@@ -627,35 +573,31 @@ static jdouble Unsafe_getDoubleVolatile(JNIEnv* env, jobject, jobject javaObj, j
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int64_t val; jdouble converted;} conv;
-  conv.val = reinterpret_cast<Atomic<int64_t>*>(raw_addr)->load(std::memory_order_seq_cst);
+  conv.val = AtomicFieldAddress<int64_t>(obj, offset)->load(std::memory_order_seq_cst);
   return conv.converted;
 }
 
-static void Unsafe_putDouble(JNIEnv* env, jobject, jobject javaObj, jlong offset, jdouble newValue) {
+static void Unsafe_putDouble(JNIEnv* env, jobject, jobject javaObj, jlong offset,
+                             jdouble newValue) {
   ScopedFastNativeObjectAccess soa(env);
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int64_t converted; jdouble val;} conv;
   conv.val = newValue;
-  reinterpret_cast<Atomic<int64_t>*>(raw_addr)->StoreJavaData(conv.converted);
+  AtomicFieldAddress<int64_t>(obj, offset)->StoreJavaData(conv.converted);
 }
 
-static void Unsafe_putDoubleVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset, jdouble newValue) {
+static void Unsafe_putDoubleVolatile(JNIEnv* env, jobject, jobject javaObj, jlong offset,
+                                     jdouble newValue) {
   ScopedFastNativeObjectAccess soa(env);
   ObjPtr<mirror::Object> obj = soa.Decode<mirror::Object>(javaObj);
   AccessIsWithinObjectDcheck<int64_t>(obj, offset);
 
-  uint8_t* raw_addr = reinterpret_cast<uint8_t*>(obj.Ptr()) + offset;
-
   union {int64_t converted; jdouble val;} conv;
   conv.val = newValue;
-  reinterpret_cast<Atomic<int64_t>*>(raw_addr)->store(conv.converted, std::memory_order_seq_cst);
+  AtomicFieldAddress<int64_t>(obj, offset)->store(conv.converted, std::memory_order_seq_cst);
 }
 
 static void Unsafe_loadFence(JNIEnv*, jobject) {

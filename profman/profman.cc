@@ -534,16 +534,16 @@ class ProfMan final {
     // Build the profile filter function. If the set of keys is empty it means we
     // don't have any apks; as such we do not filter anything.
     const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn =
-        [profile_filter_keys](const std::string& profile_key, uint32_t checksum) {
-            if (profile_filter_keys.empty()) {
-              // No --apk was specified. Accept all dex files.
-              return true;
-            } else {
-              // Remove any annotations from the profile key before comparing with the keys we get from apks.
-              std::string base_key = ProfileCompilationInfo::GetBaseKeyFromAugmentedKey(profile_key);
-              std::string base_location = DexFileLoader::GetBaseLocation(base_key);
-              return profile_filter_keys.count(ProfileFilterKey(base_location, checksum)) != 0;
-            }
+        [profile_filter_keys](const DexLocation& dex_location, uint32_t checksum) {
+          if (profile_filter_keys.empty()) {
+            // No --apk was specified. Accept all dex files.
+            return true;
+          } else {
+            std::string base_key =
+                ProfileCompilationInfo::GetBaseKeyFromAugmentedKey(dex_location.ToString());
+            std::string base_location = DexFileLoader::GetBaseLocation(DexLocation(base_key));
+            return profile_filter_keys.count(ProfileFilterKey(base_location, checksum)) != 0;
+          }
         };
 
     ProfmanResult::ProcessingResult result;

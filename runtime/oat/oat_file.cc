@@ -654,8 +654,8 @@ bool OatFileBase::Setup(const std::vector<const DexFile*>& dex_files, std::strin
                                 vdex_->GetLocationChecksum(i));
       return false;
     }
-    std::string dex_location = dex_file->GetLocation();
-    std::string canonical_location = DexFileLoader::GetDexCanonicalLocation(dex_location.c_str());
+    DexLocation dex_location = dex_file->GetLocation();
+    DexLocation canonical_location(DexFileLoader::GetDexCanonicalLocation(dex_location.c_str()));
 
     type_lookup_table_start = vdex_->GetNextTypeLookupTableData(type_lookup_table_start, i);
     const uint8_t* type_lookup_table_data = nullptr;
@@ -680,10 +680,10 @@ bool OatFileBase::Setup(const std::vector<const DexFile*>& dex_files, std::strin
     oat_dex_files_storage_.push_back(oat_dex_file);
 
     // Add the location and canonical location (if different) to the oat_dex_files_ table.
-    std::string_view key(oat_dex_file->GetDexFileLocation());
+    std::string_view key(oat_dex_file->GetDexFileLocation().ToString());
     oat_dex_files_.Put(key, oat_dex_file);
-    if (canonical_location != dex_location) {
-      std::string_view canonical_key(oat_dex_file->GetCanonicalDexFileLocation());
+    if (oat_dex_file->GetCanonicalDexFileLocation() != oat_dex_file->GetDexFileLocation()) {
+      std::string_view canonical_key(oat_dex_file->GetCanonicalDexFileLocation().ToString());
       oat_dex_files_.Put(canonical_key, oat_dex_file);
     }
   }
@@ -807,7 +807,7 @@ bool OatFileBase::Setup(int zip_fd,
 
     // Location encoded in the oat file. We will use this for multidex naming.
     std::string_view oat_dex_file_location(dex_file_location_data, dex_file_location_size);
-    std::string dex_file_location(oat_dex_file_location);
+    DexLocation dex_file_location = DexLocation(oat_dex_file_location);
     bool is_multidex = DexFileLoader::IsMultiDexLocation(dex_file_location);
     // Check that `is_multidex` does not clash with other indicators. The first dex location
     // must be primary location and, if we're opening external dex files, the location must
@@ -842,7 +842,7 @@ bool OatFileBase::Setup(int zip_fd,
                                std::string(primary_location).c_str());
       return false;
     }
-    std::string dex_file_name = dex_file_location;
+    std::string dex_file_name = dex_file_location.ToString();
     if (!dex_filenames.empty()) {
       dex_file_name.replace(/*pos*/ 0u, primary_location.size(), primary_location_replacement);
       // If the location (the `--dex-location` passed to dex2oat) only contains the basename and
@@ -853,11 +853,11 @@ bool OatFileBase::Setup(int zip_fd,
       // installed on device into `/data/app/<random_string>`.
       // This is not needed during dexpreopt because the location on device is known to be a certain
       // location in /system, /product, etc.
-      if (dex_file_location.find('/') == std::string::npos &&
-          dex_file_name.size() > dex_file_location.size() &&
-          dex_file_name[dex_file_name.size() - dex_file_location.size() - 1u] == '/' &&
-          dex_file_name.ends_with(dex_file_location)) {
-        dex_file_location = dex_file_name;
+      if (dex_file_location.ToString().find('/') == std::string::npos &&
+          dex_file_name.size() > dex_file_location.ToString().size() &&
+          dex_file_name[dex_file_name.size() - dex_file_location.ToString().size() - 1u] == '/' &&
+          dex_file_name.ends_with(dex_file_location.ToString())) {
+        dex_file_location = DexLocation(dex_file_name);
       }
     }
 
@@ -918,23 +918,23 @@ bool OatFileBase::Setup(int zip_fd,
         CHECK(zip_fd == -1 || dex_files.empty());  // Allow only the supported combinations.
         if (zip_fd != -1) {
           File file(zip_fd, /*check_usage=*/false);
-          ArtDexFileLoader dex_file_loader(&file, dex_file_location);
-          loaded = dex_file_loader.Open(dex_file_location,
+          ArtDexFileLoader dex_file_loader(dex_file_name.c_str(), &file);
+          loaded = dex_file_loader.Open(dex_file_location.ToString(),
                                         /*verify=*/false,
                                         /*verify_checksum=*/false,
                                         error_msg,
                                         &new_dex_files);
         } else if (dex_file->IsValid()) {
           // Note that we assume dex_fds are backing by jars.
-          ArtDexFileLoader dex_file_loader(dex_file, dex_file_location);
-          loaded = dex_file_loader.Open(dex_file_location,
+          ArtDexFileLoader dex_file_loader(dex_file_name.c_str(), dex_file);
+          loaded = dex_file_loader.Open(dex_file_location.ToString(),
                                         /*verify=*/false,
                                         /*verify_checksum=*/false,
                                         error_msg,
                                         &new_dex_files);
         } else {
-          ArtDexFileLoader dex_file_loader(dex_file_name);
-          loaded = dex_file_loader.Open(dex_file_location,
+          ArtDexFileLoader dex_file_loader(dex_file_name.c_str());
+          loaded = dex_file_loader.Open(dex_file_location.ToString(),
                                         /*verify=*/false,
                                         /*verify_checksum=*/false,
                                         error_msg,
@@ -1104,15 +1104,15 @@ bool OatFileBase::Setup(int zip_fd,
 
     BssMappingInfo bss_mapping_info;
     if (!ReadBssMappingInfo(
-            &oat, "OatDexFile", i, dex_file_location, &bss_mapping_info, error_msg)) {
+            &oat, "OatDexFile", i, dex_file_location.ToString(), &bss_mapping_info, error_msg)) {
       return false;
     }
 
     // Create the OatDexFile and add it to the owning storage.
     OatDexFile* oat_dex_file =
         new OatDexFile(this,
-                       dex_file_location,
-                       DexFileLoader::GetDexCanonicalLocation(dex_file_name.c_str()),
+                       std::move(dex_file_location),
+                       DexLocation(DexFileLoader::GetDexCanonicalLocation(dex_file_name.c_str())),
                        dex_file_magic,
                        dex_file_checksum,
                        dex_file_sha1,
@@ -1130,7 +1130,7 @@ bool OatFileBase::Setup(int zip_fd,
     // the location and canonical location, GetOatDexFile() shall canonicalize it when
     // requested and match the canonical path.
     std::string_view key = oat_dex_file_location;  // References oat file data.
-    std::string_view canonical_key(oat_dex_file->GetCanonicalDexFileLocation());
+    std::string_view canonical_key(oat_dex_file->GetCanonicalDexFileLocation().ToString());
     oat_dex_files_.Put(key, oat_dex_file);
     if (canonical_key != key) {
       oat_dex_files_.Put(canonical_key, oat_dex_file);
@@ -1169,9 +1169,9 @@ bool OatFileBase::Setup(int zip_fd,
     // At runtime, there might be more DexFiles added to the BCP that we didn't compile with.
     // We only care about the ones in [0..number_of_bcp_dexfiles).
     for (size_t i = 0, size = number_of_bcp_dexfiles; i != size; ++i) {
-      const std::string& dex_file_location = linker != nullptr
-          ? linker->GetBootClassPath()[i]->GetLocation()
-          : "No runtime/linker therefore no DexFile location";
+      std::string dex_file_location = (linker != nullptr)
+                                          ? linker->GetBootClassPath()[i]->GetLocation().ToString()
+                                          : "No runtime/linker therefore no DexFile location";
       if (!ReadBssMappingInfo(
               &bcp_info_begin, "BcpBssInfo", i, dex_file_location, &bcp_bss_info_[i], error_msg)) {
         return false;
@@ -1420,7 +1420,7 @@ bool DlOpenOatFile::Dlopen(const std::string& elf_filename,
     // `elf_filename` is in the format of `/path/to/oat` or `/path/to/zip!/primary.odex`. We can
     // reuse `GetDexCanonicalLocation` to resolve the real path of the part before "!" even though
     // `elf_filename` does not refer to a dex file.
-    static_assert(std::string_view(kZipSeparator).starts_with(DexFileLoader::kMultiDexSeparator));
+    static_assert(std::string_view(kZipSeparator).starts_with(DexLocation::kSeparator));
     std::string absolute_path = DexFileLoader::GetDexCanonicalLocation(elf_filename.c_str());
 #ifdef ART_TARGET_ANDROID
     android_dlextinfo extinfo = {};
@@ -1876,8 +1876,8 @@ class OatFileBackedByVdex final : public OatFileBase {
           return nullptr;
         }
         // Create the OatDexFile and add it to the owning storage.
-        std::string location = DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i);
-        std::string canonical_location = DexFileLoader::GetDexCanonicalLocation(location.c_str());
+        DexLocation location(DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i));
+        DexLocation canonical_location(DexFileLoader::GetDexCanonicalLocation(location.c_str()));
         type_lookup_table_start = vdex_file->GetNextTypeLookupTableData(type_lookup_table_start, i);
         const uint8_t* type_lookup_table_data = nullptr;
         if (!ComputeAndCheckTypeLookupTableData(*header,
@@ -1887,23 +1887,22 @@ class OatFileBackedByVdex final : public OatFileBase {
                                                 error_msg)) {
           return nullptr;
         }
-
         OatDexFile* oat_dex_file = new OatDexFile(oat_file.get(),
                                                   dex_file_storage,
                                                   dex_file_start,
                                                   header->magic_,
                                                   vdex_file->GetLocationChecksum(i),
                                                   header->signature_,
-                                                  location,
-                                                  canonical_location,
+                                                  std::move(location),
+                                                  std::move(canonical_location),
                                                   type_lookup_table_data,
                                                   i);
         oat_file->oat_dex_files_storage_.push_back(oat_dex_file);
 
-        std::string_view key(oat_dex_file->GetDexFileLocation());
+        std::string_view key(oat_dex_file->GetDexFileLocation().ToString());
         oat_file->oat_dex_files_.Put(key, oat_dex_file);
-        if (canonical_location != location) {
-          std::string_view canonical_key(oat_dex_file->GetCanonicalDexFileLocation());
+        if (oat_dex_file->GetCanonicalDexFileLocation() != oat_dex_file->GetDexFileLocation()) {
+          std::string_view canonical_key(oat_dex_file->GetCanonicalDexFileLocation().ToString());
           oat_file->oat_dex_files_.Put(canonical_key, oat_dex_file);
         }
       }
@@ -2262,7 +2261,8 @@ ArrayRef<GcRoot<mirror::Object>> OatFile::GetBssStrings() const {
   }
 }
 
-const OatDexFile* OatFile::GetOatDexFile(const char* dex_location, std::string* error_msg) const {
+const OatDexFile* OatFile::GetOatDexFile(const DexLocation& dex_location,
+                                         std::string* error_msg) const {
   // NOTE: We assume here that the canonical location for a given dex_location never
   // changes. If it does (i.e. some symlink used by the filename changes) we may return
   // an incorrect OatDexFile. As long as we have a checksum to check, we shall return
@@ -2272,10 +2272,11 @@ const OatDexFile* OatFile::GetOatDexFile(const char* dex_location, std::string* 
   // without any performance loss, for example by not doing the first lock-free lookup.
 
   const OatDexFile* oat_dex_file = nullptr;
-  std::string_view key(dex_location);
+  std::string key = dex_location.ToString();
+  std::string_view key_view(key);
   // Try to find the key cheaply in the oat_dex_files_ map which holds dex locations
   // directly mentioned in the oat file and doesn't require locking.
-  auto primary_it = oat_dex_files_.find(key);
+  auto primary_it = oat_dex_files_.find(key_view);
   if (primary_it != oat_dex_files_.end()) {
     oat_dex_file = primary_it->second;
     DCHECK(oat_dex_file != nullptr);
@@ -2284,13 +2285,14 @@ const OatDexFile* OatFile::GetOatDexFile(const char* dex_location, std::string* 
     // oat file. The correct lookup is via the canonical location but first see in
     // the secondary_oat_dex_files_ whether we've looked up this location before.
     MutexLock mu(Thread::Current(), secondary_lookup_lock_);
-    auto secondary_lb = secondary_oat_dex_files_.lower_bound(key);
-    if (secondary_lb != secondary_oat_dex_files_.end() && key == secondary_lb->first) {
+    auto secondary_lb = secondary_oat_dex_files_.lower_bound(key_view);
+    if (secondary_lb != secondary_oat_dex_files_.end() && key_view == secondary_lb->first) {
       oat_dex_file = secondary_lb->second;  // May be null.
     } else {
       // We haven't seen this dex_location before, we must check the canonical location.
-      std::string dex_canonical_location = DexFileLoader::GetDexCanonicalLocation(dex_location);
-      if (dex_canonical_location != dex_location) {
+      std::string dex_canonical_location =
+          DexFileLoader::GetDexCanonicalLocation(dex_location.c_str());
+      if (dex_canonical_location != key) {
         std::string_view canonical_key(dex_canonical_location);
         auto canonical_it = oat_dex_files_.find(canonical_key);
         if (canonical_it != oat_dex_files_.end()) {
@@ -2307,9 +2309,10 @@ const OatDexFile* OatFile::GetOatDexFile(const char* dex_location, std::string* 
 
   if (oat_dex_file == nullptr) {
     if (error_msg != nullptr) {
-      std::string dex_canonical_location = DexFileLoader::GetDexCanonicalLocation(dex_location);
-      *error_msg = "Failed to find OatDexFile for DexFile " + std::string(dex_location)
-          + " (canonical path " + dex_canonical_location + ") in OatFile " + GetLocation();
+      std::string dex_canonical_location =
+          DexFileLoader::GetDexCanonicalLocation(dex_location.c_str());
+      *error_msg = "Failed to find OatDexFile for DexFile " + key + " (canonical path " +
+                   dex_canonical_location + ") in OatFile " + GetLocation();
     }
     return nullptr;
   }
@@ -2317,19 +2320,18 @@ const OatDexFile* OatFile::GetOatDexFile(const char* dex_location, std::string* 
   return oat_dex_file;
 }
 
-std::unique_ptr<const DexFile> OatFile::OpenOatDexFile(const char* location,
+std::unique_ptr<const DexFile> OatFile::OpenOatDexFile(const DexLocation& location,
                                                        std::string* error_msg) const {
   DCHECK(error_msg != nullptr);
-  std::unique_ptr<const DexFile> dex_file;
   const OatDexFile* oat_dex_file = GetOatDexFile(location, error_msg);
   if (oat_dex_file == nullptr) {
     return std::unique_ptr<const DexFile>();
   }
   std::string inner_error_msg;
-  dex_file = oat_dex_file->OpenDexFile(&inner_error_msg);
+  std::unique_ptr<const DexFile> dex_file = oat_dex_file->OpenDexFile(&inner_error_msg);
   if (dex_file == nullptr) {
     *error_msg = StringPrintf("Failed to open dex file %s from within oat file %s error '%s'",
-                              location,
+                              location.c_str(),
                               GetLocation().c_str(),
                               inner_error_msg.c_str());
     return std::unique_ptr<const DexFile>();
@@ -2338,7 +2340,7 @@ std::unique_ptr<const DexFile> OatFile::OpenOatDexFile(const char* location,
   if (dex_file->GetLocationChecksum() != oat_dex_file->GetDexFileLocationChecksum()) {
     CHECK(dex_file->GetSha1() != oat_dex_file->GetSha1());
     *error_msg = StringPrintf("Checksums do not match for %s: %x vs %x",
-                              location,
+                              location.c_str(),
                               dex_file->GetLocationChecksum(),
                               oat_dex_file->GetDexFileLocationChecksum());
     return std::unique_ptr<const DexFile>();
@@ -2348,8 +2350,8 @@ std::unique_ptr<const DexFile> OatFile::OpenOatDexFile(const char* location,
 }
 
 OatDexFile::OatDexFile(const OatFile* oat_file,
-                       const std::string& dex_file_location,
-                       const std::string& canonical_dex_file_location,
+                       DexLocation dex_file_location,
+                       DexLocation canonical_dex_file_location,
                        DexFile::Magic dex_file_magic,
                        uint32_t dex_file_location_checksum,
                        DexFile::Sha1 dex_file_sha1,
@@ -2404,13 +2406,13 @@ OatDexFile::OatDexFile(const OatFile* oat_file,
                        DexFile::Magic dex_file_magic,
                        uint32_t dex_file_location_checksum,
                        DexFile::Sha1 dex_file_sha1,
-                       const std::string& dex_file_location,
-                       const std::string& canonical_dex_file_location,
+                       DexLocation dex_file_location,
+                       DexLocation canonical_dex_file_location,
                        const uint8_t* lookup_table_data,
                        uint32_t vdex_index)
     : oat_file_(oat_file),
-      dex_file_location_(dex_file_location),
-      canonical_dex_file_location_(canonical_dex_file_location),
+      dex_file_location_(std::move(dex_file_location)),
+      canonical_dex_file_location_(std::move(canonical_dex_file_location)),
       dex_file_magic_(dex_file_magic),
       dex_file_location_checksum_(dex_file_location_checksum),
       dex_file_sha1_(dex_file_sha1),
@@ -2422,7 +2424,10 @@ OatDexFile::OatDexFile(const OatFile* oat_file,
   DCHECK(IsBackedByVdexOnly());
 }
 
-OatDexFile::OatDexFile(TypeLookupTable&& lookup_table) : lookup_table_(std::move(lookup_table)) {
+OatDexFile::OatDexFile(TypeLookupTable&& lookup_table)
+    : dex_file_location_(DexLocation(std::string(""))),
+      canonical_dex_file_location_(DexLocation(std::string(""))),
+      lookup_table_(std::move(lookup_table)) {
   // Stripped-down OatDexFile only allowed in the compiler, the zygote, or the system server.
   CHECK(Runtime::Current() == nullptr ||
         Runtime::Current()->IsAotCompiler() ||

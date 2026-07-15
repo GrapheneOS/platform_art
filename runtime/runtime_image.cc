@@ -681,11 +681,6 @@ class RuntimeImageHelper {
    public:
     explicit NativePointerVisitor(RuntimeImageHelper* helper) : helper_(helper) {}
 
-    template <typename T>
-    T* operator()(T* ptr, [[maybe_unused]] void** dest_addr) const {
-      return helper_->NativeLocationInImage(ptr, /* must_have_relocation= */ true);
-    }
-
     template <typename T> T* operator()(T* ptr, bool must_have_relocation = true) const {
       return helper_->NativeLocationInImage(ptr, must_have_relocation);
     }
@@ -1099,7 +1094,7 @@ class RuntimeImageHelper {
     const OatDexFile* oat_dex_file = dex_caches[0]->GetDexFile()->GetOatDexFile();
     VdexFile* vdex_file = oat_dex_file->GetOatFile()->GetVdexFile();
     // The first entry in `dex_caches` contains the location of the primary APK.
-    dex_location_ = oat_dex_file->GetDexFileLocation();
+    dex_location_ = oat_dex_file->GetDexFileLocation().ToString();
 
     size_t number_of_dex_files = vdex_file->GetNumberOfDexFiles();
     if (number_of_dex_files != dex_caches.size()) {
@@ -1536,7 +1531,7 @@ class RuntimeImageHelper {
           } else if (IsInBootImage(type.Ptr())) {
             // Make sure the type is in our class table.
             uint32_t hash = type->DescriptorHash();
-            class_table_.InsertWithHash(ClassTable::TableSlot(type.Ptr(), hash), hash);
+            class_table_.InsertWithHash(ClassTable::TableSlot(type, hash), hash);
             type_copy = type.Ptr();
           } else if (type->IsArrayClass()) {
             std::string class_name;
@@ -1723,8 +1718,8 @@ class RuntimeImageHelper {
     // Find the primary APK.
     AppInfo* app_info = Runtime::Current()->GetAppInfo();
     for (Handle<mirror::DexCache> cache : visitor.GetDexCaches()) {
-      if (app_info->GetRegisteredCodeType(cache->GetDexFile()->GetLocation()) ==
-              AppInfo::CodeType::kPrimaryApk) {
+      if (app_info->GetRegisteredCodeType(cache->GetDexFile()->GetLocation().ToString()) ==
+          AppInfo::CodeType::kPrimaryApk) {
         dex_caches.push_back(handles.NewHandle(cache.Get()));
         break;
       }

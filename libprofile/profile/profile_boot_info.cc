@@ -42,8 +42,9 @@ bool ProfileBootInfo::Save(int fd) const {
   std::vector<uint8_t> buffer;
   // Store dex file locations.
   for (const DexFile* dex_file : dex_files_) {
-    AddUintToBuffer(&buffer, static_cast<uint8_t>(dex_file->GetLocation().size()));
-    AddStringToBuffer(&buffer, dex_file->GetLocation());
+    std::string location = dex_file->GetLocation().ToString();
+    AddUintToBuffer(&buffer, static_cast<uint8_t>(location.size()));
+    AddStringToBuffer(&buffer, location);
   }
   // Store marker between dex file locations and methods.
   AddUintToBuffer(&buffer, static_cast<uint8_t>(0));
@@ -89,13 +90,12 @@ bool ProfileBootInfo::Load(int fd, const std::vector<const DexFile*>& dex_files)
       return false;
     }
     // Map the location to an instance of dex file in `dex_files`.
-    auto it = std::find_if(dex_files.begin(),
-                           dex_files.end(),
-                           [string_length, &data](const DexFile* file) {
-      std::string dex_location = file->GetLocation();
-      return dex_location.size() == string_length &&
-          (strncmp(data.get(), dex_location.data(), string_length) == 0);
-    });
+    auto it = std::find_if(
+        dex_files.begin(), dex_files.end(), [string_length, &data](const DexFile* file) {
+          std::string dex_location = file->GetLocation().ToString();
+          return dex_location.size() == string_length &&
+                 (strncmp(data.get(), dex_location.data(), string_length) == 0);
+        });
     if (it != dex_files.end()) {
       dex_files_.push_back(*it);
     } else {

@@ -2016,10 +2016,9 @@ bool Runtime::Init(RuntimeArgumentMap&& runtime_options_in) {
     jit_arena_pool_.reset(new MemMapArenaPool(/* low_4gb= */ false, "CompilerMetadata"));
   }
 
-  // For 64 bit compilers, it needs to be in low 4GB in the case where we are cross compiling for a
-  // 32 bit target. In this case, we have 32 bit pointers in the dex cache arrays which can't hold
-  // when we have 64 bit ArtMethod pointers.
-  const bool low_4gb = IsAotCompiler() && Is64BitInstructionSet(kRuntimeISA);
+  // We allocate LinearAlloc in low 4GB on 64-bit instruction sets so that pointers to
+  // LinearAlloc (like methods_ and fields_ in Class) can compress to 32-bit.
+  const bool low_4gb = Is64BitInstructionSet(kRuntimeISA);
   if (gUseUserfaultfd) {
     linear_alloc_arena_pool_.reset(new GcVisitedArenaPool(low_4gb, IsZygote()));
   } else if (low_4gb) {
@@ -3666,18 +3665,18 @@ bool Runtime::HasImageWithProfile() const {
   return false;
 }
 
-void Runtime::AppendToBootClassPath(const std::string& filename, const std::string& location) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(filename));
+void Runtime::AppendToBootClassPath(const std::string& filename, const DexLocation& location) {
+  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(filename)));
   boot_class_path_.push_back(filename);
   if (!boot_class_path_locations_.empty()) {
     DCHECK(!DexFileLoader::IsMultiDexLocation(location));
-    boot_class_path_locations_.push_back(location);
+    boot_class_path_locations_.push_back(location.ToString());
   }
 }
 
 void Runtime::AppendToBootClassPath(
     const std::string& filename,
-    const std::string& location,
+    const DexLocation& location,
     const std::vector<std::unique_ptr<const art::DexFile>>& dex_files) {
   AppendToBootClassPath(filename, location);
   ScopedObjectAccess soa(Thread::Current());
@@ -3690,7 +3689,7 @@ void Runtime::AppendToBootClassPath(
 }
 
 void Runtime::AppendToBootClassPath(const std::string& filename,
-                                    const std::string& location,
+                                    const DexLocation& location,
                                     const std::vector<const art::DexFile*>& dex_files) {
   AppendToBootClassPath(filename, location);
   ScopedObjectAccess soa(Thread::Current());
@@ -3704,7 +3703,7 @@ void Runtime::AppendToBootClassPath(const std::string& filename,
 
 void Runtime::AppendToBootClassPath(
     const std::string& filename,
-    const std::string& location,
+    const DexLocation& location,
     const std::vector<std::pair<const art::DexFile*, ObjPtr<mirror::DexCache>>>&
         dex_files_and_cache) {
   AppendToBootClassPath(filename, location);
@@ -3718,7 +3717,7 @@ void Runtime::AppendToBootClassPath(
 }
 
 void Runtime::AddExtraBootDexFiles(const std::string& filename,
-                                   const std::string& location,
+                                   const DexLocation& location,
                                    std::vector<std::unique_ptr<const art::DexFile>>&& dex_files) {
   AppendToBootClassPath(filename, location);
   ScopedObjectAccess soa(Thread::Current());

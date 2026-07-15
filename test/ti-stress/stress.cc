@@ -404,7 +404,9 @@ static std::string GetValOf(jvmtiEnv* env, JNIEnv* jnienv, std::string type, jva
     case 'Z':
       return val.z == JNI_TRUE ? "true" : "false";
     case 'B':
-      oss << val.b;
+      // Promote jbyte (signed char) to int to print as a number,
+      // avoiding raw character output which can be invalid UTF-8.
+      oss << static_cast<int>(val.b);
       return oss.str();
     case 'C':
       oss << val.c;
@@ -482,9 +484,11 @@ static std::string PrintJValue(jvmtiEnv* jvmtienv, JNIEnv* env, char type, jvalu
       }
       break;
     }
+    // Use unary + operator to promote small integer types (like int8_t) to int,
+    // ensuring they are printed as numbers instead of raw characters.
 #define SEND_VALUE(chr, sym, type) \
     case chr: { \
-      oss << static_cast<type>(new_value.sym); \
+      oss << +static_cast<type>(new_value.sym); \
       break; \
     }
     SEND_VALUE('B', b, int8_t);

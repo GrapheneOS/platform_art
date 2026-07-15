@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import sun.util.calendar.CalendarUtils;
+import art.test.clinit.BcpClass;
 
-public abstract class MyCalendarUtils extends CalendarUtils {
-  // Reference to MyCalendarUtils.isJulianLeapYear() shall resolve to
-  // CalendarUtils.isJulianLeapYear() which should be easily inlined.
+public abstract class AppClass extends BcpClass {
+  // Reference to AppClass.staticMethod() shall resolve to
+  // BcpClass.staticMethod() which should be easily inlined.
 }

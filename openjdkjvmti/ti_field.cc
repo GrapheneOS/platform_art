@@ -76,10 +76,10 @@ struct FieldReflectiveValueCallback : public art::ReflectiveValueVisitCallback {
       art::WriterMutexLock mu(self, env->event_info_mutex_);
       std::vector<std::pair<art::ArtField*, art::ArtField*>> updated_access_fields;
       for (art::ArtField* af : env->access_watched_fields) {
-        art::ArtField* new_af =
+        std::optional<art::RedefinedFieldInfo> field_info =
             visitor->VisitField(af, JvmtiFieldReflectionSource(/*is_access=*/true, af));
-        if (new_af != af) {
-          updated_access_fields.push_back({ new_af, af });
+        if (field_info.has_value()) {
+          updated_access_fields.push_back({ field_info->new_field, af });
         }
       }
       for (auto it : updated_access_fields) {
@@ -89,10 +89,10 @@ struct FieldReflectiveValueCallback : public art::ReflectiveValueVisitCallback {
       }
       std::vector<std::pair<art::ArtField*, art::ArtField*>> updated_modify_fields;
       for (art::ArtField* af : env->modify_watched_fields) {
-        art::ArtField* new_af =
+        std::optional<art::RedefinedFieldInfo> field_info =
             visitor->VisitField(af, JvmtiFieldReflectionSource(/*is_access=*/false, af));
-        if (new_af != af) {
-          updated_modify_fields.push_back({ new_af, af });
+        if (field_info.has_value()) {
+          updated_modify_fields.push_back({ field_info->new_field, af });
         }
       }
       for (auto it : updated_modify_fields) {

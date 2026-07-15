@@ -608,7 +608,7 @@ std::map<std::string, std::string> ClassLoaderContext::EncodeClassPathContexts(
   for (const std::string& path : class_loader_chain_->classpath) {
     // The classpath will contain multiple entries for multidex files, so make sure this is the
     // first time we're seeing this file.
-    const std::string base_location(DexFileLoader::GetBaseLocation(path));
+    const std::string base_location(DexFileLoader::GetBaseLocation(DexLocation(path)));
     if (!seen_locations.insert(base_location).second) {
       continue;
     }
@@ -1163,9 +1163,9 @@ bool ClassLoaderContext::CreateInfoFromClassLoader(
     uint32_t checksum = DexFileLoader::GetMultiDexChecksum(dex_files_loaded, &i);
     // Dex location of dex files loaded with InMemoryDexClassLoader is always bogus.
     // Use a magic value for the classpath instead.
-    info->classpath.push_back((type == kInMemoryDexClassLoader) ?
-                                  kInMemoryDexClassLoaderDexLocationMagic :
-                                  dex_file->GetLocation());
+    info->classpath.push_back((type == kInMemoryDexClassLoader)
+                                  ? kInMemoryDexClassLoaderDexLocationMagic
+                                  : dex_file->GetLocation().ToString());
     info->checksums.push_back(checksum);
   }
   for (auto* dex_file : dex_files_loaded) {
@@ -1326,10 +1326,10 @@ static std::string ResolveIfAbsolutePath(const std::string& path) {
     return path;
   }
 
-  auto [filename, index] = DexFileLoader::SplitMultiDexLocation(path);
+  auto [base_location, index] = DexFileLoader::SplitMultiDexLocation(path);
 
   std::string resolved_filename;
-  if (!android::base::Realpath(std::string(filename), &resolved_filename)) {
+  if (!android::base::Realpath(std::string(base_location), &resolved_filename)) {
     PLOG(ERROR) << "Unable to resolve path '" << path << "'";
     return path;
   }
@@ -1483,7 +1483,7 @@ std::set<const DexFile*> ClassLoaderContext::CheckForDuplicateDexFiles(
       const DexFile* dex_file = dex_files_to_check[i];
       uint32_t checksum = DexFileLoader::GetMultiDexChecksum(dex_files_to_check, &i);
       if (info->checksums[k] == checksum &&
-          AreDexNameMatching(info->classpath[k], dex_file->GetLocation())) {
+          AreDexNameMatching(info->classpath[k], dex_file->GetLocation().ToString())) {
         result.insert(dex_file);
       }
     }

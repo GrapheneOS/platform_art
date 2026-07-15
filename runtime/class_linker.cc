@@ -1265,26 +1265,21 @@ void ClassLinker::RunRootClinits(Thread* self) {
   for (ArtMethod* method : methods_of_classes_to_initialize) {
     EnsureRootInitialized(this, self, method->GetDeclaringClass());
   }
-  ArtField* fields_of_classes_to_initialize[] = {
-      // Ensure classes used by class loaders are initialized (avoid check at runtime).
-      WellKnownClasses::dalvik_system_DexFile_cookie,
-      WellKnownClasses::dalvik_system_DexPathList_dexElements,
-      WellKnownClasses::dalvik_system_DexPathList__Element_dexFile,
-      // Ensure `VMRuntime` is initialized (avoid check at runtime).
-      WellKnownClasses::dalvik_system_VMRuntime_nonSdkApiUsageConsumer,
-      // Initialize empty arrays needed by `StackOverflowError`.
-      WellKnownClasses::java_util_Collections_EMPTY_LIST,
-      WellKnownClasses::libcore_util_EmptyArray_STACK_TRACE_ELEMENT,
-      // Initialize boxing caches needed by the compiler.
-      WellKnownClasses::java_lang_Byte_ByteCache_cache,
-      WellKnownClasses::java_lang_Character_CharacterCache_cache,
-      WellKnownClasses::java_lang_Integer_IntegerCache_cache,
-      WellKnownClasses::java_lang_Long_LongCache_cache,
-      WellKnownClasses::java_lang_Short_ShortCache_cache,
-  };
-  for (ArtField* field : fields_of_classes_to_initialize) {
-    EnsureRootInitialized(this, self, field->GetDeclaringClassDeprecated());
-  }
+  // Ensure classes used by class loaders are initialized (avoid check at runtime).
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_DexFile.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_DexPathList.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_DexPathList__Element.Get());
+  // Ensure `VMRuntime` is initialized (avoid check at runtime).
+  EnsureRootInitialized(this, self, WellKnownClasses::dalvik_system_VMRuntime.Get());
+  // Initialize empty arrays needed by `StackOverflowError`.
+  EnsureRootInitialized(this, self, WellKnownClasses::java_util_Collections.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::libcore_util_EmptyArray.Get());
+  // Initialize boxing caches needed by the compiler.
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Byte_ByteCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Character_CharacterCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Integer_IntegerCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Long_LongCache.Get());
+  EnsureRootInitialized(this, self, WellKnownClasses::java_lang_Short_ShortCache.Get());
 }
 
 ALWAYS_INLINE
@@ -1779,7 +1774,7 @@ static bool PatchDexCacheLocations(Handle<mirror::ObjectArray<mirror::DexCache>>
     std::string dex_file_location =
         dex_cache->GetLocation(/*allow_location_mismatch=*/true)->ToModifiedUtf8();
     const DexFile* dex_file = dex_cache->GetDexFile();
-    if (dex_file_location != dex_file->GetLocation()) {
+    if (dex_file_location != dex_file->GetLocation().ToString()) {
       ObjPtr<mirror::String> location =
           mirror::String::AllocFromModifiedUtf8(self, dex_file->GetLocation().c_str());
       if (location == nullptr) {
@@ -4702,7 +4697,7 @@ void ClassLinker::RegisterDexFileLocked(const DexFile& dex_file,
   const std::string dex_cache_location = dex_cache->GetLocation()->ToModifiedUtf8();
   const size_t dex_cache_length = dex_cache_location.length();
   CHECK_GT(dex_cache_length, 0u) << dex_file.GetLocation();
-  std::string dex_file_location = dex_file.GetLocation();
+  std::string dex_file_location = dex_file.GetLocation().ToString();
   // The following paths checks don't work on preopt when using boot dex files, where the dex
   // cache location is the one on device, and the dex_file's location is the one on host.
   Runtime* runtime = Runtime::Current();
@@ -4979,15 +4974,13 @@ ObjPtr<mirror::DexCache> ClassLinker::FindDexCache(Thread* self, const OatDexFil
       const OatDexFile* other_oat_dex_file = data.dex_file->GetOatDexFile();
       const OatFile* oat_file =
           (other_oat_dex_file == nullptr) ? nullptr : other_oat_dex_file->GetOatFile();
-      LOG(FATAL_WITHOUT_ABORT)
-          << "Registered dex file " << data.dex_file->GetLocation()
-          << " oat_dex_file=" << other_oat_dex_file
-          << " oat_file=" << oat_file
-          << " oat_location=" << (oat_file == nullptr ? "null" : oat_file->GetLocation())
-          << " dex_file=" << &entry.first
-          << " weak_root=" << data.weak_root
-          << " decoded_weak_root=" << self->DecodeJObject(data.weak_root)
-          << " dex_cache_data=" << &data;
+      LOG(FATAL_WITHOUT_ABORT) << "Registered dex file " << data.dex_file->GetLocation()
+                               << " oat_dex_file=" << other_oat_dex_file << " oat_file=" << oat_file
+                               << " oat_location="
+                               << (oat_file == nullptr ? "null" : oat_file->GetLocation())
+                               << " dex_file=" << &entry.first << " weak_root=" << data.weak_root
+                               << " decoded_weak_root=" << self->DecodeJObject(data.weak_root)
+                               << " dex_cache_data=" << &data;
     }
   }
   LOG(FATAL) << "Failed to find DexCache for OatDexFile "
@@ -6315,7 +6308,7 @@ bool ClassLinker::InitializeClass(Thread* self,
                                              dex_cache,
                                              class_loader,
                                              /* is_static= */ true);
-        DCHECK_EQ(klass.Get(), cls.Ptr());
+        DCHECK_EQ(klass.Get(), cls);
         if (Runtime::Current()->IsActiveTransaction()) {
           value_it.ReadValueToField<true>(klass, art_field);
         } else {
@@ -10527,7 +10520,7 @@ bool ClassLinker::VerifyRecordClass(Handle<mirror::Class> klass, ObjPtr<mirror::
   } else {
     ObjPtr<mirror::Class> java_lang_Record =
         WellKnownClasses::ToClass(WellKnownClasses::java_lang_Record);
-    if (super.Ptr() != java_lang_Record.Ptr()) {
+    if (super != java_lang_Record) {
       return true;
     }
   }
@@ -10796,7 +10789,7 @@ static bool CheckNoSuchMethod(ArtMethod* method,
                               ObjPtr<mirror::DexCache> dex_cache,
                               ObjPtr<mirror::ClassLoader> class_loader)
       REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
+  DCHECK(dex_cache->GetClassLoader() == class_loader);
   if (method == nullptr) {
     return true;
   }
@@ -10857,7 +10850,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::LookupResolvedField(
     ObjPtr<mirror::DexCache> dex_cache,
     ObjPtr<mirror::ClassLoader> class_loader,
     bool is_static) {
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
+  DCHECK(dex_cache->GetClassLoader() == class_loader);
   const DexFile& dex_file = *dex_cache->GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field_idx);
   ObjPtr<mirror::Class> klass = dex_cache->GetResolvedType(field_id.class_idx_);
@@ -10925,7 +10918,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::FindResolvedFieldJLS(
     ObjPtr<mirror::DexCache> dex_cache,
     ObjPtr<mirror::ClassLoader> class_loader,
     uint32_t field_idx) {
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
+  DCHECK(dex_cache->GetClassLoader() == class_loader);
   auto [cls, resolved] = klass->FindField(dex_cache, field_idx);
   StackHandleScope<1> hs(Thread::Current());
   Handle<mirror::Class> declaring_class = hs.NewHandle(cls);
