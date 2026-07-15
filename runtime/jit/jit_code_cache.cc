@@ -1124,6 +1124,7 @@ bool JitCodeCache::Reserve(Thread* self,
                            ArtMethod* method,
                            /*out*/ArrayRef<const uint8_t>* reserved_code,
                            /*out*/ArrayRef<const uint8_t>* reserved_data) {
+  DCHECK(region->HasCodeMapping());
   code_size = OatQuickMethodHeader::InstructionAlignedSize() + code_size;
   size_t data_size = RoundUp(ComputeRootTableSize(number_of_roots) + stack_map_size, sizeof(void*));
 

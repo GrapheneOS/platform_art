@@ -430,9 +430,8 @@ static jobject GetAotExecutableMethodFileOffsets(JNIEnv* env,
  */
 static jobject GetJitExecutableMethodFileOffsets(JNIEnv* env, ArtMethod* art_method) {
   jit::Jit* jit = Runtime::Current()->GetJit();
-  if (jit == nullptr) {
-    LOG(ERROR) << "JIT compiler is null. JIT compilation may be disabled on device. Thus, cannot "
-                  "attach dynamic instrumentation.";
+  if (jit == nullptr || !jit->UseJitCompilation()) {
+    LOG(ERROR) << "JIT compilation is disabled. Thus, cannot attach dynamic instrumentation.";
     return nullptr;
   }
   ScopedObjectAccess soa(env);

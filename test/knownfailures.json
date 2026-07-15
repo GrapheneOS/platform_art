@@ -1924,6 +1924,11 @@
         "tests": ["2298-annotation-type-confusion"],
         "variant": "jvm",
         "description": ["Uses smali-defined annotation that is not compatible with JVM."]
+    },
+    {
+        "tests": ["2247-vmdebug-jit-compilation-disabled"],
+        "variant": "jvm",
+        "description": ["VMDebug APIs are not supported on JVM."]
     }
 ]
 
