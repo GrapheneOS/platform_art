@@ -3914,7 +3914,7 @@ void Heap::AddStrayNonMovableObject(mirror::Object* obj) {
 }
 
 bool Heap::IsNonMovable(ObjPtr<mirror::Object> obj) const {
-  DCHECK(!obj.Ptr()->IsClass());  // We do not correctly track classes in zygote space.
+  DCHECK(!obj->IsClass());  // We do not correctly track classes in zygote space.
   if (GetNonMovingSpace()->Contains(obj.Ptr())) {
     return true;
   }
@@ -3946,7 +3946,7 @@ bool Heap::PossiblyAllocatedMovable(ObjPtr<mirror::Object> obj) const {
 
 bool Heap::ObjectMayMove(ObjPtr<mirror::Object> obj) const {
   if (kMovingCollector) {
-    space::Space* space = FindContinuousSpaceFromObject(obj.Ptr(), true);
+    space::Space* space = FindContinuousSpaceFromObject(obj, true);
     if (space != nullptr) {
       // TODO: Check large object?
       return space->CanMoveObjects();

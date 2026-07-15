@@ -1536,7 +1536,7 @@ class RuntimeImageHelper {
           } else if (IsInBootImage(type.Ptr())) {
             // Make sure the type is in our class table.
             uint32_t hash = type->DescriptorHash();
-            class_table_.InsertWithHash(ClassTable::TableSlot(type.Ptr(), hash), hash);
+            class_table_.InsertWithHash(ClassTable::TableSlot(type, hash), hash);
             type_copy = type.Ptr();
           } else if (type->IsArrayClass()) {
             std::string class_name;

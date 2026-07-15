@@ -6310,7 +6310,7 @@ bool ClassLinker::InitializeClass(Thread* self,
                                              dex_cache,
                                              class_loader,
                                              /* is_static= */ true);
-        DCHECK_EQ(klass.Get(), cls.Ptr());
+        DCHECK_EQ(klass.Get(), cls);
         if (Runtime::Current()->IsActiveTransaction()) {
           value_it.ReadValueToField<true>(klass, art_field);
         } else {
@@ -10522,7 +10522,7 @@ bool ClassLinker::VerifyRecordClass(Handle<mirror::Class> klass, ObjPtr<mirror::
   } else {
     ObjPtr<mirror::Class> java_lang_Record =
         WellKnownClasses::ToClass(WellKnownClasses::java_lang_Record);
-    if (super.Ptr() != java_lang_Record.Ptr()) {
+    if (super != java_lang_Record) {
       return true;
     }
   }
@@ -10791,7 +10791,7 @@ static bool CheckNoSuchMethod(ArtMethod* method,
                               ObjPtr<mirror::DexCache> dex_cache,
                               ObjPtr<mirror::ClassLoader> class_loader)
       REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
+  DCHECK(dex_cache->GetClassLoader() == class_loader);
   if (method == nullptr) {
     return true;
   }
@@ -10852,7 +10852,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::LookupResolvedField(
     ObjPtr<mirror::DexCache> dex_cache,
     ObjPtr<mirror::ClassLoader> class_loader,
     bool is_static) {
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
+  DCHECK(dex_cache->GetClassLoader() == class_loader);
   const DexFile& dex_file = *dex_cache->GetDexFile();
   const dex::FieldId& field_id = dex_file.GetFieldId(field_idx);
   ObjPtr<mirror::Class> klass = dex_cache->GetResolvedType(field_id.class_idx_);
@@ -10920,7 +10920,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> ClassLinker::FindResolvedFieldJLS(
     ObjPtr<mirror::DexCache> dex_cache,
     ObjPtr<mirror::ClassLoader> class_loader,
     uint32_t field_idx) {
-  DCHECK(dex_cache->GetClassLoader().Ptr() == class_loader.Ptr());
+  DCHECK(dex_cache->GetClassLoader() == class_loader);
   auto [cls, resolved] = klass->FindField(dex_cache, field_idx);
   StackHandleScope<1> hs(Thread::Current());
   Handle<mirror::Class> declaring_class = hs.NewHandle(cls);

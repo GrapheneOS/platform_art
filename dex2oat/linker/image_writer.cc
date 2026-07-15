@@ -200,7 +200,7 @@ class ReferenceFieldVisitor {
       return;
     }
     // Skip self references.
-    if (field_obj == obj.Ptr()) {
+    if (field_obj == obj) {
       return;
     }
 
