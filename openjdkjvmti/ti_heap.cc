@@ -1168,10 +1168,13 @@ class FollowReferencesHelper final {
   void VisitArray(art::mirror::Object* array)
       REQUIRES_SHARED(art::Locks::mutator_lock_)
       REQUIRES(!*tag_table_->GetAllowDisallowLock()) {
+    // No need for read barrier while moving GC is disabled.
+    art::mirror::Class* array_class =
+        array->GetClass<art::kDefaultVerifyFlags, art::kWithoutReadBarrier>();
     stop_reports_ = !ReportReferenceMaybeEnqueue(JVMTI_HEAP_REFERENCE_CLASS,
                                                  nullptr,
                                                  array,
-                                                 array->GetClass());
+                                                 array_class);
     if (stop_reports_) {
       return;
     }
@@ -1240,13 +1243,16 @@ class FollowReferencesHelper final {
     }
 
     // Classloader.
+    // No need for read barrier while moving GC is disabled.
+    art::ObjPtr<art::mirror::ClassLoader> class_loader =
+        klass->GetClassLoader<art::kDefaultVerifyFlags, art::kWithoutReadBarrier>();
     // TODO: What about the boot classpath loader? We'll skip for now, but do we have to find the
     //       fake BootClassLoader?
-    if (klass->GetClassLoader() != nullptr) {
+    if (class_loader != nullptr) {
       stop_reports_ = !ReportReferenceMaybeEnqueue(JVMTI_HEAP_REFERENCE_CLASS_LOADER,
                                                    nullptr,
                                                    klass,
-                                                   klass->GetClassLoader().Ptr());
+                                                   class_loader.Ptr());
       if (stop_reports_) {
         return;
       }
@@ -1322,19 +1328,25 @@ class FollowReferencesHelper final {
       return 0;
     }
 
-    if (UNLIKELY(class_filter_ != nullptr) && class_filter_ != referree->GetClass()) {
+    // No need for read barrier while moving GC is disabled.
+    art::mirror::Class* referree_class =
+        referree->GetClass<art::kDefaultVerifyFlags, art::kWithoutReadBarrier>();
+    if (UNLIKELY(class_filter_ != nullptr) && class_filter_ != referree_class) {
       return JVMTI_VISIT_OBJECTS;
     }
 
-    const jlong class_tag = tag_table_->GetTagOrZero(referree->GetClass());
+    const jlong class_tag = tag_table_->GetTagOrZero(referree_class);
     jlong tag = tag_table_->GetTagOrZero(referree);
 
     if (!heap_filter_.ShouldReportByHeapFilter(tag, class_tag)) {
       return JVMTI_VISIT_OBJECTS;
     }
 
-    const jlong referrer_class_tag =
-        referrer == nullptr ? 0 : tag_table_->GetTagOrZero(referrer->GetClass());
+    const jlong referrer_class_tag = (referrer == nullptr)
+        ? 0
+        // No need for read barrier while moving GC is disabled.
+        : tag_table_->GetTagOrZero(referrer->GetClass<art::kDefaultVerifyFlags,
+                                                      art::kWithoutReadBarrier>());
     const jlong size = static_cast<jlong>(referree->SizeOf());
     jlong saved_tag = tag;
     jlong referrer_tag = 0;

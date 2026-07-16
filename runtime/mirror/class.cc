@@ -2290,21 +2290,11 @@ bool Class::EnsureInstanceFieldIds(Handle<Class> h_this) {
 }
 
 uint32_t Class::GetFieldIndex(ArtField* field) {
-  DCHECK_LT(reinterpret_cast<uintptr_t>(field),
-            reinterpret_cast<uintptr_t>(&*GetFieldsPtr()->end()))
+  ArraySlice<ArtField> fields(GetFieldsPtr());
+  DCHECK(fields.Contains(field))
       << "field not part of the current class. " << field->PrettyField() << " class is "
       << PrettyClass();
-  DCHECK_GE(reinterpret_cast<uintptr_t>(field),
-            reinterpret_cast<uintptr_t>(&*GetFieldsPtr()->begin()))
-      << "field not part of the current class. " << field->PrettyField() << " class is "
-      << PrettyClass();
-  uintptr_t start = reinterpret_cast<uintptr_t>(&GetFieldsPtr()->At(0));
-  uintptr_t fld = reinterpret_cast<uintptr_t>(field);
-  uint32_t res = (fld - start) / sizeof(ArtField);
-  DCHECK_EQ(&GetFieldsPtr()->At(res), field)
-      << "Incorrect field computation expected: " << field->PrettyField()
-      << " got: " << GetFieldsPtr()->At(res).PrettyField();
-  return res;
+  return dchecked_integral_cast<uint32_t>(fields.OffsetOf(field));
 }
 
 size_t Class::GetStaticFieldIdIndex(ArtField* field) {
@@ -2316,27 +2306,20 @@ size_t Class::GetInstanceFieldIdIndex(ArtField* field) {
 }
 
 size_t Class::GetMethodIdIndex(ArtMethod* method, PointerSize pointer_size) {
-  DCHECK(GetMethodsSlice(kRuntimePointerSize).Contains(method))
+  ArraySlice<ArtMethod> methods(GetMethodsSlice(pointer_size));
+  DCHECK(methods.Contains(method))
       << "method not part of the current class. " << method->PrettyMethod()
       << "( " << reinterpret_cast<void*>(method) << ")" << " class is "
       << PrettyClass() << [&]() REQUIRES_SHARED(Locks::mutator_lock_) {
         std::ostringstream os;
         os << " Methods are [";
-        for (ArtMethod& m : GetMethodsSlice(kRuntimePointerSize)) {
+        for (ArtMethod& m : methods) {
           os << m.PrettyMethod() << "( " << reinterpret_cast<void*>(&m) << "), ";
         }
         os << "]";
         return os.str();
       }();
-  uintptr_t start = reinterpret_cast<uintptr_t>(&*GetMethodsSlice(pointer_size).begin());
-  uintptr_t fld = reinterpret_cast<uintptr_t>(method);
-  size_t art_method_size = ArtMethod::Size(pointer_size);
-  size_t art_method_align = ArtMethod::Alignment(pointer_size);
-  size_t res = (fld - start) / art_method_size;
-  DCHECK_EQ(&GetMethodsPtr()->At(res, art_method_size, art_method_align), method)
-      << "Incorrect method computation expected: " << method->PrettyMethod()
-      << " got: " << GetMethodsPtr()->At(res, art_method_size, art_method_align).PrettyMethod();
-  return res;
+  return methods.OffsetOf(method);
 }
 
 bool Class::CheckIsVisibleWithTargetSdk(Thread* self) {

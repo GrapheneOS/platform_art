@@ -404,6 +404,8 @@ class JitCodeCache {
 
   EXPORT void PostForkChildAction(bool is_system_server, bool is_zygote);
 
+  EXPORT void PostPerfettoForkChildAction(Thread* self) REQUIRES(!Locks::jit_lock_);
+
   // Clear the entrypoints of JIT compiled methods that belong in the zygote space.
   // This is used for removing non-debuggable JIT code at the point we realize the runtime
   // is debuggable. Also clear the Precompiled flag from all methods so the non-debuggable code

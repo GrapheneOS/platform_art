@@ -1311,6 +1311,13 @@ void ForkAndRun(
     return;
   }
 
+  art::jit::Jit* jit = art::Runtime::Current()->GetJit();
+  if (jit != nullptr) {
+    // Reset JIT's writable mappings with `MADV_DONTFORK`. When visiting JIT code cache roots,
+    // we shall use the R/X mappings. Perfetto root visitors must not write to the root tables.
+    jit->GetCodeCache()->PostPerfettoForkChildAction(self);
+  }
+
   uint64_t ts = GetCurrentBootClockNs();
   child_runnable(parent_pid, ts, smaps_fd.get());
   // Prevent the `atexit` handlers from running. We do not want to call cleanup

@@ -1124,6 +1124,7 @@ bool JitCodeCache::Reserve(Thread* self,
                            ArtMethod* method,
                            /*out*/ArrayRef<const uint8_t>* reserved_code,
                            /*out*/ArrayRef<const uint8_t>* reserved_data) {
+  DCHECK(region->HasCodeMapping());
   code_size = OatQuickMethodHeader::InstructionAlignedSize() + code_size;
   size_t data_size = RoundUp(ComputeRootTableSize(number_of_roots) + stack_map_size, sizeof(void*));
 
@@ -2025,6 +2026,12 @@ void JitCodeCache::PostForkChildAction(bool is_system_server, bool is_zygote) {
     const MemMap* exec_pages = private_region_.GetExecPages();
     runtime->AddGeneratedCodeRange(exec_pages->Begin(), exec_pages->Size());
   }
+}
+
+void JitCodeCache::PostPerfettoForkChildAction(Thread* self) {
+  MutexLock mu(self, *Locks::jit_lock_);
+  shared_region_.ResetWritableMappings();
+  private_region_.ResetWritableMappings();
 }
 
 JitMemoryRegion* JitCodeCache::GetCurrentRegion() {

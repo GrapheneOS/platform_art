@@ -489,7 +489,7 @@ size_t ThreadList::RunCheckpoint(Closure* checkpoint_function,
   }));
   Thread::DCheckUnregisteredEverywhere(&tefs[0], &tefs[nthreads - 1]);
 
-  if (kIsDebugBuild && allow_lock_checking & !acquire_mutator_lock) {
+  if (kIsDebugBuild && allow_lock_checking && !acquire_mutator_lock) {
     self->AllowPreMonitorMutexes();
   }
   return count;

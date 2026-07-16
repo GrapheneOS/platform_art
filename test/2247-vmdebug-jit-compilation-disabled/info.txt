@@ -1,0 +1,2 @@
+Test dalvik.system.VMDebug.getExecutableMethodFileOffsets when JIT
+compilation is disabled.

@@ -1883,6 +1883,7 @@ bool Jit::CompileMethod(ArtMethod* method,
                         CompilationKind compilation_kind,
                         bool prejit,
                         bool dynamic_instrumentation) {
+  DCHECK(UseJitCompilation());
   if (compilation_kind == CompilationKind::kBaseline) {
     // Mark the method as warm for the profile saver.
     if (method->IsMemorySharedMethod()) {

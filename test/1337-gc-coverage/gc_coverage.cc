@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "base/casts.h"
 #include "gc/heap.h"
 #include "jni.h"
 #include "runtime.h"
@@ -43,7 +44,7 @@ extern "C" JNIEXPORT void JNICALL Java_Main_decrementDisableMovingGC(JNIEnv*, jc
 
 extern "C" JNIEXPORT jlong JNICALL Java_Main_objectAddress(JNIEnv* env, jclass, jobject object) {
   ScopedObjectAccess soa(env);
-  return reinterpret_cast<jlong>(soa.Decode<mirror::Object>(object).Ptr());
+  return static_cast<jlong>(reinterpret_cast32<uint32_t>(soa.Decode<mirror::Object>(object).Ptr()));
 }
 
 }  // namespace

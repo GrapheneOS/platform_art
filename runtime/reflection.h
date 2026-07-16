@@ -110,7 +110,7 @@ jobject InvokeMethod(const ScopedObjectAccessAlreadyRunnable& soa,
 // initialized, and that the receiver is an instance of the class.
 void InvokeConstructor(const ScopedObjectAccessAlreadyRunnable& soa,
                        ArtMethod* constructor,
-                       ObjPtr<mirror::Object> receiver,
+                       jobject receiver,
                        jobject args)
     REQUIRES_SHARED(Locks::mutator_lock_);
 
