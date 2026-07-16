@@ -2027,6 +2027,12 @@ void JitCodeCache::PostForkChildAction(bool is_system_server, bool is_zygote) {
   }
 }
 
+void JitCodeCache::PostPerfettoForkChildAction(Thread* self) {
+  MutexLock mu(self, *Locks::jit_lock_);
+  shared_region_.ResetWritableMappings();
+  private_region_.ResetWritableMappings();
+}
+
 JitMemoryRegion* JitCodeCache::GetCurrentRegion() {
   return Runtime::Current()->IsZygote() ? &shared_region_ : &private_region_;
 }
