@@ -608,7 +608,7 @@ std::map<std::string, std::string> ClassLoaderContext::EncodeClassPathContexts(
   for (const std::string& path : class_loader_chain_->classpath) {
     // The classpath will contain multiple entries for multidex files, so make sure this is the
     // first time we're seeing this file.
-    const std::string base_location(DexFileLoader::GetBaseLocation(DexLocation(path)));
+    const std::string base_location(DexLocation(path).Base());
     if (!seen_locations.insert(base_location).second) {
       continue;
     }
@@ -1274,7 +1274,7 @@ std::map<std::string, std::string> ClassLoaderContext::EncodeClassPathContextsFo
 
   std::map<std::string, std::string> results;
   for (const DexFile* dex_file : dex_files_loaded) {
-    results.emplace(DexFileLoader::GetBaseLocation(dex_file->GetLocation()),
+    results.emplace(dex_file->GetLocation().Base(),
                     ClassLoaderContext::kUnsupportedClassLoaderContextEncoding);
   }
   return results;
@@ -1326,15 +1326,17 @@ static std::string ResolveIfAbsolutePath(const std::string& path) {
     return path;
   }
 
-  auto [base_location, index] = DexFileLoader::SplitMultiDexLocation(path);
+  DexLocation loc(path);
+  std::string base_location = loc.Base();
+  size_t index = loc.Index();
 
   std::string resolved_filename;
-  if (!android::base::Realpath(std::string(base_location), &resolved_filename)) {
+  if (!android::base::Realpath(base_location, &resolved_filename)) {
     PLOG(ERROR) << "Unable to resolve path '" << path << "'";
     return path;
   }
 
-  return DexFileLoader::GetMultiDexLocation(resolved_filename.c_str(), index);
+  return DexLocation(resolved_filename, index).ToString();
 }
 
 // Returns true if the given dex names are mathing, false otherwise.

@@ -95,9 +95,16 @@ class DexLocation {
   static constexpr char kSeparator = '!';
 
   explicit DexLocation(std::string_view location) : data_(location) {}
+  DexLocation(std::string_view base_location, size_t index);
 
   inline const std::string& ToString() const { return data_; }
   inline const char* c_str() const { return data_.c_str(); }
+
+  bool IsSecondary() const { return data_.find(kSeparator) != std::string::npos; }
+  bool IsPrimary() const { return !IsSecondary(); }
+
+  std::string Base() const;
+  size_t Index() const;
 
   bool operator==(const DexLocation& other) const { return data_ == other.data_; }
   bool operator<(const DexLocation& other) const { return data_ < other.data_; }

@@ -1669,7 +1669,7 @@ void JitCodeCache::GetProfiledMethods(const std::set<std::string>& dex_base_loca
     self->AllowThreadSuspension();
 
     const DexFile* dex_file = method->GetDexFile();
-    const std::string base_location = DexFileLoader::GetBaseLocation(dex_file->GetLocation());
+    const std::string base_location = dex_file->GetLocation().Base();
     if (!ContainsElement(dex_base_locations, base_location)) {
       // Skip dex files which are not profiled.
       continue;
@@ -1731,7 +1731,7 @@ void JitCodeCache::GetProfiledMethods(const std::set<std::string>& dex_base_loca
           continue;
         }
         if (ContainsElement(dex_base_locations,
-                            DexFileLoader::GetBaseLocation(class_dex_file->GetLocation()))) {
+                            class_dex_file->GetLocation().Base())) {
           // Only consider classes from the same apk (including multidex).
           profile_classes.emplace_back(/*ProfileMethodInfo::ProfileClassReference*/
               class_dex_file, type_index);

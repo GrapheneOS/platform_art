@@ -124,10 +124,8 @@ TEST_F(ArtDexFileLoaderTest, GetMultiDexChecksum) {
   ASSERT_TRUE(checksum.has_value());
 
   uint32_t expected_checksum = DexFileLoader::GetMultiDexChecksum(dexes);
-  EXPECT_EQ(dexes[0]->GetLocation(),
-            DexLocation(DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 0)));
-  EXPECT_EQ(dexes[1]->GetLocation(),
-            DexLocation(DexFileLoader::GetMultiDexLocation(multidex_file.c_str(), 1)));
+  EXPECT_EQ(dexes[0]->GetLocation(), DexLocation(multidex_file, 0));
+  EXPECT_EQ(dexes[1]->GetLocation(), DexLocation(multidex_file, 1));
   EXPECT_EQ(expected_checksum, checksum.value());
 }
 
@@ -366,17 +364,16 @@ TEST_F(ArtDexFileLoaderTest, GetDexCanonicalLocation) {
   std::string dex_location = dex_location_real.get();
 
   ASSERT_EQ(dex_location, DexFileLoader::GetDexCanonicalLocation(dex_location.c_str()));
-  std::string multidex_location = DexFileLoader::GetMultiDexLocation(dex_location.c_str(), 1);
-  ASSERT_EQ(multidex_location, DexFileLoader::GetDexCanonicalLocation(multidex_location.c_str()));
+  DexLocation multidex_location(dex_location, 1);
+  ASSERT_EQ(multidex_location.ToString(), DexFileLoader::GetDexCanonicalLocation(multidex_location.c_str()));
 
   std::string dex_location_sym = dex_location + "symlink";
   ASSERT_EQ(0, symlink(dex_location.c_str(), dex_location_sym.c_str()));
 
   ASSERT_EQ(dex_location, DexFileLoader::GetDexCanonicalLocation(dex_location_sym.c_str()));
 
-  std::string multidex_location_sym =
-      DexFileLoader::GetMultiDexLocation(dex_location_sym.c_str(), 1);
-  ASSERT_EQ(multidex_location,
+  DexLocation multidex_location_sym(dex_location_sym, 1);
+  ASSERT_EQ(multidex_location.ToString(),
             DexFileLoader::GetDexCanonicalLocation(multidex_location_sym.c_str()));
 
   ASSERT_EQ(0, unlink(dex_location_sym.c_str()));

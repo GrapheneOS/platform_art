@@ -541,7 +541,7 @@ class ProfMan final {
           } else {
             std::string base_key =
                 ProfileCompilationInfo::GetBaseKeyFromAugmentedKey(dex_location.ToString());
-            std::string base_location = DexFileLoader::GetBaseLocation(DexLocation(base_key));
+            std::string base_location = DexLocation(base_key).Base();
             return profile_filter_keys.count(ProfileFilterKey(base_location, checksum)) != 0;
           }
         };
