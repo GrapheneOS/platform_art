@@ -53,6 +53,10 @@ ASM_DEFINE(CLASS_FLAGS_CLASS_IS_VALUE,
            art::mirror::kClassFlagValue)
 ASM_DEFINE(CLASS_FLAGS_CLASS_IS_VALUE_BIT,
            art::WhichPowerOf2(art::mirror::kClassFlagValue))
+ASM_DEFINE(CLASS_FLAG_NO_REFERENCE_FIELDS,
+           art::mirror::kClassFlagNoReferenceFields)
+ASM_DEFINE(CLASS_FLAG_NO_REFERENCE_FIELDS_BIT,
+           art::WhichPowerOf2(art::mirror::kClassFlagNoReferenceFields))
 ASM_DEFINE(COMPRESSED_REFERENCE_SIZE,
            sizeof(art::mirror::CompressedReference<art::mirror::Object>))
 ASM_DEFINE(COMPRESSED_REFERENCE_SIZE_SHIFT,
@@ -81,6 +85,8 @@ ASM_DEFINE(NTERP_REFS_REG,
 #endif  // defined(__aarch64__)
 ASM_DEFINE(NTERP_HOTNESS_VALUE,
            art::interpreter::kNterpHotnessValue)
+ASM_DEFINE(OBJECT_ALIGNMENT,
+           art::kObjectAlignment)
 ASM_DEFINE(OBJECT_ALIGNMENT_MASK,
            art::kObjectAlignment - 1)
 ASM_DEFINE(OBJECT_ALIGNMENT_MASK_TOGGLED,
