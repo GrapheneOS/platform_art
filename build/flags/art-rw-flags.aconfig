@@ -142,13 +142,6 @@ flag {
 }
 
 flag {
-  name: "hprof_oome_thread_dump"
-  namespace: "perfetto"
-  description: "Flag to collect the stack trace for the thread doing the OOME allocation"
-  bug: "502598449"
-}
-
-flag {
   name: "hprof_copy_prefork_smaps"
   namespace: "perfetto"
   description: "Flag to copy the original process' /proc/self/smaps into a memfd before the plugin forks."
