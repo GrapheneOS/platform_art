@@ -3552,6 +3552,15 @@ void InstructionCodeGeneratorARM64::VisitBoundsCheck(HBoundsCheck* instruction) 
       }
       return;
     }
+    if (index == 0) {
+      // Since `length` is >= 0, and `index` is `0`, we can optimize `cmp(0, length) + B(hs)`
+      // to `cbz(length)`.
+      BoundsCheckSlowPathARM64* slow_path =
+          new (codegen_->GetScopedAllocator()) BoundsCheckSlowPathARM64(instruction);
+      codegen_->AddSlowPath(slow_path);
+      __ Cbz(InputRegisterAt(instruction, 1), slow_path->GetEntryLabel());
+      return;
+    }
     // Only the index is constant: change the order of the operands and commute the condition
     // so we can use an immediate constant for the index (only the second input to a cmp
     // instruction can be an immediate).
