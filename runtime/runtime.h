@@ -964,9 +964,7 @@ class Runtime {
 
   EXPORT RuntimeCallbacks* GetRuntimeCallbacks();
 
-  bool HasLoadedPlugins() const {
-    return !plugins_.empty();
-  }
+  bool HasLoadedPlugins() const;
 
   void InitThreadGroups(Thread* self);
 

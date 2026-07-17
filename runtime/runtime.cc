@@ -163,6 +163,7 @@
 #include "object_callbacks.h"
 #include "odr_statslog/odr_statslog.h"
 #include "parsed_options.h"
+#include "plugin.h"
 #include "quick/quick_method_frame_info.h"
 #include "reflection.h"
 #include "runtime_callbacks.h"
@@ -3375,6 +3376,8 @@ void Runtime::RemoveSystemWeakHolder(gc::AbstractSystemWeakHolder* holder) {
 RuntimeCallbacks* Runtime::GetRuntimeCallbacks() {
   return callbacks_.get();
 }
+
+bool Runtime::HasLoadedPlugins() const { return !plugins_.empty(); }
 
 // Used to update boot image to not use AOT code. This is used when transitioning the runtime to
 // java debuggable. This visitor re-initializes the entry points without using AOT code. This also
