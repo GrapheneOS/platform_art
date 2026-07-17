@@ -818,7 +818,10 @@ void ArtMethod::CopyFrom(ArtMethod* src, PointerSize image_pointer_size) {
   }
 
   // Clear the data pointer, it will be set if needed by the caller.
-  if (!src->HasCodeItem() && !src->IsNative()) {
+  // Note: For methods with a code item, native methods (holding the JNI entry point),
+  // and proxy methods (holding the interface method), the data pointer copied from
+  // the source method above is valid and must be preserved.
+  if (!src->HasCodeItem() && !src->IsNative() && !src->IsProxyMethod()) {
     SetDataPtrSize(nullptr, image_pointer_size);
   }
   // Clear hotness to let the JIT properly decide when to compile this method.
