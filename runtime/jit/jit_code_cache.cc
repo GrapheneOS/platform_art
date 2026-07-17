@@ -71,6 +71,36 @@ namespace jit {
 static constexpr size_t kCodeSizeLogThreshold = 50 * KB;
 static constexpr size_t kStackMapSizeLogThreshold = 50 * KB;
 
+static LinearAlloc* GetLinearAllocForMethod(ArtMethod* method)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  // This function is called in contexts where we cannot use read barriers as they
+  // might try to insert class-loader reference to mark-stack at a time when it's
+  // not allowed by the GC algorithm. Luckily, we do not need read barriers to
+  // retrieve the `LinearAlloc` as we're effectively reading a chain of constant
+  // reference fields for comparison with null and for retrieving a native pointer
+  // which is a primitive constant as far as the managed heap is concerned.
+  //
+  // Note that the initialization sequence in `ClassLinker::DefineClass()` ensures
+  // that we never see an uninitialized field when starting from a method:
+  //   - `RegisterDexFile()` ensures that the `ClassLoader` has an allocator, then
+  //   - `SetupClass()` initializes the class loader field in the `Class` with
+  //     a to-space reference to the `ClassLoader`, then
+  //   - methods are loaded and initialized with a to-space reference to the `Class`.
+  // Even if the to-space `ClassLoader` and/or `Class` become from-space objects at
+  // any time, they still hold initialized values of the fields we need.
+  ObjPtr<mirror::Class> declaring_klass = method->GetDeclaringClass<kWithoutReadBarrier>();
+  ObjPtr<mirror::ClassLoader> class_loader =
+      declaring_klass->GetClassLoader<kDefaultVerifyFlags, kWithoutReadBarrier>();
+  // The `ClassLinker::GetAllocatorForClassLoader()` is explicitly inlined to make
+  // it available locally for reasoning about the read barriers.
+  if (class_loader == nullptr) {
+    return Runtime::Current()->GetLinearAlloc();
+  }
+  LinearAlloc* allocator = class_loader->GetAllocator();
+  DCHECK(allocator != nullptr);
+  return allocator;
+}
+
 class JitCodeCache::JniStubKey {
  public:
   explicit JniStubKey(ArtMethod* method) REQUIRES_SHARED(Locks::mutator_lock_)
@@ -972,28 +1002,9 @@ bool JitCodeCache::RemoveMethodLocked(ArtMethod* method, bool release_memory) {
       processed_zombie_jni_code_.erase(method);
     }
   } else {
-    HashSet<const void*>* code_ptrs = nullptr;
-    // In the case of CC GC we cannot read class-loader from ArtMethod without
-    // invoking read-barrier, which is correctly disallowed here as it might
-    // try to insert class-loader reference to mark-stack at a time when it's
-    // not allowed by the GC algorithm. So in that case we iterate through
-    // linear_alloc_to_code_set_ to find the code-ptrs.
-    if (!gUseReadBarrier) {
-      LinearAlloc* linear_alloc =
-          Runtime::Current()->GetClassLinker()->GetAllocatorForClassLoader(
-              method->GetClassLoader());
-      auto it = linear_alloc_to_code_set_.find(linear_alloc);
-      if (it != linear_alloc_to_code_set_.end()) {
-        code_ptrs = &it->second;
-      }
-    } else {
-      for (auto& iter : linear_alloc_to_code_set_) {
-        if (iter.first->Contains(method)) {
-          code_ptrs = &iter.second;
-          break;
-        }
-      }
-    }
+    auto latcs_it = linear_alloc_to_code_set_.find(GetLinearAllocForMethod(method));
+    HashSet<const void*>* code_ptrs =
+        (latcs_it != linear_alloc_to_code_set_.end()) ? &latcs_it->second : nullptr;
     for (auto it = method_code_map_.begin(); it != method_code_map_.end();) {
       if (it->second == method) {
         in_cache = true;
@@ -1277,28 +1288,9 @@ void JitCodeCache::RemoveUnmarkedCode(Thread* self) {
       if (method_it != method_code_map_.end()) {
         method = method_it->second;
         method_code_map_.erase(method_it);
-        HashSet<const void*>* code_ptrs = nullptr;
-        // In the case of CC GC we cannot read class-loader from ArtMethod without
-        // invoking read-barrier, which is correctly disallowed here as it might
-        // try to insert class-loader reference to mark-stack at a time when it's
-        // not allowed by the GC algorithm. So in that case we iterate through
-        // linear_alloc_to_code_set_ to find the code-ptrs.
-        if (gUseReadBarrier) {
-          for (auto& iter : linear_alloc_to_code_set_) {
-            if (iter.first->Contains(method)) {
-              code_ptrs = &iter.second;
-              break;
-            }
-          }
-        } else {
-          LinearAlloc* linear_alloc =
-              Runtime::Current()->GetClassLinker()->GetAllocatorForClassLoader(
-                  method->GetClassLoader());
-          auto iter = linear_alloc_to_code_set_.find(linear_alloc);
-          if (iter != linear_alloc_to_code_set_.end()) {
-            code_ptrs = &iter->second;
-          }
-        }
+        auto latcs_it = linear_alloc_to_code_set_.find(GetLinearAllocForMethod(method));
+        HashSet<const void*>* code_ptrs =
+            (latcs_it != linear_alloc_to_code_set_.end()) ? &latcs_it->second : nullptr;
         if (code_ptrs != nullptr) {
           auto code_ptrs_it = code_ptrs->find(code_ptr);
           if (code_ptrs_it != code_ptrs->end()) {
@@ -1309,6 +1301,11 @@ void JitCodeCache::RemoveUnmarkedCode(Thread* self) {
                 break;
               }
             }
+          }
+        }
+        if (kIsDebugBuild) {
+          for (auto&& [alloc, code_ptr_set] : linear_alloc_to_code_set_) {
+            CHECK(code_ptr_set.find(code_ptr) == code_ptr_set.end());
           }
         }
       }
