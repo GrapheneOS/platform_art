@@ -92,8 +92,6 @@ static inline void CheckUnattachedThread(LockLevel level) NO_THREAD_SAFETY_ANALY
         level == kThreadSuspendCountLock ||
         // Avoid recursive death.
         level == kAbortLock ||
-        // Locks at the absolute top of the stack can be locked at any time.
-        level == kTopLockLevel ||
         // The unexpected signal handler may be catching signals from any thread.
         level == kUnexpectedSignalLock)
       << level;
@@ -123,34 +121,10 @@ inline void BaseMutex::RegisterAsLockedImpl(Thread* self, LockLevel level, bool 
   if (check) {
     // Check if a bad Mutex of this level or lower is held.
     bool bad_mutexes_held = false;
-    // Specifically allow a kTopLockLevel lock to be gained when the current thread holds the
-    // mutator_lock_ exclusive. This is because we suspending when holding locks at this level is
-    // not allowed and if we hold the mutator_lock_ exclusive we must unsuspend stuff eventually
-    // so there are no deadlocks.
-    if (level == kTopLockLevel &&
-        Locks::mutator_lock_->IsSharedHeld(self) &&
-        !Locks::mutator_lock_->IsExclusiveHeld(self)) {
-      LOG(ERROR) << "Lock level violation: holding \"" << Locks::mutator_lock_->name_ << "\" "
-                  << "(level " << kMutatorLock << " - " << static_cast<int>(kMutatorLock)
-                  << ") non-exclusive while locking \"" << name_ << "\" "
-                  << "(level " << level << " - " << static_cast<int>(level) << ") a top level"
-                  << "mutex. This is not allowed.";
-      bad_mutexes_held = true;
-    } else if (this == Locks::mutator_lock_ && self->GetHeldMutex(kTopLockLevel) != nullptr) {
-      LOG(ERROR) << "Lock level violation. Locking mutator_lock_ while already having a "
-                 << "kTopLevelLock (" << self->GetHeldMutex(kTopLockLevel)->name_ << "held is "
-                 << "not allowed.";
-      bad_mutexes_held = true;
-    }
     for (int i = level; i >= 0; --i) {
       LockLevel lock_level_i = static_cast<LockLevel>(i);
       BaseMutex* held_mutex = self->GetHeldMutex(lock_level_i);
-      if (level == kTopLockLevel &&
-          lock_level_i == kMutatorLock &&
-          Locks::mutator_lock_->IsExclusiveHeld(self)) {
-        // This is checked above.
-        continue;
-      } else if (UNLIKELY(held_mutex != nullptr) && lock_level_i != kAbortLock) {
+      if (UNLIKELY(held_mutex != nullptr) && lock_level_i != kAbortLock) {
         LOG(ERROR) << "Lock level violation: holding \"" << held_mutex->name_ << "\" "
                    << "(level " << lock_level_i << " - " << i
                    << ") while locking \"" << name_ << "\" "
@@ -168,6 +142,17 @@ inline void BaseMutex::RegisterAsLockedImpl(Thread* self, LockLevel level, bool 
   // Don't record monitors as they are outside the scope of analysis. They may be inspected off of
   // the monitor list.
   if (level != kMonitorLock) {
+    if (kDebugLocking && !check) {
+      // If we explicitly disabled checking for TryLock(), we still cannot acquire a lock at the
+      // same level as one that is already held, since that would over-write the held lock
+      // information.
+      BaseMutex* held_mutex = self->GetHeldMutex(level);
+      if (self->GetHeldMutex(level) != nullptr) {
+        // This should really be FATAL, but I worry about losing information during crashes.
+        LOG(ERROR) << "Acquiring \"" << name_ << "\" overwrites info for held mutex \""
+                   << held_mutex->name_ << "\" at level " << level;
+      }
+    }
     self->SetHeldMutex(level, this);
   }
 }
