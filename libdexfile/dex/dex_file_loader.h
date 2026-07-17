@@ -61,17 +61,9 @@ class DexFileLoader {
   // Return true if the corresponding version and magic is valid.
   static bool IsVersionAndMagicValid(const uint8_t* magic);
 
-  // Check whether a location denotes a multidex dex file. This is a very simple check: returns
-  // whether the string contains the separator character.
-  static bool IsMultiDexLocation(const DexLocation& location);
-
   // Return the name of the index-th classes.dex in a multidex zip file. This is classes.dex for
   // index == 0, and classes{index + 1}.dex otherwise (i.e. classes.dex, classes2.dex, etc...).
   static std::string GetMultiDexZipEntryName(size_t index);
-
-  // Return the (possibly synthetic) dex location for a multidex entry. This is dex_location for
-  // index == 0, and dex_location + multi-dex-separator + GetMultiDexZipEntryName(index) else.
-  static std::string GetMultiDexLocation(const char* dex_location, size_t index);
 
   // Returns the location that the loader was created with.
   const std::string& GetLocation() const { return filename_; }
@@ -109,7 +101,7 @@ class DexFileLoader {
     std::optional<uint32_t> checksum;
     for (; *i < dex_files.size(); ++(*i)) {
       const auto* dex_file = &*dex_files[*i];
-      bool is_primary_dex = !DexFileLoader::IsMultiDexLocation(dex_file->GetLocation());
+      bool is_primary_dex = dex_file->GetLocation().IsPrimary();
       if (!checksum.has_value()) {                         // First dex file.
         CHECK(is_primary_dex) << dex_file->GetLocation();  // Expect primary dex.
       } else if (is_primary_dex) {                         // Later dex file.
@@ -154,17 +146,6 @@ class DexFileLoader {
   // canonical_dex_location:
   //     the dex_location where its file name part has been made canonical.
   static std::string GetDexCanonicalLocation(const char* dex_location);
-
-  // Split the dex location into the base location (filename) and the multidex index.
-  // The index is 0-based.
-  static std::pair<std::string_view, size_t> SplitMultiDexLocation(std::string_view location);
-
-  // For normal dex files, location and base location coincide. If a dex file is part of a multidex
-  // archive, the base location is the name of the originating jar/apk, stripped of any internal
-  // classes*.dex path.
-  static std::string GetBaseLocation(const DexLocation& location) {
-    return std::string(SplitMultiDexLocation(location.ToString()).first);
-  }
 
   DexFileLoader(const char* filename, const File* file) : filename_(filename), file_(file) {
     CHECK(file != nullptr);  // Must be non-null, but may be invalid.

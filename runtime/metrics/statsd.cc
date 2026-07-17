@@ -220,6 +220,9 @@ constexpr std::optional<int32_t> EncodeDatumId(DatumId datum_id) {
     case DatumId::kSynchronizationOnValueClass:
       return std::make_optional(
           statsd::ART_DATUM_DELTA_REPORTED__KIND__ART_DATUM_DELTA_SYNCHRONIZATION_ON_VALUE_CLASS);
+    case DatumId::kHiddenApiExemptionsOverwrite:
+      return std::make_optional(
+          statsd::ART_DATUM_DELTA_REPORTED__KIND__ART_DATUM_DELTA_HIDDEN_API_EXEMPTIONS_OVERWRITE);
   }
 }
 

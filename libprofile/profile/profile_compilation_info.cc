@@ -642,7 +642,7 @@ std::string ProfileCompilationInfo::GetProfileDexFileAugmentedKey(
 
 // Returns the basename of the location (e.g. "base.apk" from "/dir/base.apk").
 std::string_view ProfileCompilationInfo::GetLocationBasename(std::string_view base_location) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(base_location)));
+  DCHECK(DexLocation(base_location).IsPrimary());
   size_t last_sep_index = base_location.find_last_of('/');
   return base_location.substr(last_sep_index == std::string_view::npos ? 0 : last_sep_index + 1);
 }
@@ -653,7 +653,7 @@ std::string_view ProfileCompilationInfo::GetLocationBasename(std::string_view ba
 // collide with other entries.
 std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(std::string_view base_location,
                                                              std::string_view entry_name) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(base_location)));
+  DCHECK(DexLocation(base_location).IsPrimary());
   std::string_view filename = GetLocationBasename(base_location);
   if (entry_name.empty() || entry_name == "classes.dex" || entry_name == "0") {
     return std::string(filename);  // No suffix for the first dex file. It is implicit.
@@ -664,15 +664,14 @@ std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(std::string_view ba
 std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(const DexFile* dex_file) {
   DCHECK(dex_file != nullptr);
   const DexLocation& location = dex_file->GetLocation();
-  size_t index = DexFileLoader::SplitMultiDexLocation(location.ToString()).second;
+  size_t index = location.Index();
   if (dex_file->HasDexContainer()) {
     // Use the new "!1" syntax for container dex files, since just the zip entry name isn't unique.
-    return GetProfileDexFileBaseKey(DexFileLoader::GetBaseLocation(location),
-                                    std::to_string(index));
+    return GetProfileDexFileBaseKey(location.Base(), std::to_string(index));
   } else {
     // Use the old "!classes2.dex" syntax for backwards compatibility.
     return GetProfileDexFileBaseKey(
-        DexFileLoader::GetBaseLocation(location),
+        location.Base(),
         index == 0 ? "" : DexFileLoader::GetMultiDexZipEntryName(index));
   }
 }
@@ -2475,7 +2474,7 @@ std::string ProfileCompilationInfo::DumpInfo(const std::vector<const DexFile*>& 
       // Replace the (empty) multidex suffix of the first key with a substitute for easier reading.
       std::string base_key = GetBaseKeyFromAugmentedKey(dex_data->profile_key);
       DexLocation multidex = DexLocation(base_key);
-      std::string filename = DexFileLoader::GetBaseLocation(multidex);
+      std::string filename = multidex.Base();
       if (filename.size() == base_key.size()) {
         os << kFirstDexFileKeySubstitute;
       } else {
@@ -2929,8 +2928,8 @@ bool ProfileCompilationInfo::UpdateProfileKeys(
         if (dex_file->GetHeader().HasDexContainer()) {
           // DEX v41 introduces dex containers, which store multipe dex files per zip entry.
           // This means the ZIP CRC32 alone isn't unique, so also check the location suffix.
-          if (DexFileLoader::SplitMultiDexLocation(old_base_key).second !=
-              DexFileLoader::SplitMultiDexLocation(new_base_key).second) {
+          if (DexLocation(old_base_key).Index() !=
+              DexLocation(new_base_key).Index()) {
             continue;
           }
         }

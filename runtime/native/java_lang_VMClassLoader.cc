@@ -137,7 +137,7 @@ static jobjectArray VMClassLoader_getBootClassPathEntries(JNIEnv* env, jclass) {
   ClassLinker* class_linker = Runtime::Current()->GetClassLinker();
   const std::vector<const DexFile*>& path = class_linker->GetBootClassPath();
   auto is_base_dex = [](const DexFile* dex_file) {
-    return !DexFileLoader::IsMultiDexLocation(dex_file->GetLocation());
+    return dex_file->GetLocation().IsPrimary();
   };
   size_t jar_count = std::count_if(path.begin(), path.end(), is_base_dex);
 
@@ -148,19 +148,19 @@ static jobjectArray VMClassLoader_getBootClassPathEntries(JNIEnv* env, jclass) {
     // out multidex locations using the fact that they follow the base location.
     if (kIsDebugBuild) {
       if (is_base_dex(dex_file)) {
-        CHECK_EQ(DexFileLoader::GetBaseLocation(dex_file->GetLocation()),
+        CHECK_EQ(dex_file->GetLocation().Base(),
                  dex_file->GetLocation().ToString());
       } else {
         CHECK(last_dex_file != nullptr);
-        CHECK_EQ(DexFileLoader::GetBaseLocation(dex_file->GetLocation()),
-                 DexFileLoader::GetBaseLocation(last_dex_file->GetLocation()));
+        CHECK_EQ(dex_file->GetLocation().Base(),
+                 last_dex_file->GetLocation().Base());
       }
       last_dex_file = dex_file;
     }
     return is_base_dex(dex_file);
   };
   auto get_location = [](const DexFile* dex_file) {
-    return DexFileLoader::GetBaseLocation(dex_file->GetLocation());
+    return dex_file->GetLocation().Base();
   };
   ScopedObjectAccess soa(Thread::ForEnv(env));
   return soa.AddLocalReference<jobjectArray>(CreateStringArray(

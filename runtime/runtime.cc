@@ -163,6 +163,7 @@
 #include "object_callbacks.h"
 #include "odr_statslog/odr_statslog.h"
 #include "parsed_options.h"
+#include "plugin.h"
 #include "quick/quick_method_frame_info.h"
 #include "reflection.h"
 #include "runtime_callbacks.h"
@@ -3376,6 +3377,8 @@ RuntimeCallbacks* Runtime::GetRuntimeCallbacks() {
   return callbacks_.get();
 }
 
+bool Runtime::HasLoadedPlugins() const { return !plugins_.empty(); }
+
 // Used to update boot image to not use AOT code. This is used when transitioning the runtime to
 // java debuggable. This visitor re-initializes the entry points without using AOT code. This also
 // disables shared hotness counters so the necessary methods can be JITed more efficiently.
@@ -3666,10 +3669,10 @@ bool Runtime::HasImageWithProfile() const {
 }
 
 void Runtime::AppendToBootClassPath(const std::string& filename, const DexLocation& location) {
-  DCHECK(!DexFileLoader::IsMultiDexLocation(DexLocation(filename)));
+  DCHECK(DexLocation(filename).IsPrimary());
   boot_class_path_.push_back(filename);
   if (!boot_class_path_locations_.empty()) {
-    DCHECK(!DexFileLoader::IsMultiDexLocation(location));
+    DCHECK(location.IsPrimary());
     boot_class_path_locations_.push_back(location.ToString());
   }
 }
@@ -3682,7 +3685,7 @@ void Runtime::AppendToBootClassPath(
   ScopedObjectAccess soa(Thread::Current());
   for (const std::unique_ptr<const art::DexFile>& dex_file : dex_files) {
     // The first element must not be at a multi-dex location, while other elements must be.
-    DCHECK_NE(DexFileLoader::IsMultiDexLocation(dex_file->GetLocation()),
+    DCHECK_NE(dex_file->GetLocation().IsSecondary(),
               dex_file.get() == dex_files.begin()->get());
     GetClassLinker()->AppendToBootClassPath(Thread::Current(), dex_file.get());
   }
@@ -3695,7 +3698,7 @@ void Runtime::AppendToBootClassPath(const std::string& filename,
   ScopedObjectAccess soa(Thread::Current());
   for (const art::DexFile* dex_file : dex_files) {
     // The first element must not be at a multi-dex location, while other elements must be.
-    DCHECK_NE(DexFileLoader::IsMultiDexLocation(dex_file->GetLocation()),
+    DCHECK_NE(dex_file->GetLocation().IsSecondary(),
               dex_file == *dex_files.begin());
     GetClassLinker()->AppendToBootClassPath(Thread::Current(), dex_file);
   }
@@ -3710,7 +3713,7 @@ void Runtime::AppendToBootClassPath(
   ScopedObjectAccess soa(Thread::Current());
   for (const auto& [dex_file, dex_cache] : dex_files_and_cache) {
     // The first element must not be at a multi-dex location, while other elements must be.
-    DCHECK_NE(DexFileLoader::IsMultiDexLocation(dex_file->GetLocation()),
+    DCHECK_NE(dex_file->GetLocation().IsSecondary(),
               dex_file == dex_files_and_cache.begin()->first);
     GetClassLinker()->AppendToBootClassPath(dex_file, dex_cache);
   }
@@ -3724,7 +3727,7 @@ void Runtime::AddExtraBootDexFiles(const std::string& filename,
   if (kIsDebugBuild) {
     for (const std::unique_ptr<const art::DexFile>& dex_file : dex_files) {
       // The first element must not be at a multi-dex location, while other elements must be.
-      DCHECK_NE(DexFileLoader::IsMultiDexLocation(dex_file->GetLocation()),
+      DCHECK_NE(dex_file->GetLocation().IsSecondary(),
                 dex_file.get() == dex_files.begin()->get());
     }
   }

@@ -547,30 +547,27 @@ TEST_F(DexFileLoaderTest, GetMultiDexZipEntryName) {
 TEST_F(DexFileLoaderTest, GetMultiDexLocation) {
   std::string dex_location_str = "/system/app/framework.jar";
   const char* dex_location = dex_location_str.c_str();
-  ASSERT_EQ("/system/app/framework.jar", DexFileLoader::GetMultiDexLocation(dex_location, 0));
+  ASSERT_EQ("/system/app/framework.jar", DexLocation(dex_location, 0).ToString());
   ASSERT_EQ("/system/app/framework.jar!classes2.dex",
-            DexFileLoader::GetMultiDexLocation(dex_location, 1));
+            DexLocation(dex_location, 1).ToString());
   ASSERT_EQ("/system/app/framework.jar!classes101.dex",
-            DexFileLoader::GetMultiDexLocation(dex_location, 100));
+            DexLocation(dex_location, 100).ToString());
 }
 
 TEST(DexFileUtilsTest, GetBaseLocationAndMultiDexSuffix) {
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar")));
-  EXPECT_EQ("/foo/bar/baz.jar",
-            DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!classes.dex")));
-  EXPECT_EQ("/foo/bar/baz.jar",
-            DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!classes2.dex")));
-  EXPECT_EQ("/foo/bar/baz.jar",
-            DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!classes8.dex")));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!0")));
-  EXPECT_EQ("/foo/bar/baz.jar", DexFileLoader::GetBaseLocation(DexLocation("/foo/bar/baz.jar!1")));
-  EXPECT_EQ(0u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar").second);
-  EXPECT_EQ(0u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!classes.dex").second);
-  EXPECT_EQ(1u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!classes2.dex").second);
-  EXPECT_EQ(7u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!classes8.dex").second);
-  EXPECT_EQ(0u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!0").second);
-  EXPECT_EQ(1u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!1").second);
-  EXPECT_EQ(10u, DexFileLoader::SplitMultiDexLocation("/foo/bar/baz.jar!10").second);
+  EXPECT_EQ("/foo/bar/baz.jar", DexLocation("/foo/bar/baz.jar").Base());
+  EXPECT_EQ("/foo/bar/baz.jar", DexLocation("/foo/bar/baz.jar!classes.dex").Base());
+  EXPECT_EQ("/foo/bar/baz.jar", DexLocation("/foo/bar/baz.jar!classes2.dex").Base());
+  EXPECT_EQ("/foo/bar/baz.jar", DexLocation("/foo/bar/baz.jar!classes8.dex").Base());
+  EXPECT_EQ("/foo/bar/baz.jar", DexLocation("/foo/bar/baz.jar!0").Base());
+  EXPECT_EQ("/foo/bar/baz.jar", DexLocation("/foo/bar/baz.jar!1").Base());
+  EXPECT_EQ(0u, DexLocation("/foo/bar/baz.jar").Index());
+  EXPECT_EQ(0u, DexLocation("/foo/bar/baz.jar!classes.dex").Index());
+  EXPECT_EQ(1u, DexLocation("/foo/bar/baz.jar!classes2.dex").Index());
+  EXPECT_EQ(7u, DexLocation("/foo/bar/baz.jar!classes8.dex").Index());
+  EXPECT_EQ(0u, DexLocation("/foo/bar/baz.jar!0").Index());
+  EXPECT_EQ(1u, DexLocation("/foo/bar/baz.jar!1").Index());
+  EXPECT_EQ(10u, DexLocation("/foo/bar/baz.jar!10").Index());
 }
 
 TEST_F(DexFileLoaderTest, ZipOpenClassesPresent) {

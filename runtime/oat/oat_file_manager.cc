@@ -129,7 +129,7 @@ const OatFile* OatFileManager::FindOpenedOatFileFromDexLocation(
   for (const std::unique_ptr<const OatFile>& oat_file : oat_files_) {
     const std::vector<const OatDexFile*>& oat_dex_files = oat_file->GetOatDexFiles();
     for (const OatDexFile* oat_dex_file : oat_dex_files) {
-      if (DexFileLoader::GetBaseLocation(oat_dex_file->GetDexFileLocation()) == dex_base_location) {
+      if (oat_dex_file->GetDexFileLocation().Base() == dex_base_location) {
         return oat_file.get();
       }
     }
@@ -774,7 +774,7 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat_
   std::vector<std::unique_ptr<const DexFile>> dex_files;
   for (size_t i = 0; i < dex_mem_maps.size(); ++i) {
     static constexpr bool kVerifyChecksum = true;
-    DexLocation multidex_location(DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i));
+    DexLocation multidex_location(dex_location, i);
     ArtDexFileLoader dex_file_loader(std::move(dex_mem_maps[i]));
     std::unique_ptr<const DexFile> dex_file(dex_file_loader.Open(
         multidex_location,

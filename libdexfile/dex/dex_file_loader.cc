@@ -155,43 +155,8 @@ bool DexFileLoader::IsVersionAndMagicValid(const uint8_t* magic) {
   return StandardDexFile::IsMagicValid(magic) && StandardDexFile::IsVersionValid(magic);
 }
 
-bool DexFileLoader::IsMultiDexLocation(const DexLocation& location) {
-  return location.ToString().find(kMultiDexSeparator) != std::string::npos;
-}
-
-std::pair<std::string_view, size_t> DexFileLoader::SplitMultiDexLocation(
-    std::string_view location) {
-  size_t pos = location.rfind(kMultiDexSeparator);
-  if (pos == std::string_view::npos) {
-    return {location, 0};
-  }
-  std::string_view suffix = location.substr(pos + 1);
-  uint32_t index = 0;
-  if (suffix.starts_with("classes") && suffix.ends_with(".dex")) {
-    std::string_view index_str = suffix.substr(7, suffix.size() - 7 - 4);
-    if (index_str.empty()) {
-      return {location.substr(0, pos), 0};
-    }
-    if (android::base::ParseUint(std::string(index_str).c_str(), &index)) {
-      return {location.substr(0, pos), (index == 0) ? 0 : index - 1};
-    }
-  } else if (android::base::ParseUint(std::string(suffix).c_str(), &index)) {
-    return {location.substr(0, pos), index};
-  }
-  DCHECK(false) << "Failed to parse multidex location: " << location;
-  return {location.substr(0, pos), 0};
-}
-
 std::string DexFileLoader::GetMultiDexZipEntryName(size_t index) {
   return (index == 0) ? "classes.dex" : StringPrintf("classes%zu.dex", index + 1);
-}
-
-std::string DexFileLoader::GetMultiDexLocation(const char* dex_location, size_t index) {
-  DCHECK(!IsMultiDexLocation(DexLocation(dex_location)));
-  if (index == 0) {
-    return dex_location;
-  }
-  return StringPrintf("%s%cclasses%zu.dex", dex_location, kMultiDexSeparator, index + 1);
 }
 
 std::shared_ptr<DexStorage> DexFileLoader::CreateMemoryDexStorage(const uint8_t* begin,
@@ -286,7 +251,7 @@ bool DexFileLoader::GetMultiDexChecksum(const std::string& base_location,
 
 std::string DexFileLoader::GetDexCanonicalLocation(const char* dex_location) {
   CHECK_NE(dex_location, static_cast<const char*>(nullptr));
-  std::string base_location = GetBaseLocation(DexLocation(dex_location));
+  std::string base_location = DexLocation(dex_location).Base();
   const char* suffix = dex_location + base_location.size();
   DCHECK(suffix[0] == 0 || suffix[0] == kMultiDexSeparator);
 #ifdef _WIN32
@@ -473,7 +438,7 @@ bool DexFileLoader::Open(const std::string& base_location,
     size_t header_offset = 0;
     std::optional<uint32_t> container_size;
     for (size_t i = 0;; i++) {
-      DexLocation multidex_location(GetMultiDexLocation(base_location.c_str(), i));
+      DexLocation multidex_location(base_location, i);
       std::unique_ptr<const DexFile> dex_file =
           OpenCommon(root_storage_,
                      root_storage_->Begin() + header_offset,
@@ -659,7 +624,7 @@ bool DexFileLoader::OpenFromZipEntry(const ZipArchive& zip_archive,
   size_t header_offset = 0;
   std::optional<uint32_t> container_size;
   while (true) {
-    DexLocation multidex_location(GetMultiDexLocation(location.c_str(), *multidex_count));
+    DexLocation multidex_location(location.Base(), *multidex_count);
     ++(*multidex_count);
     uint32_t multidex_checksum = zip_entry->GetCrc32();
     std::unique_ptr<const DexFile> dex_file = OpenCommon(storage,

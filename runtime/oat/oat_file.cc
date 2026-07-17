@@ -808,7 +808,7 @@ bool OatFileBase::Setup(int zip_fd,
     // Location encoded in the oat file. We will use this for multidex naming.
     std::string_view oat_dex_file_location(dex_file_location_data, dex_file_location_size);
     DexLocation dex_file_location = DexLocation(oat_dex_file_location);
-    bool is_multidex = DexFileLoader::IsMultiDexLocation(dex_file_location);
+    bool is_multidex = dex_file_location.IsSecondary();
     // Check that `is_multidex` does not clash with other indicators. The first dex location
     // must be primary location and, if we're opening external dex files, the location must
     // be multi-dex if and only if we already have a dex file opened for it.
@@ -836,7 +836,7 @@ bool OatFileBase::Setup(int zip_fd,
       }
     }
     // Check that the base location of a multidex location matches the last seen primary location.
-    if (is_multidex && DexFileLoader::GetBaseLocation(dex_file_location) != primary_location) {
+    if (is_multidex && dex_file_location.Base() != primary_location) {
       *error_msg = ErrorPrintf("unexpected multidex location '%s', unrelated to '%s'",
                                dex_file_location.c_str(),
                                std::string(primary_location).c_str());
@@ -1876,7 +1876,7 @@ class OatFileBackedByVdex final : public OatFileBase {
           return nullptr;
         }
         // Create the OatDexFile and add it to the owning storage.
-        DexLocation location(DexFileLoader::GetMultiDexLocation(dex_location.c_str(), i));
+        DexLocation location(dex_location, i);
         DexLocation canonical_location(DexFileLoader::GetDexCanonicalLocation(location.c_str()));
         type_lookup_table_start = vdex_file->GetNextTypeLookupTableData(type_lookup_table_start, i);
         const uint8_t* type_lookup_table_data = nullptr;
