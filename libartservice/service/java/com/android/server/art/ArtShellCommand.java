@@ -588,12 +588,17 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
             @NonNull PrintWriter pw, @NonNull PackageManagerLocal.FilteredSnapshot snapshot)
             throws SnapshotProfileException {
         boolean dumpClassesAndMethods = false;
+        boolean includeCachedProcesses = false;
 
         String opt;
         while ((opt = getNextOption()) != null) {
             switch (opt) {
                 case "--dump-classes-and-methods": {
                     dumpClassesAndMethods = true;
+                    break;
+                }
+                case "--include-cached-processes": {
+                    includeCachedProcesses = true;
                     break;
                 }
                 default:
@@ -614,7 +619,8 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
             pw.println("Waiting for app processes to flush profiles...");
             pw.flush();
             long startTimeMs = SystemClock.elapsedRealtime();
-            if (mInjector.getArtManagerLocal().flushProfiles(snapshot, packageName)) {
+            if (mInjector.getArtManagerLocal().flushProfiles(
+                        snapshot, packageName, includeCachedProcesses)) {
                 pw.printf("App processes flushed profiles in %dms\n",
                         SystemClock.elapsedRealtime() - startTimeMs);
             } else {
@@ -1177,7 +1183,8 @@ public final class ArtShellCommand extends BasicShellCommandHandler {
         pw.println("      If not specified, the command snapshots the profile of the base APK,");
         pw.println("      and the output filename is 'PACKAGE_NAME.prof'");
         pw.println();
-        pw.println("dump-profiles [--dump-classes-and-methods] PACKAGE_NAME");
+        pw.println("dump-profiles [--dump-classes-and-methods] [--include-cached-processes] "
+                + "PACKAGE_NAME");
         pw.println("  Dump the profiles of the given app in text format and save the outputs to");
         pw.println("  '" + PROFILE_DEBUG_LOCATION + "'.");
         pw.println("  The profile of the base APK is dumped to 'PACKAGE_NAME-primary.prof.txt'");

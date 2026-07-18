@@ -858,7 +858,7 @@ bool ProfileCompilationInfo::Save(const std::string& filename,
     return SaveFallback(filename, bytes_written, flush);
   }
 
-  std::string tmp_filename = filename + ".XXXXXX.tmp";
+  std::string tmp_filename = filename + kProfileTempSuffix.data();
   // mkstemps creates the file with permissions 0600, which is the desired permissions, so there's
   // no need to chmod.
   android::base::unique_fd fd(mkostemps(tmp_filename.data(), /*suffixlen=*/4, O_CLOEXEC));

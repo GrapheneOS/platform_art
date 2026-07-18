@@ -24,7 +24,9 @@
 #include "aidl/com/android/server/art/ArtConstants.h"
 #include "aidl/com/android/server/art/BnArtd.h"
 #include "android-base/errors.h"
+#include "android-base/file.h"
 #include "android-base/result.h"
+#include "android-base/strings.h"
 #include "arch/instruction_set.h"
 #include "base/file_utils.h"
 #include "base/macros.h"
@@ -48,6 +50,9 @@ using ::aidl::com::android::server::art::ProfilePath;
 using ::aidl::com::android::server::art::RuntimeArtifactsPath;
 using ::aidl::com::android::server::art::SecureDexMetadataWithCompanionPaths;
 using ::aidl::com::android::server::art::VdexPath;
+using ::android::base::Basename;
+using ::android::base::ConsumeSuffix;
+using ::android::base::Dirname;
 using ::android::base::Error;
 using ::android::base::Result;
 using ::art::service::ValidateDexPath;
@@ -304,11 +309,11 @@ Result<std::string> BuildProfileOrDmPath(const ProfilePath& profile_path) {
     case ProfilePath::prebuiltProfilePath:
       return BuildPrebuiltProfilePath(profile_path.get<ProfilePath::prebuiltProfilePath>());
     case ProfilePath::primaryCurProfilePath:
-      return BuildPrimaryCurProfilePath(profile_path.get<ProfilePath::primaryCurProfilePath>());
+      return Errorf("Does not support primary cur profile, use FindProfilePaths instead");
     case ProfilePath::secondaryRefProfilePath:
       return BuildSecondaryRefProfilePath(profile_path.get<ProfilePath::secondaryRefProfilePath>());
     case ProfilePath::secondaryCurProfilePath:
-      return BuildSecondaryCurProfilePath(profile_path.get<ProfilePath::secondaryCurProfilePath>());
+      return Errorf("Does not support secondary cur profile, use FindProfilePaths instead");
     case ProfilePath::tmpProfilePath:
       return BuildTmpProfilePath(profile_path.get<ProfilePath::tmpProfilePath>());
     case ProfilePath::dexMetadataPath:
@@ -318,6 +323,32 @@ Result<std::string> BuildProfileOrDmPath(const ProfilePath& profile_path) {
   // This should never happen. Just in case we get a non-enumerator value.
   LOG(FATAL) << ART_FORMAT("Unexpected profile path type {}",
                            fmt::underlying(profile_path.getTag()));
+}
+
+Result<std::vector<std::string>> FindProfilePaths(const ProfilePath& profile_path) {
+  if (profile_path.getTag() == ProfilePath::primaryCurProfilePath ||
+      profile_path.getTag() == ProfilePath::secondaryCurProfilePath) {
+    std::string stem_path = profile_path.getTag() == ProfilePath::primaryCurProfilePath
+                                ? OR_RETURN(BuildPrimaryCurProfilePath(
+                                      profile_path.get<ProfilePath::primaryCurProfilePath>()))
+                                : OR_RETURN(BuildSecondaryCurProfilePath(
+                                      profile_path.get<ProfilePath::secondaryCurProfilePath>()));
+    std::string dir = Dirname(stem_path);
+    std::string basename = Basename(stem_path);
+    std::string_view stem = basename;
+    ConsumeSuffix(&stem, ArtConstants::PROFILE_FILE_EXT);
+    return tools::Glob(
+        {stem_path, ART_FORMAT("{}/{}@*{}", dir, stem, ArtConstants::PROFILE_FILE_EXT)}, dir);
+  }
+  std::string path = OR_RETURN(BuildProfileOrDmPath(profile_path));
+  std::error_code ec;
+  if (std::filesystem::exists(path, ec)) {
+    return std::vector<std::string>{std::move(path)};
+  }
+  if (ec) {
+    return Errorf("Failed to get status of '{}': {}", path, ec.message());
+  }
+  return std::vector<std::string>();
 }
 
 Result<std::string> BuildVdexPath(const VdexPath& vdex_path) {

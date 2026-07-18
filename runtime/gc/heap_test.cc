@@ -274,6 +274,131 @@ TEST_F(HeapTest, GCMetrics) {
   }
 }
 
+// Verifies that SoftReferences are cleared when heap occupancy is high,
+// even if the GC was not explicitly requested to clear them.
+TEST_F(HeapTest, HighHeapOccupancyClearsSoftReferences) {
+  Heap* heap = Runtime::Current()->GetHeap();
+  Thread* self = Thread::Current();
+  jmethodID get_method = nullptr;
+  JNIEnv* env = self->GetJniEnv();
+  JavaVM* vm = nullptr;
+  int res = env->GetJavaVM(&vm);
+  ASSERT_EQ(0, res);
+  ASSERT_TRUE(vm != nullptr);
+
+  jclass soft_ref_class = env->FindClass("java/lang/ref/SoftReference");
+  ASSERT_TRUE(soft_ref_class != nullptr);
+  jmethodID constructor = env->GetMethodID(soft_ref_class, "<init>", "(Ljava/lang/Object;)V");
+  ASSERT_TRUE(constructor != nullptr);
+  get_method = env->GetMethodID(soft_ref_class, "get", "()Ljava/lang/Object;");
+  ASSERT_TRUE(get_method != nullptr);
+
+  auto new_soft_ref = [&]() -> jobject {
+    jobject referent = env->NewStringUTF("referent");
+    if (referent == nullptr) {
+      return nullptr;
+    }
+    jobject soft_ref = env->NewObject(soft_ref_class, constructor, referent);
+    env->DeleteLocalRef(referent);
+    return soft_ref;
+  };
+
+  jobject soft_ref = new_soft_ref();
+  ASSERT_TRUE(soft_ref != nullptr);
+
+  // Trigger a normal GC. It should NOT clear the soft reference because heap occupancy is low.
+  heap->CollectGarbage(/* clear_soft_references= */ false);
+
+  CollectorType type = heap->CurrentCollectorType();
+  if (type != kCollectorTypeCC &&
+      type != kCollectorTypeCCBackground &&
+      type != kCollectorTypeCMC &&
+      type != kCollectorTypeCMCBackground) {
+    // SS collector currently always clears SoftReferences.
+    // MS does sometimes, TODO(b/535697432): Fix this.
+    GTEST_SKIP() << "Obsolete GC type or SS collector, See b/535697432";
+    // We still use SS before the first zygote fork.
+  }
+  {
+    jobject referent_after_gc = env->CallObjectMethod(soft_ref, get_method);
+    ASSERT_TRUE(referent_after_gc != nullptr);
+    env->DeleteLocalRef(referent_after_gc);
+  }
+
+  size_t max_memory = heap->GetMaxMemory();
+  // Target 95% occupancy to trigger the ClearSoftReferencesForHeapOccupancy logic.
+  size_t target_occupancy = static_cast<size_t>(max_memory * 0.95);
+
+  std::vector<jobject> arrays;
+  while (heap->GetBytesAllocated() < target_occupancy) {
+    jobject array = env->NewByteArray(1024 * 1024);
+    if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+      break;
+    }
+    arrays.push_back(env->NewGlobalRef(array));
+    env->DeleteLocalRef(array);
+  }
+
+  // Trigger GC again. This time it should clear the soft reference due to high occupancy.
+  // Do this twice because we may only look at the heap occupancy after a GC.
+  heap->CollectGarbage(/* clear_soft_references= */ false);
+  heap->CollectGarbage(/* clear_soft_references= */ false);
+
+  {
+    jobject referent_after_gc = env->CallObjectMethod(soft_ref, get_method);
+#ifdef ART_TARGET_ANDROID
+    if (com::android::art::rw::flags::clear_softrefs_early()) {
+      EXPECT_TRUE(referent_after_gc == nullptr);
+    } else {
+      EXPECT_FALSE(referent_after_gc == nullptr);
+    }
+#else
+    // We pretend the flag is enabled on host.
+    EXPECT_TRUE(referent_after_gc == nullptr);
+#endif
+  }
+
+  // Repeat the exerise with some background allocation during GC, to hopefully ensure
+  // concurrent_start_bytes_ < target.
+  jobject soft_ref2 = new_soft_ref();
+  ASSERT_TRUE(soft_ref2 != nullptr);
+  auto allocate = [&]() {
+    JNIEnv* child_env = nullptr;
+    int res2 = vm->AttachCurrentThread(&child_env, nullptr);
+    ASSERT_EQ(JNI_OK, res2);
+    for (int i = 0; i < 5000; ++i) {
+      child_env->NewByteArray(1);
+      usleep(100);
+    }
+    res2 = vm->DetachCurrentThread();
+    ASSERT_EQ(JNI_OK, res2);
+  };
+  std::thread allocating_thread(allocate);
+  // Trigger GC again. This time it should clear the soft reference due to high occupancy.
+  // Do this twice because we may only look at the heap occupancy after a GC.
+  heap->CollectGarbage(/* clear_soft_references= */ false);
+  heap->CollectGarbage(/* clear_soft_references= */ false);
+  allocating_thread.join();
+  {
+    jobject referent_after_gc = env->CallObjectMethod(soft_ref2, get_method);
+#ifdef ART_TARGET_ANDROID
+    if (com::android::art::rw::flags::clear_softrefs_early()) {
+      EXPECT_TRUE(referent_after_gc == nullptr);
+    } else {
+      EXPECT_FALSE(referent_after_gc == nullptr);
+    }
+#else
+    // We pretend the flag is enabled on host.
+    EXPECT_TRUE(referent_after_gc == nullptr);
+#endif
+  }
+
+  for (jobject array : arrays) {
+    env->DeleteGlobalRef(array);
+  }
+}
+
 class ZygoteHeapTest : public CommonRuntimeTest {
  public:
   ZygoteHeapTest() {

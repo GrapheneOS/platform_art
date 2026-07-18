@@ -71,6 +71,13 @@ class ProfileSaver {
   // Get or resolve the cached process name for profiling.
   static std::string_view GetProcessName() EXCLUDES(process_name_lock_);
 
+  // Return whether the cached process name is a special placeholder (e.g. <default>, <host>,
+  // <unknown>).
+  static bool IsSpecialProcessName() EXCLUDES(process_name_lock_);
+
+  // Get the per-process profile filename if per-process profiles are enabled.
+  EXPORT static std::string GetPerProcessProfileFilename(const std::string& filename);
+
  private:
   // Helper classes for collecting classes and methods.
   class GetClassesAndMethodsHelper;
@@ -170,6 +177,7 @@ class ProfileSaver {
 
   // Cache for the first profile_saver query for the process_name.
   static std::string_view process_name_cache_ GUARDED_BY(process_name_lock_);
+  static bool is_special_process_name_ GUARDED_BY(process_name_lock_);
 
   // Whether or not this is the first ever profile save.
   // Note this is an approximation and is not 100% precise. It relies on checking
