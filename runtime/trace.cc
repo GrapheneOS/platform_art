@@ -827,9 +827,9 @@ void Trace::StopTracing(bool flush_entries) {
   bool stop_alloc_counting = (the_trace->flags_ & Trace::kTraceCountAllocs) != 0;
   // Stop the trace sources adding more entries to the trace buffer and synchronise stores.
   {
+    jit::ScopedJitSuspend suspend_jit;
     gc::ScopedGCCriticalSection gcs(
         self, gc::kGcCauseInstrumentation, gc::kCollectorTypeInstrumentation);
-    jit::ScopedJitSuspend suspend_jit;
     ScopedSuspendAll ssa(__FUNCTION__);
 
     if (the_trace->trace_mode_ == TraceMode::kSampling) {

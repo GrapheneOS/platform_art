@@ -28,8 +28,8 @@ static constexpr const uint32_t kMinNewMethodsForCompilation = 100;
 static constexpr const uint32_t kMinNewClassesForCompilation = 50;
 
 ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfilesInternal(
-    const std::vector<ScopedFlock>& profile_files,
-    const ScopedFlock& reference_profile_file,
+    const std::vector<std::unique_ptr<File>>& profile_files,
+    const std::unique_ptr<File>& reference_profile_file,
     const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn,
     const Options& options) {
   ProfileCompilationInfo info(options.IsBootImageMerge());
@@ -119,97 +119,66 @@ ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfilesInternal(
   return options.IsForceMerge() ? ProfmanResult::kSuccess : ProfmanResult::kCompile;
 }
 
-class ScopedFlockList {
- public:
-  explicit ScopedFlockList(size_t size) : flocks_(size) {}
-
-  // Will block until all the locks are acquired.
-  bool Init(const std::vector<std::string>& filenames, /* out */ std::string* error) {
-    for (size_t i = 0; i < filenames.size(); i++) {
-      flocks_[i] = LockedFile::Open(filenames[i].c_str(), O_RDWR, /* block= */ true, error);
-      if (flocks_[i].get() == nullptr) {
-        *error += " (index=" + std::to_string(i) + ")";
-        return false;
-      }
-    }
-    return true;
-  }
-
-  // Will block until all the locks are acquired.
-  bool Init(const std::vector<int>& fds, /* out */ std::string* error) {
-    for (size_t i = 0; i < fds.size(); i++) {
-      DCHECK_GE(fds[i], 0);
-      flocks_[i] = LockedFile::DupOf(fds[i], "profile-file",
-                                     /* read_only_mode= */ true, error);
-      if (flocks_[i].get() == nullptr) {
-        *error += " (index=" + std::to_string(i) + ")";
-        return false;
-      }
-    }
-    return true;
-  }
-
-  const std::vector<ScopedFlock>& Get() const { return flocks_; }
-
- private:
-  std::vector<ScopedFlock> flocks_;
-};
-
 ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfiles(
-        const std::vector<int>& profile_files_fd,
-        int reference_profile_file_fd,
-        const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn,
-        const Options& options) {
-  DCHECK_GE(reference_profile_file_fd, 0);
-
+    const std::vector<std::string>& profile_filenames,
+    const std::vector<int>& profile_fds,
+    const std::string& reference_profile_filename,
+    int reference_profile_fd,
+    const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn,
+    const Options& options) {
   std::string error;
-  ScopedFlockList profile_files(profile_files_fd.size());
-  if (!profile_files.Init(profile_files_fd, &error)) {
-    LOG(WARNING) << "Could not lock profile files: " << error;
-    return ProfmanResult::kErrorCannotLock;
+  std::vector<std::unique_ptr<File>> profile_files;
+  std::unique_ptr<File> reference_profile_file;
+  std::vector<ScopedFlock> flocks;
+
+  if (!reference_profile_filename.empty()) {
+    for (const std::string& filename : profile_filenames) {
+      std::unique_ptr<File> file(OS::OpenFileForReading(filename.c_str()));
+      if (file == nullptr) {
+        PLOG(WARNING) << "Could not open profile file: " << filename;
+        return ProfmanResult::kErrorCannotLock;
+      }
+      profile_files.push_back(std::move(file));
+    }
+
+    reference_profile_file.reset(OS::OpenFileReadWrite(reference_profile_filename.c_str()));
+    if (reference_profile_file == nullptr) {
+      PLOG(WARNING) << "Could not open reference profile file: " << reference_profile_filename;
+      return ProfmanResult::kErrorCannotLock;
+    }
+    reference_profile_file->MarkUnchecked();
+  } else {
+    for (int fd : profile_fds) {
+      profile_files.push_back(
+          std::make_unique<File>(fd, "profile", /*check_usage=*/false, /*read_only_mode=*/true));
+    }
+    reference_profile_file = std::make_unique<File>(
+        reference_profile_fd, "reference-profile", /*check_usage=*/false, /*read_only_mode=*/false);
   }
 
-  // The reference_profile_file is opened in read/write mode because it's
-  // cleared after processing.
-  ScopedFlock reference_profile_file = LockedFile::DupOf(reference_profile_file_fd,
-                                                         "reference-profile",
-                                                         /* read_only_mode= */ false,
-                                                         &error);
-  if (reference_profile_file.get() == nullptr) {
-    LOG(WARNING) << "Could not lock reference profiled files: " << error;
-    return ProfmanResult::kErrorCannotLock;
+  if (!ProfileCompilationInfo::HasArtService()) {
+    for (const std::unique_ptr<File>& file : profile_files) {
+      ScopedFlock flock = LockedFile::DupOf(
+          file->Fd(), file->GetPath(), /*read_only_mode=*/true, /*block=*/true, &error);
+      if (flock == nullptr) {
+        LOG(WARNING) << error;
+        return ProfmanResult::kErrorCannotLock;
+      }
+      flocks.push_back(std::move(flock));
+    }
+    ScopedFlock flock = LockedFile::DupOf(reference_profile_file->Fd(),
+                                          reference_profile_file->GetPath(),
+                                          /*read_only_mode=*/false,
+                                          /*block=*/true,
+                                          &error);
+    if (flock == nullptr) {
+      LOG(WARNING) << error;
+      return ProfmanResult::kErrorCannotLock;
+    }
+    flocks.push_back(std::move(flock));
   }
 
-  return ProcessProfilesInternal(profile_files.Get(),
-                                 reference_profile_file,
-                                 filter_fn,
-                                 options);
-}
-
-ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfiles(
-        const std::vector<std::string>& profile_files,
-        const std::string& reference_profile_file,
-        const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn,
-        const Options& options) {
-  std::string error;
-
-  ScopedFlockList profile_files_list(profile_files.size());
-  if (!profile_files_list.Init(profile_files, &error)) {
-    LOG(WARNING) << "Could not lock profile files: " << error;
-    return ProfmanResult::kErrorCannotLock;
-  }
-
-  ScopedFlock locked_reference_profile_file = LockedFile::Open(
-      reference_profile_file.c_str(), O_RDWR, /* block= */ true, &error);
-  if (locked_reference_profile_file.get() == nullptr) {
-    LOG(WARNING) << "Could not lock reference profile files: " << error;
-    return ProfmanResult::kErrorCannotLock;
-  }
-
-  return ProcessProfilesInternal(profile_files_list.Get(),
-                                 locked_reference_profile_file,
-                                 filter_fn,
-                                 options);
+  return ProcessProfilesInternal(profile_files, reference_profile_file, filter_fn, options);
 }
 
 }  // namespace art

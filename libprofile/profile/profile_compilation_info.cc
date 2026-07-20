@@ -794,28 +794,42 @@ bool ProfileCompilationInfo::Load(const std::string& filename, bool clear_if_inv
     return false;
   }
 
-#ifdef _WIN32
-  int flags = O_RDWR;
-#else
-  int flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC;
+  bool clear_file_if_invalid = clear_if_invalid && !HasArtService();
+  int flags = clear_file_if_invalid ? O_RDWR : O_RDONLY;
+#ifndef _WIN32
+  flags |= O_NOFOLLOW | O_CLOEXEC;
 #endif
-  // There's no need to fsync profile data right away. We get many chances
-  // to write it again in case something goes wrong. We can rely on a simple
-  // close(), no sync, and let to the kernel decide when to write to disk.
-  ScopedFlock profile_file =
-      LockedFile::Open(filename.c_str(), flags, /*block=*/false, &error);
 
-  if (profile_file.get() == nullptr) {
+  // There's no need to fsync profile data right away. We get many chances to write it again in case
+  // something goes wrong. We can rely on a simple close(), no sync, and let to the kernel decide
+  // when to write to disk.
+  std::unique_ptr<File> profile_file(
+      OS::OpenFileWithFlags(filename.c_str(), flags, /*auto_flush=*/false));
+  if (profile_file == nullptr) {
     if (clear_if_invalid && errno == ENOENT) {
       return true;
     }
-    LOG(WARNING) << "Couldn't lock the profile file " << filename << ": " << error;
+    PLOG(WARNING) << "Couldn't open the profile file " << filename;
     return false;
   }
+  profile_file->MarkUnchecked();
 
-  int fd = profile_file->Fd();
+  ScopedFlock scoped_flock = nullptr;
+  if (!HasArtService()) {
+    // Prior to U, SELinux policy doesn't allow apps to create profile files.
+    // Additionally, when installd is being used for dexopt, it acquires a flock when working on a
+    // profile. It's unclear to us whether the flock means that the file at the fd shouldn't change
+    // or that the file at the path shouldn't change, especially when the installd code is modified
+    // by partners. Therefore, we fall back to using a flock as well just to be safe.
+    scoped_flock = LockedFile::DupOf(
+        profile_file->Fd(), filename, !clear_file_if_invalid, /*block=*/true, &error);
+    if (scoped_flock == nullptr) {
+      LOG(WARNING) << error;
+      return false;
+    }
+  }
 
-  ProfileLoadStatus status = LoadInternal(fd, &error);
+  ProfileLoadStatus status = LoadInternal(profile_file->Fd(), &error);
   if (status == ProfileLoadStatus::kSuccess) {
     return true;
   }
@@ -829,7 +843,8 @@ bool ProfileCompilationInfo::Load(const std::string& filename, bool clear_if_inv
     // Clear in memory data.
     ClearData();
 
-    if (HasArtService() || profile_file->ClearContent()) {
+    DCHECK_IMPLIES(clear_file_if_invalid, scoped_flock != nullptr);
+    if (!clear_file_if_invalid || profile_file->ClearContent()) {
       return true;
     } else {
       PLOG(WARNING) << "Could not clear profile file: " << filename;
@@ -1559,7 +1574,7 @@ bool ProfileCompilationInfo::Load(
   if (status == ProfileLoadStatus::kSuccess) {
     return true;
   } else {
-    LOG(WARNING) << "Error when reading profile: " << error;
+    LOG(WARNING) << ART_FORMAT("Error when reading profile fd={}: {}", fd, error);
     return false;
   }
 }

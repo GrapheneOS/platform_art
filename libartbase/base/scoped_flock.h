@@ -54,8 +54,11 @@ class LockedFile : public unix_file::FdFile {
   // Attempt to acquire an exclusive file lock (see flock(2)) on 'file'.
   // Returns true if the lock could be acquired or false if an error
   // occured.
-  static ScopedFlock DupOf(const int fd, const std::string& path,
-                           const bool read_only_mode, std::string* error_message);
+  static ScopedFlock DupOf(const int fd,
+                           const std::string& path,
+                           const bool read_only_mode,
+                           bool block,
+                           std::string* error_message);
 
   // Release a lock held on this file, if any.
   void ReleaseLock();

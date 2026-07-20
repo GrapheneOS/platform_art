@@ -1016,15 +1016,23 @@ class RuntimeImageHelper {
       return;
     }
 
-    // Lock the file, it could be concurrently updated by the system. Don't block
-    // as this is app startup sensitive.
-    std::string error;
-    ScopedFlock profile =
-        LockedFile::Open(profile_file.c_str(), O_RDONLY, /*block=*/false, &error);
-
+    std::unique_ptr<File> profile(OS::OpenFileForReading(profile_file.c_str()));
     if (profile == nullptr) {
-      LOG(DEBUG) << "Couldn't lock the profile file " << profile_file << ": " << error;
+      PLOG(WARNING) << "Could not open the profile file: " << profile_file;
       return;
+    }
+
+    ScopedFlock scoped_flock = nullptr;
+    if (!ProfileCompilationInfo::HasArtService()) {
+      // Lock the file, it could be concurrently updated by the system. Don't block
+      // as this is app startup sensitive.
+      std::string error;
+      scoped_flock = LockedFile::DupOf(
+          profile->Fd(), profile->GetPath(), /*read_only_mode=*/true, /*block=*/false, &error);
+      if (scoped_flock == nullptr) {
+        LOG(DEBUG) << "Couldn't lock the profile file " << profile_file << ": " << error;
+        return;
+      }
     }
 
     ProfileCompilationInfo profile_info(/* for_boot_image= */ false);

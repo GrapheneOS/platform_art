@@ -245,7 +245,25 @@ public class Test989 {
     }
   }
 
-  public static void run() throws Exception {
+  private static void ensureJitCompiled(Class<?> cls, String methodName) {
+    try {
+      // Test989 is in the 'art' package, while Main is in the default (unnamed) package.
+      // Java package-access rules prevent us from referencing Main directly at compile time.
+      // We use reflection to bypass this restriction and invoke Main.ensureJitCompiled.
+      Class<?> mainClass = Class.forName("Main");
+      java.lang.reflect.Method method = mainClass.getDeclaredMethod(
+          "ensureJitCompiled", Class.class, String.class);
+      method.invoke(null, cls, methodName);
+    } catch (Exception e) {
+      // We ignore exceptions (like UnsatisfiedLinkError wrapped in InvocationTargetException)
+      // because in some test configurations (such as CTS), the internal ART testing library
+      // (libarttest.so) that implements ensureJitCompiled is not loaded or packaged.
+      // In these cases, we want to silently skip JIT compilation and let the test run
+      // in its default mode (e.g. interpreter) and still pass, rather than crashing.
+    }
+  }
+
+  private static void runTest() throws Exception {
       MyRunnable[] testCases = new MyRunnable[] {
               new doNothingClass(),
               new doNothingNativeClass(),
@@ -294,6 +312,35 @@ public class Test989 {
     maybeDisableTracing();
     System.out.println("Finished!");
     Trace.disableTracing(Thread.currentThread());
+  }
+
+  public static void run() throws Exception {
+      // Run once with default/interpreter configuration.
+      runTest();
+
+      // Ensure all test methods in Test989 are JIT compiled if we are in JIT mode.
+      ensureJitCompiled(Test989.class, "doNothing");
+      ensureJitCompiled(Test989.class, "doNothingNative");
+      ensureJitCompiled(Test989.class, "throwA");
+      ensureJitCompiled(Test989.class, "throwANative");
+      ensureJitCompiled(Test989.class, "throwNativeException");
+      ensureJitCompiled(Test989.class, "returnFloat");
+      ensureJitCompiled(Test989.class, "returnFloatNative");
+      ensureJitCompiled(Test989.class, "returnDouble");
+      ensureJitCompiled(Test989.class, "returnDoubleNative");
+      ensureJitCompiled(Test989.class, "returnValue");
+      ensureJitCompiled(Test989.class, "returnValueNative");
+      ensureJitCompiled(Test989.class, "acceptValue");
+      ensureJitCompiled(Test989.class, "acceptValueNative");
+      ensureJitCompiled(Test989.class, "tryCatchExit");
+      ensureJitCompiled(Test989.class, "doThrowNative");
+
+      // Reset counter to make sure the second run produces the exact same object IDs
+      // so the output matches the duplicated expected output.
+      counter = 0;
+
+      // Run again with forced JIT compilation.
+      runTest();
   }
 
   private static final class throwAClass implements MyRunnable {

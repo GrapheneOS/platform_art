@@ -7424,35 +7424,48 @@ void InstructionCodeGeneratorARMVIXL::VisitBoundsCheck(HBoundsCheck* instruction
   Location index_loc = locations->InAt(0);
   Location length_loc = locations->InAt(1);
 
-  if (length_loc.IsConstant()) {
-    int32_t length = Int32ConstantFrom(length_loc);
-    if (index_loc.IsConstant()) {
-      // BCE will remove the bounds check if we are guaranteed to pass.
-      int32_t index = Int32ConstantFrom(index_loc);
+  int cmp_first_input = 0;
+  int cmp_second_input = 1;
+  ConditionType cond = hs;
+
+  if (index_loc.IsConstant()) {
+    int32_t index = Int32ConstantFrom(index_loc);
+    if (length_loc.IsConstant()) {
+      int32_t length = Int32ConstantFrom(length_loc);
       if (index < 0 || index >= length) {
-        SlowPathCodeARMVIXL* slow_path =
+        BoundsCheckSlowPathARMVIXL* slow_path =
             new (codegen_->GetScopedAllocator()) BoundsCheckSlowPathARMVIXL(instruction);
         codegen_->AddSlowPath(slow_path);
         __ B(slow_path->GetEntryLabel());
       } else {
-        // Some optimization after BCE may have generated this, and we should not
+        // BCE will remove the bounds check if we are guaranteed to pass.
+        // However, some optimization after BCE may have generated this, and we should not
         // generate a bounds check if it is a valid range.
       }
       return;
     }
-
-    SlowPathCodeARMVIXL* slow_path =
-        new (codegen_->GetScopedAllocator()) BoundsCheckSlowPathARMVIXL(instruction);
-    __ Cmp(RegisterFrom(index_loc), length);
-    codegen_->AddSlowPath(slow_path);
-    __ B(hs, slow_path->GetEntryLabel());
-  } else {
-    SlowPathCodeARMVIXL* slow_path =
-        new (codegen_->GetScopedAllocator()) BoundsCheckSlowPathARMVIXL(instruction);
-    __ Cmp(RegisterFrom(length_loc), InputOperandAt(instruction, 0));
-    codegen_->AddSlowPath(slow_path);
-    __ B(ls, slow_path->GetEntryLabel());
+    if (index == 0) {
+      // Since `length` is >= 0, and `index` is `0`, we can optimize `cmp(0, length) + B(hs)`
+      // to `cbz(length)`.
+      BoundsCheckSlowPathARMVIXL* slow_path =
+          new (codegen_->GetScopedAllocator()) BoundsCheckSlowPathARMVIXL(instruction);
+      codegen_->AddSlowPath(slow_path);
+      __ CompareAndBranchIfZero(InputRegisterAt(instruction, 1), slow_path->GetEntryLabel());
+      return;
+    }
+    // Only the index is constant: change the order of the operands and commute the condition
+    // so we can use an immediate constant for the index (only the second input to a cmp
+    // instruction can be an immediate).
+    cmp_first_input = 1;
+    cmp_second_input = 0;
+    cond = ls;
   }
+  BoundsCheckSlowPathARMVIXL* slow_path =
+      new (codegen_->GetScopedAllocator()) BoundsCheckSlowPathARMVIXL(instruction);
+  __ Cmp(InputRegisterAt(instruction, cmp_first_input),
+         InputOperandAt(instruction, cmp_second_input));
+  codegen_->AddSlowPath(slow_path);
+  __ B(cond, slow_path->GetEntryLabel());
 }
 
 void CodeGeneratorARMVIXL::MaybeMarkGCCard(vixl32::Register temp,

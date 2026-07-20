@@ -18,17 +18,20 @@
  * Test code generation for BoundsCheck.
  */
 public class Main {
-  // Constant index, variable length.
+  // Constant index 0, variable length.
   /// CHECK-START-ARM64: int Main.constantIndex(int[]) disassembly (after)
   /// CHECK:                     BoundsCheck
-  /// CHECK:                     cmp {{w\d+}}, #0x0
-  /// CHECK:                     b.ls #+0x{{[0-9a-f]+}} (addr 0x<<SLOW:[0-9a-f]+>>)
+  /// CHECK:                     cbz {{w\d+}}, #+0x{{[0-9a-f]+}} (addr 0x<<SLOW:[0-9a-f]+>>)
   /// CHECK:                     BoundsCheckSlowPathARM64
   /// CHECK-NEXT:                0x<<SLOW>>:
+
+  // Potentially, for Arm32 this would also be cbz. However, for this particular test,
+  // it is falling on the case where a cmp + beq is emitted.
+
   /// CHECK-START-ARM: int Main.constantIndex(int[]) disassembly (after)
   /// CHECK:                     BoundsCheck
   /// CHECK:                     cmp {{r\d+}}, #0
-  /// CHECK:                     bls <<SLOW:0x[0-9a-f]+>>
+  /// CHECK:                     beq <<SLOW:0x[0-9a-f]+>>
   /// CHECK:                     BoundsCheckSlowPathARMVIXL
   /// CHECK-NEXT:                <<SLOW>>:
   public static int constantIndex(int[] a) {
@@ -36,6 +39,30 @@ public class Main {
       a[0] = 42;
     } catch (ArrayIndexOutOfBoundsException expected) {
       checkExceptionMessage(0, a.length, expected);
+      return -1;
+    }
+    return a.length;
+  }
+
+  // Constant index 1, variable length.
+  /// CHECK-START-ARM64: int Main.constantIndex1(int[]) disassembly (after)
+  /// CHECK:                     BoundsCheck
+  /// CHECK:                     cmp {{w\d+}}, #0x1
+  /// CHECK:                     b.ls #+0x{{[0-9a-f]+}} (addr 0x<<SLOW:[0-9a-f]+>>)
+  /// CHECK:                     BoundsCheckSlowPathARM64
+  /// CHECK-NEXT:                0x<<SLOW>>:
+
+  /// CHECK-START-ARM: int Main.constantIndex1(int[]) disassembly (after)
+  /// CHECK:                     BoundsCheck
+  /// CHECK:                     cmp {{r\d+}}, #1
+  /// CHECK:                     bls <<SLOW:0x[0-9a-f]+>>
+  /// CHECK:                     BoundsCheckSlowPathARMVIXL
+  /// CHECK-NEXT:                <<SLOW>>:
+  public static int constantIndex1(int[] a) {
+    try {
+      a[1] = 42;
+    } catch (ArrayIndexOutOfBoundsException expected) {
+      checkExceptionMessage(1, a.length, expected);
       return -1;
     }
     return a.length;
@@ -255,6 +282,8 @@ public class Main {
     int[] b = new int[0];
     expectEquals(a.length, constantIndex(a));
     expectEquals(-1, constantIndex(b));
+    expectEquals(a.length, constantIndex1(a));
+    expectEquals(-1, constantIndex1(b));
     expectEquals(0, constantLength(0));
     expectEquals(9, constantLength(9));
     expectEquals(-1, constantLength(10));

@@ -99,23 +99,18 @@ class ProfileAssistant {
   // kSkipCompilationEmptyProfiles which indicates that all the profiles are empty.
   // This allow the caller to make fine grain decisions on the compilation strategy.
   static ProfmanResult::ProcessingResult ProcessProfiles(
-      const std::vector<std::string>& profile_files,
-      const std::string& reference_profile_file,
-      const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn
-          = ProfileCompilationInfo::ProfileFilterFnAcceptAll,
-      const Options& options = Options());
-
-  static ProfmanResult::ProcessingResult ProcessProfiles(
-      const std::vector<int>& profile_files_fd_,
-      int reference_profile_file_fd,
-      const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn
-          = ProfileCompilationInfo::ProfileFilterFnAcceptAll,
+      const std::vector<std::string>& profile_filenames,
+      const std::vector<int>& profile_fds,
+      const std::string& reference_profile_filename,
+      int reference_profile_fd,
+      const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn =
+          ProfileCompilationInfo::ProfileFilterFnAcceptAll,
       const Options& options = Options());
 
  private:
   static ProfmanResult::ProcessingResult ProcessProfilesInternal(
-      const std::vector<ScopedFlock>& profile_files,
-      const ScopedFlock& reference_profile_file,
+      const std::vector<std::unique_ptr<File>>& profile_files,
+      const std::unique_ptr<File>& reference_profile_file,
       const ProfileCompilationInfo::ProfileLoadFilterFn& filter_fn,
       const Options& options);
 
