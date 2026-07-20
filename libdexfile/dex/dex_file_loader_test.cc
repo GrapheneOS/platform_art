@@ -548,9 +548,9 @@ TEST_F(DexFileLoaderTest, GetMultiDexLocation) {
   std::string dex_location_str = "/system/app/framework.jar";
   const char* dex_location = dex_location_str.c_str();
   ASSERT_EQ("/system/app/framework.jar", DexLocation(dex_location, 0).ToString());
-  ASSERT_EQ("/system/app/framework.jar!classes2.dex",
+  ASSERT_EQ("/system/app/framework.jar!1",
             DexLocation(dex_location, 1).ToString());
-  ASSERT_EQ("/system/app/framework.jar!classes101.dex",
+  ASSERT_EQ("/system/app/framework.jar!100",
             DexLocation(dex_location, 100).ToString());
 }
 

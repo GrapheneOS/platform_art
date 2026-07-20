@@ -676,6 +676,14 @@ std::string ProfileCompilationInfo::GetProfileDexFileBaseKey(const DexFile* dex_
   }
 }
 
+bool ProfileCompilationInfo::IsBaseKeyEquivalent(std::string_view key1, std::string_view key2) {
+  if (key1 == key2) {
+    return true;
+  }
+  return DexLocation::Base(key1) == DexLocation::Base(key2) &&
+         DexLocation::Index(key1) == DexLocation::Index(key2);
+}
+
 std::string_view ProfileCompilationInfo::GetBaseKeyViewFromAugmentedKey(
     std::string_view profile_key) {
   size_t pos = profile_key.rfind(kSampleMetadataSeparator);
@@ -1443,7 +1451,7 @@ const ProfileCompilationInfo::DexFileData* ProfileCompilationInfo::FindDexDataUs
   if (annotation == ProfileSampleAnnotation::kNone) {
     std::string profile_key = GetProfileDexFileBaseKey(dex_file);
     for (const std::unique_ptr<DexFileData>& dex_data : info_) {
-      if (profile_key == GetBaseKeyViewFromAugmentedKey(dex_data->profile_key)) {
+      if (IsBaseKeyEquivalent(profile_key, GetBaseKeyViewFromAugmentedKey(dex_data->profile_key))) {
         if (!ChecksumMatch(dex_data->checksum, dex_file->GetLocationChecksum())) {
           return nullptr;
         }
@@ -1452,7 +1460,20 @@ const ProfileCompilationInfo::DexFileData* ProfileCompilationInfo::FindDexDataUs
     }
   } else {
     std::string profile_key = GetProfileDexFileAugmentedKey(dex_file, annotation);
-    return FindDexData(profile_key, dex_file->GetLocationChecksum());
+    const DexFileData* result = FindDexData(profile_key, dex_file->GetLocationChecksum());
+    if (result != nullptr) {
+      return result;
+    }
+    std::string base_key = GetProfileDexFileBaseKey(dex_file);
+    for (const std::unique_ptr<DexFileData>& dex_data : info_) {
+      if (annotation == GetAnnotationFromKey(dex_data->profile_key) &&
+          IsBaseKeyEquivalent(base_key, GetBaseKeyViewFromAugmentedKey(dex_data->profile_key))) {
+        if (!ChecksumMatch(dex_data->checksum, dex_file->GetLocationChecksum())) {
+          return nullptr;
+        }
+        return dex_data.get();
+      }
+    }
   }
 
   return nullptr;
@@ -1463,7 +1484,7 @@ void ProfileCompilationInfo::FindAllDexData(
     /*out*/ std::vector<const ProfileCompilationInfo::DexFileData*>* result) const {
   std::string profile_key = GetProfileDexFileBaseKey(dex_file);
   for (const std::unique_ptr<DexFileData>& dex_data : info_) {
-    if (profile_key == GetBaseKeyViewFromAugmentedKey(dex_data->profile_key)) {
+    if (IsBaseKeyEquivalent(profile_key, GetBaseKeyViewFromAugmentedKey(dex_data->profile_key))) {
       if (ChecksumMatch(dex_data->checksum, dex_file->GetLocationChecksum())) {
         result->push_back(dex_data.get());
       }
@@ -2509,7 +2530,7 @@ std::string ProfileCompilationInfo::DumpInfo(const std::vector<const DexFile*>& 
       // Replace the (empty) multidex suffix of the first key with a substitute for easier reading.
       std::string base_key = GetBaseKeyFromAugmentedKey(dex_data->profile_key);
       DexLocation multidex = DexLocation(base_key);
-      std::string filename = multidex.Base();
+      std::string_view filename = multidex.Base();
       if (filename.size() == base_key.size()) {
         os << kFirstDexFileKeySubstitute;
       } else {
@@ -2522,8 +2543,8 @@ std::string ProfileCompilationInfo::DumpInfo(const std::vector<const DexFile*>& 
     os << " [num_method_ids=" << dex_data->num_method_ids << "]";
     const DexFile* dex_file = nullptr;
     for (const DexFile* current : dex_files) {
-      if (GetBaseKeyViewFromAugmentedKey(dex_data->profile_key) ==
-              GetProfileDexFileBaseKey(current) &&
+      if (IsBaseKeyEquivalent(GetBaseKeyViewFromAugmentedKey(dex_data->profile_key),
+                              GetProfileDexFileBaseKey(current)) &&
           ChecksumMatch(dex_data->checksum, current->GetLocationChecksum())) {
         dex_file = current;
         break;
@@ -2965,8 +2986,8 @@ bool ProfileCompilationInfo::UpdateProfileKeys(
         if (dex_file->GetHeader().HasDexContainer()) {
           // DEX v41 introduces dex containers, which store multipe dex files per zip entry.
           // This means the ZIP CRC32 alone isn't unique, so also check the location suffix.
-          if (DexLocation(old_base_key).Index() !=
-              DexLocation(new_base_key).Index()) {
+          if (DexLocation::Index(old_base_key) !=
+              DexLocation::Index(new_base_key)) {
             continue;
           }
         }

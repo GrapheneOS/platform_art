@@ -160,7 +160,7 @@ static jobjectArray VMClassLoader_getBootClassPathEntries(JNIEnv* env, jclass) {
     return is_base_dex(dex_file);
   };
   auto get_location = [](const DexFile* dex_file) {
-    return dex_file->GetLocation().Base();
+    return std::string(dex_file->GetLocation().Base());
   };
   ScopedObjectAccess soa(Thread::ForEnv(env));
   return soa.AddLocalReference<jobjectArray>(CreateStringArray(

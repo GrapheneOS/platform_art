@@ -2601,7 +2601,7 @@ class CollectDexCacheVisitor : public DexCacheVisitor {
 // DexFile, OatDexFile, and DexCache are the same as the actual dex location.
 TEST_F(OatFileAssistantBaseTest, GetDexLocation) {
   DexLocation dex_location(GetScratchDir() + "/TestDex.jar");
-  DexLocation dex_location_multidex(dex_location.ToString() + "!classes2.dex");
+  DexLocation dex_location_multidex(dex_location.ToString() + "!1");
   std::string oat_location = GetOdexDir() + "/TestDex.odex";
   std::string art_location = GetOdexDir() + "/TestDex.art";
 

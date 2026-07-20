@@ -50,27 +50,27 @@ DexLocation::DexLocation(std::string_view base_location, size_t index) {
   if (index == 0) {
     data_ = std::string(base_location);
   } else {
-    data_ = StringPrintf("%s%c%s",
+    data_ = StringPrintf("%s%c%zu",
                          std::string(base_location).c_str(),
                          kSeparator,
-                         DexFileLoader::GetMultiDexZipEntryName(index).c_str());
+                         index);
   }
 }
 
-std::string DexLocation::Base() const {
-  size_t pos = data_.rfind(kSeparator);
-  if (pos == std::string::npos) {
-    return data_;
+std::string_view DexLocation::Base(std::string_view location) {
+  size_t pos = location.rfind(kSeparator);
+  if (pos == std::string_view::npos) {
+    return location;
   }
-  return data_.substr(0, pos);
+  return location.substr(0, pos);
 }
 
-size_t DexLocation::Index() const {
-  size_t pos = data_.rfind(kSeparator);
-  if (pos == std::string::npos) {
+size_t DexLocation::Index(std::string_view location) {
+  size_t pos = location.rfind(kSeparator);
+  if (pos == std::string_view::npos) {
     return 0;
   }
-  std::string_view suffix = std::string_view(data_).substr(pos + 1);
+  std::string_view suffix = location.substr(pos + 1);
   uint32_t index = 0;
   if (suffix.starts_with("classes") && suffix.ends_with(".dex")) {
     constexpr size_t kClassesSize = std::string_view("classes").size();
@@ -86,7 +86,7 @@ size_t DexLocation::Index() const {
   } else if (android::base::ParseUint(std::string(suffix).c_str(), &index)) {
     return index;
   }
-  DCHECK(false) << "Failed to parse multidex location: " << data_;
+  DCHECK(false) << "Failed to parse multidex location: " << location;
   return 0;
 }
 

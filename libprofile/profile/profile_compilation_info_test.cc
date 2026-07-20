@@ -2300,6 +2300,17 @@ TEST_F(ProfileCompilationInfoTest, GetProfileDexFileBaseKey) {
   EXPECT_EQ("base.apk!10", ProfileCompilationInfo::GetProfileDexFileBaseKey("base.apk", "10"));
 }
 
+TEST_F(ProfileCompilationInfoTest, IsBaseKeyEquivalent) {
+  EXPECT_TRUE(ProfileCompilationInfo::IsBaseKeyEquivalent("base.apk!classes2.dex", "base.apk!1"));
+  EXPECT_TRUE(ProfileCompilationInfo::IsBaseKeyEquivalent("base.apk!1", "base.apk!classes2.dex"));
+  EXPECT_TRUE(ProfileCompilationInfo::IsBaseKeyEquivalent(
+      "base.apk!classes2.dex", "base.apk!classes2.dex"));
+  EXPECT_TRUE(ProfileCompilationInfo::IsBaseKeyEquivalent("base.apk!1", "base.apk!1"));
+  EXPECT_FALSE(ProfileCompilationInfo::IsBaseKeyEquivalent("base.apk!classes2.dex", "base.apk!2"));
+  EXPECT_FALSE(ProfileCompilationInfo::IsBaseKeyEquivalent(
+      "base.apk!classes2.dex", "other.apk!classes2.dex"));
+}
+
 TEST_F(ProfileCompilationInfoTest, LoadCorruptedWithoutClear) {
   ScratchFile profile;
   ASSERT_NO_FATAL_FAILURE(CreateCorruptedProfile(profile));

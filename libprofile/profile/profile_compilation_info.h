@@ -708,7 +708,7 @@ class ProfileCompilationInfo {
     std::string_view base_key = GetBaseKeyViewFromAugmentedKey(dex_file_data->profile_key);
     for (const auto& dex_file : dex_files) {
       if (dex_checksum == dex_file->GetLocationChecksum() &&
-          base_key == GetProfileDexFileBaseKey(dex_file)) {
+          IsBaseKeyEquivalent(base_key, GetProfileDexFileBaseKey(dex_file))) {
         return std::addressof(*dex_file);
       }
     }
@@ -766,6 +766,10 @@ class ProfileCompilationInfo {
   static std::string GetProfileDexFileBaseKey(std::string_view base_location,
                                               std::string_view entry_name);
   static std::string GetProfileDexFileBaseKey(const DexFile* dex_file);
+
+  // Returns true if two profile base keys refer to the same dex location and index
+  // (handling both "!classes2.dex" legacy format and "!1" format).
+  static bool IsBaseKeyEquivalent(std::string_view key1, std::string_view key2);
 
   // Returns a base key without the annotation information.
   static std::string GetBaseKeyFromAugmentedKey(const std::string& profile_key);
