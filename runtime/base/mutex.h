@@ -187,7 +187,10 @@ class EXPORT LOCKABLE Mutex : public BaseMutex {
 
   // Returns true if acquires exclusive access, false otherwise. The `check` argument specifies
   // whether lock level checking should be performed.  Should be defaulted unless we are using
-  // TryLock instead of Lock for deadlock avoidance.
+  // TryLock instead of Lock for deadlock avoidance. Even in that case, we cannot ever acquire two
+  // non-monitor locks at the same level, since we would try to remember both in the same slot.
+  // That may only be essential for IsSharedHeld(), but we currently assume that data is always
+  // maintained.
   template <bool kCheck = kDebugLocking>
   bool ExclusiveTryLock(Thread* self) TRY_ACQUIRE(true);
   bool TryLock(Thread* self) TRY_ACQUIRE(true) { return ExclusiveTryLock(self); }

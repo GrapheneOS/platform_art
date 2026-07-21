@@ -959,6 +959,21 @@ ENTRY art_quick_unlock_object_no_inline
 END art_quick_unlock_object_no_inline
 
     /*
+     * Entry from managed code that calls `artCompareValueObjects()`.
+     * x0, x1 hold the non-null value objects to compare.
+     */
+    .extern artCompareValueObjects
+ENTRY art_quick_compare_value_objects
+    SETUP_SAVE_REFS_ONLY_FRAME           // Save callee saves. Let `artCompareValueObjects()`
+                                         // suspend for deep value object comparison.
+    mov    x2, xSELF                     // pass Thread::Current
+    CALL_SYMBOL artCompareValueObjects   // (Object* lhs, Object* rhs, Thread*)
+    RESTORE_SAVE_REFS_ONLY_FRAME
+    REFRESH_MARKING_REGISTER
+    ret
+END art_quick_compare_value_objects
+
+    /*
      * Entry from managed code that calls artInstanceOfFromCode and on failure calls
      * artThrowClassCastExceptionForObject.
      * Custom calling convention: all registers saved.

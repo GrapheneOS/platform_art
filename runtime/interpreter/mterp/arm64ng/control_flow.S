@@ -6,18 +6,122 @@
      * For: if-eq, if-ne, if-lt, if-ge, if-gt, if-le
      */
     /* if-cmp vA, vB, +CCCC */
-    lsr     w1, wINST, #12              // w1<- B
-    ubfx    w0, wINST, #8, #4           // w0<- A
-    GET_VREG w3, w1                     // w3<- vB
-    GET_VREG w2, w0                     // w2<- vA
-    cmp     w2, w3                      // compare (vA, vB)
-    b.${condition} 1f
-    FETCH_ADVANCE_INST 2
-    PREPARE_OPCODE_DISPATCH             // insert opcode to xIBASE
-    GOTO_OPCODE                         // jump to next instruction
+    lsr     w3, wINST, #12              // w3<- B
+    ubfx    w2, wINST, #8, #4           // w2<- A
+    GET_VREG w1, w3                     // w1<- vB
+    GET_VREG w0, w2                     // w0<- vA
+    cmp     w0, w1                      // compare (vA, vB)
+#ifdef VALUE_CLASSES_ARE_ENABLED
+%   slow_path = ""
+%   target_label = ".L{}_branch_taken".format(opcode)
+%   if condition == "eq":
+%     slow_path = add_slow_path_for_last_prefix(bincmp_slow_path, condition)
+%     target_label = ".L{}_equal".format(slow_path)
+%   elif condition == "ne":
+%     slow_path = add_slow_path_for_last_prefix(bincmp_slow_path, condition)
+%     target_label = slow_path
+%   pass
+    b.${condition} ${target_label}
+%   if condition == "eq":
+      // Do the comparisons with null and value class check in the main handler.
+      // Go to the slow path only for an actual value object on left hand side.
+      // Check only one vreg for being a reference, the other is implied.
+      GET_VREG_OBJECT w1, w3            // w1<- refs[B]
+      cbz w0, 1f
+      cbz w1, 1f
+      ldr w2, [x0, #MIRROR_OBJECT_CLASS_OFFSET]
+      UNPOISON_HEAP_REF w2
+      ldr w3, [x2, #MIRROR_CLASS_FLAGS_OFFSET]
+      tst w3, #CLASS_FLAGS_CLASS_IS_VALUE
+      b.ne ${slow_path}
 1:
-    FETCH_S wINST, 1                    // wINST<- branch offset, in code units
-    BRANCH
+#ifdef USE_HEAP_POISONING
+%     slow_path_not_equal = ".L{}_not_equal".format(slow_path)
+      b ${slow_path_not_equal}          // Dispatch would not fit in 64B.
+#else
+%     bincmp_dispatch(taken=False)
+#endif
+%     pass
+%   else:
+%     bincmp_dispatch(taken=False)
+%   if condition != "eq" and condition != "ne":
+${target_label}:
+%     bincmp_dispatch(taken=True)
+%   pass
+#else
+    b.${condition} 1f
+%   bincmp_dispatch(taken=False)
+1:
+%   bincmp_dispatch(taken=True)
+#endif
+%   pass
+
+%def bincmp_dispatch(taken):
+%   if taken:
+      FETCH_S wINST, 1                  // wINST<- branch offset, in code units
+      BRANCH
+%   else:
+      FETCH_ADVANCE_INST 2
+      PREPARE_OPCODE_DISPATCH           // insert opcode to xIBASE
+      GOTO_OPCODE                       // jump to next instruction
+%   pass
+
+%def bincmp_slow_path(condition):
+#ifdef VALUE_CLASSES_ARE_ENABLED
+%   if condition == "ne":
+      // Check only one vreg for being a reference, the other is implied.
+      GET_VREG_OBJECT w1, w3            // w1<- refs[B]
+      cbz w0, .L${opcode}_slow_path_not_equal
+      cbz w1, .L${opcode}_slow_path_not_equal
+      ldr w2, [x0, #MIRROR_OBJECT_CLASS_OFFSET]
+      UNPOISON_HEAP_REF w2
+      ldr w3, [x2, #MIRROR_CLASS_FLAGS_OFFSET]
+      tbz w3, #CLASS_FLAGS_CLASS_IS_VALUE_BIT, .L${opcode}_slow_path_not_equal
+    // else these checks were done in the main handler.
+    ldr w4, [x1, #MIRROR_OBJECT_CLASS_OFFSET]
+    UNPOISON_HEAP_REF w4
+    TEST_IF_MARKING .L${opcode}_read_barrier
+    cmp w2, w4
+    bne .L${opcode}_slow_path_not_equal
+.L${opcode}_slow_path_compare_value_object:
+    // Compare the contents of the two objects, including any padding for `kObjectAlignment`.
+    // TODO: Update this when implementing the reduced 32-bit header, b/484909677 .
+#if MIRROR_OBJECT_HEADER_SIZE != 8 || OBJECT_ALIGNMENT != 8
+#error "Unexpected object header size and/or alignment."
+#endif
+    ldr w4, [x2, #MIRROR_CLASS_OBJECT_SIZE_OFFSET]  // w4<- object size
+    mov w5, #MIRROR_OBJECT_HEADER_SIZE  // w5<- start offset for comparison
+    cmp w4, #MIRROR_OBJECT_HEADER_SIZE
+    b.eq .L${opcode}_slow_path_equal    // Skip the comparison if the value class has no fields.
+.L${opcode}_slow_path_cmp_loop:
+    ldr x6, [x0, x5]
+    ldr x7, [x1, x5]
+    add x5, x5, #8
+    cmp x6, x7
+    b.ne .L${opcode}_slow_path_content_differs
+    cmp x5, x4
+    b.lo .L${opcode}_slow_path_cmp_loop
+.L${opcode}_slow_path_equal:
+%   bincmp_dispatch(condition == "eq")
+.L${opcode}_slow_path_content_differs:
+    // If there are no references, different content means the value objects are not equal.
+    tbz x3, #CLASS_FLAG_NO_REFERENCE_FIELDS_BIT, .L${opcode}_slow_path_runtime_check
+.L${opcode}_slow_path_not_equal:
+%   bincmp_dispatch(condition == "ne")
+.L${opcode}_slow_path_runtime_check:
+    CALL_SYMBOL art_quick_compare_value_objects
+    cbnz w0, .L${opcode}_slow_path_equal
+    b .L${opcode}_slow_path_not_equal
+.L${opcode}_read_barrier:
+    CALL_SYMBOL art_quick_read_barrier_mark_reg02
+    CALL_SYMBOL art_quick_read_barrier_mark_reg04
+    cmp w2, w4
+    b.ne .L${opcode}_slow_path_not_equal
+    b .L${opcode}_slow_path_compare_value_object
+#else
+    udf #0
+#endif
+%   pass
 
 %def zcmp(compare=False, branch=""):
     /*
