@@ -1599,6 +1599,56 @@ TEST_F(ProfileCompilationInfoTest, MethodFlagsMerge) {
   run_test(loaded_info);
 }
 
+TEST_F(ProfileCompilationInfoTest, MethodCountsAndCompilationDecision) {
+  ProfileCompilationInfo info;
+  EXPECT_TRUE(info.IsEmpty());
+
+  // Add method 0 as Hot
+  AddMethod(&info, dex1, 0, Hotness::kFlagHot);
+  // Add method 1 as Startup
+  AddMethod(&info, dex1, 1, Hotness::kFlagStartup);
+  // Add method 2 as Hot AND Startup
+  AddMethod(&info, dex1, 2, static_cast<Hotness::Flag>(Hotness::kFlagHot | Hotness::kFlagStartup));
+  // Add method 3 as Startup AND Post-Startup
+  AddMethod(&info,
+            dex1,
+            3,
+            static_cast<Hotness::Flag>(Hotness::kFlagStartup | Hotness::kFlagPostStartup));
+
+  EXPECT_FALSE(info.IsEmpty());
+
+  // Verify IsEmpty() behavior when adding a startup-only method
+  ProfileCompilationInfo startup_only_info;
+  EXPECT_TRUE(startup_only_info.IsEmpty());
+  AddMethod(&startup_only_info, dex1, 1, Hotness::kFlagStartup);
+  EXPECT_FALSE(startup_only_info.IsEmpty());
+
+  // Low RAM mode: Hot methods only (method 0 and method 2) -> 2 methods
+  EXPECT_EQ(2u, info.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/true));
+
+  // Non-Low RAM mode: Hot OR Startup methods (method 0, method 1, method 2, method 3) -> 4 methods
+  EXPECT_EQ(4u, info.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/false));
+
+  // Total flags across methods (m0: 1, m1: 1, m2: 2, m3: 2) -> 6 flags
+  EXPECT_EQ(6u, info.GetNumberOfAllMethodFlags());
+
+  // Check IsMethodForCompilation
+  EXPECT_TRUE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/0, /*is_low_memory_mode=*/true));
+  EXPECT_FALSE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/1, /*is_low_memory_mode=*/true));
+  EXPECT_TRUE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/1, /*is_low_memory_mode=*/false));
+  EXPECT_TRUE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/2, /*is_low_memory_mode=*/true));
+  EXPECT_TRUE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/2, /*is_low_memory_mode=*/false));
+  EXPECT_FALSE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/3, /*is_low_memory_mode=*/true));
+  EXPECT_TRUE(info.IsMethodForCompilation(
+      /*profile_index=*/0, /*method_index=*/3, /*is_low_memory_mode=*/false));
+}
+
 TEST_F(ProfileCompilationInfoTest, SizeStressTestAllIn) {
   SizeStressTest(/*random=*/ false);
 }

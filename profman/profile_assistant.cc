@@ -46,7 +46,8 @@ ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfilesInternal(
   }
 
   // Store the current state of the reference profile before merging with the current profiles.
-  uint32_t number_of_methods = info.GetNumberOfMethods();
+  const bool is_low_ram = options.IsLowRam();
+  uint32_t number_of_methods = info.GetNumberOfMethodsForCompilation(is_low_ram);
   uint32_t number_of_classes = info.GetNumberOfResolvedClasses();
 
   // Merge all current profiles.
@@ -80,12 +81,13 @@ ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfilesInternal(
       return ProfmanResult::kSkipCompilationEmptyProfiles;
     }
 
+    uint32_t merged_number_of_methods = info.GetNumberOfMethodsForCompilation(is_low_ram);
     if (options.IsForceMergeAndAnalyze()) {
       // When we force merge and analyze, we want to always recompile unless there is absolutely no
       // difference between before and after the merge (i.e., the classes and methods in the
       // reference profile were already a superset of those in all current profiles before the
       // merge.)
-      if (info.GetNumberOfMethods() == number_of_methods &&
+      if (merged_number_of_methods == number_of_methods &&
           info.GetNumberOfResolvedClasses() == number_of_classes) {
         return ProfmanResult::kSkipCompilationSmallDelta;
       }
@@ -97,7 +99,7 @@ ProfmanResult::ProcessingResult ProfileAssistant::ProcessProfilesInternal(
           (options.GetMinNewClassesPercentChangeForCompilation() * number_of_classes) / 100,
           kMinNewClassesForCompilation);
       // Check if there is enough new information added by the current profiles.
-      if (((info.GetNumberOfMethods() - number_of_methods) <
+      if (((merged_number_of_methods - number_of_methods) <
            min_change_in_methods_for_compilation) &&
           ((info.GetNumberOfResolvedClasses() - number_of_classes) <
            min_change_in_classes_for_compilation)) {

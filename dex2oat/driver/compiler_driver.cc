@@ -411,13 +411,8 @@ static bool ShouldCompileBasedOnProfile(const CompilerOptions& compiler_options,
         compiler_options.GetProfileCompilationInfo();
     DCHECK(profile_compilation_info != nullptr);
 
-    bool result = profile_compilation_info->IsHotMethod(profile_index, method_ref.index);
-
-    // On non-low RAM devices, compile startup methods to potentially speed up
-    // startup.
-    if (!result && !Runtime::Current()->GetHeap()->IsLowMemoryMode()) {
-      result = profile_compilation_info->IsStartupMethod(profile_index, method_ref.index);
-    }
+    bool result = profile_compilation_info->IsMethodForCompilation(
+        profile_index, method_ref.index, Runtime::Current()->GetHeap()->IsLowMemoryMode());
 
     if (kDebugProfileGuidedCompilation) {
       LOG(INFO) << "[ProfileGuidedCompilation] "

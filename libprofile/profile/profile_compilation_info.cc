@@ -2428,12 +2428,32 @@ bool ProfileCompilationInfo::ContainsClass(const DexFile& dex_file,
   return (dex_data != nullptr) && dex_data->ContainsClass(type_idx);
 }
 
-uint32_t ProfileCompilationInfo::GetNumberOfMethods() const {
+uint32_t ProfileCompilationInfo::GetNumberOfMethodsForCompilation(bool is_low_memory_mode) const {
   uint32_t total = 0;
   for (const std::unique_ptr<DexFileData>& dex_data : info_) {
-    total += dex_data->method_map.size();
+    total += dex_data->GetNumberOfMethodsForCompilation(is_low_memory_mode);
   }
   return total;
+}
+
+uint32_t ProfileCompilationInfo::GetNumberOfAllMethodFlags() const {
+  uint32_t total = 0;
+  for (const std::unique_ptr<DexFileData>& dex_data : info_) {
+    total += dex_data->method_map.size() + dex_data->method_bitmap.PopCount();
+  }
+  return total;
+}
+
+bool ProfileCompilationInfo::IsMethodForCompilation(ProfileIndexType profile_index,
+                                                    uint16_t method_index,
+                                                    bool is_low_memory_mode) const {
+  if (IsHotMethod(profile_index, method_index)) {
+    return true;
+  }
+  if (!is_low_memory_mode && IsStartupMethod(profile_index, method_index)) {
+    return true;
+  }
+  return false;
 }
 
 uint32_t ProfileCompilationInfo::GetNumberOfResolvedClasses() const {
@@ -2780,10 +2800,12 @@ bool ProfileCompilationInfo::GenerateTestProfile(
 
 bool ProfileCompilationInfo::IsEmpty() const {
   DCHECK_EQ(info_.size(), profile_key_map_.size());
-  // Note that this doesn't look at the bitmap region, so we will return true
-  // when the profile contains only non-hot methods. This is generally ok
-  // as for speed-profile to be useful we do need hot methods and resolved classes.
-  return GetNumberOfMethods() == 0 && GetNumberOfResolvedClasses() == 0;
+  for (const std::unique_ptr<DexFileData>& dex_data : info_) {
+    if (!dex_data->method_map.empty() || dex_data->method_bitmap.HasSomeBitSet()) {
+      return false;
+    }
+  }
+  return GetNumberOfResolvedClasses() == 0;
 }
 
 ProfileCompilationInfo::InlineCacheMap*
@@ -3512,6 +3534,24 @@ uint32_t ProfileCompilationInfo::DexFileData::CountStartupMethods() const {
     }
   }
   return num_startup_methods;
+}
+
+uint32_t ProfileCompilationInfo::DexFileData::GetNumberOfMethodsForCompilation(
+    bool is_low_memory_mode) const {
+  if (is_low_memory_mode) {
+    return method_map.size();
+  }
+  size_t startup_index = FlagBitmapIndex(MethodHotness::kFlagStartup);
+  uint32_t startup_count =
+      method_bitmap.Subregion(startup_index * num_method_ids, num_method_ids).PopCount();
+  uint32_t hot_and_startup = 0;
+  for (const auto& entry : method_map) {
+    uint16_t method_idx = entry.first;
+    if (method_bitmap.LoadBit(MethodFlagBitmapIndex(MethodHotness::kFlagStartup, method_idx))) {
+      hot_and_startup++;
+    }
+  }
+  return method_map.size() + startup_count - hot_and_startup;
 }
 
 void ProfileCompilationInfo::DexFileData::WriteClassSet(

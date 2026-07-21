@@ -84,7 +84,8 @@ class ProfileCompilationInfoTest : public CommonRuntimeTest {
     if (!info.AddMethods(profile_methods, flags)) {
       return false;
     }
-    if (info.GetNumberOfMethods() != profile_methods.size()) {
+    if (info.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/false) !=
+        profile_methods.size()) {
       return false;
     }
     ProfileCompilationInfo file_profile;
@@ -148,8 +149,9 @@ class ProfileCompilationInfoTest : public CommonRuntimeTest {
     if (!info.AddMethods(profile_methods,
                          flags,
                          ProfileCompilationInfo::ProfileSampleAnnotation::kNone,
-                         /*is_test=*/ true)
-        || info.GetNumberOfMethods() != profile_methods.size()) {
+                         /*is_test=*/true) ||
+        info.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/false) !=
+            profile_methods.size()) {
       return false;
     }
     return info.Save(filename, nullptr);
@@ -196,7 +198,8 @@ TEST_F(ProfileCompilationInfoTest, SaveArtMethods) {
   // Check that what we saved is in the profile.
   ProfileCompilationInfo info1;
   ASSERT_TRUE(info1.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
-  ASSERT_EQ(info1.GetNumberOfMethods(), main_methods.size());
+  ASSERT_EQ(info1.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/false),
+            main_methods.size());
   {
     ScopedObjectAccess soa(self);
     for (ArtMethod* m : main_methods) {
@@ -216,7 +219,8 @@ TEST_F(ProfileCompilationInfoTest, SaveArtMethods) {
   // Check that what we saved is in the profile (methods form Main and Second).
   ProfileCompilationInfo info2;
   ASSERT_TRUE(info2.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
-  ASSERT_EQ(info2.GetNumberOfMethods(), main_methods.size() + second_methods.size());
+  ASSERT_EQ(info2.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/false),
+            main_methods.size() + second_methods.size());
   {
     ScopedObjectAccess soa(self);
     for (ArtMethod* m : main_methods) {
@@ -256,7 +260,8 @@ TEST_F(ProfileCompilationInfoTest, SaveArtMethodsWithInlineCaches) {
   // Check that what we saved is in the profile.
   ProfileCompilationInfo info;
   ASSERT_TRUE(info.Load(profile.GetFilename(), /*clear_if_invalid=*/false));
-  ASSERT_EQ(info.GetNumberOfMethods(), main_methods.size());
+  ASSERT_EQ(info.GetNumberOfMethodsForCompilation(/*is_low_memory_mode=*/false),
+            main_methods.size());
   {
     ScopedObjectAccess soa(self);
     for (ArtMethod* m : main_methods) {

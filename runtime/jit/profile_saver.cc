@@ -1048,7 +1048,7 @@ bool ProfileSaver::ProcessProfilingInfo(bool force_save,
         continue;
       }
 
-      uint64_t last_save_number_of_methods = info.GetNumberOfMethods();
+      uint64_t last_save_number_of_methods = info.GetNumberOfAllMethodFlags();
       uint64_t last_save_number_of_classes = info.GetNumberOfResolvedClasses();
       VLOG(profiler) << "last_save_number_of_methods=" << last_save_number_of_methods
                      << " last_save_number_of_classes=" << last_save_number_of_classes
@@ -1084,7 +1084,7 @@ bool ProfileSaver::ProcessProfilingInfo(bool force_save,
         }
 
         int64_t delta_number_of_methods =
-            info.GetNumberOfMethods() - last_save_number_of_methods;
+            info.GetNumberOfAllMethodFlags() - last_save_number_of_methods;
         int64_t delta_number_of_classes =
             info.GetNumberOfResolvedClasses() - last_save_number_of_classes;
 
