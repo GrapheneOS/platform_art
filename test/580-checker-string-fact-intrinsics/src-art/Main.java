@@ -18,6 +18,11 @@ public class Main {
 
   /// CHECK-START: void Main.testNewStringFromBytes() builder (after)
   /// CHECK-DAG:     InvokeStaticOrDirect method_name:java.lang.StringFactory.newStringFromBytes intrinsic:StringNewStringFromBytes
+  /// CHECK-START-ARM64: void Main.testNewStringFromBytes() disassembly (after)
+  /// CHECK:        InvokeStaticOrDirect method_name:java.lang.StringFactory.newStringFromBytes intrinsic:StringNewStringFromBytes
+  /// CHECK-NEXT:   cbz {{w\d+}}, #+0x{{[0-9a-f]+}} (addr 0x<<SLOW:[0-9a-f]+>>)
+  /// CHECK:        IntrinsicSlowPath
+  /// CHECK-NEXT:   0x<<SLOW>>:
 
   public static void testNewStringFromBytes() {
     byte[] bytes = { 'f', 'o', 'o' };
@@ -57,6 +62,11 @@ public class Main {
 
   /// CHECK-START: void Main.testNewStringFromString() builder (after)
   /// CHECK-DAG:     InvokeStaticOrDirect method_name:java.lang.StringFactory.newStringFromString intrinsic:StringNewStringFromString
+  /// CHECK-START-ARM64: void Main.testNewStringFromString() disassembly (after)
+  /// CHECK:        InvokeStaticOrDirect method_name:java.lang.StringFactory.newStringFromString intrinsic:StringNewStringFromString
+  /// CHECK-NEXT:   cbz {{w\d+}}, #+0x{{[0-9a-f]+}} (addr 0x<<SLOW:[0-9a-f]+>>)
+  /// CHECK:        IntrinsicSlowPath
+  /// CHECK-NEXT:   0x<<SLOW>>:
 
   public static void testNewStringFromString() {
     String s1 = "baz";
