@@ -3483,6 +3483,11 @@ genrule_defaults {
         "soong_zip",
         "zipalign",
     ],
+    runtime_host_tool_deps: [
+        "javac",
+        "java",
+        "jar",
+    ],
 }
 
 java_genrule {
