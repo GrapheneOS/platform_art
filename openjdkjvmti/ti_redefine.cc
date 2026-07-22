@@ -115,7 +115,7 @@
 #include "obj_ptr.h"
 #include "object_lock.h"
 #include "reflective_value_visitor.h"
-#include "runtime.h"
+#include "runtime-inl.h"
 #include "runtime_globals.h"
 #include "scoped_thread_state_change.h"
 #include "stack.h"

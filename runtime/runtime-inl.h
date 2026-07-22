@@ -27,6 +27,8 @@
 #include "entrypoints/quick/callee_save_frame.h"
 #include "gc_root-inl.h"
 #include "obj_ptr-inl.h"
+#include "quick/quick_method_frame_info.h"
+#include "reflective_value_visitor.h"
 #include "thread_list.h"
 
 namespace art HIDDEN {
@@ -86,6 +88,12 @@ inline ArtMethod* Runtime::GetCalleeSaveMethod(CalleeSaveType type)
 inline ArtMethod* Runtime::GetCalleeSaveMethodUnchecked(CalleeSaveType type)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   return reinterpret_cast64<ArtMethod*>(callee_save_methods_[static_cast<size_t>(type)]);
+}
+
+template <typename FieldVis, typename MethodVis>
+void Runtime::VisitReflectiveTargets(FieldVis&& fv, MethodVis&& mv) {
+  FunctionReflectiveValueVisitor frvv(std::forward<FieldVis>(fv), std::forward<MethodVis>(mv));
+  VisitReflectiveTargets(&frvv);
 }
 
 }  // namespace art

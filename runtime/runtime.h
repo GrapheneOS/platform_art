@@ -49,8 +49,6 @@
 #include "metrics/reporter.h"
 #include "obj_ptr.h"
 #include "process_state.h"
-#include "quick/quick_method_frame_info.h"
-#include "reflective_value_visitor.h"
 #include "runtime_stats.h"
 
 namespace art HIDDEN {
@@ -118,6 +116,8 @@ class NullPointerHandler;
 class OatFileAssistantBaseTest;
 class OatFileManager;
 class Plugin;
+class QuickMethodFrameInfo;
+class ReflectiveValueVisitor;
 struct RuntimeArgumentMap;
 class RuntimeCallbacks;
 class SignalCatcher;
@@ -498,10 +498,7 @@ class Runtime {
   // Helper for visiting reflective targets with lambdas for both field and method reflective
   // targets.
   template <typename FieldVis, typename MethodVis>
-  void VisitReflectiveTargets(FieldVis&& fv, MethodVis&& mv) REQUIRES(Locks::mutator_lock_) {
-    FunctionReflectiveValueVisitor frvv(fv, mv);
-    VisitReflectiveTargets(&frvv);
-  }
+  void VisitReflectiveTargets(FieldVis&& fv, MethodVis&& mv) REQUIRES(Locks::mutator_lock_);
 
   // Returns a special method that calls into a trampoline for runtime method resolution
   ArtMethod* GetResolutionMethod();

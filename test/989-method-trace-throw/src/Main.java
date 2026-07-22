@@ -18,6 +18,4 @@ public class Main {
   public static void main(String[] args) throws Exception {
     art.Test989.run();
   }
-
-  public static native void ensureJitCompiled(Class<?> cls, String methodName);
 }
