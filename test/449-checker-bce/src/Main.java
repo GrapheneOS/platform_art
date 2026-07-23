@@ -674,7 +674,7 @@ public class Main {
   /// CHECK: ArraySet
   /// CHECK: BoundsCheck
   /// CHECK: ArraySet
-  /// CHECK-NOT: BoundsCheck
+  /// CHECK: BoundsCheck
   /// CHECK: ArraySet
 
   static void loopPattern2(int[] array) {
@@ -860,7 +860,7 @@ public class Main {
   /// CHECK-START: boolean Main.isPyramid(int[]) BCE (after)
   /// CHECK-NOT: BoundsCheck
   /// CHECK: ArrayGet
-  /// CHECK-NOT: BoundsCheck
+  /// CHECK: BoundsCheck
   /// CHECK: ArrayGet
 
   static boolean isPyramid(int[] array) {
@@ -1856,6 +1856,142 @@ public class Main {
     }
   }
 
+  /// CHECK-START: void Main.$noinline$sequenceOverflow(int[], int) BCE (before)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  /// CHECK-START: void Main.$noinline$sequenceOverflow(int[], int) BCE (after)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  static void $noinline$sequenceOverflow(int[] array, int initial) {
+    if (initial >= 0 && array.length > 100) {
+      int i = initial;
+      while (true) {
+        if (i <= 100) {
+          array[i] = 1;
+          break;
+        }
+        i += 10;
+      }
+    }
+  }
+
+  static void $noinline$testSequenceOverflow() {
+    int[] array = new int[101];
+    boolean caught = false;
+    try {
+      $noinline$sequenceOverflow(array, Integer.MAX_VALUE - 15);
+    } catch (ArrayIndexOutOfBoundsException e) {
+      caught = true;
+    }
+    if (!caught) {
+      System.out.println("Failed to throw AIOOBE!");
+    }
+  }
+
+  /// CHECK-START: void Main.$noinline$sequenceOverflowConstInit(int[]) BCE (before)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  /// CHECK-START: void Main.$noinline$sequenceOverflowConstInit(int[]) BCE (after)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  static void $noinline$sequenceOverflowConstInit(int[] array) {
+    if (array.length > 100) {
+      int i = Integer.MAX_VALUE - 15;
+      while (true) {
+        if (i <= 100) {
+          array[i] = 1;
+          break;
+        }
+        i += 10;
+      }
+    }
+  }
+
+  static void $noinline$testSequenceOverflowConstInit() {
+    int[] array = new int[101];
+    boolean caught = false;
+    try {
+      $noinline$sequenceOverflowConstInit(array);
+    } catch (ArrayIndexOutOfBoundsException e) {
+      caught = true;
+    }
+    if (!caught) {
+      System.out.println("Failed to throw AIOOBE!");
+    }
+  }
+
+  /// CHECK-START: void Main.$noinline$sequenceUnderflow(int[], int) BCE (before)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  /// CHECK-START: void Main.$noinline$sequenceUnderflow(int[], int) BCE (after)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  static void $noinline$sequenceUnderflow(int[] array, int initial) {
+    if (initial <= 0 && array.length > 100) {
+      int i = initial;
+      while (true) {
+        if (i >= 0) {
+          array[i] = 1;
+          break;
+        }
+        i -= 10;
+      }
+    }
+  }
+
+  static void $noinline$testSequenceUnderflow() {
+    int[] array = new int[101];
+    boolean caught = false;
+    try {
+      $noinline$sequenceUnderflow(array, Integer.MIN_VALUE + 15);
+    } catch (ArrayIndexOutOfBoundsException e) {
+      caught = true;
+    }
+    if (!caught) {
+      System.out.println("Failed to throw AIOOBE!");
+    }
+  }
+
+  /// CHECK-START: void Main.$noinline$sequenceUnderflowConstInit(int[]) BCE (before)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  /// CHECK-START: void Main.$noinline$sequenceUnderflowConstInit(int[]) BCE (after)
+  /// CHECK: BoundsCheck
+  /// CHECK: ArraySet
+
+  static void $noinline$sequenceUnderflowConstInit(int[] array) {
+    if (array.length > 100) {
+      int i = Integer.MIN_VALUE + 15;
+      while (true) {
+        if (i >= 0) {
+          array[i] = 1;
+          break;
+        }
+        i -= 10;
+      }
+    }
+  }
+
+  static void $noinline$testSequenceUnderflowConstInit() {
+    int[] array = new int[101];
+    boolean caught = false;
+    try {
+      $noinline$sequenceUnderflowConstInit(array);
+    } catch (ArrayIndexOutOfBoundsException e) {
+      caught = true;
+    }
+    if (!caught) {
+      System.out.println("Failed to throw AIOOBE!");
+    }
+  }
+
   // Make sure this method is compiled with optimizing.
   /// CHECK-START: void Main.main(java.lang.String[]) register (after)
   /// CHECK: ParallelMove
@@ -1998,6 +2134,10 @@ public class Main {
     new Main().testExceptionMessage();
 
     $noinline$testSetZeroToRange();
+    $noinline$testSequenceOverflow();
+    $noinline$testSequenceOverflowConstInit();
+    $noinline$testSequenceUnderflow();
+    $noinline$testSequenceUnderflowConstInit();
   }
 
   public static native boolean compiledWithOptimizing();

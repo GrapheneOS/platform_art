@@ -383,10 +383,12 @@ TEST_F(BoundsCheckEliminationTest, LoopArrayBoundsElimination2d) {
 }
 
 TEST_F(BoundsCheckEliminationTest, LoopArrayBoundsElimination2e) {
+  // TODO(solanes): We should be able to eliminate this BoundCheck but due to a correctness fix, we
+  // are not eliminating it.
   // for (int i=array.length; i>0; i-=2) { array[i-1] = 10; // Can eliminate. }
   HInstruction* bounds_check = BuildSSAGraph2(0, -2);
   RunBCE();
-  ASSERT_TRUE(IsRemoved(bounds_check));
+  ASSERT_FALSE(IsRemoved(bounds_check));
 }
 
 // int[] array = new int[10];
