@@ -397,7 +397,11 @@ class MANAGED DexCache final : public Object {
 
   void SetClassLoader(ObjPtr<ClassLoader> class_loader) REQUIRES_SHARED(Locks::mutator_lock_);
 
-  EXPORT ObjPtr<ClassLoader> GetClassLoader() REQUIRES_SHARED(Locks::mutator_lock_);
+  template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
+           ReadBarrierOption kReadBarrierOption = kWithReadBarrier>
+  ObjPtr<ClassLoader> GetClassLoader() REQUIRES_SHARED(Locks::mutator_lock_);
+
+  bool IsBootClassPathCache() REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Visit native gc-roots in the arrays for which 'should_visit' returns true
   template <VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,
@@ -406,8 +410,6 @@ class MANAGED DexCache final : public Object {
             typename ShouldVisitVisitor>
   void VisitNativeRoots(const Visitor& visitor, const ShouldVisitVisitor& should_visit)
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_);
-
-
 
   // Returns whether we should allocate a full array given the number of elements.
   // Note: update the image version in image.cc if changing this method.

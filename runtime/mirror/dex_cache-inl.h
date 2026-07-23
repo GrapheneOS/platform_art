@@ -244,6 +244,17 @@ inline void DexCache::SetResolvedMethod(uint32_t method_idx, ArtMethod* method) 
   SetResolvedMethodsEntry(method_idx, method);
 }
 
+template<VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
+inline ObjPtr<ClassLoader> DexCache::GetClassLoader() {
+  return GetFieldObject<ClassLoader, kVerifyFlags, kReadBarrierOption>(
+      OFFSET_OF_OBJECT_MEMBER(DexCache, class_loader_));
+}
+
+inline bool DexCache::IsBootClassPathCache() {
+  // No read barrier is needed for comparing with null. See ReadBarrierOption.
+  return GetClassLoader<kDefaultVerifyFlags, kWithoutReadBarrier>() == nullptr;
+}
+
 template <ReadBarrierOption kReadBarrierOption, typename Visitor, typename T>
 inline void VisitDexCachePairs(T* array, size_t num_pairs, const Visitor& visitor)
     REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
