@@ -1590,7 +1590,9 @@ bool HInliner::IsInliningEncouraged(const HInvoke* invoke_instruction,
     // it later.
     LOG_FAIL(stats_, MethodCompilationStat::kNotInlinedEnvironmentBudget)
         << "Method " << method->PrettyMethod()
-        << " is not inlined because its block ends with a throw";
+        << " is not inlined because its environment is too big: "
+        << total_number_of_dex_registers_ << " > "
+        << maximum_number_of_cumulated_dex_registers_;
     return false;
   }
 
