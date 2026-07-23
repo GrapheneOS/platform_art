@@ -35,9 +35,8 @@ namespace gc {
 
 namespace {
 
-// Computes the time_based_gc_threshold_factor used internally for time
-// based GC triggering based on the user provided memory_gc_cost_factor
-// tuning knob setting.
+// Computes the time_based_gc_threshold_factor used internally for time based GC triggering based
+// on the user provided memory_gc_cost_factor tuning knob setting.
 size_t ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor, double total_memory_kb) {
   // memory_gc_cost_factor = (C/T) / (G/M), by definition
   //  where C is the cost of a single GC.
@@ -49,13 +48,12 @@ size_t ComputeTimeBasedGcThresholdFactor(double memory_gc_cost_factor, double to
   // time_based_gc_threshold = G * T, by definition.
   // time_based_gc_threshold_factor = G * T / C, by definition.
   //
-  // Solving for time_based_gc_threshold_factor in terms of
-  // memory_gc_cost_factor gives:
+  // Solving for time_based_gc_threshold_factor in terms of memory_gc_cost_factor gives:
   //   G * T / C = M / memory_gc_cost_factor
   if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-    // The time weighted average of Java heap is half the max value for apps
-    // that allocate at a constant rate. Adjust the memory_gc_cost_factor
-    // accordingly to allow for fair comparison between the two approaches.
+    // The time weighted average of Java heap is half the max value for apps that allocate at a
+    // constant rate. Adjust the memory_gc_cost_factor accordingly to allow for fair comparison
+    // between the two approaches.
     memory_gc_cost_factor *= 2.0;
   }
 
@@ -122,14 +120,12 @@ void TimeBasedGcTrigger::GcCompleted(bool full,
   double young_cpu_time = total_young_cpu_time_ms_ / static_cast<double>(number_of_young_gcs_);
   double full_cpu_time = total_full_cpu_time_ms_ / static_cast<double>(number_of_full_gcs_);
   if (com::android::art::rw::flags::time_based_gc_triggering_generational_heuristics()) {
-    // Compute the threshold of bytes allocated needed at time of
-    // triggering GC for expected collection throughput of a young GC to
-    // exceed the expected throughput of a full GC.
+    // Compute the threshold of bytes allocated needed at time of triggering GC for expected
+    // collection throughput of a young GC to exceed the expected throughput of a full GC.
     gc_type_bytes_allocated_threshold_ = 0;
 
-    // Right after a full GC we want to do a young GC. Keep the
-    // threshold at 0 in that case. We only need to update the threshold
-    // if we just did a young GC.
+    // Right after a full GC we want to do a young GC. Keep the threshold at 0 in that case. We
+    // only need to update the threshold if we just did a young GC.
     gc_type_native_bytes_allocated_scale_factor_ = 0.0;
     if (!full) {
       gc_type_native_bytes_allocated_scale_factor_ = young_cpu_time / full_cpu_time;
@@ -166,16 +162,15 @@ void TimeBasedGcTrigger::GcCompleted(bool full,
     }
   }
 
-  // Estimate how long before hitting growth limit we should trigger GC.
-  // This is difficult for a number of reasons including:
+  // Estimate how long before hitting growth limit we should trigger GC. This is difficult for a
+  // number of reasons including:
   // * GC time depends on CPU frequency, CPU core, and system load.
   // * Young GC might fail to reclaim enough depending on floating garbage.
   // * We don't have to wait for a full GC to free memory in case of CMC.
-  // Local testing suggests basing our estimate on average GC time is more
-  // effective than using the most recent GC time. Until we get better
-  // insights to the contrary, we will estimate the required NanoTime() time
-  // to be the worst case of average young, average full, and most recent GC
-  // thread CPU time.
+  // Local testing suggests basing our estimate on average GC time is more effective than using
+  // the most recent GC time. Until we get better insights to the contrary, we will estimate
+  // the required NanoTime() time to be the worst case of average young, average full, and most
+  // recent GC thread CPU time.
   double slack = gc_cost_ms;
   if (number_of_young_gcs_ > 0) {
     slack = std::max(slack, young_cpu_time);
@@ -202,9 +197,8 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ShouldConcurrentGCForJava(
       }
 
       if (new_num_bytes_allocated >= concurrent_start_bytes) {
-        // Time based gc triggering sets concurrent_start_bytes_ for use as a
-        // last resort to ensure we start GC before running out of heap
-        // entirely.
+        // Time based gc triggering sets concurrent_start_bytes_ for use as a last resort to
+        // ensure we start GC before running out of heap entirely.
         return need_gc;
       }
 
@@ -230,11 +224,10 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ShouldConcurrentGCForJava(
       }
 
       if (bytes_allocated_since_last_gc_kb > 0) {
-        // If the app stops allocating, GC will need to be triggered by the
-        // passage of time. Compute the time at which GC should be triggered
-        // in that case. We need to explicitly request a time-based GC
-        // threshold check if there isn't already one scheduled to run before
-        // then.
+        // If the app stops allocating, GC will need to be triggered by the passage of time.
+        // Compute the time at which GC should be triggered in that case. We need to explicitly
+        // request a time-based GC threshold check if there isn't already one scheduled to run
+        // before then.
         uint64_t gc_trigger_time;
         if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
           uint64_t time_delta_ms =
@@ -258,8 +251,8 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ShouldConcurrentGCForJava(
   }
 
   // For a Java allocation, we only check whether the number of Java allocated bytes excceeds a
-  // threshold. By not considering native allocation here, we (a) ensure that Java heap bounds are
-  // maintained, and (b) reduce the cost of the check here.
+  // threshold. By not considering native allocation here, we (a) ensure that Java heap bounds
+  // are maintained, and (b) reduce the cost of the check here.
   return new_num_bytes_allocated >= concurrent_start_bytes ? kNeedGc : kNoNeedGc;
 }
 
@@ -273,8 +266,8 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ThresholdCheck(
     return kNoNeedGc;
   }
 
-  // Check if we need to proactively trigger GC to avoid unnecessary blocking
-  // GC if we are on track to hit the growth limit.
+  // Check if we need to proactively trigger GC to avoid unnecessary blocking GC if we are on track
+  // to hit the growth limit.
   if (ShouldSampleForGrowthLimit(bytes_allocated, growth_limit)) {
     double time_since_last_sample_ms = NsToMs(now - time_of_bytes_allocated_sample_);
     double bytes_since_last_sample = UnsignedDifference(bytes_allocated, bytes_allocated_sample_);
@@ -313,8 +306,7 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ThresholdCheck(
   }
 
   if (bytes_allocated_since_last_gc_kb == 0) {
-    // The timeout threshold will not be reached until another allocation
-    // takes place.
+    // The timeout threshold will not be reached until another allocation takes place.
     return kNoNeedGc;
   }
 
@@ -327,28 +319,27 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ThresholdCheck(
   }
 
   if (bytes_allocated > bytes_allocated_at_last_gc_threshold_check_) {
-    // There have been allocations since the last check, which suggests the
-    // application is actively allocating objects. Schedule the next check
-    // earlier than we would otherwise to avoid having to reschedule the task
-    // on every allocation.
+    // There have been allocations since the last check, which suggests the application is
+    // actively allocating objects. Schedule the next check earlier than we would otherwise to
+    // avoid having to reschedule the task on every allocation.
     //
-    // Say T time has passed and B bytes have been allocated since the last
-    // GC and our threshold is M. If we keep allocating at the same rate,
-    // we'll reach the threshold when K*T time has passed and K*B bytes have
-    // been allocated for some value K. Schedule the next check for time K*T.
+    // Say T time has passed and B bytes have been allocated since the last GC and our threshold
+    // is M. If we keep allocating at the same rate, we'll reach the threshold when K*T time has
+    // passed and K*B bytes have been allocated for some value K. Schedule the next check for
+    // time K*T.
     //
     //   (K*T) * (K*B) = M
     //   K = sqrt(M/(T*B))
     //   K*T = sqrt(T*M/B)
     //
-    // Where T is time_since_last_gc_ms and M/B is what we calculated for the
-    // original time_delta_ms value.
+    // Where T is time_since_last_gc_ms and M/B is what we calculated for the original
+    // time_delta_ms value.
     time_delta_ms = static_cast<uint64_t>(std::sqrt(time_since_last_gc_ms * time_delta_ms));
   }
   uint64_t target_time = last_gc_start_time_ + MsToNs(time_delta_ms);
 
-  // Throttle threshold checks to avoid spamming them. Being within 10ms of
-  // the pure time trigger is plenty good.
+  // Throttle threshold checks to avoid spamming them. Being within 10ms of the pure time trigger
+  // is plenty good.
   *next_check_target_time = std::max(target_time, now + MsToNs(10));
 
   if (ShouldSampleForGrowthLimit(bytes_allocated, growth_limit)) {
@@ -379,9 +370,8 @@ float TimeBasedGcTrigger::NativeMemoryOverTarget(size_t java_bytes_allocated,
       UnsignedDifference(current_native_bytes, min_native_bytes_since_last_gc);
 
   if (weighted_num_bytes_allocated >= java_gc_start_bytes) {
-    // Time based gc triggering sets java_gc_start_bytes for use as a
-    // last resort to ensure we start GC before running out of heap
-    // entirely.
+    // Time based gc triggering sets java_gc_start_bytes for use as a last resort to ensure we
+    // start GC before running out of heap entirely.
     return static_cast<float>(weighted_num_bytes_allocated) /
            static_cast<float>(java_gc_start_bytes);
   }
@@ -426,10 +416,9 @@ float TimeBasedGcTrigger::NativeMemoryOverTarget(size_t java_bytes_allocated,
 
 bool TimeBasedGcTrigger::ShouldSampleForGrowthLimit(size_t bytes_allocated,
                                                     size_t growth_limit) const {
-  // We sample after allocating 25% of the way towards the growth limit since
-  // the previous sample. That should give enough time between samples to get
-  // a decent estimate of allocation rate, but also give us enough time to
-  // trigger GC before we hit the growth limit.
+  // We sample after allocating 25% of the way towards the growth limit since the previous sample.
+  // That should give enough time between samples to get a decent estimate of allocation rate, but
+  // also give us enough time to trigger GC before we hit the growth limit.
   return UnsignedDifference(bytes_allocated, bytes_allocated_sample_) >
          UnsignedDifference(growth_limit, bytes_allocated_sample_) / 4;
 }
