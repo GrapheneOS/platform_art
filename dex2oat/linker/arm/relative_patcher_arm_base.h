@@ -43,10 +43,11 @@ class ArmBaseRelativePatcher : public RelativePatcher {
   ~ArmBaseRelativePatcher();
 
   enum class ThunkType {
-    kMethodCall,              // Method call thunk.
-    kEntrypointCall,          // Entrypoint call.
-    kBakerReadBarrier,        // Baker read barrier.
-    kInterfaceCheck,          // Interface check stub.
+    kMethodCall,                // Method call thunk.
+    kEntrypointCall,            // Entrypoint call.
+    kBakerReadBarrier,          // Baker read barrier.
+    kInterfaceCheck,            // Interface check stub.
+    kClassInitializationCheck,  // Class initialization check stub.
   };
 
   class ThunkKey {
@@ -89,6 +90,7 @@ class ArmBaseRelativePatcher : public RelativePatcher {
   static ThunkKey GetEntrypointCallKey(const LinkerPatch& patch);
   static ThunkKey GetBakerThunkKey(const LinkerPatch& patch);
   static ThunkKey GetCheckCastStubKey(const LinkerPatch& patch);
+  static ThunkKey GetClinitCheckStubKey(const LinkerPatch& patch);
 
   uint32_t ReserveSpaceInternal(uint32_t offset,
                                 const CompiledMethod* compiled_method,
