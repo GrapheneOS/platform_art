@@ -97,12 +97,6 @@ flag {
   bug: "441818922"
 }
 
-flag {
-    namespace: "core_libraries"
-    name: "read_only_dynamic_code_load_throw_exception"
-    description: "This flag controls if the system throws an exception when loading native code and read only is not enforced"
-    bug: "408070506"
-}
 
 flag {
   name: "packed_switch_simplification"
