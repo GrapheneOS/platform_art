@@ -93,9 +93,13 @@ HOST_BINARIES=(
   ${OUT_DIR}/host/linux-x86/bin/dex2oat64
   ${OUT_DIR}/host/linux-x86/bin/dex2oatd
   ${OUT_DIR}/host/linux-x86/bin/dex2oatd64
+  ${OUT_DIR}/host/linux-x86/bin/e2fsdroid
   ${OUT_DIR}/host/linux-x86/bin/img2simg
   ${OUT_DIR}/host/linux-x86/bin/lpmake
   ${OUT_DIR}/host/linux-x86/bin/lpunpack
+  ${OUT_DIR}/host/linux-x86/bin/mke2fs
+  ${OUT_DIR}/host/linux-x86/bin/mkfs.erofs
+  ${OUT_DIR}/host/linux-x86/bin/mkuserimg_mke2fs
   ${OUT_DIR}/host/linux-x86/bin/oatdump
   ${OUT_DIR}/host/linux-x86/bin/profman
   ${OUT_DIR}/host/linux-x86/bin/simg2img
