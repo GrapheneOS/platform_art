@@ -1585,6 +1585,13 @@ bool HInliner::IsInliningEncouraged(const HInvoke* invoke_instruction,
     return false;
   }
 
+  if (invoke_instruction->GetBlock()->IsCatchBlock()) {
+    LOG_FAIL(stats_, MethodCompilationStat::kNotInlinedCatchBlock)
+        << "Method " << method->PrettyMethod()
+        << " is not inlined because its caller is in a catch block";
+    return false;
+  }
+
   if (total_number_of_dex_registers_ > maximum_number_of_cumulated_dex_registers_) {
     // Heuristic: Skip building the callee graph for large environments, as we will likely discard
     // it later.

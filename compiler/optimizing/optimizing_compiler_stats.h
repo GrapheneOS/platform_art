@@ -114,6 +114,7 @@ enum class MethodCompilationStat {
   kNotInlinedNotVerified,
   kNotInlinedCodeItem,
   kNotInlinedEndsWithThrow,
+  kNotInlinedCatchBlock,
   kNotInlinedWont,
   kNotInlinedRecursiveBudget,
   kNotInlinedPolymorphicRecursiveBudget,
