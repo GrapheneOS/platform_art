@@ -16,14 +16,14 @@
 #ifndef ART_RUNTIME_MIRROR_STRING_INL_H_
 #define ART_RUNTIME_MIRROR_STRING_INL_H_
 
-#include "string.h"
-
+#include "android-base/endian.h"
 #include "android-base/stringprintf.h"
-
 #include "class-inl.h"
 #include "common_throws.h"
 #include "dex/utf.h"
 #include "runtime_globals.h"
+#include "stdint.h"
+#include "string.h"
 
 namespace art HIDDEN {
 namespace mirror {
@@ -105,9 +105,39 @@ inline int32_t String::GetModifiedUtf8Length() {
   }
 }
 
+inline size_t String::CountLeadingAscii(const uint8_t* bytes, size_t length) {
+  static_assert(__BYTE_ORDER == __LITTLE_ENDIAN,
+                "Using CTZ for a byte index assumes little endian.");
+  constexpr uint64_t kHighBit = 0x8080808080808080ULL;
+  constexpr uint64_t kLowOne = 0x0101010101010101ULL;
+  size_t i = 0;
+  // Scan 8 bytes at a time for great performance.
+  for (; i + sizeof(uint64_t) <= length; i += sizeof(uint64_t)) {
+    uint64_t chunk;
+    memcpy(&chunk, bytes + i, sizeof(chunk));
+    uint64_t bad = (chunk | (chunk - kLowOne)) & kHighBit;
+    if (bad != 0) {
+      return i + CTZ(bad) / 8u;
+    }
+  }
+  for (; i < length; ++i) {
+    if (!IsASCII(bytes[i])) {
+      break;
+    }
+  }
+  return i;
+}
+
 template<typename MemoryType>
 inline bool String::AllASCII(const MemoryType* chars, const int length) {
   static_assert(std::is_unsigned<MemoryType>::value, "Expecting unsigned MemoryType");
+  // 8-bit chars
+  if constexpr (sizeof(MemoryType) == 1) {
+    // Compact strings exclude NUL from ASCII (see IsASCII).
+    const size_t len = static_cast<size_t>(length);
+    return CountLeadingAscii(reinterpret_cast<const uint8_t*>(chars), len) == len;
+  }
+  // 16-bit chars
   for (int i = 0; i < length; ++i) {
     if (!IsASCII(chars[i])) {
       return false;

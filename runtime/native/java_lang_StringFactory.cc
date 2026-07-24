@@ -148,6 +148,25 @@ static jstring StringFactory_newStringFromUtf8Bytes(JNIEnv* env, jclass, jbyteAr
     return nullptr;
   }
 
+  // Count the number of leading ascii characters (NUL is not considered ASCII)
+  const size_t ascii_prefix_len = mirror::String::CountLeadingAscii(
+      reinterpret_cast<const uint8_t*>(byte_array->GetData()) + offset,
+      static_cast<size_t>(byte_count));
+
+  // Fast path: all ASCII, so use the compressed-string allocator to avoid
+  // general decoder's widen/rescan/narrow.
+  if (ascii_prefix_len == static_cast<size_t>(byte_count)) {
+    gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
+    ObjPtr<mirror::String> result = mirror::String::AllocFromByteArray(soa.Self(),
+                                                                       byte_count,
+                                                                       byte_array,
+                                                                       offset,
+                                                                       /*high_byte=*/0,
+                                                                       allocator_type,
+                                                                       /*known_all_ascii=*/true);
+    return soa.AddLocalReference<jstring>(result);
+  }
+
   /*
    * This code converts a UTF-8 byte sequence to a Java String (UTF-16).
    * It implements the W3C recommended UTF-8 decoder.
@@ -199,9 +218,14 @@ static jstring StringFactory_newStringFromUtf8Bytes(JNIEnv* env, jclass, jbyteAr
   jbyte* d = byte_array->GetData();
   DCHECK(d != nullptr);
 
-  int idx = offset;
+  // Carry the ASCII prefix over to avoid decoding them again.
+  for (size_t i = 0; i < ascii_prefix_len; ++i) {
+    v[i] = static_cast<jchar>(d[offset + i] & 0xff);
+  }
+
+  int idx = offset + static_cast<int>(ascii_prefix_len);
   int last = offset + byte_count;
-  int s = 0;
+  int s = static_cast<int>(ascii_prefix_len);
 
   int code_point = 0;
   int utf8_bytes_seen = 0;
