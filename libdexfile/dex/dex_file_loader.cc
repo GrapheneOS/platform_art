@@ -251,7 +251,7 @@ bool DexFileLoader::GetMultiDexChecksum(const std::string& base_location,
 
 std::string DexFileLoader::GetDexCanonicalLocation(const char* dex_location) {
   CHECK_NE(dex_location, static_cast<const char*>(nullptr));
-  std::string base_location = DexLocation(dex_location).Base();
+  std::string base_location(DexLocation::Base(dex_location));
   const char* suffix = dex_location + base_location.size();
   DCHECK(suffix[0] == 0 || suffix[0] == kMultiDexSeparator);
 #ifdef _WIN32

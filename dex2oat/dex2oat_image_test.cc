@@ -1013,6 +1013,15 @@ TEST_F(Dex2oatImageTest, InlinedString) {
           }
         }
         weak_str = soa.Vm()->AddWeakGlobalRef(self, str);
+        if (com::android::art::flags::weak_const_string()) {
+          // Manually prune the dex cache strings for the inlined method's class before the
+          // garbage collection. Note that the GC does not currently prune BCP dex cache
+          // strings because that would reduce memory sharing between zygote-forked processes.
+          static const char kStringLiterals[] = "LStringLiterals;";
+          ObjPtr<mirror::Class> sl_class = cl->LookupClass(self, kStringLiterals, nullptr);
+          CHECK(sl_class != nullptr);
+          sl_class->GetDexCache()->ClearAllStrings();
+        }
       }
       // Collect garbage and check that the `weak_str` is cleared if the weak `const-string`
       // interns feature is enabled.

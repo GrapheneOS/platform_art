@@ -17,6 +17,8 @@
 #ifndef ART_PROFMAN_PROFILE_ASSISTANT_H_
 #define ART_PROFMAN_PROFILE_ASSISTANT_H_
 
+#include <android-base/properties.h>
+
 #include <string>
 #include <vector>
 
@@ -39,16 +41,17 @@ class ProfileAssistant {
         : force_merge_(kForceMergeDefault),
           force_merge_and_analyze_(kForceMergeDefault),
           boot_image_merge_(kBootImageMergeDefault),
+          low_ram_(android::base::GetBoolProperty("ro.config.low_ram", false)),
           min_new_methods_percent_change_for_compilation_(
               kMinNewMethodsPercentChangeForCompilation),
           min_new_classes_percent_change_for_compilation_(
-              kMinNewClassesPercentChangeForCompilation) {
-    }
+              kMinNewClassesPercentChangeForCompilation) {}
 
     // Only for S and T uses. U+ should use `IsForceMergeAndAnalyze`.
     bool IsForceMerge() const { return force_merge_; }
     bool IsForceMergeAndAnalyze() const { return force_merge_and_analyze_; }
     bool IsBootImageMerge() const { return boot_image_merge_; }
+    bool IsLowRam() const { return low_ram_; }
     uint32_t GetMinNewMethodsPercentChangeForCompilation() const {
         return min_new_methods_percent_change_for_compilation_;
     }
@@ -59,6 +62,7 @@ class ProfileAssistant {
     void SetForceMerge(bool value) { force_merge_ = value; }
     void SetForceMergeAndAnalyze(bool value) { force_merge_and_analyze_ = value; }
     void SetBootImageMerge(bool value) { boot_image_merge_ = value; }
+    void SetLowRam(bool value) { low_ram_ = value; }
     void SetMinNewMethodsPercentChangeForCompilation(uint32_t value) {
       min_new_methods_percent_change_for_compilation_ = value;
     }
@@ -79,6 +83,8 @@ class ProfileAssistant {
     // Signals that the merge is for boot image profiles. It will ignore differences
     // in profile versions (instead of aborting).
     bool boot_image_merge_;
+    // Signals whether the device is in low RAM mode.
+    bool low_ram_;
     uint32_t min_new_methods_percent_change_for_compilation_;
     uint32_t min_new_classes_percent_change_for_compilation_;
   };

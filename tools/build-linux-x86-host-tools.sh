@@ -93,15 +93,46 @@ HOST_BINARIES=(
   ${OUT_DIR}/host/linux-x86/bin/dex2oat64
   ${OUT_DIR}/host/linux-x86/bin/dex2oatd
   ${OUT_DIR}/host/linux-x86/bin/dex2oatd64
+  ${OUT_DIR}/host/linux-x86/bin/e2fsdroid
+  ${OUT_DIR}/host/linux-x86/bin/img2simg
+  ${OUT_DIR}/host/linux-x86/bin/lpmake
+  ${OUT_DIR}/host/linux-x86/bin/lpunpack
+  ${OUT_DIR}/host/linux-x86/bin/mke2fs
+  ${OUT_DIR}/host/linux-x86/bin/mkfs.erofs
+  ${OUT_DIR}/host/linux-x86/bin/mkuserimg_mke2fs
   ${OUT_DIR}/host/linux-x86/bin/oatdump
   ${OUT_DIR}/host/linux-x86/bin/profman
-  ${OUT_DIR}/host/linux-x86/bin/soong_zip
-  ${OUT_DIR}/host/linux-x86/bin/zipalign
+  ${OUT_DIR}/host/linux-x86/bin/simg2img
   ${OUT_DIR}/host/linux-x86/framework/apksigner.jar
 )
 
 SOURCE_FILES=(
   system/apex/proto/apex_manifest.proto
+)
+
+GLIBC_SYSROOT=prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
+
+# glibc libs for running ART host binaries from partner zips for Cloud Compilation.
+#
+# These libs are essential for running host binaries from Mainline train partner zips
+# (including the partner zips of past Mainline trains) because they are built against glibc and
+# depend on these libs.
+#
+# If the glibc version is updated, we'll need to update this list, but this is unlikely to happen
+# according to prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/README.md.
+#
+# Note that these libs are not for the host binaries included in this ART host tools zip because
+# those are static binaries.
+GLIBC_SOURCE_FILES=(
+  # Clang Compiler Driver Defaults.
+  ${GLIBC_SYSROOT}/sysroot/usr/lib/ld-linux-x86-64.so.2
+  ${GLIBC_SYSROOT}/sysroot/usr/lib/libc.so.6
+  ${GLIBC_SYSROOT}/x86_64-linux/lib64/libgcc_s.so.1
+  # Added by `CommonLinkerFlags` in `build/soong/cc/linker.go`.
+  ${GLIBC_SYSROOT}/sysroot/usr/lib/libdl.so.2
+  ${GLIBC_SYSROOT}/sysroot/usr/lib/libpthread.so.0
+  ${GLIBC_SYSROOT}/sysroot/usr/lib/libm.so.6
+  ${GLIBC_SYSROOT}/sysroot/usr/lib/librt.so.1
 )
 
 if [ "$BUILD_ART_RELEASE" = true ]; then
@@ -121,6 +152,10 @@ if [ "$BUILD_HOST_BINARIES" = true ]; then
   # Zip these binaries in a temporary file
   prebuilts/build-tools/linux-x86/bin/soong_zip -o "${DIST_DIR}/temp-host-tools.zip" \
     -j ${HOST_BINARIES[*]/#/-f } ${SOURCE_FILES[*]/#/-f }
+  # Zip glibc libs in a temporary file
+  prebuilts/build-tools/linux-x86/bin/soong_zip -o "${DIST_DIR}/temp-glibc-libs.zip" \
+    -symlinks=false \
+    -P x86_64-linux-glibc2.17-4.8/lib64 -j ${GLIBC_SOURCE_FILES[*]/#/-f }
 fi
 
 if [ "$PACKAGE" = true ]; then
@@ -129,14 +164,22 @@ if [ "$PACKAGE" = true ]; then
     echo "Error: Missing ${DIST_DIR}/temp-host-tools.zip for packaging."
     exit 1
   fi
+  if [ ! -f "${DIST_DIR}/temp-glibc-libs.zip" ]; then
+    echo "Error: Missing ${DIST_DIR}/temp-glibc-libs.zip for packaging."
+    exit 1
+  fi
   if [ ! -f "${DIST_DIR}/temp-art-jars.zip" ]; then
     echo "Error: Missing ${DIST_DIR}/temp-art-jars.zip for packaging."
     exit 1
   fi
   # Merge both temporary zips into output zip
   prebuilts/build-tools/linux-x86/bin/merge_zips "${DIST_DIR}/art-host-tools-linux-x86.zip" \
-    "${DIST_DIR}/temp-host-tools.zip" "${DIST_DIR}/temp-art-jars.zip"
+    "${DIST_DIR}/temp-host-tools.zip" \
+    "${DIST_DIR}/temp-glibc-libs.zip" \
+    "${DIST_DIR}/temp-art-jars.zip"
 
   # Delete temporary zips
-  rm "${DIST_DIR}/temp-host-tools.zip" "${DIST_DIR}/temp-art-jars.zip"
+  rm "${DIST_DIR}/temp-host-tools.zip" \
+    "${DIST_DIR}/temp-glibc-libs.zip" \
+    "${DIST_DIR}/temp-art-jars.zip"
 fi

@@ -613,11 +613,23 @@ class ProfileCompilationInfo {
     return info_.size();
   }
 
-  // Return the number of methods that were profiled.
-  uint32_t GetNumberOfMethods() const;
+  // Return the number of methods that should be evaluated for compilation decisions.
+  // On low RAM devices (`is_low_memory_mode == true`), returns the count of Hot methods.
+  // On non-low RAM devices (`is_low_memory_mode == false`), returns the count of Hot OR Startup
+  // methods.
+  uint32_t GetNumberOfMethodsForCompilation(bool is_low_memory_mode) const;
+
+  // Return the total count of all method flags (hot, startup, post-startup) recorded in the
+  // profile.
+  uint32_t GetNumberOfAllMethodFlags() const;
 
   // Return the number of resolved classes that were profiled.
   uint32_t GetNumberOfResolvedClasses() const;
+
+  // Returns whether the referenced method should be compiled by dex2oat.
+  bool IsMethodForCompilation(ProfileIndexType profile_index,
+                              uint16_t method_index,
+                              bool is_low_memory_mode) const;
 
   // Returns whether the referenced method is a startup method.
   bool IsStartupMethod(ProfileIndexType profile_index, uint32_t method_index) const {
@@ -696,7 +708,7 @@ class ProfileCompilationInfo {
     std::string_view base_key = GetBaseKeyViewFromAugmentedKey(dex_file_data->profile_key);
     for (const auto& dex_file : dex_files) {
       if (dex_checksum == dex_file->GetLocationChecksum() &&
-          base_key == GetProfileDexFileBaseKey(dex_file)) {
+          IsBaseKeyEquivalent(base_key, GetProfileDexFileBaseKey(dex_file))) {
         return std::addressof(*dex_file);
       }
     }
@@ -754,6 +766,10 @@ class ProfileCompilationInfo {
   static std::string GetProfileDexFileBaseKey(std::string_view base_location,
                                               std::string_view entry_name);
   static std::string GetProfileDexFileBaseKey(const DexFile* dex_file);
+
+  // Returns true if two profile base keys refer to the same dex location and index
+  // (handling both "!classes2.dex" legacy format and "!1" format).
+  static bool IsBaseKeyEquivalent(std::string_view key1, std::string_view key2);
 
   // Returns a base key without the annotation information.
   static std::string GetBaseKeyFromAugmentedKey(const std::string& profile_key);
@@ -1057,6 +1073,7 @@ class ProfileCompilationInfo {
         std::string* error);
     static ProfileLoadStatus SkipMethods(SafeBuffer& buffer, std::string* error);
     uint32_t CountStartupMethods() const;
+    uint32_t GetNumberOfMethodsForCompilation(bool is_low_memory_mode) const;
 
     // The allocator used to allocate new inline cache maps.
     ArenaAllocator* const allocator_;

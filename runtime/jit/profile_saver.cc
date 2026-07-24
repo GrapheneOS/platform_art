@@ -766,7 +766,7 @@ void ProfileSaver::GetClassesAndMethodsHelper::UpdateProfile(const std::set<std:
     const DexFileRecords* dex_file_records = entry.second;
 
     // Check if this is a profiled dex file.
-    const std::string base_location = dex_file->GetLocation().Base();
+    const std::string base_location(dex_file->GetLocation().Base());
     if (locations.find(base_location) == locations.end()) {
       continue;
     }
@@ -1048,7 +1048,7 @@ bool ProfileSaver::ProcessProfilingInfo(bool force_save,
         continue;
       }
 
-      uint64_t last_save_number_of_methods = info.GetNumberOfMethods();
+      uint64_t last_save_number_of_methods = info.GetNumberOfAllMethodFlags();
       uint64_t last_save_number_of_classes = info.GetNumberOfResolvedClasses();
       VLOG(profiler) << "last_save_number_of_methods=" << last_save_number_of_methods
                      << " last_save_number_of_classes=" << last_save_number_of_classes
@@ -1084,7 +1084,7 @@ bool ProfileSaver::ProcessProfilingInfo(bool force_save,
         }
 
         int64_t delta_number_of_methods =
-            info.GetNumberOfMethods() - last_save_number_of_methods;
+            info.GetNumberOfAllMethodFlags() - last_save_number_of_methods;
         int64_t delta_number_of_classes =
             info.GetNumberOfResolvedClasses() - last_save_number_of_classes;
 
@@ -1227,7 +1227,7 @@ void ProfileSaver::Start(const ProfileSaverOptions& options,
     for (const DexFile* dex_file : runtime->GetClassLinker()->GetBootClassPath()) {
       // Don't check ShouldProfileLocation since the boot class path may be speed compiled.
       const DexLocation& location = dex_file->GetLocation();
-      std::string base_location = location.Base();
+      std::string base_location(location.Base());
       const std::string key(ProfileCompilationInfo::GetLocationBasename(base_location));
       VLOG(profiler) << "Registering boot dex file " << location;
       if (code_paths_keys.find(key) != code_paths_keys.end()) {

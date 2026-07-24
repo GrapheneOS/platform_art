@@ -88,7 +88,7 @@ using DexStorage = DexFileContainer;
 
 /**
  * A dex location, which is a filename and a suffix identifying a dex file within it.
- * For example "base.apk!classes2.dex".
+ * For example "base.apk!1".
  */
 class DexLocation {
  public:
@@ -103,8 +103,11 @@ class DexLocation {
   bool IsSecondary() const { return data_.find(kSeparator) != std::string::npos; }
   bool IsPrimary() const { return !IsSecondary(); }
 
-  std::string Base() const;
-  size_t Index() const;
+  static std::string_view Base(std::string_view location);
+  static size_t Index(std::string_view location);
+
+  std::string_view Base() const { return Base(data_); }
+  size_t Index() const { return Index(data_); }
 
   bool operator==(const DexLocation& other) const { return data_ == other.data_; }
   bool operator<(const DexLocation& other) const { return data_ < other.data_; }

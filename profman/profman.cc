@@ -200,6 +200,8 @@ NO_RETURN static void Usage(const char *fmt, ...) {
   UsageError("      the min percent of new methods to trigger a compilation.");
   UsageError("  --min-new-classes-percent-change=percentage between 0 and 100 (default 2)");
   UsageError("      the min percent of new classes to trigger a compilation.");
+  UsageError("  --low-ram: analyze profiles assuming a low RAM device. Note that this flag");
+  UsageError("      only affects the return code, not how it merges profiles.");
   UsageError("");
 
   exit(ProfmanResult::kErrorUsage);
@@ -477,6 +479,8 @@ class ProfMan final {
         profile_assistant_options_.SetForceMerge(true);
       } else if (option == "--force-merge-and-analyze") {
         profile_assistant_options_.SetForceMergeAndAnalyze(true);
+      } else if (option == "--low-ram") {
+        profile_assistant_options_.SetLowRam(true);
       } else {
         Usage("Unknown argument '%s'", raw_option);
       }
@@ -540,7 +544,7 @@ class ProfMan final {
           } else {
             std::string base_key =
                 ProfileCompilationInfo::GetBaseKeyFromAugmentedKey(dex_location.ToString());
-            std::string base_location = DexLocation(base_key).Base();
+            std::string base_location(DexLocation::Base(base_key));
             return profile_filter_keys.count(ProfileFilterKey(base_location, checksum)) != 0;
           }
         };

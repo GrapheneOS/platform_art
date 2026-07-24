@@ -40,7 +40,7 @@
       b ${slow_path_not_equal}          // Dispatch would not fit in 64B.
 #else
 %     bincmp_dispatch(taken=False)
-#endif
+#endif // USE_HEAP_POISONING
 %     pass
 %   else:
 %     bincmp_dispatch(taken=False)
@@ -53,7 +53,7 @@ ${target_label}:
 %   bincmp_dispatch(taken=False)
 1:
 %   bincmp_dispatch(taken=True)
-#endif
+#endif // VALUE_CLASSES_ARE_ENABLED
 %   pass
 
 %def bincmp_dispatch(taken):
@@ -120,7 +120,7 @@ ${target_label}:
     b .L${opcode}_slow_path_compare_value_object
 #else
     udf #0
-#endif
+#endif // VALUE_CLASSES_ARE_ENABLED
 %   pass
 
 %def zcmp(compare=False, branch=""):

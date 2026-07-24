@@ -1327,7 +1327,7 @@ static std::string ResolveIfAbsolutePath(const std::string& path) {
   }
 
   DexLocation loc(path);
-  std::string base_location = loc.Base();
+  std::string base_location(loc.Base());
   size_t index = loc.Index();
 
   std::string resolved_filename;

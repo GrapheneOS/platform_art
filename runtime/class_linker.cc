@@ -2509,15 +2509,19 @@ bool ClassLinker::AddImageSpace(gc::space::ImageSpace* space,
 }
 
 void ClassLinker::PruneDexCacheAndBssStringEntries(Thread* self) {
+  bool is_aot_compiler = Runtime::Current()->IsAotCompiler();
   ReaderMutexLock mu(self, *Locks::dex_lock_);
   InlinedVector<const OatFile*, 32u> pruned_oat_files;
   for (const auto& entry : dex_caches_) {
     const DexFile* dex_file = entry.second.dex_file;
     ObjPtr<mirror::DexCache> dex_cache =
         ObjPtr<mirror::DexCache>::DownCast(self->DecodeJObject(entry.second.weak_root));
-    if (dex_cache != nullptr) {
+    // Do not prune boot class path data as this reduces memory sharing for processes forked
+    // from the zygote. Prune for `dex2oat` where we want to GC as many strings as possible.
+    if (dex_cache != nullptr && (is_aot_compiler || !dex_cache->IsBootClassPathCache())) {
       dex_cache->ClearAllStrings();
-      if (dex_file->GetOatDexFile() != nullptr &&
+      if (!is_aot_compiler &&  // The .bss section is not used during AOT compilation.
+          dex_file->GetOatDexFile() != nullptr &&
           dex_file->GetOatDexFile()->GetOatFile() != nullptr &&
           !ContainsElement(pruned_oat_files.GetArray(), dex_file->GetOatDexFile()->GetOatFile())) {
         const OatFile* oat_file = dex_file->GetOatDexFile()->GetOatFile();

@@ -1666,7 +1666,7 @@ void JitCodeCache::GetProfiledMethods(const std::set<std::string>& dex_base_loca
     self->AllowThreadSuspension();
 
     const DexFile* dex_file = method->GetDexFile();
-    const std::string base_location = dex_file->GetLocation().Base();
+    const std::string base_location(dex_file->GetLocation().Base());
     if (!ContainsElement(dex_base_locations, base_location)) {
       // Skip dex files which are not profiled.
       continue;
