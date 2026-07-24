@@ -32,6 +32,7 @@ public class Main {
 
     /// CHECK-START-ARM64: void Main.$noinline$testClinit() disassembly (after)
     /// CHECK: LoadClass gen_clinit_check:true
+    /// CHECK: ldrb
     /// CHECK-NOT: adr
     public static void $noinline$testClinit() {
         int x = ClassToInit.staticField;
