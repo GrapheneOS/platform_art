@@ -1185,36 +1185,16 @@ DEFINE_FUNCTION art_quick_unlock_object_no_inline
 END_FUNCTION art_quick_unlock_object_no_inline
 
     /*
-     * Entry from managed code that compares objects for equality taking into account that they
-     * can be value classes.
-     * RDI and RSI hold non-null objects to compare.
+     * Entry from managed code that calls `artCompareValueObjects()`.
+     * RDI and RSI hold the non-null value objects to compare.
      */
-DEFINE_FUNCTION art_quick_compare_objects
+DEFINE_FUNCTION art_quick_compare_value_objects
     SETUP_SAVE_REFS_ONLY_FRAME
-    movl MIRROR_OBJECT_CLASS_OFFSET(%rdi), %eax
-    UNPOISON_HEAP_REF eax
-    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%eax)
-    jz .Lcompare_as_references
-    movl MIRROR_OBJECT_CLASS_OFFSET(%rsi), %eax
-    UNPOISON_HEAP_REF eax
-    testl LITERAL(CLASS_FLAGS_CLASS_IS_VALUE), MIRROR_CLASS_FLAGS_OFFSET(%eax)
-    jz .Lcompare_as_references
-    POISON_HEAP_REF eax
-    cmpl MIRROR_OBJECT_CLASS_OFFSET(%rdi), %eax
-    movl LITERAL(0), %eax
-    jne .Lexit
     movq %gs:THREAD_SELF_OFFSET, %rdx     // pass Thread::Current()
     call SYMBOL(artCompareValueObjects)   // artCompareValueObjects(lhs, rhs, Thread*)
-    jmp .Lexit
-.Lcompare_as_references:
-    xor %eax, %eax
-    cmpl %edi, %esi
-    jne .Lexit
-    movl LITERAL(1), %eax
-.Lexit:
     RESTORE_SAVE_REFS_ONLY_FRAME          // restore frame up to return address
     ret
-END_FUNCTION art_quick_compare_objects
+END_FUNCTION art_quick_compare_value_objects
 
 DEFINE_FUNCTION art_quick_check_instance_of
     // Type check using the bit string passes null as the target class. In that case just throw.
