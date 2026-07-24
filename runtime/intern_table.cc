@@ -151,10 +151,37 @@ ObjPtr<mirror::String> InternTable::Lookup(Thread* self,
   return string;
 }
 
-void InternTable::AddNewTable() {
+void InternTable::FreezeSnapshot() {
   MutexLock mu(Thread::Current(), *Locks::intern_table_lock_);
-  weak_interns_.AddNewTable();
-  strong_interns_.AddNewTable();
+
+  // Promote weak interns to strong interns to avoid their removal even if strong roots that
+  // held them alive are later removed. Merge the tables to make lookup a little bit faster.
+  DCHECK(!strong_interns_.tables_.empty());
+  UnorderedSet* last_strong_set = &strong_interns_.tables_.back().set_;
+  DCHECK_EQ(weak_interns_.tables_.size(), 1u);
+  UnorderedSet* weak_set = &weak_interns_.tables_.back().set_;
+  // We actually want to compare `double` values of min and max load factors for equality.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wfloat-equal"
+  DCHECK_EQ(last_strong_set->GetMinLoadFactor(), weak_set->GetMinLoadFactor());
+  DCHECK_EQ(last_strong_set->GetMaxLoadFactor(), weak_set->GetMaxLoadFactor());
+#pragma GCC diagnostic pop
+  if (weak_set->size() > last_strong_set->size()) {
+    weak_set->swap(*last_strong_set);
+  }
+  for (GcRoot<mirror::String>& str : *weak_set) {
+    auto [it, inserted] = last_strong_set->insert(str);
+    DCHECK(inserted);
+  }
+  weak_set->clear();  // This also deallocates the storage.
+
+  if (!strong_interns_.tables_.back().set_.empty()) {
+    // Propagate the min/max load factor from the old active set.
+    Table::InternalTable new_table;
+    new_table.set_.SetLoadFactor(
+        last_strong_set->GetMinLoadFactor(), last_strong_set->GetMaxLoadFactor());
+    strong_interns_.tables_.push_back(std::move(new_table));
+  }
 }
 
 ObjPtr<mirror::String> InternTable::InsertStrong(ObjPtr<mirror::String> s, uint32_t hash) {
@@ -374,15 +401,6 @@ ObjPtr<mirror::String> InternTable::Table::Find(const Utf8String& string, uint32
     }
   }
   return nullptr;
-}
-
-void InternTable::Table::AddNewTable() {
-  // Propagate the min/max load factor from the old active set.
-  DCHECK(!tables_.empty());
-  const UnorderedSet& last_set = tables_.back().set_;
-  InternalTable new_table;
-  new_table.set_.SetLoadFactor(last_set.GetMinLoadFactor(), last_set.GetMaxLoadFactor());
-  tables_.push_back(std::move(new_table));
 }
 
 void InternTable::Table::Insert(ObjPtr<mirror::String> s, uint32_t hash) {

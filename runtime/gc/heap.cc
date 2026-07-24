@@ -2626,7 +2626,7 @@ void Heap::PreZygoteFork() NO_THREAD_SAFETY_ANALYSIS /* TODO: Why? */ {
   // Setup linear-alloc pool for post-zygote fork allocations before freezing
   // snapshots of intern-table and class-table.
   runtime->SetupLinearAllocForPostZygoteFork(self);
-  runtime->GetInternTable()->AddNewTable();
+  runtime->GetInternTable()->FreezeSnapshot();
   runtime->GetClassLinker()->MoveClassTableToPreZygote();
   VLOG(heap) << "Starting PreZygoteFork";
   // The end of the non-moving space may be protected, unprotect it so that we can copy the zygote

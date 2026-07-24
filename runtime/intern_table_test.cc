@@ -345,20 +345,33 @@ TEST_F(InternTableTest, LookupWeak) {
   EXPECT_OBJ_PTR_EQ(foobar.Get(), lookup_weak(6, "foobar"));
 }
 
-TEST_F(InternTableTest, InternStrongFrozenWeak) {
-  ScopedObjectAccess soa(Thread::Current());
-  InternTable intern_table;
-  StackHandleScope<1> hs(soa.Self());
-  Handle<mirror::String> foo(
-      hs.NewHandle(mirror::String::AllocFromModifiedUtf8(soa.Self(), "foo")));
+TEST_F(InternTableTest, FreezeSnapshot) {
+  Thread* self = Thread::Current();
+  ScopedObjectAccess soa(self);
+  StackHandleScope<2> hs(self);
+  Handle<mirror::String> foo(hs.NewHandle(mirror::String::AllocFromModifiedUtf8(self, "foo")));
   ASSERT_TRUE(foo != nullptr);
-  ObjPtr<mirror::String> weak_foo = intern_table.InternWeak(foo.Get());
-  ASSERT_TRUE(weak_foo == foo.Get());
+  Handle<mirror::String> bar(hs.NewHandle(mirror::String::AllocFromModifiedUtf8(self, "bar")));
+  ASSERT_TRUE(bar != nullptr);
 
-  intern_table.AddNewTable();
-
+  InternTable intern_table;
   ObjPtr<mirror::String> strong_foo = intern_table.InternStrong(foo.Get());
   ASSERT_TRUE(strong_foo == foo.Get());
+  ObjPtr<mirror::String> weak_bar = intern_table.InternWeak(bar.Get());
+  ASSERT_TRUE(weak_bar == bar.Get());
+
+  ASSERT_TRUE(intern_table.LookupStrong(self, foo.Get()) == foo.Get());
+  ASSERT_TRUE(intern_table.LookupWeak(self, foo.Get()) == nullptr);
+  ASSERT_TRUE(intern_table.LookupStrong(self, bar.Get()) == nullptr);
+  ASSERT_TRUE(intern_table.LookupWeak(self, bar.Get()) == bar.Get());
+
+  intern_table.FreezeSnapshot();
+
+  // No change for "foo". The "bar" is promoted to strong intern.
+  ASSERT_TRUE(intern_table.LookupStrong(self, foo.Get()) == foo.Get());
+  ASSERT_TRUE(intern_table.LookupWeak(self, foo.Get()) == nullptr);
+  ASSERT_TRUE(intern_table.LookupStrong(self, bar.Get()) == bar.Get());
+  ASSERT_TRUE(intern_table.LookupWeak(self, bar.Get()) == nullptr);
 }
 
 }  // namespace art
