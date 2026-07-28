@@ -4074,8 +4074,7 @@ void Heap::GrowForUtilization(collector::GarbageCollector* collector_ran,
       // bytes allocated during GC.
       num_bytes_alive_after_gc_ = UnsignedDifference(bytes_allocated_before_gc, freed_bytes);
 
-      if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
-          time_based_gc_trigger_.IsEnabled()) {
+      if (time_based_gc_trigger_.IsEnabled()) {
         // Time based GC triggering isn't based on target footprint. Set a
         // generous value for target footprint as a fallback to ensure we
         // start concurrent GC before running out of heap and provide
@@ -4619,8 +4618,7 @@ inline float Heap::NativeMemoryOverTarget(size_t current_native_bytes,
                                                 : target_footprint_.load(std::memory_order_relaxed);
   size_t weighted_num_bytes_allocated = GetBytesAllocated() + weighted_native_bytes;
 
-  if (com::android::art::rw::flags::enable_time_based_gc_triggering() &&
-      time_based_gc_trigger_.IsActive()) {
+  if (time_based_gc_trigger_.IsActive()) {
     return time_based_gc_trigger_.NativeMemoryOverTarget(GetBytesAllocated(),
                                                          current_native_bytes,
                                                          min_native_bytes_since_last_gc,
@@ -4690,8 +4688,7 @@ bool Heap::ClearSoftReferencesForHeapOccupancy() const {
     size_t bytes_allocated = num_bytes_allocated_.load(std::memory_order_relaxed);
     return static_cast<float>(bytes_allocated) > growth_limit_ / kMarginMultiplierForClearSoft;
   }
-  if (kIsDebugBuild && com::android::art::rw::flags::enable_time_based_gc_triggering() &&
-      time_based_gc_trigger_.IsEnabled()) {
+  if (kIsDebugBuild && time_based_gc_trigger_.IsEnabled()) {
     CHECK_EQ(target, growth_limit_);
   }
   float concurrency_margin = kMarginMultiplierForClearSoft * (target - concurrent_start_bytes_);
@@ -5212,12 +5209,9 @@ void Heap::PostForkChildAction(Thread* self) {
   SetIdealFootprint(growth_limit_);
   SetDefaultConcurrentStartBytes();
 
-  if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
-    // Clear time_based_gc_threshold_ so we trigger the first concurrent GC
-    // based on historical concurrent_start_bytes_ rather than time based
-    // thresholding.
-    time_based_gc_trigger_.Reset();
-  }
+  // Clear time_based_gc_threshold_ so we trigger the first concurrent GC based on historical
+  // concurrent_start_bytes_ rather than time based thresholding.
+  time_based_gc_trigger_.Reset();
 
   // Shrink heap after kPostForkMaxHeapDurationMS, to force a memory hog process to GC.
   // This remains high enough that many processes will continue without a GC.
