@@ -210,14 +210,13 @@ TEST(TimeBasedGcTriggerTest, TimeTrigger) {
 }
 
 TEST(TimeBasedGcTriggerTest, UnnecessaryBlockingGc) {
-  // If an app suddenly starts to allocate at a high rate, we should do our
-  // best to trigger GC soon enough that we finish GC before hitting the
-  // growth limit.
+  // If an app suddenly starts to allocate at a high rate, we should do our best to trigger GC
+  // soon enough that we finish GC before hitting the growth limit.
 
   TestHeap heap(true, 1.0, 8.0 * GB / KB, 6 * MB);
 
-  // Say the first GC took 1 second to complete. In the meantime, we are
-  // allocating at 1MB per second.
+  // Say the first GC took 1 second to complete. In the meantime, we are allocating at 1MB per
+  // second.
   heap.StartGc();
   for (size_t i = 0; i < 10; ++i) {
     heap.Alloc(1 * MB / 10);
@@ -226,14 +225,14 @@ TEST(TimeBasedGcTriggerTest, UnnecessaryBlockingGc) {
   heap.FinishGc(true, 0 * MB, 1 * MB);
 
   // Allocate at a rate of 1MB per second.
-  // The normal time based GC trigger would kick in after around 90 seconds
-  // and 90MB of allocations:
+  // The normal time based GC trigger would kick in after around 90 seconds and 90MB of
+  // allocations:
   //  1000 / (90 * 1000) = 0.01111 fraction of a core spent doing GC.
   //  90 MB / 8 GB = 0.01098 fraction of memory saved doing GC.
   //
-  // We set a growth limit of 6MB, which we'll hit long before the normal time
-  // based GC trigger would kick in. That gives us 5x GC cpu time to figure
-  // out we need to GC early, which should be plenty.
+  // We set a growth limit of 6MB, which we'll hit long before the normal time based GC trigger
+  // would kick in. That gives us 5x GC cpu time to figure out we need to GC early, which should
+  // be plenty.
   uint64_t end = heap.Now() + MsToNs(5000);
   TimeBasedGcTrigger::NeedGc need_gc;
   while (heap.Now() < end) {
