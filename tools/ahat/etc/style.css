@@ -64,3 +64,17 @@ table th {
   text-decoration: underline;
   color: #073042;
 }
+
+img.preview {
+  max-width: 200px;
+  max-height: 200px;
+  object-fit: contain;
+  cursor: pointer;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  transition: opacity 0.2s ease-in-out;
+}
+
+img.preview:hover {
+  opacity: 0.85;
+}

@@ -541,12 +541,12 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
     }
 
     @NonNull
-    // TODO: b/506137532 - Remove lint suppression when the shouldVerifyCompilationArtifacts
-    // API is finalized in an API bump and add a SdkLevel.isAtLeast check.
-    @SuppressLint("NewApi")
     private boolean shouldUseCompOS() {
-        return Flags.verifiedDexopt() && mPkgState.shouldVerifyCompilationArtifacts()
-                && isCompOsAllowed() && !ReasonMapping.BOOT_REASONS.contains(mParams.getReason())
+        if (!Flags.verifiedDexopt()) {
+            return false;
+        }
+        return mPkgState.shouldVerifyCompilationArtifacts() && isCompOsAllowed()
+                && !ReasonMapping.BOOT_REASONS.contains(mParams.getReason())
                 && Constants.isVmSupported();
     }
 
@@ -808,8 +808,11 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
      */
     @NonNull
     public final boolean verify() throws RemoteException {
-        if (!Flags.verifiedDexopt() || !mPkgState.shouldVerifyCompilationArtifacts()
-                || !isCompOsAllowed() || mInjector.isPreReboot()) {
+        if (!Flags.verifiedDexopt()) {
+            return true;
+        }
+        if (!mPkgState.shouldVerifyCompilationArtifacts() || !isCompOsAllowed()
+                || mInjector.isPreReboot()) {
             return true;
         }
         boolean overallSucceeded = true;

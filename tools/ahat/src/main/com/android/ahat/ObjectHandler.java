@@ -31,6 +31,7 @@ import com.android.ahat.heapdump.RootType;
 import com.android.ahat.heapdump.Site;
 import com.android.ahat.heapdump.Value;
 import java.io.IOException;
+import java.net.URI;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -260,8 +261,8 @@ class ObjectHandler implements AhatHandler {
     AhatInstance bitmap = inst.getAssociatedBitmapInstance();
     if (bitmap != null) {
       doc.section("Bitmap Image");
-      doc.println(DocString.image(
-            DocString.formattedUri("bitmap?id=0x%x", bitmap.getId()), "bitmap image"));
+      URI uri = DocString.formattedUri("bitmap?id=0x%x", bitmap.getId());
+      doc.println(DocString.link(uri, DocString.imagePreview(uri, "bitmap image")));
     }
   }
 

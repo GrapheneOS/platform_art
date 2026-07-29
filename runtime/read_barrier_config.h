@@ -95,6 +95,8 @@ EXPORT extern const bool gUseUserfaultfd;
 // Disabled for performance reasons.
 static constexpr bool kCheckDebugDisallowReadBarrierCount = kIsDebugBuild;
 
+inline bool UseCompactObjectHeader();
+
 }  // namespace art
 
 #endif  // __cplusplus

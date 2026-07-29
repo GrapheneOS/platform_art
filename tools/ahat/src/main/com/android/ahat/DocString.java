@@ -67,6 +67,13 @@ class DocString {
   }
 
   /**
+   * Construct a new DocString initialized with the given preview image.
+   */
+  public static DocString imagePreview(URI uri, String alt) {
+    return (new DocString()).appendImagePreview(uri, alt);
+  }
+
+  /**
    * Append literal text to the given doc string.
    * Returns this object.
    */
@@ -248,6 +255,16 @@ class DocString {
     mStringBuilder.append("\" />");
     return this;
   }
+
+  public DocString appendImagePreview(URI uri, String alt) {
+    mStringBuilder.append("<img class=\"preview\" alt=\"");
+    mStringBuilder.append(HtmlEscaper.escape(alt));
+    mStringBuilder.append("\" src=\"");
+    mStringBuilder.append(uri.toASCIIString());
+    mStringBuilder.append("\" />");
+    return this;
+  }
+
 
   public DocString appendThumbnail(URI uri, String alt) {
     mStringBuilder.append("<img height=\"16\" alt=\"");

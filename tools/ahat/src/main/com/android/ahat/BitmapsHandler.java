@@ -22,6 +22,7 @@ import com.android.ahat.heapdump.AhatSnapshot;
 import com.android.ahat.heapdump.Size;
 import com.android.ahat.heapdump.Sort;
 import java.io.IOException;
+import java.net.URI;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -90,12 +91,15 @@ class BitmapsHandler implements AhatHandler {
              bitmaps.append(Summarizer.summarize(inst)).append(" ");
         }
 
+        URI uri = DocString.formattedUri("bitmap?id=0x%x", rep.getId());
+        DocString preview = DocString.link(uri, DocString.imagePreview(uri, "bitmap"));
+
         doc.row(
             DocString.format("%,d", size),
             DocString.format("%,d", count),
             DocString.format("%,d", size * count),
             DocString.text(rep.getHeap().getName()),
-            DocString.image(DocString.formattedUri("bitmap?id=0x%x", rep.getId()), "bitmap"),
+            preview,
             bitmaps
         );
     }
