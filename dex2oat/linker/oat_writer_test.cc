@@ -976,7 +976,7 @@ TEST_F(OatTest, AlignmentCheck) {
   // which may result in a "file not found" error.
   ASSERT_TRUE(java_lang_dex_file_ != nullptr);
   const DexFile& dex_file = *java_lang_dex_file_;
-  std::string dex_location = dex_file.GetLocation().ToString();
+  std::string dex_location(dex_file.GetLocation().Base());
   std::vector<std::string> filenames = GetLibCoreDexFileNames();
   auto it = std::find_if(
       filenames.cbegin(),

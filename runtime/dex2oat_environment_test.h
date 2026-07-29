@@ -262,11 +262,11 @@ class Dex2oatEnvironmentTest : public Dex2oatScratchDirs, public CommonRuntimeTe
     return WEXITSTATUS(res.status_code);
   }
 
-  void CreateDexMetadata(const std::string& vdex,
+  void CreateDexMetadata(std::string_view vdex,
                          const std::string& out_dm,
                          bool page_aligned = false) {
     // Read the vdex bytes.
-    std::unique_ptr<File> vdex_file(OS::OpenFileForReading(vdex.c_str()));
+    std::unique_ptr<File> vdex_file(OS::OpenFileForReading(std::string(vdex).c_str()));
     std::vector<uint8_t> data(vdex_file->GetLength());
     ASSERT_TRUE(vdex_file->ReadFully(data.data(), data.size()));
 

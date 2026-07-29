@@ -206,7 +206,7 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
 
   // Enable write for dex2dex.
   for (const DexFile* dex_file : class_path) {
-    out_helper.dex_file_locations.push_back(dex_file->GetLocation().ToString());
+    out_helper.dex_file_locations.push_back(std::string(dex_file->GetLocation().Base()));
     if (dex_file->IsReadOnly()) {
       dex_file->EnableWrite();
     }
