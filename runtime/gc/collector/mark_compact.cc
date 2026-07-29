@@ -589,8 +589,6 @@ MarkCompact::MarkCompact(Heap* heap)
   if (UNLIKELY(!compaction_buffers_map_.IsValid())) {
     LOG(FATAL) << "Failed to allocate concurrent mark-compact compaction buffers" << err_msg;
   }
-  // In most of the cases, we don't expect more than one LinearAlloc space.
-  linear_alloc_spaces_data_.reserve(1);
 
   // Initialize GC metrics.
   metrics::ArtMetrics* metrics = GetMetrics();
@@ -646,8 +644,18 @@ void MarkCompact::AddLinearAllocSpaceData(uint8_t* begin, size_t len) {
     LOG(FATAL) << "Failed to allocate linear-alloc page-status shadow map: " << err_msg;
     UNREACHABLE();
   }
-  linear_alloc_spaces_data_.emplace_back(
+  linear_alloc_spaces_data_.emplace_front(
       std::forward<MemMap>(shadow), std::forward<MemMap>(page_status_map), begin, begin + len);
+}
+
+MarkCompact::LinearAllocSpaceData* MarkCompact::FindLinearAllocSpace(const uint8_t* addr) const {
+  for (auto it = linear_alloc_spaces_begin_; it != linear_alloc_spaces_data_.end(); ++it) {
+    const auto& data = *it;
+    if (data.begin_ <= addr && addr < data.end_) {
+      return const_cast<LinearAllocSpaceData*>(&data);
+    }
+  }
+  return nullptr;
 }
 
 void MarkCompact::ClampGrowthLimit(size_t new_capacity) {
@@ -4123,14 +4131,9 @@ class MarkCompact::ImmuneSpaceUpdateObjVisitor {
         if (ptr == nullptr) {
           return false;
         }
-        for (auto& data : collector_->linear_alloc_spaces_data_) {
-          // Ensure native-roots array is not in any of the post-zygote-fork
-          // linear-alloc spaces (usually there is only one).
-          if (static_cast<uint8_t*>(ptr) >= data.begin_ && static_cast<uint8_t*>(ptr) < data.end_) {
-            return false;
-          }
-        }
-        return true;
+        // Ensure native-roots array is not in any of the post-zygote-fork
+        // linear-alloc spaces (usually there is only one).
+        return collector_->FindLinearAllocSpace(static_cast<const uint8_t*>(ptr)) == nullptr;
       };
       obj->AsDexCache()->VisitNativeRoots<kVerifyNone, kWithoutReadBarrier>(*this, should_visit);
     }
@@ -4427,6 +4430,19 @@ void MarkCompact::CompactionPause() {
     heap_->GetReferenceProcessor()->UpdateRoots(this);
   }
   bool has_zygote_space = heap_->HasZygoteSpace();
+  GcVisitedArenaPool* arena_pool =
+      static_cast<GcVisitedArenaPool*>(runtime->GetLinearAllocArenaPool());
+  {
+    // Read a stable value, to be used when updating immune spaces. We refresh
+    // the value below before userfaultfd registration of linear-alloc spaces
+    // within a single critical section of linear-alloc lock.
+    // Note that it is theoretically possible to add another linear-alloc space
+    // after this critical section and before updating immune spaces. However,
+    // we couldn't create GC-roots in such linear-alloc space(s) as we are
+    // in a STW pause.
+    WriterMutexLock pool_wmu(thread_running_gc_, arena_pool->GetLock());
+    linear_alloc_spaces_begin_ = linear_alloc_spaces_data_.begin();
+  }
   {
     // TODO: Immune space updation has to happen either before or after
     // remapping pre-compact pages to from-space. And depending on when it's
@@ -4473,8 +4489,6 @@ void MarkCompact::CompactionPause() {
     }
     SweepSystemWeaks(thread_running_gc_, runtime, /*paused=*/true);
 
-    GcVisitedArenaPool* arena_pool =
-        static_cast<GcVisitedArenaPool*>(runtime->GetLinearAllocArenaPool());
     // Update immune/pre-zygote class-tables in case class redefinition took
     // place. pre-zygote class-tables that are not in immune spaces are updated
     // below if we are in fallback-mode or if there is no zygote space. So in
@@ -4487,12 +4501,12 @@ void MarkCompact::CompactionPause() {
     // linear_alloc_arenas_ below, we will miss updating their pages. The same
     // reason also applies to new allocations within the existing arena which
     // may change last_byte.
-    // Since we are in a STW pause, this shouldn't happen anyways, but holding
-    // the lock confirms it.
     // TODO (b/305779657): Replace with ExclusiveTryLock() and assert that it
     // doesn't fail once it is available for ReaderWriterMutex.
     WriterMutexLock pool_wmu(thread_running_gc_, arena_pool->GetLock());
-
+    // Record begin of linear-alloc spaces under arena-pool lock to ensure no
+    // new ones get added before userfaultfd registration and concurrent compaction.
+    linear_alloc_spaces_begin_ = linear_alloc_spaces_data_.begin();
     // TODO: Find out why it's not sufficient to visit native roots of immune
     // spaces, and why all the pre-zygote fork arenas have to be linearly updated.
     // Is it possible that some native root starts getting pointed to by some object
@@ -4656,7 +4670,8 @@ void MarkCompact::KernelPreparation() {
       }
     }
     // Prepare linear-alloc for concurrent compaction.
-    for (auto& data : linear_alloc_spaces_data_) {
+    for (auto it = linear_alloc_spaces_begin_; it != linear_alloc_spaces_data_.end(); ++it) {
+      auto& data = *it;
       DCHECK_EQ(static_cast<ssize_t>(data.shadow_.Size()), data.end_ - data.begin_);
       // There could be threads running in suspended mode when the compaction
       // pause is being executed. In order to make the userfaultfd setup atomic,
@@ -4758,11 +4773,9 @@ bool MarkCompact::SigbusHandler(siginfo_t* info) {
       return true;
     } else {
       // Find the linear-alloc space containing fault-addr
-      for (auto& data : linear_alloc_spaces_data_) {
-        if (data.begin_ <= fault_page && data.end_ > fault_page) {
-          ConcurrentlyProcessLinearAllocPage(fault_page, spc.TolerateEnoent());
-          return true;
-        }
+      if (FindLinearAllocSpace(fault_page) != nullptr) {
+        ConcurrentlyProcessLinearAllocPage(fault_page, spc.TolerateEnoent());
+        return true;
       }
       // Fault address doesn't belong to either moving-space or linear-alloc.
       return false;
@@ -4772,12 +4785,7 @@ bool MarkCompact::SigbusHandler(siginfo_t* info) {
     // compaction was finished, but ends up here. In that case, if the fault
     // address is valid then consider it handled.
     return HasAddress(reinterpret_cast<mirror::Object*>(fault_page)) ||
-           linear_alloc_spaces_data_.end() !=
-               std::find_if(linear_alloc_spaces_data_.begin(),
-                            linear_alloc_spaces_data_.end(),
-                            [fault_page](const LinearAllocSpaceData& data) {
-                              return data.begin_ <= fault_page && data.end_ > fault_page;
-                            });
+           FindLinearAllocSpace(fault_page) != nullptr;
   }
 }
 
@@ -5095,13 +5103,7 @@ void MarkCompact::ConcurrentlyProcessLinearAllocPage(uint8_t* fault_page, bool t
     }
   } else {
     // Find the linear-alloc space containing fault-page
-    LinearAllocSpaceData* space_data = nullptr;
-    for (auto& data : linear_alloc_spaces_data_) {
-      if (data.begin_ <= fault_page && fault_page < data.end_) {
-        space_data = &data;
-        break;
-      }
-    }
+    LinearAllocSpaceData* space_data = FindLinearAllocSpace(fault_page);
     DCHECK_NE(space_data, nullptr);
     ptrdiff_t diff = space_data->shadow_.Begin() - space_data->begin_;
     size_t page_idx = DivideByPageSize(fault_page - space_data->begin_);
@@ -5233,19 +5235,15 @@ void MarkCompact::ProcessLinearAlloc() {
       }
       // Find the linear-alloc space containing the arena
       LinearAllocSpaceData* curr_space_data = space_data;
-      for (auto& data : linear_alloc_spaces_data_) {
-        if (data.begin_ <= arena_begin && arena_begin < data.end_) {
-          // Since arenas are sorted, the next space should be higher in address
-          // order than the current one.
-          DCHECK(space_data == nullptr || data.begin_ >= space_data->end_);
-          diff = data.shadow_.Begin() - data.begin_;
-          state_arr = reinterpret_cast<Atomic<PageState>*>(data.page_status_map_.Begin());
-          space_data = &data;
-          break;
-        }
-      }
+      space_data = FindLinearAllocSpace(arena_begin);
+      // Since arenas are sorted, the next space should be higher in address
+      // order than the current one.
+      DCHECK(space_data != nullptr &&
+             (curr_space_data == nullptr || space_data->begin_ >= curr_space_data->end_));
       CHECK_NE(space_data, curr_space_data)
           << "Couldn't find space for arena-begin:" << static_cast<void*>(arena_begin);
+      diff = space_data->shadow_.Begin() - space_data->begin_;
+      state_arr = reinterpret_cast<Atomic<PageState>*>(space_data->page_status_map_.Begin());
     }
     // Map the processed arenas if we found a hole within the current space.
     if (unmapped_range_end != nullptr && unmapped_range_end < arena_begin) {
@@ -5391,7 +5389,8 @@ void MarkCompact::CompactionPhase() {
     UnregisterUffd(bump_pointer_space_->Begin(), unregister_size);
   }
   // Unregister linear-alloc spaces
-  for (auto& data : linear_alloc_spaces_data_) {
+  for (auto it = linear_alloc_spaces_begin_; it != linear_alloc_spaces_data_.end(); ++it) {
+    auto& data = *it;
     DCHECK_EQ(data.end_ - data.begin_, static_cast<ssize_t>(data.shadow_.Size()));
     UnregisterUffd(data.begin_, data.shadow_.Size());
   }
@@ -5413,7 +5412,8 @@ void MarkCompact::CompactionPhase() {
   // madvise linear-allocs's page-status array. Note that we don't need to
   // madvise the shado-map as the pages from it were reclaimed in
   // ProcessLinearAlloc() after arenas were mapped.
-  for (auto& data : linear_alloc_spaces_data_) {
+  for (auto it = linear_alloc_spaces_begin_; it != linear_alloc_spaces_data_.end(); ++it) {
+    auto& data = *it;
     data.page_status_map_.MadviseDontNeedAndZero();
   }
 }
