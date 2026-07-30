@@ -1374,28 +1374,31 @@ bool ClassLinker::InitFromBootImage(std::string* error_msg) {
       return false;
     }
   }
+  const GlobalImageHeader& global_image_header = spaces[0]->GetGlobalImageHeader();
   DCHECK(!runtime->HasResolutionMethod());
-  runtime->SetResolutionMethod(image_header.GetImageMethod(ImageHeader::kResolutionMethod));
-  runtime->SetImtConflictMethod(image_header.GetImageMethod(ImageHeader::kImtConflictMethod));
+  runtime->SetResolutionMethod(
+      global_image_header.GetImageMethod(GlobalImageHeader::kResolutionMethod));
+  runtime->SetImtConflictMethod(
+      global_image_header.GetImageMethod(GlobalImageHeader::kImtConflictMethod));
   runtime->SetImtUnimplementedMethod(
-      image_header.GetImageMethod(ImageHeader::kImtUnimplementedMethod));
+      global_image_header.GetImageMethod(GlobalImageHeader::kImtUnimplementedMethod));
   runtime->SetCalleeSaveMethod(
-      image_header.GetImageMethod(ImageHeader::kSaveAllCalleeSavesMethod),
+      global_image_header.GetImageMethod(GlobalImageHeader::kSaveAllCalleeSavesMethod),
       CalleeSaveType::kSaveAllCalleeSaves);
   runtime->SetCalleeSaveMethod(
-      image_header.GetImageMethod(ImageHeader::kSaveRefsOnlyMethod),
+      global_image_header.GetImageMethod(GlobalImageHeader::kSaveRefsOnlyMethod),
       CalleeSaveType::kSaveRefsOnly);
   runtime->SetCalleeSaveMethod(
-      image_header.GetImageMethod(ImageHeader::kSaveRefsAndArgsMethod),
+      global_image_header.GetImageMethod(GlobalImageHeader::kSaveRefsAndArgsMethod),
       CalleeSaveType::kSaveRefsAndArgs);
   runtime->SetCalleeSaveMethod(
-      image_header.GetImageMethod(ImageHeader::kSaveEverythingMethod),
+      global_image_header.GetImageMethod(GlobalImageHeader::kSaveEverythingMethod),
       CalleeSaveType::kSaveEverything);
   runtime->SetCalleeSaveMethod(
-      image_header.GetImageMethod(ImageHeader::kSaveEverythingMethodForClinit),
+      global_image_header.GetImageMethod(GlobalImageHeader::kSaveEverythingMethodForClinit),
       CalleeSaveType::kSaveEverythingForClinit);
   runtime->SetCalleeSaveMethod(
-      image_header.GetImageMethod(ImageHeader::kSaveEverythingMethodForSuspendCheck),
+      global_image_header.GetImageMethod(GlobalImageHeader::kSaveEverythingMethodForSuspendCheck),
       CalleeSaveType::kSaveEverythingForSuspendCheck);
 
   std::vector<const OatFile*> oat_files =

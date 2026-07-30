@@ -188,9 +188,14 @@ inline std::vector<size_t> CompilationHelper::GetImageObjectSectionSizes() {
   for (ScratchFile& image_file : image_files) {
     std::unique_ptr<File> file(OS::OpenFileForReading(image_file.GetFilename().c_str()));
     CHECK(file.get() != nullptr);
+    GlobalImageHeader global_header;
+    ProcessMetadata process_metadata;
+    std::string error_msg;
+    CHECK(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+        file.get(), &global_header, &process_metadata, &error_msg))
+        << error_msg;
     ImageHeader image_header;
-    CHECK_EQ(file->ReadFully(&image_header, sizeof(image_header)), true);
-    CHECK(image_header.IsValid());
+    CHECK(file->PreadFully(&image_header, sizeof(image_header), process_metadata.GetImageOffset()));
     ret.push_back(image_header.GetObjectsSection().Size());
   }
   return ret;
@@ -253,13 +258,15 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
     dex_file_to_oat_index_map.insert(std::make_pair(dex_file, image_idx));
     ++image_idx;
   }
+  std::vector<ImageContainerMetadata> image_container_metadata(oat_filenames.size());
   std::unique_ptr<ImageWriter> writer(new ImageWriter(*compiler_options_,
                                                       kRequestedImageBase,
                                                       storage_mode,
                                                       oat_filenames,
                                                       dex_file_to_oat_index_map,
-                                                      /*class_loader=*/ nullptr,
-                                                      /*dirty_image_objects=*/ nullptr));
+                                                      /*class_loader=*/nullptr,
+                                                      /*dirty_image_objects=*/nullptr,
+                                                      &image_container_metadata));
   {
     {
       jobject class_loader = nullptr;
@@ -385,10 +392,31 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
       }
     }
 
-    bool success_image = writer->Write(File::kInvalidFd,
-                                       image_filenames,
-                                       image_filenames.size());
+    for (size_t oat_index = 0; oat_index < image_filenames.size(); ++oat_index) {
+      std::unique_ptr<File>& image_file = image_container_metadata[oat_index].image_file;
+      if (image_file == nullptr) {
+        image_file.reset(OS::CreateEmptyFile(image_filenames[oat_index].c_str()));
+        ASSERT_TRUE(image_file != nullptr);
+      }
+    }
+    bool success_image = writer->Write(image_filenames.size());
     ASSERT_TRUE(success_image);
+    for (auto& metadata : image_container_metadata) {
+      File* file = metadata.image_file.get();
+      ASSERT_TRUE(file != nullptr);
+      GlobalImageHeader& global_header = metadata.global_header;
+      std::vector<ProcessTocEntry>& process_metadata_entries = metadata.process_metadata;
+      const std::vector<gc::accounting::ContinuousSpaceBitmap>& gc_bitmaps = metadata.gc_bitmaps;
+
+      std::string error_msg;
+      ASSERT_TRUE(global_header.WriteGlobalContainerMetadata(
+          file,
+          ArrayRef<ProcessTocEntry>(process_metadata_entries),
+          ArrayRef<const gc::accounting::ContinuousSpaceBitmap>(gc_bitmaps),
+          &error_msg))
+          << error_msg;
+      ASSERT_EQ(file->FlushClose(), 0);
+    }
   }
 }
 

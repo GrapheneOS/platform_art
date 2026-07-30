@@ -75,6 +75,15 @@ class TimingLogger;
 
 namespace linker {
 
+// Container metadata (global header, process TOC entries, and GC bitmaps) for each output .art
+// file.
+struct ImageContainerMetadata {
+  GlobalImageHeader global_header;
+  std::vector<ProcessTocEntry> process_metadata;
+  std::vector<gc::accounting::ContinuousSpaceBitmap> gc_bitmaps;
+  std::unique_ptr<File> image_file;
+};
+
 // Write a Space built during compilation for use during execution.
 class ImageWriter final {
  public:
@@ -84,7 +93,8 @@ class ImageWriter final {
               const std::vector<std::string>& oat_filenames,
               const HashMap<const DexFile*, size_t>& dex_file_oat_index_map,
               jobject class_loader,
-              const std::vector<std::string>* dirty_image_objects);
+              const std::vector<std::string>* dirty_image_objects,
+              std::vector<ImageContainerMetadata>* image_container_metadata);
   ~ImageWriter();
 
   /*
@@ -150,20 +160,20 @@ class ImageWriter final {
   }
 
   const uint8_t* GetOatFileBegin(size_t oat_index) const {
-    return GetImageInfo(oat_index).oat_file_begin_;
+    return GetGlobalImageHeader(oat_index).GetOatFileBegin();
   }
 
-  // If image_fd is not File::kInvalidFd, then we use that for the image file. Otherwise we open
-  // the names in image_filenames.
-  // If oat_fd is not File::kInvalidFd, then we use that for the oat file. Otherwise we open
-  // the names in oat_filenames.
-  bool Write(int image_fd,
-             const std::vector<std::string>& image_filenames,
-             size_t component_count)
-      REQUIRES(!Locks::mutator_lock_);
+  // Writes the image data and headers to the configured image files.
+  //
+  // Performs native data and object fixups, creates the local ImageHeader (and GlobalImageHeader
+  // if this is the first process in the container), and writes image slices and metadata.
+  //
+  // `component_count` specifies the number of boot classpath components included in this image.
+  // Returns true on success, or false if an error occurred during image generation.
+  bool Write(size_t component_count) REQUIRES(!Locks::mutator_lock_);
 
-  uintptr_t GetOatDataBegin(size_t oat_index) {
-    return reinterpret_cast<uintptr_t>(GetImageInfo(oat_index).oat_data_begin_);
+  uintptr_t GetOatDataBegin(size_t oat_index) const {
+    return reinterpret_cast<uintptr_t>(GetGlobalImageHeader(oat_index).GetOatDataBegin());
   }
 
   // Get the index of the oat file containing the dex file.
@@ -355,16 +365,6 @@ class ImageWriter final {
     // Offset of the oat file for this image from start of oat files. This is
     // valid when the previous oat file has been written.
     size_t oat_offset_ = 0;
-    // Layout of the loaded ELF file containing the oat file, valid after UpdateOatFileLayout().
-    const uint8_t* oat_file_begin_ = nullptr;
-    size_t oat_loaded_size_ = 0;
-    const uint8_t* oat_data_begin_ = nullptr;
-    size_t oat_size_ = 0;  // Size of the corresponding oat data.
-    // The oat header checksum, valid after UpdateOatFileHeader().
-    uint32_t oat_checksum_ = 0u;
-
-    // Image bitmap which lets us know where the objects inside of the image reside.
-    gc::accounting::ContinuousSpaceBitmap image_bitmap_;
 
     // Offset from oat_data_begin_ to the stubs.
     uint32_t stub_offsets_[kNumberOfStubTypes] = {};
@@ -429,12 +429,14 @@ class ImageWriter final {
   // Returns the address in the boot image if we are compiling the app image.
   const uint8_t* GetOatAddress(StubType type) const;
 
-  const uint8_t* GetOatAddressForOffset(uint32_t offset, const ImageInfo& image_info) const {
+  const uint8_t* GetOatAddressForOffset(uint32_t offset, size_t oat_index) const {
     // With Quick, code is within the OatFile, as there are all in one
     // .o ELF object. But interpret it as signed.
-    DCHECK_LE(static_cast<int32_t>(offset), static_cast<int32_t>(image_info.oat_size_));
-    DCHECK(image_info.oat_data_begin_ != nullptr);
-    return offset == 0u ? nullptr : image_info.oat_data_begin_ + static_cast<int32_t>(offset);
+    const uint8_t* oat_data_begin = GetGlobalImageHeader(oat_index).GetOatDataBegin();
+    const uint8_t* oat_data_end = GetGlobalImageHeader(oat_index).GetOatDataEnd();
+    DCHECK_LE(static_cast<int32_t>(offset), static_cast<int32_t>(oat_data_end - oat_data_begin));
+    DCHECK(oat_data_begin != nullptr);
+    return offset == 0u ? nullptr : oat_data_begin + static_cast<int32_t>(offset);
   }
 
   // Returns true if the class was in the original requested image classes list.
@@ -460,8 +462,9 @@ class ImageWriter final {
   // Lays out where the image objects will be at runtime.
   void CalculateNewObjectOffsets()
       REQUIRES_SHARED(Locks::mutator_lock_);
-  void CreateHeader(size_t oat_index, size_t component_count)
+  void CreateGlobalHeader(size_t oat_index, size_t component_count)
       REQUIRES_SHARED(Locks::mutator_lock_);
+  void CreateHeader(size_t oat_index) REQUIRES_SHARED(Locks::mutator_lock_);
   bool CreateImageRoots() REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Creates the contiguous image in memory and adjusts pointers.
@@ -500,7 +503,7 @@ class ImageWriter final {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Get quick code for non-resolution/imt_conflict/abstract method.
-  const uint8_t* GetQuickCode(ArtMethod* method, const ImageInfo& image_info)
+  const uint8_t* GetQuickCode(ArtMethod* method, size_t oat_index)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Return true if a method is likely to be dirtied at runtime.
@@ -599,6 +602,51 @@ class ImageWriter final {
     return image_infos_[oat_index];
   }
 
+  ImageContainerMetadata& GetImageContainerMetadata(size_t oat_index) {
+    DCHECK_LT(oat_index, image_container_metadata_->size());
+    return (*image_container_metadata_)[oat_index];
+  }
+
+  const ImageContainerMetadata& GetImageContainerMetadata(size_t oat_index) const {
+    DCHECK_LT(oat_index, image_container_metadata_->size());
+    return (*image_container_metadata_)[oat_index];
+  }
+
+  GlobalImageHeader& GetGlobalImageHeader(size_t oat_index) {
+    return GetImageContainerMetadata(oat_index).global_header;
+  }
+
+  const GlobalImageHeader& GetGlobalImageHeader(size_t oat_index) const {
+    return GetImageContainerMetadata(oat_index).global_header;
+  }
+
+  std::vector<ProcessTocEntry>& GetProcessMetadata(size_t oat_index = GetDefaultOatIndex()) {
+    return GetImageContainerMetadata(oat_index).process_metadata;
+  }
+
+  const std::vector<ProcessTocEntry>& GetProcessMetadata(
+      size_t oat_index = GetDefaultOatIndex()) const {
+    return GetImageContainerMetadata(oat_index).process_metadata;
+  }
+
+  std::vector<gc::accounting::ContinuousSpaceBitmap>& GetImageBitmaps(
+      size_t oat_index = GetDefaultOatIndex()) {
+    return GetImageContainerMetadata(oat_index).gc_bitmaps;
+  }
+
+  const std::vector<gc::accounting::ContinuousSpaceBitmap>& GetImageBitmaps(
+      size_t oat_index = GetDefaultOatIndex()) const {
+    return GetImageContainerMetadata(oat_index).gc_bitmaps;
+  }
+
+  File* GetImageFile(size_t oat_index = GetDefaultOatIndex()) {
+    return GetImageContainerMetadata(oat_index).image_file.get();
+  }
+
+  const File* GetImageFile(size_t oat_index = GetDefaultOatIndex()) const {
+    return GetImageContainerMetadata(oat_index).image_file.get();
+  }
+
   // Return true if there already exists a native allocation for an object.
   bool NativeRelocationAssigned(void* ptr) const;
 
@@ -675,7 +723,7 @@ class ImageWriter final {
   JniStubHashMap<std::pair<ArtMethod*, JniStubMethodRelocation>> jni_stub_map_;
 
   // Runtime ArtMethods which aren't reachable from any Class but need to be copied into the image.
-  ArtMethod* image_methods_[ImageHeader::kImageMethodsCount];
+  ArtMethod* image_methods_[GlobalImageHeader::kImageMethodsCount];
 
   // Counters for measurements, used for logging only.
   uint64_t dirty_methods_;
@@ -706,6 +754,9 @@ class ImageWriter final {
   // Each entry contains a class descriptor with zero or more reference fields, which denote a path
   // to the dirty object.
   const std::vector<std::string>* dirty_image_objects_;
+
+  // Pointer to the container metadata lists managed by dex2oat.
+  std::vector<ImageContainerMetadata>* image_container_metadata_;
 
   // Dirty object instances and their sort keys parsed from dirty_image_object_
   HashMap<mirror::Object*, uint32_t> dirty_objects_;

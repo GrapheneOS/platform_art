@@ -235,33 +235,34 @@ static inline bool CareAboutPauseTimes() {
 static void VerifyBootImagesContiguity(const std::vector<gc::space::ImageSpace*>& image_spaces) {
   uint32_t boot_image_size = 0u;
   for (size_t i = 0u, num_spaces = image_spaces.size(); i != num_spaces; ) {
-    const ImageHeader& image_header = image_spaces[i]->GetImageHeader();
-    uint32_t reservation_size = image_header.GetImageReservationSize();
-    uint32_t image_count = image_header.GetImageSpaceCount();
+    const GlobalImageHeader& primary_global_header = image_spaces[i]->GetGlobalImageHeader();
+    uint32_t reservation_size = primary_global_header.GetImageReservationSize();
+    uint32_t image_count = primary_global_header.GetImageSpaceCount();
 
     CHECK_NE(image_count, 0u);
     CHECK_LE(image_count, num_spaces - i);
     CHECK_NE(reservation_size, 0u);
     for (size_t j = 1u; j != image_count; ++j) {
-      CHECK_EQ(image_spaces[i + j]->GetImageHeader().GetComponentCount(), 0u);
-      CHECK_EQ(image_spaces[i + j]->GetImageHeader().GetImageReservationSize(), 0u);
+      CHECK_EQ(image_spaces[i + j]->GetGlobalImageHeader().GetComponentCount(), 0u);
+      CHECK_EQ(image_spaces[i + j]->GetGlobalImageHeader().GetImageReservationSize(), 0u);
     }
 
     // Check the start of the heap.
     CHECK_EQ(image_spaces[0]->Begin() + boot_image_size, image_spaces[i]->Begin());
     // Check contiguous layout of images and oat files.
     const uint8_t* current_heap = image_spaces[i]->Begin();
-    const uint8_t* current_oat = image_spaces[i]->GetImageHeader().GetOatFileBegin();
+    const uint8_t* current_oat = primary_global_header.GetOatFileBegin();
     for (size_t j = 0u; j != image_count; ++j) {
       const ImageHeader& current_header = image_spaces[i + j]->GetImageHeader();
+      const GlobalImageHeader& current_global_header = image_spaces[i + j]->GetGlobalImageHeader();
       CHECK_EQ(current_heap, image_spaces[i + j]->Begin());
-      CHECK_EQ(current_oat, current_header.GetOatFileBegin());
+      CHECK_EQ(current_oat, current_global_header.GetOatFileBegin());
       current_heap += RoundUp(current_header.GetImageSize(), kElfSegmentAlignment);
-      CHECK_GT(current_header.GetOatFileEnd(), current_header.GetOatFileBegin());
-      current_oat = current_header.GetOatFileEnd();
+      CHECK_GT(current_global_header.GetOatFileEnd(), current_global_header.GetOatFileBegin());
+      current_oat = current_global_header.GetOatFileEnd();
     }
     // Check that oat files start at the end of images.
-    CHECK_EQ(current_heap, image_spaces[i]->GetImageHeader().GetOatFileBegin());
+    CHECK_EQ(current_heap, primary_global_header.GetOatFileBegin());
     // Check that the reservation size equals the size of images and oat files.
     CHECK_EQ(reservation_size, static_cast<size_t>(current_oat - image_spaces[i]->Begin()));
 
@@ -531,7 +532,7 @@ Heap::Heap(size_t initial_size,
                                        &heap_reservation)) {
     DCHECK_EQ(heap_reservation_size, heap_reservation.IsValid() ? heap_reservation.Size() : 0u);
     DCHECK(!boot_image_spaces.empty());
-    request_begin = boot_image_spaces.back()->GetImageHeader().GetOatFileEnd();
+    request_begin = boot_image_spaces.back()->GetGlobalImageHeader().GetOatFileEnd();
     DCHECK_IMPLIES(heap_reservation.IsValid(), request_begin == heap_reservation.Begin())
         << "request_begin=" << static_cast<const void*>(request_begin)
         << " heap_reservation.Begin()=" << static_cast<const void*>(heap_reservation.Begin());
@@ -541,7 +542,7 @@ Heap::Heap(size_t initial_size,
     }
     boot_images_start_address_ = PointerToLowMemUInt32(boot_image_spaces_.front()->Begin());
     uint32_t boot_images_end =
-        PointerToLowMemUInt32(boot_image_spaces_.back()->GetImageHeader().GetOatFileEnd());
+        PointerToLowMemUInt32(boot_image_spaces_.back()->GetGlobalImageHeader().GetOatFileEnd());
     boot_images_size_ = boot_images_end - boot_images_start_address_;
     if (kIsDebugBuild) {
       VerifyBootImagesContiguity(boot_image_spaces_);

@@ -95,6 +95,7 @@
 #include "mirror/object-inl.h"
 #include "mirror/object_array-inl.h"
 #include "oat/elf_file.h"
+#include "oat/image.h"
 #include "oat/oat.h"
 #include "oat/oat_file.h"
 #include "oat/oat_file_assistant.h"
@@ -595,6 +596,10 @@ class Dex2Oat final {
 
   bool VerifyProfileData() {
     return profile_compilation_info_->VerifyProfileData(compiler_options_->dex_files_for_oat_file_);
+  }
+
+  ProfileCompilationInfo* GetProfileCompilationInfo() const {
+    return profile_compilation_info_.get();
   }
 
   void ParseInstructionSetVariant(const std::string& option, ParserOptions* parser_options) {
@@ -1431,7 +1436,7 @@ class Dex2Oat final {
     }
   }
 
-  void LoadImageClasses() {
+  void LoadImageClasses(const ProfileCompilationInfo::ProcessInfo* process_info = nullptr) {
     if (!IsImage()) {
       return;
     }
@@ -1439,7 +1444,10 @@ class Dex2Oat final {
     if (DoProfileGuidedOptimizations()) {
       const char* unexpected_descriptor = nullptr;
       for (const DexFile* dex_file : compiler_options_->dex_files_for_oat_file_) {
-        const ArenaSet<dex::TypeIndex>* classes = profile_compilation_info_->GetClasses(*dex_file);
+        const ArenaSet<dex::TypeIndex>* classes =
+            (process_info != nullptr)
+                ? profile_compilation_info_->GetProcessStartupClasses(*dex_file, process_info)
+                : profile_compilation_info_->GetClasses(*dex_file);
         if (classes != nullptr) {
           for (dex::TypeIndex type_index : *classes) {
             size_t length;
@@ -2143,7 +2151,8 @@ class Dex2Oat final {
                                                   oat_filenames_,
                                                   dex_file_oat_index_map_,
                                                   class_loader,
-                                                  dirty_image_objects_.get()));
+                                                  dirty_image_objects_.get(),
+                                                  &image_container_metadata_));
 
       // We need to prepare method offsets in the image address space for resolving linker patches.
       TimingLogger::ScopedTiming t2("dex2oat Prepare image address space", timings_);
@@ -2298,6 +2307,41 @@ class Dex2Oat final {
     return true;
   }
 
+  // Write the global container header, GC bitmaps, and process metadata table after all process
+  // images are written.
+  bool WriteGlobalContainerMetadata() {
+    if (!IsImage()) {
+      return true;
+    }
+    TimingLogger::ScopedTiming t("dex2oat WriteGlobalContainerMetadata", timings_);
+    for (size_t oat_index = 0; oat_index < image_filenames_.size(); ++oat_index) {
+      linker::ImageContainerMetadata& metadata = image_container_metadata_[oat_index];
+      File* image_file = metadata.image_file.get();
+      DCHECK(image_file != nullptr);
+
+      GlobalImageHeader& global_header = metadata.global_header;
+      std::vector<ProcessTocEntry>& process_metadata_entries = metadata.process_metadata;
+      const std::vector<gc::accounting::ContinuousSpaceBitmap>& gc_bitmaps = metadata.gc_bitmaps;
+
+      std::string error_msg;
+      if (!global_header.WriteGlobalContainerMetadata(
+              image_file,
+              ArrayRef<ProcessTocEntry>(process_metadata_entries),
+              ArrayRef<const gc::accounting::ContinuousSpaceBitmap>(gc_bitmaps),
+              &error_msg)) {
+        LOG(ERROR) << error_msg;
+        return false;
+      }
+      if (image_file->FlushClose() != 0) {
+        LOG(ERROR) << "Failed to flush and close image file: " << image_filenames_[oat_index];
+        return false;
+      }
+    }
+    image_container_metadata_.clear();
+    VLOG(compiler) << "Global container metadata written successfully";
+    return true;
+  }
+
   // Copy the full oat files to symbols directory and then strip the originals.
   bool CopyOatFilesToSymbolsDirectoryAndStrip() {
     for (size_t i = 0; i < oat_unstripped_.size(); ++i) {
@@ -2414,9 +2458,15 @@ class Dex2Oat final {
   // Must be called after the profile is loaded.
   bool DoProfileGuidedOptimizations() const {
     DCHECK(!HasProfileInput() || profile_load_attempted_)
-        << "The profile has to be loaded before we can decided "
+        << "The profile has to be loaded before we can decide "
         << "if we do profile guided optimizations";
     return profile_compilation_info_ != nullptr && !profile_compilation_info_->IsEmpty();
+  }
+
+  // Returns true if the loaded profile contains process-specific metadata.
+  bool HasProcessInfo() const {
+    // TODO(b/543837367): Make this depend on a flag instead of hardcoding false.
+    return false;
   }
 
   bool DoOatLayoutOptimizations() const {
@@ -2505,6 +2555,24 @@ class Dex2Oat final {
       // Letting the image_type_ be determined by whether or not we passed an image
       // file will at least write the appropriate header making it an empty but valid
       // image.
+    }
+
+    // TODO(b/543837367): Condition this on the optional_app_image_support flag being enabled.
+    // The 'optional' flag here decouples the executable (OAT) file from the app image.
+    // For per-process app images, this independence is required. Without it, the OAT
+    // file will contain absolute pointers to the image in .data.img.rel.ro. This doesn't
+    // work when different processes load their own process-specific app images.
+    // By using kOptionalAppImage, the compiler does not assume the presence of a specific
+    // image. Instead, the native code in the OAT file will refer to pointers in .bss slots
+    // (triggering runtime lookup). This allows the single shared OAT file to safely map
+    // to many different per-process app images.
+    if (IsAppImage() && HasProcessInfo()) {
+      if (compiler_options_->image_type_ == CompilerOptions::ImageType::kRequiredAppImage) {
+        LOG(INFO) << "dex2oat is generating an optional app image because the profile has process "
+                     "information";
+        compiler_options_->image_type_ = CompilerOptions::ImageType::kOptionalAppImage;
+        app_image_optional_ = true;
+      }
     }
   }
 
@@ -2720,6 +2788,11 @@ class Dex2Oat final {
     TimingLogger::ScopedTiming t2("CreateOatWriters", timings_);
     elf_writers_.reserve(oat_files_.size());
     oat_writers_.reserve(oat_files_.size());
+    // Resize container metadata vectors to match the number of output .art/.oat files.
+    // Each output file corresponds to exactly one GlobalImageHeader and one TOC entry list
+    // (process_metadata_per_file_[i]). We size them here where oat_files_.size() is established
+    // so downstream compilation passes (primary and secondary processes) can index by file index.
+    image_container_metadata_.resize(oat_files_.size());
     for (const std::unique_ptr<File>& oat_file : oat_files_) {
       elf_writers_.emplace_back(linker::CreateElfWriterQuick(*compiler_options_, oat_file.get()));
       elf_writers_.back()->Start();
@@ -2852,18 +2925,36 @@ class Dex2Oat final {
       DCHECK(image_filenames_.empty());
       image_filenames_.push_back(StringPrintf("FileDescriptor[%d]", image_fd_));
     }
-    if (!image_writer_->Write(IsAppImage() ? app_image_fd_ : image_fd_,
-                              image_filenames_,
-                              IsAppImage() ? 1u : dex_locations_.size())) {
+    DCHECK_EQ(image_filenames_.size(), image_container_metadata_.size());
+    for (auto&& [image_filename, oat_index] : ZipCount(image_filenames_)) {
+      std::unique_ptr<File>& image_file = image_container_metadata_[oat_index].image_file;
+      if (image_file == nullptr) {
+        int fd = IsAppImage() ? app_image_fd_ : image_fd_;
+        if (fd != File::kInvalidFd) {
+          image_file.reset(new File(fd, image_filename, unix_file::kCheckSafeUsage));
+          TEMP_FAILURE_RETRY(image_file->SetLength(0));
+          TEMP_FAILURE_RETRY(image_file->Flush());
+        } else {
+          image_file.reset(OS::CreateEmptyFile(image_filename.c_str()));
+        }
+        if (image_file == nullptr) {
+          LOG(ERROR) << "Failed to open image file " << image_filename;
+          return false;
+        }
+        if (fd == -1 && !compiler_options_->IsAppImage() && fchmod(image_file->Fd(), 0644) != 0) {
+          PLOG(ERROR) << "Failed to make image file world readable: " << image_filename;
+          return false;
+        }
+      }
+    }
+    if (!image_writer_->Write(IsAppImage() ? 1u : dex_locations_.size())) {
       LOG(ERROR) << "Failure during image file creation";
       return false;
     }
 
-    // We need the OatDataBegin entries.
-    dchecked_vector<uintptr_t> oat_data_begins;
-    for (size_t i = 0, size = oat_filenames_.size(); i != size; ++i) {
-      oat_data_begins.push_back(image_writer_->GetOatDataBegin(i));
-    }
+    // ImageWriter has already stored the GC bitmaps in image_container_metadata_ so that
+    // WriteGlobalContainerMetadata() can write each process slice's bitmap aligned at the end of
+    // the container .art file and update the ProcessMetadata table offsets.
     // Destroy ImageWriter.
     image_writer_.reset();
 
@@ -3024,6 +3115,10 @@ class Dex2Oat final {
   bool have_multi_image_arg_;
   uintptr_t image_base_;
   ImageHeader::StorageMode image_storage_mode_;
+
+  // Container data (global header, process TOC entries, and GC bitmaps) per output .art file.
+  std::vector<linker::ImageContainerMetadata> image_container_metadata_;
+
   const char* passes_to_run_filename_;
   std::vector<std::string> dirty_image_objects_filenames_;
   std::vector<int> dirty_image_objects_fds_;
@@ -3121,7 +3216,16 @@ class ScopedGlobalRef {
 
 static dex2oat::ReturnCode DoCompilation(Dex2Oat& dex2oat) REQUIRES(!Locks::mutator_lock_) {
   Locks::mutator_lock_->AssertNotHeld(Thread::Current());
-  dex2oat.LoadImageClasses();
+
+  // TODO(b/543837367): We should load image classes and compile using the first process
+  // from the profile info, but currently HasProcessInfo() defaults to false, so we load
+  // all image classes. This should be fixed by iterating over multiple processes to
+  // generate multi-process app images.
+  const ProfileCompilationInfo::ProcessInfo* first_process =
+      dex2oat.HasProcessInfo() ? dex2oat.GetProfileCompilationInfo()->GetProcesses().begin()->get()
+                               : nullptr;
+
+  dex2oat.LoadImageClasses(first_process);
   jobject class_loader = dex2oat.Compile();
   // Keep the class loader that was used for compilation live for the rest of the compilation
   // process.
@@ -3140,6 +3244,10 @@ static dex2oat::ReturnCode DoCompilation(Dex2Oat& dex2oat) REQUIRES(!Locks::muta
 
   // Creates the boot.art and patches the oat files.
   if (!dex2oat.HandleImage()) {
+    return dex2oat::ReturnCode::kOther;
+  }
+
+  if (!dex2oat.WriteGlobalContainerMetadata()) {
     return dex2oat::ReturnCode::kOther;
   }
 

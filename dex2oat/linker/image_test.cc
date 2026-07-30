@@ -75,33 +75,31 @@ TEST_F(ImageTest, ImageHeaderIsValid) {
   uint32_t oat_file_end = ART_BASE_ADDRESS + (2 * kElfSegmentAlignment + 2 * KB);
   ImageSection sections[ImageHeader::kSectionCount];
   uint32_t image_reservation_size = RoundUp(oat_file_end - image_begin, kElfSegmentAlignment);
-  ImageHeader image_header(image_reservation_size,
-                           /*component_count=*/ 1u,
-                           image_begin,
-                           image_size_,
-                           sections,
-                           image_roots,
-                           oat_checksum,
-                           oat_file_begin,
-                           oat_data_begin,
-                           oat_data_end,
-                           oat_file_end,
-                           /*boot_image_begin=*/ 0u,
-                           /*boot_image_size=*/ 0u,
-                           /*boot_image_component_count=*/ 0u,
-                           /*boot_image_checksum=*/ 0u,
-                           kRuntimePointerSize);
-  ASSERT_TRUE(image_header.IsValid());
+  GlobalImageHeader global_image_header(image_reservation_size,
+                                        /*component_count=*/1u,
+                                        image_begin,
+                                        /*image_checksum=*/0u,
+                                        oat_checksum,
+                                        oat_file_begin,
+                                        oat_data_begin,
+                                        oat_data_end,
+                                        oat_file_end,
+                                        /*boot_image_begin=*/0u,
+                                        /*boot_image_size=*/0u,
+                                        /*boot_image_component_count=*/0u,
+                                        /*boot_image_checksum=*/0u,
+                                        /*process_count=*/0u,
+                                        /*process_metadata_section_offset=*/0u,
+                                        GlobalImageHeader::ImageType::kBootImage);
+  ASSERT_TRUE(global_image_header.IsValid());
 
-  // Please note that for the following condition to be true, the above values should be chosen in
-  // a way that image_reservation_size != RoundUp(image_size_, kElfSegmentAlignment).
-  ASSERT_TRUE(!image_header.IsAppImage());
+  ASSERT_TRUE(!global_image_header.IsAppImage());
 
-  char* magic = const_cast<char*>(image_header.GetMagic());
+  char* magic = const_cast<char*>(global_image_header.GetMagic());
   strcpy(magic, "");  // bad magic
-  ASSERT_FALSE(image_header.IsValid());
+  ASSERT_FALSE(global_image_header.IsValid());
   strcpy(magic, "art\n000");  // bad version
-  ASSERT_FALSE(image_header.IsValid());
+  ASSERT_FALSE(global_image_header.IsValid());
 }
 
 // Test that pointer to quick code is the same in
@@ -228,58 +226,48 @@ TEST_F(ImageTest, ImageChecksum) {
   ImageSection sections[ImageHeader::kSectionCount];
   // We require bitmap section to be at least kElfSegmentAlignment.
   sections[ImageHeader::kSectionImageBitmap] = ImageSection(0, kElfSegmentAlignment);
-  ImageHeader image_header(/*image_reservation_size=*/ kElfSegmentAlignment,
-                           /*component_count=*/ 1u,
-                           image_begin,
-                           /*image_size=*/ sizeof(ImageHeader),
-                           sections,
-                           image_roots,
-                           /*oat_checksum=*/ 0u,
-                           /*oat_file_begin=*/ 0u,
-                           /*oat_data_begin=*/ 0u,
-                           /*oat_data_end=*/ 0u,
-                           /*oat_file_end=*/ 0u,
-                           /*boot_image_begin=*/ 0u,
-                           /*boot_image_size=*/ 0u,
-                           /*boot_image_component_count=*/ 0u,
-                           /*boot_image_checksum=*/ 0u,
-                           kRuntimePointerSize);
-    ASSERT_TRUE(image_header.IsValid());
+  ImageHeader image_header(
+      /*image_size=*/sizeof(ImageHeader), sections, image_roots, kRuntimePointerSize);
 
-    std::string error_msg;
-    ImageFileGuard image_file;
-    ScratchFile location;
-    image_file.reset(OS::CreateEmptyFile(location.GetFilename().c_str()));
-    const uint8_t* data = reinterpret_cast<const uint8_t*>(&image_header);
-    std::unique_ptr<uint8_t> bitmap(new uint8_t[kElfSegmentAlignment]);
-    memset(bitmap.get(), 0, kElfSegmentAlignment);
-    ASSERT_EQ(image_header.GetImageChecksum(), 0u);
-    ASSERT_TRUE(image_header.WriteData(
-        image_file,
-        data,
-        bitmap.get(),
-        ImageHeader::kStorageModeUncompressed,
-        /*max_image_block_size=*/std::numeric_limits<uint32_t>::max(),
-        /*update_checksum=*/ true,
-        &error_msg)) << error_msg;
+  std::string error_msg;
+  ScratchFile image_file;
+  const uint8_t* data = reinterpret_cast<const uint8_t*>(&image_header);
+  std::unique_ptr<uint8_t[]> bitmap(new uint8_t[kElfSegmentAlignment]);
+  memset(bitmap.get(), 0, kElfSegmentAlignment);
 
-    uint32_t first_checksum = image_header.GetImageChecksum();
-    // Reset the image checksum, `WriteData` updated it.
-    image_header.SetImageChecksum(0u);
+  uint32_t first_checksum = 0u;
+  ASSERT_TRUE(image_header.WriteData(image_file.GetFile(),
+                                     data,
+                                     bitmap.get(),
+                                     ImageHeader::kStorageModeUncompressed,
+                                     /*max_image_block_size=*/std::numeric_limits<uint32_t>::max(),
+                                     /*update_checksum=*/true,
+                                     /*file_offset=*/0u,
+                                     /*out_process_metadata=*/nullptr,
+                                     /*out_image_checksum=*/&first_checksum,
+                                     &error_msg))
+      << error_msg;
+  ASSERT_NE(first_checksum, 0u);
 
-    // Change the header to ensure the checksum will be different.
-    image_header.SetOatChecksum(0xFFFF);
+  // Relocate image references to ensure the checksum will be different.
+  // The exact relocation delta is completely arbitrary; any non-zero value
+  // will change the checksum.
+  image_header.RelocateImageReferences(kElfSegmentAlignment);
 
-    ASSERT_TRUE(image_header.WriteData(
-        image_file,
-        data,
-        bitmap.get(),
-        ImageHeader::kStorageModeUncompressed,
-        /*max_image_block_size=*/std::numeric_limits<uint32_t>::max(),
-        /*update_checksum=*/ true,
-        &error_msg)) << error_msg;
+  uint32_t second_checksum = 0u;
+  ASSERT_TRUE(image_header.WriteData(image_file.GetFile(),
+                                     data,
+                                     bitmap.get(),
+                                     ImageHeader::kStorageModeUncompressed,
+                                     /*max_image_block_size=*/std::numeric_limits<uint32_t>::max(),
+                                     /*update_checksum=*/true,
+                                     /*file_offset=*/0u,
+                                     /*out_process_metadata=*/nullptr,
+                                     /*out_image_checksum=*/&second_checksum,
+                                     &error_msg))
+      << error_msg;
 
-    ASSERT_NE(first_checksum, image_header.GetImageChecksum());
+  ASSERT_NE(first_checksum, second_checksum);
 }
 
 }  // namespace linker

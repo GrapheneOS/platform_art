@@ -60,11 +60,10 @@ extern "C" JNIEXPORT jboolean JNICALL Java_Main_checkAppImageLoaded(JNIEnv* env,
   for (auto* space : Runtime::Current()->GetHeap()->GetContinuousSpaces()) {
     if (space->IsImageSpace()) {
       auto* image_space = space->AsImageSpace();
-      const auto& image_header = image_space->GetImageHeader();
       // Check that this is an app image associated with the dex file named
       // `jname` by verifying the extensionless basename of the odex file
       // location is equal to `jname`.
-      if (image_header.IsAppImage() &&
+      if (image_space->GetGlobalImageHeader().IsAppImage() &&
           check_name(image_space->GetOatFile()->GetLocation(), image_name.c_str())) {
         return JNI_TRUE;
       }
@@ -79,8 +78,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_Main_checkAppImageContains(JNIEnv*, j
   for (auto* space : Runtime::Current()->GetHeap()->GetContinuousSpaces()) {
     if (space->IsImageSpace()) {
       auto* image_space = space->AsImageSpace();
-      const auto& image_header = image_space->GetImageHeader();
-      if (image_header.IsAppImage()) {
+      if (image_space->GetGlobalImageHeader().IsAppImage()) {
         if (image_space->HasAddress(klass_ptr.Ptr())) {
           return JNI_TRUE;
         }

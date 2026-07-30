@@ -371,7 +371,7 @@ class ImageSpaceLoadingTest : public CommonRuntimeTest {
 
     for (size_t i = 0; i < space_count; i++) {
       // This test does not support multi-image compilation.
-      ASSERT_NE(image_spaces[i]->GetImageHeader().GetImageReservationSize(), 0u);
+      ASSERT_NE(image_spaces[i]->GetGlobalImageHeader().GetImageReservationSize(), 0u);
 
       const OatFile* oat_file = image_spaces[i]->GetOatFile();
       ASSERT_TRUE(oat_file != nullptr);

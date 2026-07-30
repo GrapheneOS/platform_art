@@ -34,12 +34,19 @@ void ImageWriteReadTest::TestWriteRead(ImageHeader::StorageMode storage_mode,
   for (ScratchFile& image_file : helper.image_files) {
     std::unique_ptr<File> file(OS::OpenFileForReading(image_file.GetFilename().c_str()));
     ASSERT_TRUE(file.get() != nullptr);
+    GlobalImageHeader global_header;
+    ProcessMetadata process_metadata;
+    std::string error_msg;
+    ASSERT_TRUE(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+        file.get(), &global_header, &process_metadata, &error_msg))
+        << error_msg;
+    ASSERT_TRUE(global_header.IsValid());
     ImageHeader image_header;
-    ASSERT_EQ(file->ReadFully(&image_header, sizeof(image_header)), true);
-    ASSERT_TRUE(image_header.IsValid());
-    const auto& bitmap_section = image_header.GetImageBitmapSection();
-    ASSERT_GE(bitmap_section.Offset(), sizeof(image_header));
-    ASSERT_NE(0U, bitmap_section.Size());
+    ASSERT_EQ(
+        file->PreadFully(&image_header, sizeof(image_header), process_metadata.GetImageOffset()),
+        true);
+    ASSERT_GE(process_metadata.GetBitmapOffset(), sizeof(GlobalImageHeader) + sizeof(image_header));
+    ASSERT_NE(0U, process_metadata.GetBitmapSize());
 
     gc::Heap* heap = Runtime::Current()->GetHeap();
     ASSERT_TRUE(heap->HaveContinuousSpaces());
@@ -119,7 +126,15 @@ void ImageWriteReadTest::TestWriteRead(ImageHeader::StorageMode storage_mode,
       ASSERT_LE(image_file_size, image_space->GetImageHeader().GetImageSize());
       // TODO: Actually validate the blocks, this is hard since the blocks are not copied over for
       // compressed images. Add kElfSegmentAlignment since image_size is rounded up to this.
-      ASSERT_GT(image_space->GetImageHeader().GetBlockCount() * max_image_block_size,
+      std::unique_ptr<File> file(OS::OpenFileForReading(image_space->GetImageFilename().c_str()));
+      ASSERT_TRUE(file != nullptr);
+      GlobalImageHeader global_header;
+      ProcessMetadata process_metadata;
+      std::string error_msg;
+      ASSERT_TRUE(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+          file.get(), &global_header, &process_metadata, &error_msg))
+          << error_msg;
+      ASSERT_GT(process_metadata.GetBlocksCount() * max_image_block_size,
                 image_space->GetImageHeader().GetImageSize() - kElfSegmentAlignment);
     }
 

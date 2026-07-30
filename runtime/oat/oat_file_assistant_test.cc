@@ -3004,7 +3004,7 @@ class OptionalAppImageTest : public OatFileAssistantBaseTest {
     for (auto* space : runtime_->GetHeap()->GetContinuousSpaces()) {
       if (space->IsImageSpace()) {
         gc::space::ImageSpace* image_space = space->AsImageSpace();
-        if (image_space->GetImageHeader().IsAppImage() &&
+        if (image_space->GetGlobalImageHeader().IsAppImage() &&
             image_space->GetOatFile()->GetLocation() == oat_location) {
           return true;
         }

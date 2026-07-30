@@ -1402,15 +1402,17 @@ class ImgDiagDumper {
     return true;
   }
 
-  bool Dump(const ImageHeader& image_header,
-            const std::string& image_location,
-            const ParentMap& parent_map) REQUIRES_SHARED(Locks::mutator_lock_) {
+  bool Dump(const gc::space::ImageSpace& image_space, const ParentMap& parent_map)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
     std::ostream& os = *os_;
+    const std::string& image_location = image_space.GetImageLocation();
+    const ImageHeader& image_header = image_space.GetImageHeader();
+    const GlobalImageHeader& global_header = image_space.GetGlobalImageHeader();
     os << "IMAGE LOCATION: " << image_location << "\n\n";
 
-    os << "MAGIC: " << image_header.GetMagic() << "\n\n";
+    os << "MAGIC: " << global_header.GetMagic() << "\n\n";
 
-    os << "IMAGE BEGIN: " << reinterpret_cast<void*>(image_header.GetImageBegin()) << "\n\n";
+    os << "IMAGE BEGIN: " << reinterpret_cast<void*>(global_header.GetImageBegin()) << "\n\n";
 
     PrintPidLine("IMAGE", image_diff_pid_);
     os << "\n\n";
@@ -1850,24 +1852,22 @@ static int DumpImage(Runtime* runtime,
 
   std::vector<const ImageHeader*> image_headers;
   for (gc::space::ImageSpace* image_space : image_spaces) {
-    const ImageHeader& image_header = image_space->GetImageHeader();
-    if (!image_header.IsValid()) {
+    if (!image_space->GetGlobalImageHeader().IsValid()) {
       continue;
     }
-    image_headers.push_back(&image_header);
+    image_headers.push_back(&image_space->GetImageHeader());
   }
   ParentMap parent_map = CalculateParentMap(image_headers);
   size_t unreachable_objects = CountUnreachableObjects(parent_map, image_headers);
   *os << "Number of non-string objects not reached from classes: " << unreachable_objects << "\n";
 
   for (gc::space::ImageSpace* image_space : image_spaces) {
-    const ImageHeader& image_header = image_space->GetImageHeader();
-    if (!image_header.IsValid()) {
+    if (!image_space->GetGlobalImageHeader().IsValid()) {
       fprintf(stderr, "Invalid image header %s\n", image_space->GetImageLocation().c_str());
       return EXIT_FAILURE;
     }
 
-    if (!img_diag_dumper.Dump(image_header, image_space->GetImageLocation(), parent_map)) {
+    if (!img_diag_dumper.Dump(*image_space, parent_map)) {
       return EXIT_FAILURE;
     }
   }

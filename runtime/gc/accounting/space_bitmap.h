@@ -217,8 +217,8 @@ class SpaceBitmap {
   std::string DumpMemAround(mirror::Object* obj) const;
 
   // Helper function for computing bitmap size based on a 64 bit capacity.
-  static size_t ComputeBitmapSize(uint64_t capacity);
-  static size_t ComputeHeapSize(uint64_t bitmap_bytes);
+  EXPORT static size_t ComputeBitmapSize(uint64_t capacity);
+  EXPORT static size_t ComputeHeapSize(uint64_t bitmap_bytes);
 
   // TODO: heap_end_ is initialized so that the heap bitmap is empty, this doesn't require the -1,
   // however, we document that this is expected on heap_end_
