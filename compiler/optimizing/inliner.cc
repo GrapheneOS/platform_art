@@ -120,6 +120,82 @@ void HInliner::UpdateInliningBudget() {
   }
 }
 
+namespace {
+// Weights to estimate the cost of inlining each instruction.
+static constexpr size_t kNoWeight = 0;
+static constexpr size_t kLowWeight = 1;
+static constexpr size_t kMidWeight = 3;
+static constexpr size_t kHighWeight = 5;
+
+// Estimate instruction sizes, based on weights.
+size_t EstimateInstructionSize(const HInstruction* instruction) {
+  // Nop instructions don't generate code.
+  if (instruction->IsNop() ||
+      // Gotos might be eliminated as fall-throughs during block layout placement.
+      instruction->IsGoto() ||
+      // When inlined, returns are wired directly to the caller's graph,
+      // effectively emitting zero native instructions.
+      instruction->IsReturn() ||
+      instruction->IsReturnVoid()) {
+    return kNoWeight;
+  }
+
+  // Casts and type checks often result in out-of-line slow paths and complex
+  // hierarchy metadata comparisons on arm64.
+  if (instruction->IsCheckCast() ||
+      instruction->IsInstanceOf() ||
+      // Potentially invokes are heavy in terms of native parameter setup, branches,
+      // and stack map sizes. On the other hand, inlining them might bring potential
+      // optimizations. Keep them in the mid range.
+      instruction->IsInvoke() ||
+      // Object accesses might involve barriers / card marking.
+      (instruction->IsArrayGet() && instruction->GetType() == DataType::Type::kReference) ||
+      (instruction->IsArraySet() &&
+       instruction->AsArraySet()->GetComponentType() == DataType::Type::kReference) ||
+      (instruction->IsInstanceFieldGet() && instruction->GetType() == DataType::Type::kReference) ||
+      (instruction->IsInstanceFieldSet() &&
+       instruction->AsInstanceFieldSet()->GetFieldType() == DataType::Type::kReference) ||
+      (instruction->IsStaticFieldGet() && instruction->GetType() == DataType::Type::kReference) ||
+      (instruction->IsStaticFieldSet() &&
+       instruction->AsStaticFieldSet()->GetFieldType() == DataType::Type::kReference) ||
+      // Add slow paths and potentially expensive instructions.
+      instruction->IsDivZeroCheck() ||
+      instruction->IsLoadString() ||
+      instruction->IsLoadClass() ||
+      // Allocations are heavy but they also provide good information for later passes.
+      instruction->IsNewInstance() ||
+      instruction->IsNewArray()) {
+    return kMidWeight;
+  }
+
+  // Switch statements generate inline lookup tables that bloat arm64 native size.
+  // They are rarely eliminated with later passes.
+  if (instruction->IsPackedSwitch() ||
+      // Exception throwing is not in the hot path.
+      instruction->IsThrow() ||
+      // If we are going to synchronize, we might already be waiting so there's not much to be
+      // gained by inlining. It also creates extra exception handlers. Also, monitors /
+      // synchronization blocks are harder to optimize out and around.
+      instruction->IsMonitorOperation()) {
+    return kHighWeight;
+  }
+
+  return kLowWeight;
+}
+
+size_t EstimateInstructionSize(HGraph* graph) {
+  size_t number_of_instructions = 0;
+  for (HBasicBlock* block : graph->GetReversePostOrderSkipEntryBlock()) {
+    for (HInstructionIteratorPrefetchNext instr_it(block->GetInstructions());
+         !instr_it.Done();
+         instr_it.Advance()) {
+      number_of_instructions += EstimateInstructionSize(instr_it.Current());
+    }
+  }
+  return number_of_instructions;
+}
+}  // anonymous namespace
+
 bool HInliner::Run() {
   if (codegen_->GetCompilerOptions().GetInlineMaxCodeUnits() == 0) {
     // Inlining effectively disabled.
@@ -137,7 +213,10 @@ bool HInliner::Run() {
   // Initialize the number of instructions for the method being compiled. Recursive calls
   // to HInliner::Run have already updated the instruction count.
   if (outermost_graph_ == graph_) {
-    total_number_of_instructions_ = graph_->CountNumberOfInstructions();
+    total_number_of_instructions_ =
+        com::android::art::rw::flags::enable_inliner_weights()
+            ? EstimateInstructionSize(graph_)
+            : graph_->CountNumberOfInstructions();
   }
 
   UpdateInliningBudget();
@@ -1604,19 +1683,23 @@ bool HInliner::IsInliningEncouraged(const HInvoke* invoke_instruction,
     return false;
   }
 
-  // The heuristic below tries to prevent inline attempts where the graph is built but discarded
-  // later due to its size being over the budget. A rough estimate of method size (`HInstruction`
-  // count) is 2/3 of code item size (it is not always true - a large code item may result in just
-  // a few `HInstruction`s, but experiments show such methods are relatively rare). We use factor
-  // 3/4 rather than 2/3 as the experiments show that it results in approximately the same number
-  // of prevented-successful inline attempts, but higher prevented-failed attempts.
-  size_t estimated_size = (accessor.InsnsSizeInCodeUnits() * 3u) / 4u;
-  if (estimated_size > inlining_budget_) {
-    LOG_FAIL(stats_, MethodCompilationStat::kNotInlinedCodeItem)
-        << "Method " << method->PrettyMethod()
-        << " is not inlined because its estimated size based on code item exceeds inlining budget: "
-        << estimated_size << " > " << inlining_budget_;
-    return false;
+  if (!com::android::art::rw::flags::enable_inliner_weights()) {
+    // The heuristic below tries to prevent inline attempts where the graph is built but discarded
+    // later due to its size being over the budget. A rough estimate of method size (`HInstruction`
+    // count) is 2/3 of code item size (it is not always true - a large code item may result in just
+    // a few `HInstruction`s, but experiments show such methods are relatively rare). We use factor
+    // 3/4 rather than 2/3 as the experiments show that it results in approximately the same number
+    // of prevented-successful inline attempts, but higher prevented-failed attempts.
+    size_t estimated_size = (accessor.InsnsSizeInCodeUnits() * 3u) / 4u;
+
+    if (estimated_size > inlining_budget_) {
+      LOG_FAIL(stats_, MethodCompilationStat::kNotInlinedCodeItem)
+          << "Method " << method->PrettyMethod()
+          << " is not inlined because its estimated size based on code item exceeds inlining "
+             "budget: "
+          << estimated_size << " > " << inlining_budget_;
+      return false;
+    }
   }
 
   if (invoke_instruction->AlwaysThrows()) {
@@ -2148,14 +2231,17 @@ bool HInliner::CanInlineBody(const HGraph* callee_graph,
     for (HInstructionIteratorPrefetchNext instr_it(block->GetInstructions());
          !instr_it.Done();
          instr_it.Advance()) {
-      if (++number_of_instructions > inlining_budget_) {
+      HInstruction* current = instr_it.Current();
+      number_of_instructions += com::android::art::rw::flags::enable_inliner_weights() ?
+          EstimateInstructionSize(current) :
+          1;
+      if (number_of_instructions > inlining_budget_) {
         LOG_FAIL(stats_, MethodCompilationStat::kNotInlinedInstructionBudget)
             << "Method " << resolved_method->PrettyMethod()
             << " is not inlined because the outer method has reached"
             << " its instruction budget limit.";
         return false;
       }
-      HInstruction* current = instr_it.Current();
       if (current->NeedsEnvironment()) {
         if (!can_encode_in_stack_map) {
           LOG_FAIL(stats_, MethodCompilationStat::kNotInlinedStackMaps)
@@ -2384,7 +2470,9 @@ void HInliner::RunOptimizations(HGraph* callee_graph,
   }
 
   // Bail early if we know we already are over the limit.
-  size_t number_of_instructions = callee_graph->CountNumberOfInstructions();
+  size_t number_of_instructions = com::android::art::rw::flags::enable_inliner_weights() ?
+      EstimateInstructionSize(callee_graph) :
+      callee_graph->CountNumberOfInstructions();
   if (number_of_instructions > inlining_budget_) {
     LOG_NOTE() << "Calls in " << callee_graph->GetArtMethod()->PrettyMethod()
              << " will not be inlined because the outer method has reached"
