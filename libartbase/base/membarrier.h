@@ -17,16 +17,24 @@
 #ifndef ART_LIBARTBASE_BASE_MEMBARRIER_H_
 #define ART_LIBARTBASE_BASE_MEMBARRIER_H_
 
-#if __has_include(<linux/membarrier.h>)
+#if __has_include(<sys/membarrier.h>)
+
+#include <sys/membarrier.h>
+
+#elif __has_include(<linux/membarrier.h>)
 
 #include <linux/membarrier.h>
 
-#endif  // __has_include(<linux/membarrier.h>)
+#endif  // __has_include(<sys/membarrier.h>)
 
 namespace art {
-  // Call membarrier(2) if available on platform and return result. This method can fail if the
-  // command is not supported by the kernel. The underlying system call is linux specific.
-  int membarrier(int command);
+
+// Call membarrier(2) if available on platform and return result. This method can fail if the
+// command is not supported by the kernel. The underlying system call is linux specific.
+//
+// Wraps either the C library membarrier(2) function (if available and supported by the
+// target API level) or falls back to direct syscall(__NR_membarrier, ...).
+int membarrier(int command);
 
 }  // namespace art
 
