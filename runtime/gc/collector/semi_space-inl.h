@@ -26,13 +26,35 @@ namespace art HIDDEN {
 namespace gc {
 namespace collector {
 
+inline void SemiSpace::SetForwardingAddress(mirror::Object* obj, mirror::Object* new_obj) {
+  if (use_compact_object_header_) {
+    uint32_t compressed_ref =
+        mirror::PtrCompression<kPoisonHeapReferences, mirror::Object>::Compress(new_obj);
+    uint32_t forwarded_ref = compressed_ref | 1;
+    obj->SetField32<false, false, kVerifyNone>(mirror::Object::ClassOffset(), forwarded_ref);
+  } else {
+    LockWord lw = LockWord::FromForwardingAddress(reinterpret_cast<size_t>(new_obj));
+    obj->SetLockWord(lw, false);
+  }
+}
+
 inline mirror::Object* SemiSpace::GetForwardingAddressInFromSpace(mirror::Object* obj) const {
   DCHECK(from_space_->HasAddress(obj));
-  LockWord lock_word = obj->GetLockWord(false);
-  if (lock_word.GetState() != LockWord::kForwardingAddress) {
-    return nullptr;
+  if (use_compact_object_header_) {
+    uint32_t klass_word = obj->GetField32<kVerifyNone>(mirror::Object::ClassOffset());
+    // If it is not a forwarded pointer reuturn nullptr
+    if ((klass_word & 1) == 0) {
+      return nullptr;
+    }
+    uint32_t cleared_word = klass_word & ~1;
+    return mirror::PtrCompression<kPoisonHeapReferences, mirror::Object>::Decompress(cleared_word);
+  } else {
+    LockWord lock_word = obj->GetLockWord(false);
+    if (lock_word.GetState() != LockWord::kForwardingAddress) {
+      return nullptr;
+    }
+    return reinterpret_cast<mirror::Object*>(lock_word.ForwardingAddress());
   }
-  return reinterpret_cast<mirror::Object*>(lock_word.ForwardingAddress());
 }
 
 // Used to mark and copy objects. Any newly-marked objects who are in the from space Get moved to
@@ -52,8 +74,7 @@ inline void SemiSpace::MarkObject(CompressedReferenceType* obj_ptr) {
       DCHECK(forward_address != nullptr);
       // Make sure to only update the forwarding address AFTER you copy the object so that the
       // monitor word doesn't Get stomped over.
-      obj->SetLockWord(
-          LockWord::FromForwardingAddress(reinterpret_cast<size_t>(forward_address)), false);
+      SetForwardingAddress(obj, forward_address);
       // Push the object onto the mark stack for later processing.
       MarkStackPush(forward_address);
     }

@@ -51,6 +51,10 @@ inline uint32_t Object::ClassSize(PointerSize pointer_size) {
 
 template<VerifyObjectFlags kVerifyFlags, ReadBarrierOption kReadBarrierOption>
 inline Class* Object::GetClass() {
+  if (kIsDebugBuild && UseCompactObjectHeader()) {
+    uint32_t klass_word = const_cast<Object*>(this)->GetField32<kVerifyNone>(ClassOffset());
+    DCHECK_EQ(klass_word & 1, 0u) << "GetClass() called on forwarded object " << this;
+  }
   return GetFieldObject<Class, kVerifyFlags, kReadBarrierOption>(ClassOffset());
 }
 
