@@ -225,6 +225,14 @@ struct ConciseDiskStats {
   bool IsEmpty() { return io_millis_ == 0; }
 };
 
+// Return our best guess of the name of the main disk, i.e. the one that is most likely to be the
+// subject of contention. On a device with more than one physical disk, the choice may be rather
+// arbitrary. Return the empty string if we can't determine it at all. The returned string is
+// intended to be usable for lookup in /proc/diskstats, and will usually correspond to a `/dev`
+// entry.  This is intended to help diagnose IO contention issues; the result should not be relied
+// upon for correct execution.
+std::string GuessMainDiskName();
+
 }  // namespace art
 
 #endif  // ART_LIBARTBASE_BASE_UTILS_H_

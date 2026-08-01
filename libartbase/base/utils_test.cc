@@ -15,10 +15,12 @@
  */
 
 #include "utils.h"
-#include "stl_util.h"
+
+#include <android-base/unique_fd.h>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "stl_util.h"
 
 namespace art {
 
@@ -173,6 +175,39 @@ TEST_F(UtilsTest, StringSplit3) {
   EXPECT_FALSE(it == range.end());
   EXPECT_EQ(*it++, "");
   EXPECT_TRUE(it == range.end());
+}
+
+TEST_F(UtilsTest, ConciseDiskStats) {
+#if !defined(__linux__)
+  GTEST_SKIP() << "Non-Linux";
+#endif
+  {
+    android::base::unique_fd stats_fd(open("/proc/diskstats", O_RDONLY | O_CLOEXEC));
+    if (!stats_fd.ok()) {
+      GTEST_SKIP() << "Couldn't open /proc/diskstats";
+    }
+    /* Check that the file is actually readable. */
+    char little_buf[2];
+    EXPECT_GT(read(stats_fd, little_buf, 1), 0);
+  }
+  std::string main_disk = GuessMainDiskName();
+#ifndef ART_TARGET_ANDROID
+  if (main_disk.empty()) {
+    DIR* dir = opendir("/dev/disk/by-diskseq");
+    // Some of our test machines don't have this directory installed.
+    if (dir == NULL) {
+      GTEST_SKIP() << "Not Android target and /dev/disk/by-diskseq is missing";
+    }
+    closedir(dir);
+  }
+#endif
+  EXPECT_FALSE(main_disk.empty());
+  if (main_disk.empty()) {
+    main_disk = "sda";
+  }
+  ConciseDiskStats ds(main_disk.c_str());
+  EXPECT_NE(ds.io_millis_, 0u);
+  EXPECT_NE(ds.write_millis_, 0u);
 }
 
 }  // namespace art
