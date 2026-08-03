@@ -200,3 +200,10 @@ flag {
     purpose: PURPOSE_BUGFIX
   }
 }
+
+flag {
+  name: "enable_inliner_weights"
+  namespace: "art_performance"
+  description: "Flag to enable default inliner weights"
+  bug: "540788097"
+}

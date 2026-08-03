@@ -27,11 +27,15 @@
 #include "macros.h"
 #include "utils.h"
 
-#if __has_include(<linux/membarrier.h>)
+#if __has_include(<sys/membarrier.h>)
+
+#include <sys/membarrier.h>
+
+#elif __has_include(<linux/membarrier.h>)
 
 #include <linux/membarrier.h>
 
-#endif  // __has_include(<linux/membarrier.h>)
+#endif  // __has_include(<sys/membarrier.h>)
 
 namespace art {
 
@@ -52,6 +56,14 @@ int membarrier(int command) {
     errno = ENOSYS;
     return -1;
   }
+#if defined(__BIONIC__) && __has_include(<sys/membarrier.h>)
+  // Bionic added <sys/membarrier.h> in API level 38. Because the ART APEX supports older Android
+  // releases check availability before calling the C library wrapper.
+  if (__builtin_available(android 38, *)) {
+    return ::membarrier(command, 0, 0);
+  }
+#endif  // defined(__BIONIC__) && __has_include(<sys/membarrier.h>)
+  // Fallback to using the syscall.
   return syscall(__NR_membarrier, command, 0);
 }
 

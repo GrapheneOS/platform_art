@@ -89,13 +89,14 @@ public class Main {
     $noinline$assertEquals(1, $inline$OOBTryCatchLevel4(numbers));
   }
 
-  // Tests that we don't inline inside outer tries, but we do inline inside of catches.
+  // Tests that we don't inline inside outer tries or inside of catches.
   /// CHECK-START: void Main.$noinline$testDoNotInlineInsideTryInlineInsideCatch() inliner (before)
   /// CHECK:       InvokeStaticOrDirect method_name:Main.DoNotInlineOOBTryCatch
-  /// CHECK:       InvokeStaticOrDirect method_name:Main.$inline$OOBTryCatch
+  /// CHECK:       InvokeStaticOrDirect method_name:Main.OOBTryCatch
 
   /// CHECK-START: void Main.$noinline$testDoNotInlineInsideTryInlineInsideCatch() inliner (after)
   /// CHECK:       InvokeStaticOrDirect method_name:Main.DoNotInlineOOBTryCatch
+  /// CHECK:       InvokeStaticOrDirect method_name:Main.OOBTryCatch
   private static void $noinline$testDoNotInlineInsideTryInlineInsideCatch() {
     int val = 0;
     try {
@@ -105,27 +106,35 @@ public class Main {
       unreachable();
       // This is unreachable but we will still compile it so it works for checking that it inlines.
       int[] numbers = {};
-      $inline$OOBTryCatch(numbers);
+      OOBTryCatch(numbers);
     }
     $noinline$assertEquals(1, val);
   }
 
   private static void $noinline$emptyMethod() {}
 
-  private static void $inline$testInlineInsideNestedCatches_inner() {
+  // Note: This test acts as a regression test for the case where the inliner inlines a method
+  // inside of a catch. Currently, we are discouraging this so `testInlineInsideNestedCatches_inner`
+  // is not expected to be inlined. We still compile it so we can test that it works.
+  private static void testInlineInsideNestedCatches_inner() {
     try {
       $noinline$emptyMethod();
     } catch (Exception ex) {
       int[] numbers = {};
-      $noinline$assertEquals(1, $inline$OOBTryCatch(numbers));
+      $noinline$assertEquals(1, OOBTryCatch(numbers));
     }
   }
 
+  // CHECK-START: void Main.$noinline$testInlineInsideNestedCatches() inliner (before)
+  // CHECK: InvokeStaticOrDirect method_name:Main.testInlineInsideNestedCatches_inner
+
+  // CHECK-START: void Main.$noinline$testInlineInsideNestedCatches() inliner (after)
+  // CHECK: InvokeStaticOrDirect method_name:Main.testInlineInsideNestedCatches_inner
   private static void $noinline$testInlineInsideNestedCatches() {
     try {
       $noinline$emptyMethod();
     } catch (Exception ex) {
-      $inline$testInlineInsideNestedCatches_inner();
+      testInlineInsideNestedCatches_inner();
     }
   }
 
@@ -180,6 +189,14 @@ public class Main {
 
   // Building blocks for the test functions.
   private static int $inline$OOBTryCatch(int[] array) {
+    try {
+      return array[0];
+    } catch (Exception e) {
+      return 1;
+    }
+  }
+
+  private static int OOBTryCatch(int[] array) {
     try {
       return array[0];
     } catch (Exception e) {

@@ -20,15 +20,26 @@ public class Main {
   // blocks, provided they meet other inlining criteria. To do that, we rely on
   // the compiler recognizing and enforcing the $inline$ and $noinline$ markers.
 
+  // Note that we are currently discouraging inlining inside of catch blocks.
+
   // We expect a single block to always be inlined.
 
   private static int $inline$SingleBlock(String str) throws NumberFormatException {
     return Integer.parseInt(str);
   }
 
+  private static int SingleBlock(String str) throws NumberFormatException {
+    return Integer.parseInt(str);
+  }
+
   // We expect a "simple" method with multiple blocks to always be inlined.
 
   private static int $inline$MultipleBlocks(String str, boolean is_hex)
+      throws NumberFormatException {
+    return is_hex ? Integer.parseInt(str, 16) : Integer.parseInt(str);
+  }
+
+  private static int MultipleBlocks(String str, boolean is_hex)
       throws NumberFormatException {
     return is_hex ? Integer.parseInt(str, 16) : Integer.parseInt(str);
   }
@@ -49,13 +60,18 @@ public class Main {
     } catch (NumberFormatException ex) {}
   }
 
+  /// CHECK-START: void Main.testSingleBlockFromCatch() inliner (before)
+  /// CHECK: InvokeStaticOrDirect method_name:Main.SingleBlock
+
+  /// CHECK-START: void Main.testSingleBlockFromCatch() inliner (after)
+  /// CHECK: InvokeStaticOrDirect method_name:Main.SingleBlock
   public static void testSingleBlockFromCatch() {
     int val = 0;
 
     try {
       throwException();
     } catch (Exception ex) {
-      val = $inline$SingleBlock("42");
+      val = SingleBlock("42");
     }
     assertEquals(42, val);
   }
@@ -88,20 +104,27 @@ public class Main {
     } catch (NumberFormatException ex) {}
   }
 
+  /// CHECK-START: void Main.testMultipleBlocksFromCatch() inliner (before)
+  /// CHECK: InvokeStaticOrDirect method_name:Main.MultipleBlocks
+  /// CHECK: InvokeStaticOrDirect method_name:Main.MultipleBlocks
+
+  /// CHECK-START: void Main.testMultipleBlocksFromCatch() inliner (after)
+  /// CHECK: InvokeStaticOrDirect method_name:Main.MultipleBlocks
+  /// CHECK: InvokeStaticOrDirect method_name:Main.MultipleBlocks
   public static void testMultipleBlocksFromCatch() {
     int val = 0;
 
     try {
       throwException();
     } catch (Exception ex) {
-      val = $inline$MultipleBlocks("42", false);
+      val = MultipleBlocks("42", false);
     }
     assertEquals(42, val);
 
     try {
       throwException();
     } catch (Exception ex) {
-      val = $inline$MultipleBlocks("20", true);
+      val = MultipleBlocks("20", true);
     }
     assertEquals(32, val);
   }
