@@ -17,7 +17,7 @@
 #ifndef ART_RUNTIME_HIDDEN_API_H_
 #define ART_RUNTIME_HIDDEN_API_H_
 
-#include <ostream>
+#include <iosfwd>
 
 #include "art_field.h"
 #include "art_method.h"
@@ -28,10 +28,8 @@
 #include "dex/class_accessor.h"
 #include "dex/signature.h"
 #include "intrinsics_enum.h"
-#include "jni/jni_internal.h"
 #include "mirror/class.h"
 #include "mirror/class_loader.h"
-#include "reflection.h"
 #include "runtime.h"
 
 namespace art HIDDEN {

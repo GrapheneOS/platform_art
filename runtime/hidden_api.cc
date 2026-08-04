@@ -33,6 +33,7 @@
 #include "mirror/proxy.h"
 #include "nativehelper/scoped_local_ref.h"
 #include "oat/oat_file.h"
+#include "reflection.h"
 #include "scoped_thread_state_change.h"
 #include "stack.h"
 #include "thread-inl.h"
