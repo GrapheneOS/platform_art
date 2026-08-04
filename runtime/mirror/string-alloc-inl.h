@@ -69,7 +69,25 @@ class SetStringCountAndBytesVisitor {
     const uint8_t* const src = reinterpret_cast<uint8_t*>(src_array_->GetData()) + offset_;
     if (string->IsCompressed()) {
       uint8_t* valueCompressed = string->GetValueCompressed();
-      memcpy(valueCompressed, src, length * sizeof(uint8_t));
+      // `src` is a caller-owned array that another thread may write concurrently, so
+      // whoever decided this String was compressible cannot have observed the bytes
+      // stored here.
+      uint8_t non_ascii = 0;
+      for (int i = 0; i < length; i++) {
+        uint8_t b = (src[i] & 0xFF);
+        valueCompressed[i] = b;
+        // check if character is non-ascii
+        non_ascii |= static_cast<uint8_t>(b | (b - 1));
+      }
+      // Highly unlikely, but replace any bad characters.
+      if (UNLIKELY((non_ascii & 0x80) != 0)) {
+        static_assert(String::IsASCII(kBadUtf8ReplacementChar));  // Compressible.
+        for (int i = 0; i < length; i++) {
+          if (!String::IsASCII(valueCompressed[i])) {
+            valueCompressed[i] = kBadUtf8ReplacementChar;
+          }
+        }
+      }
     } else {
       uint16_t* value = string->GetValue();
       for (int i = 0; i < length; i++) {
@@ -243,11 +261,12 @@ inline ObjPtr<String> String::AllocFromByteArray(Thread* self,
                                                  Handle<ByteArray> array,
                                                  int32_t offset,
                                                  int32_t high_byte,
-                                                 gc::AllocatorType allocator_type) {
+                                                 gc::AllocatorType allocator_type,
+                                                 bool known_all_ascii) {
   const uint8_t* const src = reinterpret_cast<uint8_t*>(array->GetData()) + offset;
   high_byte &= 0xff;  // Extract the relevant bits before determining `compressible`.
-  const bool compressible =
-      String::AllASCII<uint8_t>(src, byte_length) && (high_byte == 0 || byte_length == 0);
+  const bool compressible = (known_all_ascii || String::AllASCII<uint8_t>(src, byte_length)) &&
+                            (high_byte == 0 || byte_length == 0);
   const int32_t length_with_flag = String::GetFlaggedCount(byte_length, compressible);
   SetStringCountAndBytesVisitor visitor(length_with_flag, array, offset, high_byte << 8);
   return Alloc<kIsInstrumented>(self, length_with_flag, allocator_type, visitor);

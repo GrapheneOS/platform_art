@@ -8037,13 +8037,13 @@ class CRTPGraphVisitor {
   static constexpr I ExtractInstructionType(void (U::*visit)(I*));
 
   template <typename U, typename I, typename V, typename J>
-  static constexpr bool IsSameVisit([[maybe_unused]] void (U::*lhs)(I*),
+  static consteval bool IsSameVisit([[maybe_unused]] void (U::*lhs)(I*),
                                     [[maybe_unused]] void (V::*rhs)(J*)) { return false; }
   template <typename U, typename I>
-  static constexpr bool IsSameVisit(void (U::*lhs)(I*), void (U::*rhs)(I*)) { return lhs == rhs; }
+  static consteval bool IsSameVisit(void (U::*lhs)(I*), void (U::*rhs)(I*)) { return lhs == rhs; }
 
   template <typename U, typename I>
-  static constexpr bool IsSameVisit(void (U::*visit)(I*), HInstruction::InstructionKind kind) {
+  static consteval bool IsSameVisit(void (U::*visit)(I*), HInstruction::InstructionKind kind) {
     switch (kind) {
     #define DEFINE_CASE(kind, super)                                  \
       case HInstruction::k##kind:                                     \
@@ -8057,7 +8057,7 @@ class CRTPGraphVisitor {
   }
 
   template <bool kCheckIsControlFlow, bool kIsControlFlow, typename U, typename I>
-  static constexpr HInstruction::InstructionKind FindDispatchKind(void (U::*visit)(I*)) {
+  static consteval HInstruction::InstructionKind FindDispatchKind(void (U::*visit)(I*)) {
     for (uint32_t raw_kind = 0; raw_kind != HInstruction::kLastInstructionKind; ++raw_kind) {
       HInstruction::InstructionKind kind = enum_cast<HInstruction::InstructionKind>(raw_kind);
       if (IsSameVisit(visit, kind) &&
@@ -8065,7 +8065,7 @@ class CRTPGraphVisitor {
         return kind;
       }
     }
-    LOG(FATAL) << "Compile time error when executed in constexpr context.";
+    LOG(FATAL) << "Compile time error when reached in consteval function.";
     UNREACHABLE();
   }
 

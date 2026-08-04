@@ -31,7 +31,7 @@ public class Main {
   /// CHECK-START-ARM: int Main.constantIndex(int[]) disassembly (after)
   /// CHECK:                     BoundsCheck
   /// CHECK:                     cmp {{r\d+}}, #0
-  /// CHECK:                     beq <<SLOW:0x[0-9a-f]+>>
+  /// CHECK:                     beq{{(\.w)?}} <<SLOW:0x[0-9a-f]+>>
   /// CHECK:                     BoundsCheckSlowPathARMVIXL
   /// CHECK-NEXT:                <<SLOW>>:
   public static int constantIndex(int[] a) {
@@ -55,7 +55,7 @@ public class Main {
   /// CHECK-START-ARM: int Main.constantIndex1(int[]) disassembly (after)
   /// CHECK:                     BoundsCheck
   /// CHECK:                     cmp {{r\d+}}, #1
-  /// CHECK:                     bls <<SLOW:0x[0-9a-f]+>>
+  /// CHECK:                     bls{{(\.w)?}} <<SLOW:0x[0-9a-f]+>>
   /// CHECK:                     BoundsCheckSlowPathARMVIXL
   /// CHECK-NEXT:                <<SLOW>>:
   public static int constantIndex1(int[] a) {
@@ -78,7 +78,7 @@ public class Main {
   /// CHECK-START-ARM: int Main.constantLength(int) disassembly (after)
   /// CHECK:                     BoundsCheck
   /// CHECK:                     cmp {{r\d+}}, #10
-  /// CHECK:                     bcs <<SLOW:0x[0-9a-f]+>>
+  /// CHECK:                     bcs{{(\.w)?}} <<SLOW:0x[0-9a-f]+>>
   /// CHECK:                     BoundsCheckSlowPathARMVIXL
   /// CHECK-NEXT:                <<SLOW>>:
   public static int constantLength(int index) {

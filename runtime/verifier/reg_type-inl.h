@@ -108,7 +108,7 @@ constexpr RegType::Assignability RegTypeAssignabilityImpl::AssignabilityFrom(
 inline RegType::Assignability RegType::AssignabilityFrom(Kind lhs, Kind rhs) {
   static constexpr size_t kNumKinds = NumberOfKinds();
   using AssignabilityTable = std::array<std::array<Assignability, kNumKinds>, kNumKinds>;
-  static constexpr AssignabilityTable kAssignabilityTable = []() constexpr {
+  static constexpr AssignabilityTable kAssignabilityTable = []() consteval {
     AssignabilityTable result;
     for (size_t lhs = 0u; lhs != kNumKinds; ++lhs) {
       for (size_t rhs = 0u; rhs != kNumKinds; ++rhs) {

@@ -92,8 +92,6 @@ struct ScopedVAArgs {
   va_list* args;
 };
 
-constexpr char kBadUtf8ReplacementChar = '?';
-
 // This is a modified version of `CountModifiedUtf8Chars()` from utf.cc,
 // with extra checks and different output options.
 //
@@ -186,7 +184,7 @@ class NewStringUTFVisitor {
       };
       auto bad = [&]() {
         DCHECK(has_bad_char_);
-        *value_compressed++ = kBadUtf8ReplacementChar;
+        *value_compressed++ = mirror::kBadUtf8ReplacementChar;
       };
       VisitUtf8Chars(utf_, utf8_length_, good, bad);
     } else {
@@ -209,7 +207,7 @@ class NewStringUTFVisitor {
       };
       auto bad = [&]() {
         DCHECK(has_bad_char_);
-        *value++ = kBadUtf8ReplacementChar;
+        *value++ = mirror::kBadUtf8ReplacementChar;
       };
       VisitUtf8Chars(utf_, utf8_length_, good, bad);
       DCHECK(!mirror::String::AllASCII(string->GetValue(), string->GetLength()));
@@ -2502,7 +2500,8 @@ class JNI {
     size_t utf16_length = VisitUtf8Chars(
         utf,
         utf8_length,
-        /*good=*/ [&compressible](const char* ptr, size_t length) {
+        /*good=*/
+        [&compressible](const char* ptr, size_t length) {
           switch (length) {
             case 1:
               DCHECK(mirror::String::IsASCII(*ptr));
@@ -2520,8 +2519,9 @@ class JNI {
               break;
           }
         },
-        /*bad=*/ [&has_bad_char]() {
-          static_assert(mirror::String::IsASCII(kBadUtf8ReplacementChar));  // Compressible.
+        /*bad=*/
+        [&has_bad_char]() {
+          static_assert(mirror::String::IsASCII(mirror::kBadUtf8ReplacementChar));  // Compressible.
           has_bad_char = true;
         });
     if (UNLIKELY(utf16_length > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()))) {

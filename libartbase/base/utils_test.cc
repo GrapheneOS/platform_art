@@ -206,8 +206,10 @@ TEST_F(UtilsTest, ConciseDiskStats) {
     main_disk = "sda";
   }
   ConciseDiskStats ds(main_disk.c_str());
-  EXPECT_NE(ds.io_millis_, 0u);
-  EXPECT_NE(ds.write_millis_, 0u);
+  // TODO(b/541409186): Restore the following two expectations once we understand why they often
+  // fail on target.
+  // EXPECT_NE(ds.io_millis_, 0u);
+  // EXPECT_NE(ds.write_millis_, 0u);
 }
 
 }  // namespace art

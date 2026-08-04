@@ -334,7 +334,7 @@ class MethodVerifierImpl : public ::art::verifier::MethodVerifier {
     // Prepare a table with permitted descriptors, evaluated at compile time.
     static constexpr uint32_t kVerifyFieldIndexFlags =
         Instruction::kVerifyRegBField | Instruction::kVerifyRegCField;
-    static constexpr uint32_t kMinFieldAccessOpcode = []() constexpr {
+    static constexpr uint32_t kMinFieldAccessOpcode = []() consteval {
       for (uint32_t opcode = 0u; opcode != 256u; ++opcode) {
         uint32_t verify_flags = Instruction::VerifyFlagsOf(enum_cast<Instruction::Code>(opcode));
         if ((verify_flags & kVerifyFieldIndexFlags) != 0u) {
@@ -344,7 +344,7 @@ class MethodVerifierImpl : public ::art::verifier::MethodVerifier {
       LOG(FATAL) << "Compile time error if we reach this.";
       return 0u;
     }();
-    static constexpr uint32_t kMaxFieldAccessOpcode = []() constexpr {
+    static constexpr uint32_t kMaxFieldAccessOpcode = []() consteval {
       for (uint32_t opcode = 256u; opcode != 0u; ) {
         --opcode;
         uint32_t verify_flags = Instruction::VerifyFlagsOf(enum_cast<Instruction::Code>(opcode));
@@ -357,7 +357,7 @@ class MethodVerifierImpl : public ::art::verifier::MethodVerifier {
     }();
     static constexpr uint32_t kArraySize = kMaxFieldAccessOpcode + 1u - kMinFieldAccessOpcode;
     using PermittedDescriptorArray = std::array<std::pair<char, char>, kArraySize>;
-    static constexpr PermittedDescriptorArray kPermittedDescriptors = []() constexpr {
+    static constexpr PermittedDescriptorArray kPermittedDescriptors = []() consteval {
       PermittedDescriptorArray result;
       for (uint32_t index = 0u; index != kArraySize; ++index) {
         Instruction::Code opcode = enum_cast<Instruction::Code>(index + kMinFieldAccessOpcode);
@@ -1968,7 +1968,7 @@ bool MethodVerifierImpl::VerifyInstructions() {
   uint32_t dex_pc = 0u;
   const uint32_t end_dex_pc = code_item_accessor_.InsnsSizeInCodeUnits();
   while (dex_pc != end_dex_pc) {
-    auto find_dispatch_opcode = [](Instruction::Code opcode) constexpr {
+    auto find_dispatch_opcode = [](Instruction::Code opcode) consteval {
       // NOP needs its own dipatch because it needs special code for instruction size.
       if (opcode == Instruction::NOP) {
         return opcode;

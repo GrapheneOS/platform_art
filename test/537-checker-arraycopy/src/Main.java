@@ -119,7 +119,7 @@ public class Main {
   /// CHECK-START-ARM: void Main.arraycopyCharDstNonNull() disassembly (after)
   /// CHECK:          InvokeStaticOrDirect intrinsic:SystemArrayCopyChar
   /// CHECK-NEXT:     cmp {{\w+}}, #0
-  /// CHECK-NEXT:     beq{{\.w?}}
+  /// CHECK-NEXT:     beq{{(\.w)?}}
   /// CHECK-NOT:      cmp {{\w+}}, #0
   /// CHECK:          ReturnVoid
   //
@@ -187,7 +187,7 @@ public class Main {
   /// CHECK-START-ARM: void Main.arraycopyCharSameSrcDstBackward() disassembly (after)
   /// CHECK:          InvokeStaticOrDirect intrinsic:SystemArrayCopyChar
   /// CHECK-NEXT:     cmp {{\w+}}, #0
-  /// CHECK-NEXT:     beq{{\.w?}}
+  /// CHECK-NEXT:     beq{{(\.w)?}}
   /// CHECK-NOT:      cmp {{\w+}}, #0
   /// CHECK:          ReturnVoid
   //
@@ -219,7 +219,7 @@ public class Main {
   /// CHECK-START-ARM: void Main.arraycopyByteDstNonNull() disassembly (after)
   /// CHECK:          InvokeStaticOrDirect intrinsic:SystemArrayCopyByte
   /// CHECK-NEXT:     cmp {{\w+}}, #0
-  /// CHECK-NEXT:     beq{{\.w?}}
+  /// CHECK-NEXT:     beq{{(\.w)?}}
   /// CHECK-NOT:      cmp {{\w+}}, #0
   /// CHECK:          ReturnVoid
   //
@@ -285,7 +285,7 @@ public class Main {
   /// CHECK-START-ARM: void Main.arraycopyByteSameSrcDstBackward() disassembly (after)
   /// CHECK:          InvokeStaticOrDirect intrinsic:SystemArrayCopyByte
   /// CHECK-NEXT:     cmp {{\w+}}, #0
-  /// CHECK-NEXT:     beq{{\.w?}}
+  /// CHECK-NEXT:     beq{{(\.w)?}}
   /// CHECK-NOT:      cmp {{\w+}}, #0
   /// CHECK:          ReturnVoid
   //
@@ -316,7 +316,7 @@ public class Main {
   /// CHECK-START-ARM: void Main.arraycopyIntDstNonNull() disassembly (after)
   /// CHECK:          InvokeStaticOrDirect intrinsic:SystemArrayCopyInt
   /// CHECK-NEXT:     cmp {{\w+}}, #0
-  /// CHECK-NEXT:     beq{{\.w?}}
+  /// CHECK-NEXT:     beq{{(\.w)?}}
   /// CHECK-NOT:      cmp {{\w+}}, #0
   /// CHECK:          ReturnVoid
   //
@@ -382,7 +382,7 @@ public class Main {
   /// CHECK-START-ARM: void Main.arraycopyIntSameSrcDstBackward() disassembly (after)
   /// CHECK:          InvokeStaticOrDirect intrinsic:SystemArrayCopyInt
   /// CHECK-NEXT:     cmp {{\w+}}, #0
-  /// CHECK-NEXT:     beq{{\.w?}}
+  /// CHECK-NEXT:     beq{{(\.w)?}}
   /// CHECK-NOT:      cmp {{\w+}}, #0
   /// CHECK:          ReturnVoid
   //
