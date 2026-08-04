@@ -377,13 +377,13 @@ ObjPtr<mirror::Class> InterfaceClassJoin(ObjPtr<mirror::Class> s, ObjPtr<mirror:
 
 class RegTypeMergeImpl final : public RegType {
  public:
-  explicit constexpr RegTypeMergeImpl(RegType::Kind kind)
+  explicit consteval RegTypeMergeImpl(RegType::Kind kind)
       : RegType("", /* unused cache id */ 0, kind) {}
 
-  constexpr RegType::Kind MergeKind(RegType::Kind incoming_kind) const;
+  consteval RegType::Kind MergeKind(RegType::Kind incoming_kind) const;
 };
 
-constexpr RegType::Kind RegTypeMergeImpl::MergeKind(RegType::Kind incoming_kind) const {
+consteval RegType::Kind RegTypeMergeImpl::MergeKind(RegType::Kind incoming_kind) const {
   const RegTypeMergeImpl incoming_type(incoming_kind);
   if (IsUndefined() || incoming_type.IsUndefined()) {
     // There is a difference between undefined and conflict. Conflicts may be copied around, but
@@ -483,7 +483,7 @@ const RegType& RegType::Merge(const RegType& incoming_type,
 
   static constexpr size_t kNumKinds = NumberOfKinds();
   using MergeTable = std::array<std::array<Kind, kNumKinds>, kNumKinds>;
-  static constexpr MergeTable kMergeTable = []() constexpr {
+  static constexpr MergeTable kMergeTable = []() consteval {
     MergeTable result;
     for (size_t lhs = 0u; lhs != kNumKinds; ++lhs) {
       for (size_t rhs = 0u; rhs != kNumKinds; ++rhs) {
