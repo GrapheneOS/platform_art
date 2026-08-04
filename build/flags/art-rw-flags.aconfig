@@ -200,10 +200,19 @@ flag {
     purpose: PURPOSE_BUGFIX
   }
 }
-
 flag {
   name: "enable_inliner_weights"
   namespace: "art_performance"
   description: "Flag to enable default inliner weights"
   bug: "540788097"
+}
+
+flag {
+  name: "eliminate_perfetto_hprof_listener_thread"
+  namespace: "system_performance"
+  description: "Eliminate the background listener thread in perfetto_hprof, routing triggers through SignalCatcher instead."
+  bug: "540540488"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }

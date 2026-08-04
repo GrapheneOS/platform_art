@@ -45,6 +45,8 @@ class SignalCatcher {
 
   std::optional<uint64_t> SigQuitNanoTime() const { return sigquit_nanotime_; }
 
+
+
  private:
   // NO_THREAD_SAFETY_ANALYSIS for static function calling into member function with excludes lock.
   static void* Run(void* arg) NO_THREAD_SAFETY_ANALYSIS;

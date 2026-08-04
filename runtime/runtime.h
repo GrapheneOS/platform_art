@@ -17,6 +17,7 @@
 #ifndef ART_RUNTIME_RUNTIME_H_
 #define ART_RUNTIME_RUNTIME_H_
 
+#include <atomic>
 #include <jni.h>
 #include <stdio.h>
 
@@ -132,6 +133,13 @@ using RuntimeOptions = std::vector<std::pair<std::string, const void*>>;
 
 class Runtime {
  public:
+  using JavaHeapDumpTriggerHookFn = void (*)(Thread* self);
+  using OutOfMemoryErrorHookFn = void (*)(Thread* self,
+                                          size_t byte_count,
+                                          size_t total_bytes_free,
+                                          size_t free_bytes_until_oom,
+                                          const std::string& error_msg);
+
   // Parse raw runtime options.
   EXPORT static bool ParseOptions(const RuntimeOptions& raw_options,
                                   bool ignore_unrecognized,
@@ -1177,24 +1185,21 @@ class Runtime {
   bool AllowInMemoryCompilation() const { return allow_in_memory_compilation_; }
 
   // Used by plugin code to attach a hook for OOME.
-  void SetOutOfMemoryErrorHook(void (*hook)(Thread* self,
-                                            size_t byte_count,
-                                            size_t total_bytes_free,
-                                            size_t free_bytes_until_oom,
-                                            const std::string& error_msg)) {
-    out_of_memory_error_hook_ = hook;
-  }
+  EXPORT void SetOutOfMemoryErrorHook(OutOfMemoryErrorHookFn hook);
 
   void OutOfMemoryErrorHook(Thread* self,
                             size_t byte_count,
                             size_t total_bytes_free,
                             size_t free_bytes_until_oom,
-                            const std::string& error_msg) {
-    if (out_of_memory_error_hook_ != nullptr) {
-      out_of_memory_error_hook_(
-          self, byte_count, total_bytes_free, free_bytes_until_oom, error_msg);
-    }
-  }
+                            const std::string& error_msg);
+
+  EXPORT void SetJavaHeapDumpTriggerHook(JavaHeapDumpTriggerHookFn hook);
+
+  void JavaHeapDumpTriggerHook(Thread* self);
+
+  EXPORT void WaitForHeapDumpHookToFinish();
+
+
 
   bool AreMetricsInitialized() const { return metrics_reporter_ != nullptr; }
 
@@ -1215,6 +1220,9 @@ class Runtime {
   }
 
   void BlockSignals();
+
+  bool StartHeapDumpHook();
+  void EndHeapDumpHook();
 
   bool Init(RuntimeArgumentMap&& runtime_options)
       SHARED_TRYLOCK_FUNCTION(true, Locks::mutator_lock_);
@@ -1629,11 +1637,10 @@ class Runtime {
   bool perfetto_javaheapprof_enabled_;
 
   // Called on out of memory error
-  void (*out_of_memory_error_hook_)(Thread* self,
-                                    size_t byte_count,
-                                    size_t total_bytes_free,
-                                    size_t free_bytes_until_oom,
-                                    const std::string& error_msg);
+  std::atomic<OutOfMemoryErrorHookFn> out_of_memory_error_hook_ = nullptr;
+
+  std::atomic<JavaHeapDumpTriggerHookFn> java_heap_dump_trigger_hook_ = nullptr;
+  std::atomic<bool> heap_dump_hook_in_use_{false};
 
   metrics::ArtMetrics metrics_;
   std::unique_ptr<metrics::MetricsReporter> metrics_reporter_;
