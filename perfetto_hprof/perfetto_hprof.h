@@ -22,11 +22,11 @@
 namespace perfetto_hprof {
 
 enum class State {
-  // Worker thread not spawned.
+  // Plugin not initialized.
   kUninitialized,
-  // Worker thread spawned, waiting for ACK.
+  // Worker thread not spawned. Only used if eliminate_perfetto_hprof_listener_thread is false.
   kWaitForListener,
-  // Worker thread ready, waiting for data-source.
+  // Plugin initialized, waiting for dump requests.
   kWaitForStart,
   // These are only in the forked process:
   // Data source received, start dump.

@@ -36,6 +36,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <chrono>
+#include <atomic>
 #include <type_traits>
 #include <unordered_set>
 
@@ -46,8 +48,8 @@
 #include "art/perfetto_hprof/proto/heap_graph.pbzero.h"
 #include "art_method-inl.h"
 #include "base/fast_exit.h"
-#include "base/systrace.h"
 #include "com_android_art_rw_flags.h"
+#include "base/systrace.h"
 #include "dex/code_item_accessors-inl.h"
 #include "dex/descriptors_names.h"
 #include "gc/heap-visit-objects-inl.h"
@@ -72,24 +74,26 @@
 #include "thread_list.h"
 #include "well_known_classes.h"
 
-// There are three threads involved in this:
-// * listener thread: this is idle in the background when this plugin gets loaded, and waits
-//   for data on on g_signal_pipe_fds.
-// * signal thread: an arbitrary thread that handles the signal and writes data to
-//   g_signal_pipe_fds.
+// There are two threads involved in this:
+// * SignalCatcher thread: this thread synchronously catches the profiling signal and invokes
+//   the trigger hook (TriggerDump) to initiate the dump.
 // * perfetto producer thread: once the signal is received, the app forks. In the newly forked
 //   child, the Perfetto Client API spawns a thread to communicate with traced.
 
 namespace perfetto_hprof {
 
 constexpr int kJavaHeapprofdSignal = __SIGRTMIN + 6;
+constexpr char kByte[1] = {'x'};
+int g_signal_pipe_fds[2];
+static struct sigaction g_orig_act = {};
+static std::atomic<bool> g_runtime_shutting_down{false};
+
 constexpr time_t kWatchdogTimeoutSec = 120;
 // This needs to be lower than the maximum acceptable chunk size, because this
 // is checked *before* writing another submessage. We conservatively assume
 // submessages can be up to 100k here for a 500k chunk size.
 // DropBox has a 500k chunk limit, and each chunk needs to parse as a proto.
 constexpr uint32_t kPacketSizeThreshold = 400000;
-constexpr char kByte[1] = {'x'};
 static art::Mutex& GetStateMutex() {
   static art::Mutex state_mutex("perfetto_hprof_state_mutex", art::LockLevel::kGenericBottomLock);
   return state_mutex;
@@ -100,9 +104,8 @@ static art::ConditionVariable& GetStateCV() {
   return state_cv;
 }
 
-static int requested_tracing_session_id = 0;
+static std::atomic<int> requested_tracing_session_id{0};
 static State g_state = State::kUninitialized;
-static std::atomic<bool> g_runtime_shutting_down{false};
 static bool g_oome_triggered = false;
 static uint32_t g_oome_sessions_started = 0;
 struct OutOfMemoryStats {
@@ -112,10 +115,6 @@ struct OutOfMemoryStats {
   std::string error_msg;
 };
 
-// Pipe to signal from the signal handler into a worker thread that handles the
-// dump requests.
-int g_signal_pipe_fds[2];
-static struct sigaction g_orig_act = {};
 
 template <typename T>
 uint64_t FindOrAppend(std::map<T, uint64_t>* m, const T& s) {
@@ -265,11 +264,12 @@ class JavaHprofDataSource : public perfetto::DataSource<JavaHprofDataSource> {
     if (!IsOome()) {
       uint64_t normalized_tracing_session_id =
         args.config->tracing_session_id() % std::numeric_limits<int32_t>::max();
-      if (requested_tracing_session_id < 0) {
-        LOG(ERROR) << "invalid requested tracing session id " << requested_tracing_session_id;
+      int session_id = requested_tracing_session_id.load(std::memory_order_relaxed);
+      if (session_id < 0) {
+        LOG(ERROR) << "invalid requested tracing session id " << session_id;
         return;
       }
-      if (static_cast<uint64_t>(requested_tracing_session_id) != normalized_tracing_session_id) {
+      if (static_cast<uint64_t>(session_id) != normalized_tracing_session_id) {
         return;
       }
     }
@@ -1302,13 +1302,16 @@ void ForkAndRun(
     }
     return;
   }
-  // The following code is only executed by the child of the original process.
-  // Uninstall signal handler, so we don't trigger a profile on it.
-  if (sigaction(kJavaHeapprofdSignal, &g_orig_act, nullptr) != 0) {
-    close(g_signal_pipe_fds[0]);
-    close(g_signal_pipe_fds[1]);
-    PLOG(FATAL) << "Failed to sigaction";
-    return;
+
+  if (!com::android::art::rw::flags::eliminate_perfetto_hprof_listener_thread()) {
+    // The following code is only executed by the child of the original process.
+    // Uninstall signal handler, so we don't trigger a profile on it.
+    if (sigaction(kJavaHeapprofdSignal, &g_orig_act, nullptr) != 0) {
+      close(g_signal_pipe_fds[0]);
+      close(g_signal_pipe_fds[1]);
+      PLOG(FATAL) << "Failed to sigaction";
+      return;
+    }
   }
 
   art::jit::Jit* jit = art::Runtime::Current()->GetJit();
@@ -1488,7 +1491,7 @@ void DumpPerfetto(art::Thread* self) {
   ForkAndRun(
     self,
     ResumeParentPolicy::IMMEDIATELY,
-    // perfetto_hprof_listener thread in the original process
+    // SignalCatcher thread in the original process
     [](pid_t child) {
       // Busy waiting here will introduce some extra latency, but that is okay because we have
       // already unsuspended all other threads. We daemonize the child process, so effectively we
@@ -1523,7 +1526,6 @@ void DumpPerfettoOutOfMemory(art::Thread* self,
     LOG(FATAL_WITHOUT_ABORT) << "no thread in DumpPerfettoOutOfMemory";
     return;
   }
-
   // Ensure that there is an active, armed tracing session
   uint32_t session_cnt =
       android::base::GetUintProperty<uint32_t>("traced.oome_heap_session.count", 0);
@@ -1532,8 +1534,12 @@ void DumpPerfettoOutOfMemory(art::Thread* self,
   }
   {
     // OutOfMemoryErrors are reentrant, make sure we do not fork and process
-    // more than once.
+    // more than once. Also reject if the plugin is uninitialized.
     art::MutexLock lk(self, GetStateMutex());
+    if (g_state == State::kUninitialized) {
+      LOG(INFO) << "Rejecting OOM dump request because perfetto_hprof is not initialized.";
+      return;
+    }
     if (g_oome_triggered) {
       return;
     }
@@ -1593,98 +1599,131 @@ void DumpPerfettoOutOfMemory(art::Thread* self,
     });
 }
 
+void TriggerDump(art::Thread* self) {
+  {
+    art::MutexLock lk(self, GetStateMutex());
+    if (g_state == State::kUninitialized) {
+      LOG(INFO) << "Rejecting trigger dump request because perfetto_hprof is not initialized.";
+      return;
+    }
+  }
+  DumpPerfetto(self);
+}
+
 // The plugin initialization function.
 extern "C" bool ArtPlugin_Initialize() {
   if (art::Runtime::Current() == nullptr) {
     return false;
   }
   art::Thread* self = art::Thread::Current();
+
+  const bool eliminate_thread = com::android::art::rw::flags::eliminate_perfetto_hprof_listener_thread();
+
   {
     art::MutexLock lk(self, GetStateMutex());
     if (g_state != State::kUninitialized) {
       LOG(ERROR) << "perfetto_hprof already initialized. state: " << g_state;
       return false;
     }
-    g_state = State::kWaitForListener;
+    g_state = eliminate_thread ? State::kWaitForStart : State::kWaitForListener;
   }
 
-  if (pipe2(g_signal_pipe_fds, O_CLOEXEC) == -1) {
-    PLOG(ERROR) << "Failed to pipe";
-    return false;
-  }
+  if (eliminate_thread) {
+    // Register the hook.
+    art::Runtime::Current()->SetJavaHeapDumpTriggerHook(perfetto_hprof::TriggerDump);
 
-  struct sigaction act = {};
-  act.sa_flags = SA_SIGINFO | SA_RESTART;
-  act.sa_sigaction = [](int, siginfo_t* si, void*) {
-    requested_tracing_session_id = si->si_value.sival_int;
-    if (write(g_signal_pipe_fds[1], kByte, sizeof(kByte)) == -1) {
-      PLOG(ERROR) << "Failed to trigger heap dump";
-    }
-  };
-
-  // TODO(fmayer): We can probably use the SignalCatcher thread here to not
-  // have an idle thread.
-  if (sigaction(kJavaHeapprofdSignal, &act, &g_orig_act) != 0) {
-    close(g_signal_pipe_fds[0]);
-    close(g_signal_pipe_fds[1]);
-    PLOG(ERROR) << "Failed to sigaction";
-    return false;
-  }
-
-  std::thread th([] {
-    {
-      art::Runtime* runtime = art::Runtime::Current();
-      if (runtime == nullptr) {
-        LOG(FATAL_WITHOUT_ABORT) << "no runtime in perfetto_hprof_listener";
-        return;
+    // Register signal handler to forward to SignalCatcher
+    struct sigaction act = {};
+    act.sa_flags = SA_SIGINFO | SA_RESTART;
+    act.sa_sigaction = [](int, siginfo_t* si, void*) {
+      int session_id = si->si_value.sival_int;
+      requested_tracing_session_id.store(session_id, std::memory_order_relaxed);
+      sigval value;
+      value.sival_int = 1;  // Tag 1 for Perfetto
+      if (sigqueue(getpid(), SIGUSR1, value) == -1) {
+        PLOG(ERROR) << "Failed to forward perfetto dump signal to SignalCatcher";
       }
-      if (!runtime->AttachCurrentThread("perfetto_hprof_listener",
-                                        /*as_daemon=*/true,
-                                        runtime->GetSystemThreadGroup(),
-                                        /*create_peer=*/false)) {
-        LOG(ERROR) << "failed to attach thread.";
-        {
-          art::MutexLock lk(nullptr, GetStateMutex());
-          g_state = State::kUninitialized;
-          GetStateCV().Broadcast(nullptr);
+    };
+    if (sigaction(kJavaHeapprofdSignal, &act, &g_orig_act) != 0) {
+      PLOG(ERROR) << "Failed to sigaction for perfetto trigger";
+      return false;
+    }
+  } else {
+    // Legacy path
+    if (pipe2(g_signal_pipe_fds, O_CLOEXEC) == -1) {
+      PLOG(ERROR) << "Failed to pipe";
+      return false;
+    }
+
+    struct sigaction act = {};
+    act.sa_flags = SA_SIGINFO | SA_RESTART;
+    act.sa_sigaction = [](int, siginfo_t* si, void*) {
+      requested_tracing_session_id.store(si->si_value.sival_int, std::memory_order_relaxed);
+      if (write(g_signal_pipe_fds[1], kByte, sizeof(kByte)) == -1) {
+        PLOG(ERROR) << "Failed to trigger heap dump";
+      }
+    };
+
+    if (sigaction(kJavaHeapprofdSignal, &act, &g_orig_act) != 0) {
+      close(g_signal_pipe_fds[0]);
+      close(g_signal_pipe_fds[1]);
+      PLOG(ERROR) << "Failed to sigaction";
+      return false;
+    }
+
+    std::thread th([] {
+      {
+        art::Runtime* runtime = art::Runtime::Current();
+        if (runtime == nullptr) {
+          LOG(FATAL_WITHOUT_ABORT) << "no runtime in perfetto_hprof_listener";
+          return;
         }
-        return;
-      }
-    }
-    // After attaching, any early thread exit must be paired with DetachCurrentThread.
-    art::Thread* self = art::Thread::Current();
-    if (!self) {
-      LOG(FATAL) << "no thread in perfetto_hprof_listener";
-      return;
-    }
-    {
-      art::MutexLock lk(self, GetStateMutex());
-      if (g_state == State::kWaitForListener) {
-        g_state = State::kWaitForStart;
-        GetStateCV().Broadcast(self);
-      }
-    }
-    char buf[1];
-    for (;;) {
-      int res = TEMP_FAILURE_RETRY(read(g_signal_pipe_fds[0], buf, sizeof(buf)));
-      if (res <= 0) {
-        if (res == -1) {
-          PLOG(ERROR) << "hprof pipe read failed";
-        }
-        close(g_signal_pipe_fds[0]);
-        if (!g_runtime_shutting_down.load()) {
-          art::Runtime* runtime = art::Runtime::Current();
-          if (runtime != nullptr) {
-            runtime->DetachCurrentThread();
+        if (!runtime->AttachCurrentThread("perfetto_hprof_listener",
+                                          /*as_daemon=*/true,
+                                          runtime->GetSystemThreadGroup(),
+                                          /*create_peer=*/false)) {
+          LOG(ERROR) << "failed to attach thread.";
+          {
+            art::MutexLock lk(nullptr, GetStateMutex());
+            g_state = State::kUninitialized;
+            GetStateCV().Broadcast(nullptr);
           }
+          return;
         }
+      }
+      art::Thread* self = art::Thread::Current();
+      if (!self) {
+        LOG(FATAL) << "no thread in perfetto_hprof_listener";
         return;
       }
-
-      perfetto_hprof::DumpPerfetto(self);
-    }
-  });
-  th.detach();
+      {
+        art::MutexLock lk(self, GetStateMutex());
+        if (g_state == State::kWaitForListener) {
+          g_state = State::kWaitForStart;
+          GetStateCV().Broadcast(self);
+        }
+      }
+      char buf[1];
+      for (;;) {
+        int res = TEMP_FAILURE_RETRY(read(g_signal_pipe_fds[0], buf, sizeof(buf)));
+        if (res <= 0) {
+          if (res == -1) {
+            PLOG(ERROR) << "hprof pipe read failed";
+          }
+          close(g_signal_pipe_fds[0]);
+          if (!g_runtime_shutting_down.load()) {
+            art::Runtime* runtime = art::Runtime::Current();
+            if (runtime != nullptr) {
+              runtime->DetachCurrentThread();
+            }
+          }
+          return;
+        }
+        perfetto_hprof::DumpPerfetto(self);
+      }
+    });
+    th.detach();
+  }
 
   // Register the OOM error handler.
   art::Runtime::Current()->SetOutOfMemoryErrorHook(perfetto_hprof::DumpPerfettoOutOfMemory);
@@ -1694,28 +1733,34 @@ extern "C" bool ArtPlugin_Initialize() {
 
 extern "C" bool ArtPlugin_Deinitialize() {
   art::Thread* self = art::Thread::Current();
-  // We cannot safely evaluate whether the runtime is shutting down in the
-  // listener thread since it is always possible that the Runtime object is
-  // destroyed by the time we get to evaluate it. However, we can evaluate
-  // it at the time of plugin unload (as it would not be possible to destroy
-  // the runtime object before the plugin deinitialization is complete).
+
+  const bool eliminate_thread = com::android::art::rw::flags::eliminate_perfetto_hprof_listener_thread();
+
   g_runtime_shutting_down.store(art::Runtime::Current()->IsShuttingDown(self));
   art::Runtime::Current()->SetOutOfMemoryErrorHook(nullptr);
 
-  if (sigaction(kJavaHeapprofdSignal, &g_orig_act, nullptr) != 0) {
-    PLOG(ERROR) << "failed to reset signal handler";
-    // We cannot close the pipe if the signal handler wasn't unregistered,
-    // to avoid receiving SIGPIPE.
-    return false;
+  if (eliminate_thread) {
+    art::Runtime::Current()->SetJavaHeapDumpTriggerHook(nullptr);
+    art::Runtime::Current()->WaitForHeapDumpHookToFinish();
+    if (sigaction(kJavaHeapprofdSignal, &g_orig_act, nullptr) != 0) {
+      PLOG(ERROR) << "failed to reset signal handler";
+      return false;
+    }
+  } else {
+    if (sigaction(kJavaHeapprofdSignal, &g_orig_act, nullptr) != 0) {
+      PLOG(ERROR) << "failed to reset signal handler";
+      // We cannot close the pipe if the signal handler wasn't unregistered,
+      // to avoid receiving SIGPIPE.
+      return false;
+    }
+    close(g_signal_pipe_fds[1]);
   }
-  close(g_signal_pipe_fds[1]);
 
   art::MutexLock lk(self, GetStateMutex());
-  // Wait until after the thread was registered to the runtime. This is so
-  // we do not attempt to register it with the runtime after it had been torn
-  // down (ArtPlugin_Deinitialize gets called in the Runtime dtor).
-  while (g_state == State::kWaitForListener) {
-    GetStateCV().Wait(self);
+  if (!eliminate_thread) {
+    while (g_state == State::kWaitForListener) {
+      GetStateCV().Wait(self);
+    }
   }
   g_state = State::kUninitialized;
   GetStateCV().Broadcast(self);

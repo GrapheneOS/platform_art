@@ -189,65 +189,63 @@ TimeBasedGcTrigger::NeedGc TimeBasedGcTrigger::ShouldConcurrentGCForJava(
     size_t concurrent_start_bytes,
     size_t growth_limit,
     uint64_t now) {
-  if (com::android::art::rw::flags::enable_time_based_gc_triggering()) {
-    if (IsActive()) {
-      NeedGc need_gc = kNeedGc;
-      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
-        need_gc = kNeedFullGc;
-      }
+  if (IsActive()) {
+    NeedGc need_gc = kNeedGc;
+    if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+      need_gc = kNeedFullGc;
+    }
 
-      if (new_num_bytes_allocated >= concurrent_start_bytes) {
-        // Time based gc triggering sets concurrent_start_bytes_ for use as a last resort to
-        // ensure we start GC before running out of heap entirely.
-        return need_gc;
-      }
+    if (new_num_bytes_allocated >= concurrent_start_bytes) {
+      // Time based gc triggering sets concurrent_start_bytes_ for use as a last resort to
+      // ensure we start GC before running out of heap entirely.
+      return need_gc;
+    }
 
-      uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
+    uint64_t time_since_last_gc_ms = NsToMs(now - last_gc_start_time_);
 
-      size_t bytes_allocated_since_last_gc_kb =
-          (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
-      uint64_t threshold_progress;
+    size_t bytes_allocated_since_last_gc_kb =
+        (new_num_bytes_allocated - num_bytes_alive_after_gc_) / KB;
+    uint64_t threshold_progress;
+    if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
+      threshold_progress =
+          time_based_gc_threshold_progress_.AddSample(now, bytes_allocated_since_last_gc_kb);
+    } else {
+      threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+    }
+
+    if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
+      threshold_progress += time_since_last_gc_ms *
+                            ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
+    }
+
+    if (threshold_progress >= time_based_gc_threshold_) {
+      return need_gc;
+    }
+
+    if (bytes_allocated_since_last_gc_kb > 0) {
+      // If the app stops allocating, GC will need to be triggered by the passage of time.
+      // Compute the time at which GC should be triggered in that case. We need to explicitly
+      // request a time-based GC threshold check if there isn't already one scheduled to run
+      // before then.
+      uint64_t gc_trigger_time;
       if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-        threshold_progress =
-            time_based_gc_threshold_progress_.AddSample(now, bytes_allocated_since_last_gc_kb);
+        uint64_t time_delta_ms =
+            (time_based_gc_threshold_ - threshold_progress) / bytes_allocated_since_last_gc_kb;
+        gc_trigger_time = now + MsToNs(time_delta_ms);
       } else {
-        threshold_progress = bytes_allocated_since_last_gc_kb * time_since_last_gc_ms;
+        uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
+        gc_trigger_time = last_gc_start_time_ + MsToNs(time_delta_ms);
       }
-
-      if (new_num_bytes_allocated < gc_type_bytes_allocated_threshold_) {
-        threshold_progress += time_since_last_gc_ms *
-                              ((num_bytes_alive_after_gc_ - num_bytes_alive_after_full_gc_) / KB);
-      }
-
-      if (threshold_progress >= time_based_gc_threshold_) {
-        return need_gc;
-      }
-
-      if (bytes_allocated_since_last_gc_kb > 0) {
-        // If the app stops allocating, GC will need to be triggered by the passage of time.
-        // Compute the time at which GC should be triggered in that case. We need to explicitly
-        // request a time-based GC threshold check if there isn't already one scheduled to run
-        // before then.
-        uint64_t gc_trigger_time;
-        if (com::android::art::rw::flags::time_based_gc_triggering_via_integral()) {
-          uint64_t time_delta_ms =
-              (time_based_gc_threshold_ - threshold_progress) / bytes_allocated_since_last_gc_kb;
-          gc_trigger_time = now + MsToNs(time_delta_ms);
-        } else {
-          uint64_t time_delta_ms = time_based_gc_threshold_ / bytes_allocated_since_last_gc_kb;
-          gc_trigger_time = last_gc_start_time_ + MsToNs(time_delta_ms);
-        }
-        if (gc_trigger_time < next_time_based_gc_threshold_check_) {
-          return kNeedGcThresholdCheck;
-        }
-      }
-
-      if (ShouldSampleForGrowthLimit(new_num_bytes_allocated, growth_limit)) {
+      if (gc_trigger_time < next_time_based_gc_threshold_check_) {
         return kNeedGcThresholdCheck;
       }
-
-      return kNoNeedGc;
     }
+
+    if (ShouldSampleForGrowthLimit(new_num_bytes_allocated, growth_limit)) {
+      return kNeedGcThresholdCheck;
+    }
+
+    return kNoNeedGc;
   }
 
   // For a Java allocation, we only check whether the number of Java allocated bytes excceeds a

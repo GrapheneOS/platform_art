@@ -18,6 +18,7 @@
 
 #ifdef ART_TARGET_ANDROID
 #include <android/api-level.h>
+#include <bionic/reserved_signals.h>
 #endif
 
 #include <android-base/file.h>
@@ -37,6 +38,7 @@
 #include "arch/instruction_set.h"
 #include "base/debugstore.h"
 #include "base/logging.h"  // For GetCmdLine.
+#include "com_android_art_rw_flags.h"
 #include "base/os.h"
 #include "base/time_utils.h"
 #include "base/utils.h"
@@ -171,11 +173,19 @@ void SignalCatcher::HandleMultiplexedSigUsr1(siginfo_t* info) {
     return;
   }
   // Use the signal's tag to call the correct handler.
-  uint8_t tag = std::bit_cast<uintptr_t>(info->si_value) & 0xFu;
+  uint8_t tag = std::bit_cast<uintptr_t>(info->si_value.sival_ptr) & 0xFu;
   switch (tag) {
     case 0:
-      HandleLongMethodTracing(info);
+      if (ShouldEnableProfileCode()) {
+        HandleLongMethodTracing(info);
+      } else {
+        LOG(WARNING) << "Received SIGUSR1 for long method tracing but profiling is disabled.";
+      }
       break;
+    case 1: {
+      Runtime::Current()->JavaHeapDumpTriggerHook(Thread::Current());
+      break;
+    }
     default:
       LOG(WARNING) << "SIGUSR1 received via sigqueue with unknown tag: " << static_cast<int>(tag);
       break;
@@ -247,6 +257,7 @@ void* SignalCatcher::Run(void* arg) {
   signals.Add(SIGQUIT);
   signals.Add(SIGUSR1);
 
+
   while (true) {
     siginfo_t info;
     int signal_number = signal_catcher->WaitForSignal(self, signals, &info);
@@ -260,14 +271,15 @@ void* SignalCatcher::Run(void* arg) {
       signal_catcher->HandleSigQuit();
       break;
     case SIGUSR1:
-      if (kIsTargetAndroid && ShouldEnableProfileCode()) {
+      if (kIsTargetAndroid) {
         signal_catcher->HandleMultiplexedSigUsr1(&info);
       } else {
         signal_catcher->HandleSigUsr1();
       }
       break;
+
     default:
-      LOG(ERROR) << "Unexpected signal %d" << signal_number;
+      LOG(ERROR) << "Unexpected signal " << signal_number;
       break;
     }
   }

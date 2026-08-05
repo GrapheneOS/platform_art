@@ -24,7 +24,12 @@
 #endif
 
 #include <fcntl.h>
+#include <unistd.h>
+#include <inttypes.h>
 #include <signal.h>
+#ifdef ART_TARGET_ANDROID
+#include <bionic/reserved_signals.h>
+#endif
 #include <sys/mount.h>
 #include <sys/syscall.h>
 
@@ -1375,6 +1380,7 @@ void Runtime::InitNonZygoteOrPostFork(
   StartSignalCatcher();
 
   ScopedObjectAccess soa(Thread::Current());
+
   if (IsPerfettoHprofEnabled() &&
       (Dbg::IsJdwpAllowed() || IsProfileable() || IsProfileableFromShell() || IsJavaDebuggable() ||
        Runtime::Current()->IsSystemServer())) {
@@ -2727,6 +2733,7 @@ void Runtime::BlockSignals() {
   signals.Add(SIGQUIT);
   // SIGUSR1 is used to initiate a GC.
   signals.Add(SIGUSR1);
+
   signals.Block();
 }
 
@@ -3777,5 +3784,57 @@ void Runtime::WaitForRuntimeImageWriteToComplete() {
     pool->Wait(self, /* do_work= */ false, /* may_hold_locks= */ false);
   }
 }
+
+void Runtime::SetOutOfMemoryErrorHook(OutOfMemoryErrorHookFn hook) {
+  out_of_memory_error_hook_.store(hook, std::memory_order_release);
+}
+
+bool Runtime::StartHeapDumpHook() {
+  return !heap_dump_hook_in_use_.exchange(true, std::memory_order_acquire);
+}
+
+void Runtime::EndHeapDumpHook() {
+  heap_dump_hook_in_use_.store(false, std::memory_order_release);
+  heap_dump_hook_in_use_.notify_all();
+}
+
+void Runtime::WaitForHeapDumpHookToFinish() {
+  while (heap_dump_hook_in_use_.load(std::memory_order_acquire)) {
+    heap_dump_hook_in_use_.wait(true, std::memory_order_relaxed);
+  }
+}
+
+
+
+void Runtime::OutOfMemoryErrorHook(Thread* self,
+                                   size_t byte_count,
+                                   size_t total_bytes_free,
+                                   size_t free_bytes_until_oom,
+                                   const std::string& error_msg) {
+  if (!StartHeapDumpHook()) {
+    return;
+  }
+  OutOfMemoryErrorHookFn hook = out_of_memory_error_hook_.load(std::memory_order_acquire);
+  if (hook != nullptr) {
+    hook(self, byte_count, total_bytes_free, free_bytes_until_oom, error_msg);
+  }
+  EndHeapDumpHook();
+}
+
+void Runtime::SetJavaHeapDumpTriggerHook(JavaHeapDumpTriggerHookFn hook) {
+  java_heap_dump_trigger_hook_.store(hook, std::memory_order_release);
+}
+
+void Runtime::JavaHeapDumpTriggerHook(Thread* self) {
+  if (!StartHeapDumpHook()) {
+    return;
+  }
+  JavaHeapDumpTriggerHookFn hook = java_heap_dump_trigger_hook_.load(std::memory_order_acquire);
+  if (hook != nullptr) {
+    hook(self);
+  }
+  EndHeapDumpHook();
+}
+
 
 }  // namespace art

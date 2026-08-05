@@ -20,6 +20,7 @@ import java.lang.ref.WeakReference;
 public class Main {
     public static void main(String[] args) {
         System.out.println("Starting");
+        Reference.reachabilityFence(null);  // Should be a no-op.
         WeakReference wrefs[] = new WeakReference[5];
         String str0 = generateString("String", 0);
         String str1 = generateString("String", 1);
@@ -51,8 +52,13 @@ public class Main {
         Reference.reachabilityFence(str1);
         Reference.reachabilityFence(str2);
         Reference.reachabilityFence(str3);
-        Reference.reachabilityFence(str4);
+        callReachabilityFence(str4);
+        callReachabilityFence(str1);  // Slightly indirect null argument test.
         System.out.println("Finished");
+    }
+
+    private static void callReachabilityFence(Object obj) {
+      Reference.reachabilityFence(obj);
     }
 
     private static String generateString(String base, int num) {
