@@ -575,7 +575,7 @@ class JitCodeCache {
   SafeMap<ArtMethod*, const void*> saved_compiled_methods_map_ GUARDED_BY(Locks::jit_mutator_lock_);
 
   // For visiting roots during GC. HashSet is used mainly for memory saving.
-  SafeMap<LinearAlloc*, HashSet<const void*>> linear_alloc_to_code_set_
+  SafeMap<const LinearAlloc*, HashSet<const void*>> linear_alloc_to_code_set_
       GUARDED_BY(Locks::jit_mutator_lock_);
 
   // Holds osr compiled code associated to the ArtMethod.
