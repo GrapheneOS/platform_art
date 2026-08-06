@@ -248,6 +248,8 @@ struct EXPORT WellKnownClasses {
   static ArtField* org_apache_harmony_dalvik_ddmc_Chunk_offset;
   static ArtField* org_apache_harmony_dalvik_ddmc_Chunk_type;
 
+  static ArtField* java_lang_Boolean_FALSE;
+  static ArtField* java_lang_Boolean_TRUE;
   static ArtField* java_lang_Byte_ByteCache_cache;
   static ArtField* java_lang_Character_CharacterCache_cache;
   static ArtField* java_lang_Short_ShortCache_cache;
@@ -329,6 +331,17 @@ struct EXPORT WellKnownClasses {
   static constexpr ClassFromMethod<&java_lang_Float_valueOf> java_lang_Float;
   static constexpr ClassFromMethod<&java_lang_Long_valueOf> java_lang_Long;
   static constexpr ClassFromMethod<&java_lang_Double_valueOf> java_lang_Double;
+
+  static constexpr int8_t kByteCacheMinValue = -128;
+  static constexpr int8_t kByteCacheMaxValue = 127;
+  static constexpr uint16_t kCharacterCacheMinValue = 0u;
+  static constexpr uint16_t kCharacterCacheMaxValue = 127u;
+  static constexpr int32_t kIntegerCacheMinValue = -128;
+  static constexpr int32_t kIntegerCacheMaxValue = 127;
+  static constexpr int64_t kLongCacheMinValue = -128;
+  static constexpr int64_t kLongCacheMaxValue = 127;
+  static constexpr int16_t kShortCacheMinValue = -128;
+  static constexpr int16_t kShortCacheMaxValue = 127;
 };
 
 }  // namespace art

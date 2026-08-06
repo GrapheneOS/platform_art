@@ -35,7 +35,7 @@ union JValue;
 class ScopedObjectAccessAlreadyRunnable;
 class ShadowFrame;
 
-EXPORT ObjPtr<mirror::Object> BoxPrimitive(Primitive::Type src_class, const JValue& value)
+EXPORT ObjPtr<mirror::Object> BoxPrimitive(Primitive::Type src_class, JValue value)
     REQUIRES_SHARED(Locks::mutator_lock_);
 
 EXPORT bool UnboxPrimitiveForField(ObjPtr<mirror::Object> o,

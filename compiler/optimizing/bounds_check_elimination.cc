@@ -412,6 +412,12 @@ class MonotonicValueRange : public ValueRange {
 
     if (increment_ > 0) {
       // Monotonically increasing.
+      if (!initial_->IsIntConstant()) {
+        // If the initial value is not known it could be a very large positive number, leading to
+        // overflow.
+        return this;
+      }
+
       ValueBound lower = ValueBound::NarrowLowerBound(bound_, range->GetLower());
       if (!lower.IsConstant() || lower.GetConstant() == std::numeric_limits<int32_t>::min()) {
         // Lower bound isn't useful. Leave it to deoptimization.
@@ -435,23 +441,20 @@ class MonotonicValueRange : public ValueRange {
         upper = max_array_len + upper_bound.GetConstant();
       }
 
-      // If we can prove for the last number in sequence of initial_,
-      // initial_ + increment_, initial_ + 2 x increment_, ...
-      // that's <= upper, (last_num_in_sequence + increment_) doesn't trigger overflow,
-      // then this MonoticValueRange is narrowed to a normal value range.
+      // The sequence is initial, initial + increment, ...
+      // If we can prove the last number in sequence is less than or equal to `upper` and that
+      // overflow is not triggered anywhere in the sequence then it can be narrowed to a normal
+      // value range.
 
-      // Be conservative first, assume last number in the sequence hits upper.
-      int32_t last_num_in_sequence = upper;
-      if (initial_->IsIntConstant()) {
-        int32_t initial_constant = initial_->AsIntConstant()->GetValue();
-        if (upper <= initial_constant) {
-          last_num_in_sequence = upper;
-        } else {
-          // Cast to int64_t for the substraction part to avoid int32_t overflow.
-          last_num_in_sequence = initial_constant +
-              ((int64_t)upper - (int64_t)initial_constant) / increment_ * increment_;
-        }
+      int32_t initial_constant = initial_->AsIntConstant()->GetValue();
+      if (initial_constant > upper) {
+        // The initial constant is already bigger than upper. This might cause an overflow.
+        return this;
       }
+
+      // Cast to int64_t for the subtraction part to avoid int32_t overflow.
+      const int32_t last_num_in_sequence =
+          initial_constant + ((int64_t)upper - (int64_t)initial_constant) / increment_ * increment_;
       if (last_num_in_sequence <= (std::numeric_limits<int32_t>::max() - increment_)) {
         // No overflow. The sequence will be stopped by the upper bound test as expected.
         return new (GetAllocator()) ValueRange(GetAllocator(), lower, range->GetUpper());
@@ -460,8 +463,16 @@ class MonotonicValueRange : public ValueRange {
       // There might be overflow. Give up narrowing.
       return this;
     } else {
+      // TODO(solanes): Double check if we could remove more bounds checks after the correctness
+      // fixes in b/534590370.
       DCHECK_NE(increment_, 0);
       // Monotonically decreasing.
+      if (!initial_->IsIntConstant()) {
+        // If the initial value is not known it could be a very large negative number, leading to
+        // underflow.
+        return this;
+      }
+
       ValueBound upper = ValueBound::NarrowUpperBound(bound_, range->GetUpper());
       if ((!upper.IsConstant() || upper.GetConstant() == std::numeric_limits<int32_t>::max()) &&
           !upper.IsRelatedToArrayLength()) {
@@ -473,6 +484,14 @@ class MonotonicValueRange : public ValueRange {
       // for common cases.
       if (range->GetLower().IsConstant()) {
         int32_t constant = range->GetLower().GetConstant();
+
+        int32_t initial_constant = initial_->AsIntConstant()->GetValue();
+        if (initial_constant < constant) {
+          // The initial constant is already smaller than the lower bound. This might cause an
+          // underflow because the sequence will not be stopped by the lower bound test.
+          return this;
+        }
+
         if (constant >= (std::numeric_limits<int32_t>::min() - increment_)) {
           return new (GetAllocator()) ValueRange(GetAllocator(), range->GetLower(), upper);
         }
@@ -615,8 +634,9 @@ class BCEVisitor final : public CRTPGraphVisitor<BCEVisitor> {
     while (basic_block != nullptr) {
       ScopedArenaSafeMap<int, ValueRange*>* map = GetValueRangeMap(basic_block);
       if (map != nullptr) {
-        if (map->find(instruction->GetId()) != map->end()) {
-          return map->Get(instruction->GetId());
+        auto it = map->find(instruction->GetId());
+        if (it != map->end()) {
+          return it->second;
         }
       } else {
         DCHECK(IsAddedBlock(basic_block));

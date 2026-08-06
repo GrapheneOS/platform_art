@@ -1036,8 +1036,6 @@ version=5
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Main someMethod ()I Main.java
 ........<< TestThread2246 Main someMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -1048,8 +1046,6 @@ version=5
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Itf someDefaultMethod ()I Main.java
 ........<< TestThread2246 Itf someDefaultMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -1610,8 +1606,6 @@ version=4
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Main someMethod ()I Main.java
 ........<< TestThread2246 Main someMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -1622,8 +1616,6 @@ version=4
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Itf someDefaultMethod ()I Main.java
 ........<< TestThread2246 Itf someDefaultMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -2184,8 +2176,6 @@ version=5
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Main someMethod ()I Main.java
 ........<< TestThread2246 Main someMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -2196,8 +2186,6 @@ version=5
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Itf someDefaultMethod ()I Main.java
 ........<< TestThread2246 Itf someDefaultMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -2758,8 +2746,6 @@ version=4
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Main someMethod ()I Main.java
 ........<< TestThread2246 Main someMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
@@ -2770,8 +2756,6 @@ version=4
 .......>> TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ........>> TestThread2246 Itf someDefaultMethod ()I Main.java
 ........<< TestThread2246 Itf someDefaultMethod ()I Main.java
-........>> TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
-........<< TestThread2246 java.lang.Integer valueOf (I)Ljava/lang/Integer; Integer.java
 .......<< TestThread2246 java.lang.reflect.Method invoke (Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object; Method.java
 ......<< TestThread2246 Main$MyProxy invoke (Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Main.java
 .....<< TestThread2246 java.lang.reflect.Proxy invoke (Ljava/lang/reflect/Proxy;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object; Proxy.java
