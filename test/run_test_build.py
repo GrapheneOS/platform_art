@@ -36,7 +36,7 @@ import importlib.util
 from os import environ, getcwd
 from os.path import relpath
 from pathlib import Path
-from shutil import copytree, rmtree
+from shutil import copytree, move, rmtree, which
 from subprocess import STDOUT, PIPE, run
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from typing import Dict, List, Union, Set, Optional, Any
@@ -89,9 +89,17 @@ class BuildTestContext:
     self.modes = {"host", "target", "jvm"}
     self.is_forked_child = False
 
-    self.java_home = Path(os.environ.get("JAVA_HOME")).absolute()
-    self.java_path = self.java_home / "bin/java"
-    self.javac_path = self.java_home / "bin/javac"
+    java_home_env = os.environ.get("JAVA_HOME")
+    if java_home_env and (Path(java_home_env) / "bin" / "javac").exists():
+      self.java_home = Path(java_home_env).absolute()
+      self.java_path = self.java_home / "bin/java"
+      self.javac_path = self.java_home / "bin/javac"
+    else:
+      self.java_home = None
+      java_which = which("java")
+      javac_which = which("javac")
+      self.java_path = Path(java_which).absolute() if java_which else Path("java")
+      self.javac_path = Path(javac_which).absolute() if javac_which else Path("javac")
     self.javac_args = "-g -Xlint:-options"
 
     # Helper functions to execute tools.
@@ -119,6 +127,7 @@ class BuildTestContext:
       self.javac = functools.partial(self.rbe_javac, self.javac_path)
       self.smali = functools.partial(self.rbe_smali, args.smali.absolute())
 
+    bin_dir = self.test_dir.parent.parent / "bin"
     # Minimal environment needed for bash commands that we execute.
     self.bash_env = {
       "ANDROID_BUILD_TOP": self.android_build_top,
@@ -126,13 +135,16 @@ class BuildTestContext:
       "JAVA": self.java_path,
       "JAVAC": self.javac_path,
       "JAVAC_ARGS": self.javac_args,
-      "JAVA_HOME": self.java_home,
-      "PATH": os.environ["PATH"],
+      "PATH": f"{bin_dir}:{os.environ['PATH']}",
+      "PYTHON": sys.executable,
+      "PYTHON3": sys.executable,
       "PYTHONDONTWRITEBYTECODE": "1",
       "SMALI": args.smali.absolute(),
       "SOONG_ZIP": args.soong_zip.absolute(),
       "TEST_NAME": self.test_name,
     }
+    if self.java_home:
+      self.bash_env["JAVA_HOME"] = self.java_home
 
   def check_mode(self, target_mode: str) -> bool:
     if target_mode not in self.modes:
@@ -368,7 +380,7 @@ class BuildTestContext:
           tmp_file = Path(tmp_dir) / "aligned.zip"
           self.zipalign(["-f", str(zip_align_bytes), zip_target, tmp_file])
           # replace original zip target with our temp file.
-          tmp_file.rename(zip_target)
+          move(tmp_file, zip_target)
 
 
     def make_jasmin(dst_dir: Path, src_dir: Path) -> Optional[Path]:
@@ -432,7 +444,7 @@ class BuildTestContext:
       dst_dex = Path(src_dir.name + ".dex")
       with TemporaryDirectory() as tmp_dir:
         zipfile.ZipFile(dst_jar, "r").extractall(tmp_dir)
-        (Path(tmp_dir) / "classes.dex").rename(dst_dex)
+        move(Path(tmp_dir) / "classes.dex", dst_dex)
 
     # Merge all the dex files.
     # Skip non-existing files, but at least 1 file must exist.
@@ -791,6 +803,13 @@ def main() -> None:
 
   android_build_top = Path(getcwd()).absolute()
   ziproot = (args.out_host or args.out_target or args.out_jvm).absolute().parent / "zip"
+  bin_dir = ziproot / "bin"
+  bin_dir.mkdir(parents=True, exist_ok=True)
+  for name in ["python", "python3"]:
+    link = bin_dir / name
+    if not link.exists():
+      link.symlink_to(sys.executable)
+
   test_dir_regex = re.compile(args.test_dir_regex) if args.test_dir_regex else re.compile(".*")
   srcdirs = set(s.parents[-4].absolute() for s in args.srcs if test_dir_regex.search(str(s)))
 
