@@ -634,8 +634,9 @@ class BCEVisitor final : public CRTPGraphVisitor<BCEVisitor> {
     while (basic_block != nullptr) {
       ScopedArenaSafeMap<int, ValueRange*>* map = GetValueRangeMap(basic_block);
       if (map != nullptr) {
-        if (map->find(instruction->GetId()) != map->end()) {
-          return map->Get(instruction->GetId());
+        auto it = map->find(instruction->GetId());
+        if (it != map->end()) {
+          return it->second;
         }
       } else {
         DCHECK(IsAddedBlock(basic_block));
