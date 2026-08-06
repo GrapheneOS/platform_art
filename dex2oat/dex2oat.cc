@@ -66,6 +66,7 @@
 #include "class_loader_context.h"
 #include "class_root-inl.h"
 #include "cmdline_parser.h"
+#include "com_android_art_rw_flags.h"
 #include "compiler.h"
 #include "compiler_callbacks.h"
 #include "debug/elf_debug_writer.h"
@@ -83,6 +84,7 @@
 #include "gc/space/image_space.h"
 #include "gc/space/space-inl.h"
 #include "gc/verification.h"
+#include "intern_table.h"
 #include "interpreter/unstarted_runtime.h"
 #include "jni/java_vm_ext.h"
 #include "linker/elf_writer.h"
@@ -500,6 +502,27 @@ class ThreadLocalHashOverride {
   Handle<mirror::Object> old_field_value_;
 };
 
+class ScopedGlobalRef {
+ public:
+  explicit ScopedGlobalRef(jobject obj = nullptr) : obj_(obj) {}
+  ~ScopedGlobalRef() { Reset(); }
+
+  void Reset(jobject new_obj = nullptr) {
+    if (obj_ != nullptr) {
+      ScopedObjectAccess soa(Thread::Current());
+      soa.Env()->GetVm()->DeleteGlobalRef(soa.Self(), obj_);
+    }
+    obj_ = new_obj;
+  }
+
+  jobject Get() const { return obj_; }
+
+  jobject Release() { return std::exchange(obj_, nullptr); }
+
+ private:
+  jobject obj_;
+};
+
 class Dex2Oat final {
  public:
   explicit Dex2Oat(TimingLogger* timings)
@@ -533,6 +556,7 @@ class Dex2Oat final {
         swap_fd_(File::kInvalidFd),
         app_image_fd_(File::kInvalidFd),
         app_image_optional_(false),
+        app_image_per_process_(false),
         timings_(timings),
         force_determinism_(false),
         check_linkage_conditions_(false),
@@ -1122,6 +1146,7 @@ class Dex2Oat final {
     AssignIfExists(args, M::AppImageFile, &app_image_file_name_);
     AssignIfExists(args, M::AppImageFileFd, &app_image_fd_);
     AssignIfExists(args, M::AppImageOptional, &app_image_optional_);
+    AssignIfExists(args, M::AppImagePerProcess, &app_image_per_process_);
     AssignIfExists(args, M::NoInlineFrom, &no_inline_from_string_);
     AssignIfExists(args, M::ClasspathDir, &classpath_dir_);
     AssignIfExists(args, M::DirtyImageObjects, &dirty_image_objects_filenames_);
@@ -1869,11 +1894,12 @@ class Dex2Oat final {
       CHECK(class_loader != nullptr);
       ScopedObjectAccess soa(Thread::Current());
       // Unload class loader to free RAM.
+      // The weak global ref is used for validation.
       jweak weak_class_loader = soa.Env()->GetVm()->AddWeakGlobalRef(
           soa.Self(),
           soa.Decode<mirror::ClassLoader>(class_loader));
       soa.Env()->GetVm()->DeleteGlobalRef(soa.Self(), class_loader);
-      runtime_->GetHeap()->CollectGarbage(/* clear_soft_references */ true);
+      runtime_->GetHeap()->CollectGarbage(/*clear_soft_references=*/true);
       ObjPtr<mirror::ClassLoader> decoded_weak = soa.Decode<mirror::ClassLoader>(weak_class_loader);
       if (decoded_weak != nullptr) {
         LOG(FATAL) << "Failed to unload class loader, path from root set: "
@@ -1981,7 +2007,7 @@ class Dex2Oat final {
     }
 
     const bool compile_individually = ShouldCompileDexFilesIndividually();
-    if (compile_individually) {
+    if (compile_individually || ShouldGeneratePerProcessAppImage()) {
       // Set the compiler driver in the callbacks so that we can avoid re-verification.
       // Only set the compiler filter if we are doing separate compilation since there is a bit
       // of overhead when checking if a class was previously verified.
@@ -2126,38 +2152,13 @@ class Dex2Oat final {
   // ImageWriter, if necessary.
   // Note: Flushing (and closing) the file is the caller's responsibility, except for the failure
   //       case (when the file will be explicitly erased).
-  bool WriteOutputFiles(jobject class_loader) {
+  bool WriteOutputFiles() {
     TimingLogger::ScopedTiming t("dex2oat Oat", timings_);
 
     // Sync the data to the file, in case we did dex2dex transformations.
     for (MemMap& map : opened_dex_files_maps_) {
       if (!map.Sync()) {
         PLOG(ERROR) << "Failed to Sync() dex2dex output. Map: " << map.GetName();
-        return false;
-      }
-    }
-
-    if (IsImage()) {
-      if (!IsBootImage()) {
-        DCHECK_EQ(image_base_, 0u);
-        gc::Heap* const heap = Runtime::Current()->GetHeap();
-        image_base_ = heap->GetBootImagesStartAddress() + heap->GetBootImagesSize();
-      }
-      VLOG(compiler) << "Image base=" << reinterpret_cast<void*>(image_base_);
-
-      image_writer_.reset(new linker::ImageWriter(*compiler_options_,
-                                                  image_base_,
-                                                  image_storage_mode_,
-                                                  oat_filenames_,
-                                                  dex_file_oat_index_map_,
-                                                  class_loader,
-                                                  dirty_image_objects_.get(),
-                                                  &image_container_metadata_));
-
-      // We need to prepare method offsets in the image address space for resolving linker patches.
-      TimingLogger::ScopedTiming t2("dex2oat Prepare image address space", timings_);
-      if (!image_writer_->PrepareImageAddressSpace(timings_)) {
-        LOG(ERROR) << "Failed to prepare image address space.";
         return false;
       }
     }
@@ -2284,10 +2285,6 @@ class Dex2Oat final {
 
         VLOG(compiler) << "Oat file written successfully: " << oat_filenames_[i];
 
-        {
-          TimingLogger::ScopedTiming t_dow("Destroy OatWriter", timings_);
-          oat_writer.reset();
-        }
         // We may still need the ELF writer later for stripping.
       }
     }
@@ -2295,7 +2292,40 @@ class Dex2Oat final {
     return true;
   }
 
-  // If we are compiling an image, invoke the image creation routine. Else just skip.
+  // Prepares the ImageWriter for a specific process's compilation.
+  // In multi-process mode, we write multiple sub-images into the same container. Because
+  // HandleImage() completely consumes and destroys the ImageWriter, we recreate and
+  // initialize a fresh ImageWriter with the new class_loader for every secondary process.
+  bool PrepareImageWriter(jobject class_loader, std::string_view process_name) {
+    if (!IsImage()) {
+      return true;
+    }
+
+    if (!IsBootImage() && image_base_ == 0u) {
+      gc::Heap* const heap = Runtime::Current()->GetHeap();
+      image_base_ = heap->GetBootImagesStartAddress() + heap->GetBootImagesSize();
+    }
+    VLOG(compiler) << "Image base=" << reinterpret_cast<void*>(image_base_);
+
+    image_writer_.reset(new linker::ImageWriter(*compiler_options_,
+                                                image_base_,
+                                                image_storage_mode_,
+                                                oat_filenames_,
+                                                dex_file_oat_index_map_,
+                                                class_loader,
+                                                dirty_image_objects_.get(),
+                                                &image_container_metadata_,
+                                                process_name));
+
+    // We need to prepare method offsets in the image address space for resolving linker patches.
+    TimingLogger::ScopedTiming t("dex2oat Prepare image address space", timings_);
+    if (!image_writer_->PrepareImageAddressSpace(timings_)) {
+      LOG(ERROR) << "Failed to prepare image address space.";
+      return false;
+    }
+    return true;
+  }
+
   bool HandleImage() {
     if (IsImage()) {
       TimingLogger::ScopedTiming t("dex2oat ImageWriter", timings_);
@@ -2305,6 +2335,90 @@ class Dex2Oat final {
       VLOG(compiler) << "Images written successfully";
     }
     return true;
+  }
+
+  // Resets runtime state between per-process image compilations by unloading the class loader,
+  // clearing app-interned strings, and running garbage collection.
+  void ResetRuntimeState(ScopedGlobalRef& class_loader_ref) {
+    TimingLogger::ScopedTiming t("ResetRuntimeState", timings_);
+    jobject class_loader = class_loader_ref.Release();
+    if (class_loader != nullptr) {
+      ScopedObjectAccess soa(Thread::Current());
+      jweak weak_class_loader = soa.Env()->GetVm()->AddWeakGlobalRef(
+          soa.Self(), soa.Decode<mirror::ClassLoader>(class_loader));
+      soa.Env()->GetVm()->DeleteGlobalRef(soa.Self(), class_loader);
+      runtime_->GetInternTable()->ClearAppStrings();
+      // Since dex2oat doesn't run daemon threads, FinalizerReferences for Process 1's Java DexFiles
+      // (dalvik.system.DexFile) will not be processed. If left alive, ImageWriter in Process 2
+      // will discover these zombies on the heap without an assigned memory bin and crash.
+      // Note: These are the Java objects on the heap, NOT the native art::DexFile C++ objects
+      // which are intentionally reused across the multiprocess loop.
+      // By clearing FinalizerReference.head BEFORE the Garbage Collector runs,
+      // we completely orphan the FinalizerReference wrappers. This causes the GC to instantly
+      // mass-delete both the wrappers and the dead DexFiles in a single sweep, bypassing the
+      // finalization system entirely.
+      jclass finalizer_reference_class = soa.Env()->FindClass("java/lang/ref/FinalizerReference");
+      if (finalizer_reference_class != nullptr) {
+        jfieldID head_field = soa.Env()->GetStaticFieldID(
+            finalizer_reference_class, "head", "Ljava/lang/ref/FinalizerReference;");
+        if (head_field != nullptr) {
+          soa.Env()->SetStaticObjectField(finalizer_reference_class, head_field, nullptr);
+        }
+      }
+
+      LOG(INFO) << "Starting GC (Reclaiming Java heap and native structures)...";
+      runtime_->GetHeap()->CollectGarbage(/*clear_soft_references=*/true);
+
+      if (kIsDebugBuild) {
+        ObjPtr<mirror::ClassLoader> decoded_weak =
+            soa.Decode<mirror::ClassLoader>(weak_class_loader);
+        if (decoded_weak != nullptr) {
+          LOG(WARNING) << "Failed to unload class loader, path from root set: "
+                       << runtime_->GetHeap()->GetVerification()->FirstPathFromRootSet(
+                              decoded_weak);
+        }
+      }
+      soa.Env()->GetVm()->DeleteWeakGlobalRef(soa.Self(), weak_class_loader);
+    }
+  }
+
+  // Precompile classes for secondary processes, recreating a class loader.
+  jobject PreCompileForAppImageSecondaryProcess() {
+    ClassLinker* const class_linker = Runtime::Current()->GetClassLinker();
+    DCHECK(IsAppImage());
+    jobject class_loader =
+        class_loader_context_->CreateClassLoader(compiler_options_->GetDexFilesForOatFile());
+    const std::vector<const DexFile*>& dex_files = compiler_options_->GetDexFilesForOatFile();
+    // Register dex caches and key them to the class loader so that they only unload when the
+    // class loader unloads.
+    for (const auto& dex_file : dex_files) {
+      ScopedObjectAccess soa(Thread::Current());
+      // Registering the dex cache adds a strong root in the class loader that prevents the dex
+      // cache from being unloaded early.
+      ObjPtr<mirror::DexCache> dex_cache =
+          class_linker->RegisterDexFile(*dex_file, soa.Decode<mirror::ClassLoader>(class_loader));
+      if (dex_cache == nullptr) {
+        soa.Self()->AssertPendingException();
+        LOG(FATAL) << "Failed to register dex file " << dex_file->GetLocation() << " "
+                   << soa.Self()->GetException()->Dump();
+      }
+    }
+
+    // To allow initialization of classes that construct ThreadLocal objects in class initializer,
+    // re-initialize the ThreadLocal.nextHashCode to a new object that's not in the boot image.
+    ThreadLocalHashOverride thread_local_hash_override(
+        /*apply=*/!IsBootImage(), /*initial_value=*/123456789u ^ GetCombinedChecksums());
+
+    driver_->InitializeThreadPools();
+    driver_->PreCompile(class_loader, dex_files, timings_, &compiler_options_->image_classes_);
+    driver_->FreeThreadPools();
+    return class_loader;
+  }
+
+  // Frees the oat_writers_ memory. Called after we no longer need the TypeLookupTables.
+  void ClearOatWriters() {
+    TimingLogger::ScopedTiming t("Destroy OatWriters", timings_);
+    oat_writers_.clear();
   }
 
   // Write the global container header, GC bitmaps, and process metadata table after all process
@@ -2463,10 +2577,11 @@ class Dex2Oat final {
     return profile_compilation_info_ != nullptr && !profile_compilation_info_->IsEmpty();
   }
 
-  // Returns true if the loaded profile contains process-specific metadata.
-  bool HasProcessInfo() const {
-    // TODO(b/543837367): Make this depend on a flag instead of hardcoding false.
-    return false;
+  // Returns true if we should generate a per-process app image.
+  bool ShouldGeneratePerProcessAppImage() const {
+    return com::android::art::rw::flags::per_process_app_images() && IsAppImage() &&
+           app_image_per_process_ && profile_compilation_info_ != nullptr &&
+           profile_compilation_info_->GetProcesses().size() > 1;
   }
 
   bool DoOatLayoutOptimizations() const {
@@ -2557,7 +2672,6 @@ class Dex2Oat final {
       // image.
     }
 
-    // TODO(b/543837367): Condition this on the optional_app_image_support flag being enabled.
     // The 'optional' flag here decouples the executable (OAT) file from the app image.
     // For per-process app images, this independence is required. Without it, the OAT
     // file will contain absolute pointers to the image in .data.img.rel.ro. This doesn't
@@ -2566,7 +2680,8 @@ class Dex2Oat final {
     // image. Instead, the native code in the OAT file will refer to pointers in .bss slots
     // (triggering runtime lookup). This allows the single shared OAT file to safely map
     // to many different per-process app images.
-    if (IsAppImage() && HasProcessInfo()) {
+    if (com::android::art::rw::flags::optional_app_image_support() && IsAppImage() &&
+        ShouldGeneratePerProcessAppImage()) {
       if (compiler_options_->image_type_ == CompilerOptions::ImageType::kRequiredAppImage) {
         LOG(INFO) << "dex2oat is generating an optional app image because the profile has process "
                      "information";
@@ -2913,17 +3028,20 @@ class Dex2Oat final {
   bool CreateImageFile()
       REQUIRES(!Locks::mutator_lock_) {
     CHECK(image_writer_ != nullptr);
-    if (IsAppImage()) {
-      DCHECK(image_filenames_.empty());
-      if (app_image_fd_ != -1) {
-        image_filenames_.push_back(StringPrintf("FileDescriptor[%d]", app_image_fd_));
-      } else {
-        image_filenames_.push_back(app_image_file_name_);
+    // The image_filenames_ vector may be empty if we are generating an app image,
+    // as the output is specified via app_image_file_name_ or app_image_fd_
+    if (image_filenames_.empty()) {
+      if (IsAppImage()) {
+        if (app_image_fd_ != -1) {
+          image_filenames_.push_back(StringPrintf("FileDescriptor[%d]", app_image_fd_));
+        } else {
+          image_filenames_.push_back(app_image_file_name_);
+        }
       }
-    }
-    if (image_fd_ != -1) {
-      DCHECK(image_filenames_.empty());
-      image_filenames_.push_back(StringPrintf("FileDescriptor[%d]", image_fd_));
+      if (image_fd_ != -1) {
+        DCHECK(image_filenames_.empty());
+        image_filenames_.push_back(StringPrintf("FileDescriptor[%d]", image_fd_));
+      }
     }
     DCHECK_EQ(image_filenames_.size(), image_container_metadata_.size());
     for (auto&& [image_filename, oat_index] : ZipCount(image_filenames_)) {
@@ -3149,6 +3267,7 @@ class Dex2Oat final {
   std::string app_image_file_name_;
   int app_image_fd_;
   bool app_image_optional_;
+  bool app_image_per_process_;
   std::vector<std::string> profile_files_;
   std::vector<int> profile_file_fds_;
   std::vector<std::string> preloaded_classes_files_;
@@ -3200,30 +3319,13 @@ class Dex2Oat final {
   DISALLOW_IMPLICIT_CONSTRUCTORS(Dex2Oat);
 };
 
-class ScopedGlobalRef {
- public:
-  explicit ScopedGlobalRef(jobject obj) : obj_(obj) {}
-  ~ScopedGlobalRef() {
-    if (obj_ != nullptr) {
-      ScopedObjectAccess soa(Thread::Current());
-      soa.Env()->GetVm()->DeleteGlobalRef(soa.Self(), obj_);
-    }
-  }
-
- private:
-  jobject obj_;
-};
-
 static dex2oat::ReturnCode DoCompilation(Dex2Oat& dex2oat) REQUIRES(!Locks::mutator_lock_) {
   Locks::mutator_lock_->AssertNotHeld(Thread::Current());
 
-  // TODO(b/543837367): We should load image classes and compile using the first process
-  // from the profile info, but currently HasProcessInfo() defaults to false, so we load
-  // all image classes. This should be fixed by iterating over multiple processes to
-  // generate multi-process app images.
   const ProfileCompilationInfo::ProcessInfo* first_process =
-      dex2oat.HasProcessInfo() ? dex2oat.GetProfileCompilationInfo()->GetProcesses().begin()->get()
-                               : nullptr;
+      dex2oat.ShouldGeneratePerProcessAppImage()
+          ? dex2oat.GetProfileCompilationInfo()->GetProcesses().begin()->get()
+          : nullptr;
 
   dex2oat.LoadImageClasses(first_process);
   jobject class_loader = dex2oat.Compile();
@@ -3231,7 +3333,16 @@ static dex2oat::ReturnCode DoCompilation(Dex2Oat& dex2oat) REQUIRES(!Locks::muta
   // process.
   ScopedGlobalRef global_ref(class_loader);
 
-  if (!dex2oat.WriteOutputFiles(class_loader)) {
+  std::string_view first_process_name =
+      first_process != nullptr ? std::string_view(first_process->name)
+                               : std::string_view(ProcessMetadata::kWildcardProcessName);
+
+  if (!dex2oat.PrepareImageWriter(class_loader, first_process_name)) {
+    dex2oat.EraseOutputFiles();
+    return dex2oat::ReturnCode::kOther;
+  }
+
+  if (!dex2oat.WriteOutputFiles()) {
     dex2oat.EraseOutputFiles();
     return dex2oat::ReturnCode::kOther;
   }
@@ -3246,6 +3357,27 @@ static dex2oat::ReturnCode DoCompilation(Dex2Oat& dex2oat) REQUIRES(!Locks::muta
   if (!dex2oat.HandleImage()) {
     return dex2oat::ReturnCode::kOther;
   }
+
+  if (dex2oat.ShouldGeneratePerProcessAppImage()) {
+    const auto& processes = dex2oat.GetProfileCompilationInfo()->GetProcesses();
+    DCHECK_GT(processes.size(), 1u);
+    for (auto it = std::next(processes.begin()); it != processes.end(); ++it) {
+      dex2oat.ResetRuntimeState(global_ref);
+      const ProfileCompilationInfo::ProcessInfo* process = it->get();
+      DCHECK_NE(process, nullptr);
+      dex2oat.LoadImageClasses(process);
+      global_ref.Reset(dex2oat.PreCompileForAppImageSecondaryProcess());
+      if (!dex2oat.PrepareImageWriter(global_ref.Get(), process->name)) {
+        return dex2oat::ReturnCode::kOther;
+      }
+      if (!dex2oat.HandleImage()) {
+        return dex2oat::ReturnCode::kOther;
+      }
+    }
+  }
+
+  // Free the OatWriters now that we no longer need the optimized TypeLookupTables for PreCompile.
+  dex2oat.ClearOatWriters();
 
   if (!dex2oat.WriteGlobalContainerMetadata()) {
     return dex2oat::ReturnCode::kOther;

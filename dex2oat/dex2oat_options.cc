@@ -192,6 +192,11 @@ static void AddImageMappings(Builder& builder) {
           .WithHelp("Specifies if the generated app image is optional and can be skipped at\n"
                     "runtime. Only used when generating app images.")
           .IntoKey(M::AppImageOptional)
+      .Define({"--app-image-per-process", "--app-image-shared"})
+          .WithValues({true, false})
+          .WithHelp("Specifies if the generated app image is per-process or shared.\n"
+                    "Only used when generating app images.")
+          .IntoKey(M::AppImagePerProcess)
       .Define({"--multi-image", "--single-image"})
           .WithValues({true, false})
           .WithHelp("Specifies if separate oat and image files should be generated for each dex\n"

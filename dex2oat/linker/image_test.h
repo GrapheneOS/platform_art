@@ -266,7 +266,8 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
                                                       dex_file_to_oat_index_map,
                                                       /*class_loader=*/nullptr,
                                                       /*dirty_image_objects=*/nullptr,
-                                                      &image_container_metadata));
+                                                      &image_container_metadata,
+                                                      ProcessMetadata::kWildcardProcessName));
   {
     {
       jobject class_loader = nullptr;

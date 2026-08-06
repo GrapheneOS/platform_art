@@ -466,6 +466,16 @@ void InternTable::ChangeWeakRootStateLocked(gc::WeakRootState new_state) {
   }
 }
 
+void InternTable::ClearAppStrings() {
+  MutexLock mu(Thread::Current(), *Locks::intern_table_lock_);
+  if (!strong_interns_.tables_.empty() && !strong_interns_.tables_.back().IsBootImage()) {
+    strong_interns_.tables_.back().set_.clear();
+  }
+  if (!weak_interns_.tables_.empty() && !weak_interns_.tables_.back().IsBootImage()) {
+    weak_interns_.tables_.back().set_.clear();
+  }
+}
+
 InternTable::Table::Table() {
   Runtime* const runtime = Runtime::Current();
   InternalTable initial_table;

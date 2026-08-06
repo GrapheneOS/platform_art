@@ -628,7 +628,7 @@ class PACKED(4) ProcessMetadata {
 };
 
 struct ProcessTocEntry {
-  std::string process_name;
+  std::string_view process_name;
   ProcessMetadata metadata;
 };
 

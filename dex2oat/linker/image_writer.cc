@@ -623,12 +623,7 @@ bool ImageWriter::Write(size_t component_count) {
       LOG(ERROR) << error_msg;
       return false;
     }
-    // TODO(b/543837367): Currently, we hardcode the process name to a wildcard because the
-    // generation of multi-process app images is not yet fully implemented. Once dex2oat
-    // correctly iterates over process-specific profile information, this should be updated
-    // to use the actual process name.
-    process_metadata_entries.push_back(
-        ProcessTocEntry{ProcessMetadata::kWildcardProcessName, std::move(process_metadata)});
+    process_metadata_entries.push_back(ProcessTocEntry{process_name_, std::move(process_metadata)});
 
     if (!image_file->PwriteFully(image_header, sizeof(ImageHeader), file_offset)) {
       LOG(ERROR) << "Failed to write image file header " << image_file->GetPath() << ": "
@@ -3323,7 +3318,6 @@ void ImageWriter::CopyAndFixupObjects() {
       }
     }
   }
-
   // We no longer need the hashcode map, values have already been copied to target objects.
   saved_hashcode_map_.clear();
 }
@@ -3834,7 +3828,8 @@ ImageWriter::ImageWriter(const CompilerOptions& compiler_options,
                          const HashMap<const DexFile*, size_t>& dex_file_oat_index_map,
                          jobject class_loader,
                          const std::vector<std::string>* dirty_image_objects,
-                         std::vector<ImageContainerMetadata>* image_container_metadata)
+                         std::vector<ImageContainerMetadata>* image_container_metadata,
+                         std::string_view process_name)
     : compiler_options_(compiler_options),
       target_ptr_size_(InstructionSetPointerSize(compiler_options.GetInstructionSet())),
       // If we're compiling a boot image and we have a profile, set methods as being shared
@@ -3859,7 +3854,8 @@ ImageWriter::ImageWriter(const CompilerOptions& compiler_options,
       oat_filenames_(oat_filenames),
       dex_file_oat_index_map_(dex_file_oat_index_map),
       dirty_image_objects_(dirty_image_objects),
-      image_container_metadata_(image_container_metadata) {
+      image_container_metadata_(image_container_metadata),
+      process_name_(process_name) {
   DCHECK(compiler_options.IsBootImage() ||
          compiler_options.IsBootImageExtension() ||
          compiler_options.IsAppImage());

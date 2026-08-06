@@ -18,7 +18,6 @@
 #define ART_DEX2OAT_LINKER_IMAGE_WRITER_H_
 
 #include <stdint.h>
-#include "base/memory_tool.h"
 
 #include <cstddef>
 #include <memory>
@@ -26,18 +25,20 @@
 #include <set>
 #include <stack>
 #include <string>
+#include <string_view>
 
 #include "art_method.h"
 #include "base/bit_utils.h"
 #include "base/dchecked_vector.h"
-#include "base/unix_file/fd_file.h"
 #include "base/hash_map.h"
 #include "base/hash_set.h"
 #include "base/length_prefixed_array.h"
 #include "base/macros.h"
 #include "base/mem_map.h"
+#include "base/memory_tool.h"
 #include "base/os.h"
 #include "base/pointer_size.h"
+#include "base/unix_file/fd_file.h"
 #include "base/utils.h"
 #include "class_table.h"
 #include "gc/accounting/space_bitmap.h"
@@ -94,7 +95,8 @@ class ImageWriter final {
               const HashMap<const DexFile*, size_t>& dex_file_oat_index_map,
               jobject class_loader,
               const std::vector<std::string>* dirty_image_objects,
-              std::vector<ImageContainerMetadata>* image_container_metadata);
+              std::vector<ImageContainerMetadata>* image_container_metadata,
+              std::string_view process_name);
   ~ImageWriter();
 
   /*
@@ -757,6 +759,9 @@ class ImageWriter final {
 
   // Pointer to the container metadata lists managed by dex2oat.
   std::vector<ImageContainerMetadata>* image_container_metadata_;
+
+  // The name of the process we are compiling for, if applicable.
+  const std::string_view process_name_;
 
   // Dirty object instances and their sort keys parsed from dirty_image_object_
   HashMap<mirror::Object*, uint32_t> dirty_objects_;

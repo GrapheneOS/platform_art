@@ -23,7 +23,6 @@
 
 #include <sstream>
 
-#include "android-base/stringprintf.h"
 #include "base/bit_utils.h"
 #include "base/length_prefixed_array.h"
 #include "base/stl_util.h"
@@ -228,8 +227,7 @@ bool LZ4_decompress_safe_checked(const char* source,
                                  /*out*/ std::string* error_msg) {
   int decompressed_size = LZ4_decompress_safe(source, dest, compressed_size, max_decompressed_size);
   if (UNLIKELY(decompressed_size < 0)) {
-    *error_msg = android::base::StringPrintf("LZ4_decompress_safe() returned negative size: %d",
-                                             decompressed_size);
+    *error_msg = ART_FORMAT("LZ4_decompress_safe() returned negative size: {}", decompressed_size);
     return false;
   } else {
     *decompressed_size_checked = static_cast<size_t>(decompressed_size);
@@ -495,10 +493,10 @@ bool GlobalImageHeader::WriteGlobalContainerMetadata(
     return false;
   }
   if (process_metadata_entries.size() != gc_bitmaps.size()) {
-    *error_msg = android::base::StringPrintf(
-        "Mismatched process metadata entries count (%zu) and GC bitmaps count (%zu)",
-        process_metadata_entries.size(),
-        gc_bitmaps.size());
+    *error_msg =
+        ART_FORMAT("Mismatched process metadata entries count ({}) and GC bitmaps count ({})",
+                   process_metadata_entries.size(),
+                   gc_bitmaps.size());
     return false;
   }
 
@@ -523,9 +521,8 @@ bool GlobalImageHeader::WriteGlobalContainerMetadata(
 
     if (!image_file->PwriteFully(
             reinterpret_cast<const uint8_t*>(bitmap.Begin()), bitmap.Size(), bitmap_offset)) {
-      *error_msg = android::base::StringPrintf("Failed to write GC bitmap for process %s: %s",
-                                               entry.process_name.c_str(),
-                                               strerror(errno));
+      *error_msg = ART_FORMAT(
+          "Failed to write GC bitmap for process {}: {}", entry.process_name, strerror(errno));
       return false;
     }
     // Note: bitmap.Size() is guaranteed to be a multiple of word size, so bitmap_offset
@@ -538,29 +535,26 @@ bool GlobalImageHeader::WriteGlobalContainerMetadata(
   for (const ProcessTocEntry& entry : process_metadata_entries) {
     uint32_t name_len = entry.process_name.size();
     if (!image_file->PwriteFully(&name_len, sizeof(name_len), metadata_offset)) {
-      *error_msg =
-          android::base::StringPrintf("Failed to write process name length: %s", strerror(errno));
+      *error_msg = ART_FORMAT("Failed to write process name length: {}", strerror(errno));
       return false;
     }
     metadata_offset += sizeof(name_len);
 
     if (!image_file->PwriteFully(entry.process_name.data(), name_len, metadata_offset)) {
-      *error_msg = android::base::StringPrintf("Failed to write process name: %s", strerror(errno));
+      *error_msg = ART_FORMAT("Failed to write process name: {}", strerror(errno));
       return false;
     }
     metadata_offset += name_len;
 
     if (!image_file->PwriteFully(&entry.metadata, sizeof(ProcessMetadata), metadata_offset)) {
-      *error_msg = android::base::StringPrintf("Failed to write process metadata section: %s",
-                                               strerror(errno));
+      *error_msg = ART_FORMAT("Failed to write process metadata section: {}", strerror(errno));
       return false;
     }
     metadata_offset += sizeof(ProcessMetadata);
   }
 
   if (!image_file->PwriteFully(this, sizeof(GlobalImageHeader), /*offset=*/0)) {
-    *error_msg =
-        android::base::StringPrintf("Failed to write global image header: %s", strerror(errno));
+    *error_msg = ART_FORMAT("Failed to write global image header: {}", strerror(errno));
     return false;
   }
 
