@@ -115,20 +115,6 @@ size_t ArenaStack::ApproximatePeakBytes() {
   return sum;
 }
 
-ScopedArenaAllocator::ScopedArenaAllocator(ScopedArenaAllocator&& other) noexcept
-    : DebugStackReference(std::move(other)),
-      DebugStackRefCounter(),
-      // NOLINTBEGIN(bugprone-use-after-move) - the accessed fields are still valid after the move
-      ArenaAllocatorStats(other),
-      arena_stack_(other.arena_stack_),
-      mark_arena_(other.mark_arena_),
-      mark_ptr_(other.mark_ptr_),
-      mark_end_(other.mark_end_) {
-  other.DebugStackRefCounter::CheckNoRefs();
-  other.arena_stack_ = nullptr;
-  // NOLINTEND(bugprone-use-after-move)
-}
-
 ScopedArenaAllocator::ScopedArenaAllocator(ArenaStack* arena_stack)
     : DebugStackReference(arena_stack),
       DebugStackRefCounter(),
@@ -141,19 +127,11 @@ ScopedArenaAllocator::ScopedArenaAllocator(ArenaStack* arena_stack)
 
 ScopedArenaAllocator::~ScopedArenaAllocator() {
   if (arena_stack_ != nullptr) {
-    DoReset();
+    Reset();
   }
 }
 
 void ScopedArenaAllocator::Reset() {
-  DoReset();
-  // If this allocator was Create()d, we need to move the arena_stack_->top_ptr_ past *this.
-  if (mark_ptr_ == reinterpret_cast<uint8_t*>(this)) {
-    arena_stack_->top_ptr_ = mark_ptr_ + RoundUp(sizeof(ScopedArenaAllocator), 8);
-  }
-}
-
-void ScopedArenaAllocator::DoReset() {
   DebugStackReference::CheckTop();
   DebugStackRefCounter::CheckNoRefs();
   arena_stack_->UpdatePeakStatsAndRestore(*this);

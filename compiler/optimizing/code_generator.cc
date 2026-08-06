@@ -183,8 +183,8 @@ bool CodeGenerator::ShouldCheckGCCard(DataType::Type type,
 }
 
 ScopedArenaAllocator* CodeGenerator::GetScopedAllocator() {
-  DCHECK(code_generation_data_ != nullptr);
-  return code_generation_data_->GetScopedAllocator();
+  DCHECK(code_generation_data_allocator_.has_value());
+  return std::addressof(*code_generation_data_allocator_);
 }
 
 StackMapStream* CodeGenerator::GetStackMapStream() {
@@ -288,8 +288,11 @@ void CodeGenerator::GenerateSlowPaths() {
 }
 
 void CodeGenerator::InitializeCodeGenerationData() {
+  DCHECK(!code_generation_data_allocator_.has_value());
+  code_generation_data_allocator_.emplace(graph_->GetArenaStack());
+  ScopedArenaAllocator* allocator = std::addressof(*code_generation_data_allocator_);
   DCHECK(code_generation_data_ == nullptr);
-  code_generation_data_ = CodeGenerationData::Create(graph_->GetArenaStack(), GetInstructionSet());
+  code_generation_data_.reset(new (allocator) CodeGenerationData(allocator, GetInstructionSet()));
 }
 
 void CodeGenerator::DumpVectorRegister([[maybe_unused]] std::ostream& stream,

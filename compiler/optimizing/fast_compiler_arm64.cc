@@ -136,7 +136,9 @@ class FastCompilerARM64 : public FastCompiler {
         jit_patches_(&assembler_, allocator),
         compiler_options_(compiler_options),
         dex_compilation_unit_(dex_compilation_unit),
-        code_generation_data_(CodeGenerationData::Create(arena_stack, InstructionSet::kArm64)),
+        code_generation_data_allocator_(arena_stack),
+        code_generation_data_(new (&code_generation_data_allocator_) CodeGenerationData(
+            &code_generation_data_allocator_, InstructionSet::kArm64)),
         processed_(ArenaBitVector::CreateFixedSize(
                        allocator_,
                        GetCodeItemAccessor().InsnsSizeInCodeUnits())),
@@ -580,6 +582,7 @@ class FastCompilerARM64 : public FastCompiler {
   JitPatchesARM64 jit_patches_;
   const CompilerOptions& compiler_options_;
   const DexCompilationUnit& dex_compilation_unit_;
+  ScopedArenaAllocator code_generation_data_allocator_;
   std::unique_ptr<CodeGenerationData> code_generation_data_;
 
   // A bit vector marking which instructions have already been processed.
