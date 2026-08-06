@@ -1110,6 +1110,9 @@ def _setup_env_and_get_primary_build_vars(
     print(error_msg_part2)
     sys.exit(1)
 
+  # Partial Compile makes D8 generate only one DEX file for MultiDex jars.
+  os.environ["SOONG_PARTIAL_COMPILE"] = "false"
+
   if using_thin_manifest():
     # This is often necessary for reduced manifest branches (e.g.,
     # master-art) to allow them to build successfully when certain
