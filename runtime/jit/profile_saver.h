@@ -68,15 +68,22 @@ class ProfileSaver {
   // Notify to delay the profile saving.
   static void NotifyDelayProfileSaving() REQUIRES(!Locks::profiler_lock_);
 
-  // Get or resolve the cached process name for profiling.
-  static std::string_view GetProcessName() EXCLUDES(process_name_lock_);
+  // Dynamically resolve the process name for profiling. On Android target devices,
+  // this reads the current process name from the OS (via getprogname()) and strips
+  // the package prefix (returning e.g. "<default>", ":<suffix>", or "<unknown>").
+  // On host, it returns "<host>".
+  static std::string GetProcessName();
 
-  // Return whether the cached process name is a special placeholder (e.g. <default>, <host>,
+  // Get the process name cached by the current ProfileSaver instance.
+  EXPORT static std::string GetCachedProcessName() REQUIRES(!Locks::profiler_lock_);
+
+  // Return whether the process name is a special placeholder (e.g. <default>, <host>,
   // <unknown>).
-  static bool IsSpecialProcessName() EXCLUDES(process_name_lock_);
+  static bool IsSpecialProcessName(std::string_view process_name);
 
   // Get the per-process profile filename if per-process profiles are enabled.
-  EXPORT static std::string GetPerProcessProfileFilename(const std::string& filename);
+  EXPORT static std::string GetPerProcessProfileFilename(const std::string& filename,
+                                                         std::string_view process_name);
 
  private:
   // Helper classes for collecting classes and methods.
@@ -90,9 +97,7 @@ class ProfileSaver {
       REQUIRES(!Locks::profiler_lock_, !instance_->wait_lock_);
 
   // The run loop for the saver.
-  void Run()
-      REQUIRES(Locks::profiler_lock_, !wait_lock_)
-      RELEASE(Locks::profiler_lock_);
+  void Run() REQUIRES(Locks::profiler_lock_, !wait_lock_) RELEASE(Locks::profiler_lock_);
 
   // Processes the existing profiling info from the jit code cache and returns
   // true if it needed to be saved to disk.
@@ -100,9 +105,8 @@ class ProfileSaver {
   // written to disk.
   // If force_save is true, the saver will ignore any constraints which limit IO (e.g. will write
   // the profile to disk even if it's just one new method).
-  bool ProcessProfilingInfo(bool force_save, /*out*/uint16_t* number_of_new_methods)
-      REQUIRES(!Locks::profiler_lock_)
-      REQUIRES(!Locks::mutator_lock_);
+  bool ProcessProfilingInfo(bool force_save, /*out*/ uint16_t* number_of_new_methods)
+      REQUIRES(!Locks::profiler_lock_) REQUIRES(!Locks::mutator_lock_);
 
   void NotifyJitActivityInternal() REQUIRES(!wait_lock_);
   void WakeUpSaver() REQUIRES(wait_lock_);
@@ -172,12 +176,8 @@ class ProfileSaver {
   // to just a few hundreds entries in the ProfileCompilationInfo objects.
   SafeMap<std::string, ProfileCompilationInfo*> profile_cache_ GUARDED_BY(Locks::profiler_lock_);
 
-  // Fine-grained lock guarding process_name_cache_.
-  static Mutex process_name_lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
-
-  // Cache for the first profile_saver query for the process_name.
-  static std::string_view process_name_cache_ GUARDED_BY(process_name_lock_);
-  static bool is_special_process_name_ GUARDED_BY(process_name_lock_);
+  // Cached process name for this profile saver instance.
+  const std::string process_name_;
 
   // Whether or not this is the first ever profile save.
   // Note this is an approximation and is not 100% precise. It relies on checking

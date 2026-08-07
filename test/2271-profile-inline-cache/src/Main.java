@@ -167,7 +167,7 @@ public class Main {
 
     private static void checkMethodHasInlineCache(File file, Method m, Class<?>... targetTypes) {
         ensureProfileProcessing();
-        if (!hasInlineCacheInProfile(file.getPath(), m, targetTypes)) {
+        if (!hasInlineCacheInProfile(getPerProcessProfileFilename(file.getPath()), m, targetTypes)) {
             throw new RuntimeException("Expected method " + m
                     + " to have inline cache in the profile with target types "
                     + Arrays.stream(targetTypes)
@@ -178,7 +178,7 @@ public class Main {
 
     private static void checkMethodHasNoInlineCache(File file, Method m) {
         ensureProfileProcessing();
-        if (hasInlineCacheInProfile(file.getPath(), m)) {
+        if (hasInlineCacheInProfile(getPerProcessProfileFilename(file.getPath()), m)) {
             throw new RuntimeException(
                     "Expected method " + m + " not to have inline cache in the profile");
         }
@@ -192,6 +192,7 @@ public class Main {
     public static native void ensureProfileProcessing();
     public static native boolean hasInlineCacheInProfile(
             String profile, Method method, Class<?>... targetTypes);
+    public static native String getPerProcessProfileFilename(String filename);
     public static native boolean hasJit();
     public static native int getCurrentGcNum();
     public static native boolean removeJitCompiledMethod(Method method, boolean releaseMemory);

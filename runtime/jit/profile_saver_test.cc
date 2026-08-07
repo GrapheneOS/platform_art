@@ -72,23 +72,25 @@ class ProfileSaverTest : public CommonRuntimeTest {
     return profile_saver_->AnnotateSampleFlags(flags);
   }
 
+  std::string mocked_process_name_;
+
   void SetProcessName(std::string_view name) {
-    MutexLock mu(Thread::Current(), ProfileSaver::process_name_lock_);
 #ifdef ART_TARGET_ANDROID
     static std::string prog_name_storage;
     prog_name_storage = name;
     setprogname(prog_name_storage.c_str());
-    ProfileSaver::process_name_cache_ = "";
-    ProfileSaver::is_special_process_name_ = false;
-#else
-    ProfileSaver::process_name_cache_ = name;
-    ProfileSaver::is_special_process_name_ =
-        (name == "<host>" || name == "<default>" || name == "<unknown>");
 #endif
+    mocked_process_name_ = name;
   }
 
   std::string GetPerProcessProfileFilename(const std::string& filename) {
-    return ProfileSaver::GetPerProcessProfileFilename(filename);
+#ifdef ART_TARGET_ANDROID
+    return ProfileSaver::GetPerProcessProfileFilename(filename, ProfileSaver::GetProcessName());
+#else
+    // On host, ProfileSaver::GetProcessName() is hardcoded to return "<host>", so we
+    // bypass it and pass our mocked process name directly to test the string formatting.
+    return ProfileSaver::GetPerProcessProfileFilename(filename, mocked_process_name_);
+#endif
   }
 
  protected:
