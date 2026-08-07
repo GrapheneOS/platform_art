@@ -32,12 +32,12 @@
 #include <sys/wait.h>
 #include <time.h>
 
+#include <atomic>
+#include <chrono>
 #include <limits>
 #include <optional>
 #include <string>
 #include <thread>
-#include <chrono>
-#include <atomic>
 #include <type_traits>
 #include <unordered_set>
 
@@ -48,8 +48,9 @@
 #include "art/perfetto_hprof/proto/heap_graph.pbzero.h"
 #include "art_method-inl.h"
 #include "base/fast_exit.h"
-#include "com_android_art_rw_flags.h"
 #include "base/systrace.h"
+#include "base/zip_archive.h"
+#include "com_android_art_rw_flags.h"
 #include "dex/code_item_accessors-inl.h"
 #include "dex/descriptors_names.h"
 #include "gc/heap-visit-objects-inl.h"
@@ -151,23 +152,16 @@ void ArmWatchdogOrDie() {
 // start with /system/
 // start with /vendor/
 // start with /data/app/
-// contains "extracted in memory from Y", where Y matches any of the above
+// contains anon dalvik mappings with "extracted in memory from Y"
 bool ShouldSampleSmapsEntry(const perfetto::profiling::SmapsEntry& e) {
   if (e.pathname.starts_with("/system/") ||
       e.pathname.starts_with("/vendor/") ||
       e.pathname.starts_with("/data/app/")) {
     return true;
   }
-  if (e.pathname.starts_with("[anon:")) {
-    if (e.pathname.find("extracted in memory from /system/") != std::string::npos) {
-      return true;
-    }
-    if (e.pathname.find("extracted in memory from /vendor/") != std::string::npos) {
-      return true;
-    }
-    if (e.pathname.find("extracted in memory from /data/app/") != std::string::npos) {
-      return true;
-    }
+  if (e.pathname.starts_with("[anon:dalvik") &&
+      e.pathname.find(art::ZipEntry::kExtractedInMemoryFrom) != std::string::npos) {
+    return true;
   }
   return false;
 }

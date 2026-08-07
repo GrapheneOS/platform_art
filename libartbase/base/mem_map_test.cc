@@ -333,32 +333,128 @@ TEST_F(MemMapTest, ReplaceMapping_FailureOverlap) {
 #endif  // HAVE_MREMAP_SYSCALL
 
 TEST_F(MemMapTest, FormatDebugName) {
-  // Test short/empty names. They should all succeed with "dalvik-" prefixes.
-  EXPECT_EQ("dalvik-", MemMap::FormatDebugName(""));
-  EXPECT_EQ("dalvik-", MemMap::FormatDebugName(nullptr));
-  EXPECT_EQ("dalvik-short", MemMap::FormatDebugName("short"));
+  struct TestCase {
+    const char* input;
+    std::string_view expected;
+  };
 
-  // Test name exactly at the limit (79 non-null chars total).
-  // "dalvik-" is 7 chars. We get 72 more chars.
-  std::string name_72(72, 'a');
-  EXPECT_EQ("dalvik-" + name_72, MemMap::FormatDebugName(name_72.c_str()));
+  static const TestCase kTestCases[] = {
+      // 1. Null, empty, and short non-path strings (<= 72 chars).
+      {nullptr, "dalvik-"},
+      {"", "dalvik-"},
+      {"short", "dalvik-short"},
+      {"boot.art", "dalvik-boot.art"},
 
-  // Test name just over the limit (80 chars total).
-  std::string name_73(73, 'a');
-  constexpr std::string_view expected_debug_name_73 =
-      "dalvik-aaaaaaaaaaaaaaaaaaaa...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-  static_assert(expected_debug_name_73.size() == 79);
-  EXPECT_EQ(expected_debug_name_73, MemMap::FormatDebugName(name_73.c_str()));
+      // 2. Exact kernel boundary tests (72 chars vs 73 chars; total <= 79 chars).
+      // 72 chars + "dalvik-" (7) = exactly 79 chars (no ellipsization).
+      {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "dalvik-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      // 73 chars + "dalvik-" (7) = 80 chars -> ellipsized to 79 chars.
+      {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "dalvik-aaaaaaaaaaaaaaaaaaaa...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      // Short path that fits within 72 chars without ellipsization.
+      {"/system/framework/framework.jar", "dalvik-/system/framework/framework.jar"},
+      // Long non-path string over limit falling back to interior ellipsization.
+      {"a_very_long_name_that_is_over_72_and_should_be_ellipsized_to_preserve_the_end.dex",
+       "dalvik-a_very_long_name_tha..._and_should_be_ellipsized_to_preserve_the_end.dex"},
 
-  // Test name exceeding the limit.
-  // This should ellipsize the interior of the requested name, preferring a
-  // lengthier suffix (49 char).
-  std::string name_long =
-      "a_very_long_name_that_is_over_72_and_should_be_ellipsized_to_preserve_the_end.dex";
-  constexpr std::string_view expected_debug_name_long =
-      "dalvik-a_very_long_name_tha..._and_should_be_ellipsized_to_preserve_the_end.dex";
-  static_assert(expected_debug_name_long.size() == 79);
-  EXPECT_EQ(expected_debug_name_long, MemMap::FormatDebugName(name_long.c_str()));
+      // 3. Extracted DEX in-memory entries (short paths, staging paths, generic paths, and
+      // oversized entry names).
+      // Short path (<= 72 chars).
+      {"classes.dex extracted in memory from /data/app/app.apk",
+       "dalvik-classes.dex extracted in memory from /data/app/app.apk"},
+      // Staging path (/~~).
+      {"classes.dex extracted in memory from "
+       "/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/base.apk",
+       "dalvik-classes.dex extracted in memory from /.../com.example.app-.../base.apk"},
+      // Staging path with nested subdirectories.
+      {"classes2.dex extracted in memory from "
+       "/data/app/~~hash12345678/com.example.pkg-hash/oat/arm64/base.odex",
+       "dalvik-classes2.dex extracted in memory from /.../com.example.pkg-.../base.odex"},
+      // Generic non-staging path collapsed to filename.
+      {"classes.dex extracted in memory from /system/priv-app/SampleService/SampleService.apk",
+       "dalvik-classes.dex extracted in memory from /.../SampleService.apk"},
+      // Oversized entry name falling back to interior ellipsization.
+      {"extremely_long_dex_entry_name_that_exceeds_budget_in_extracted_in_memory.dex "
+       "extracted in memory from /data/app/app.apk",
+       "dalvik-extremely_long_dex_e...ry.dex extracted in memory from /data/app/app.apk"},
+
+      // 4. Staged application paths (/~~) (standard /data/app, unhashed package names,
+      // /mnt/expand and custom mount prefixes, intermediate build subdirectories, long filenames).
+      // Standard /data/app path with hashed package name.
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/base.apk",
+       "dalvik-/data/app/.../com.example.app-.../base.apk"},
+      // Standard /data/app path with subdirectories.
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/oat/arm64/base.art",
+       "dalvik-/data/app/.../com.example.app-.../oat/arm64/base.art"},
+      // Hash with multiple dashes.
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash-hash/base.apk",
+       "dalvik-/data/app/.../com.example.app-.../base.apk"},
+      // Package hash containing base64 padding / special characters.
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/"
+       "com.example.app-1234567--89==/base.apk",
+       "dalvik-/data/app/.../com.example.app-.../base.apk"},
+      // Unhashed package names.
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.unhashed/base.apk",
+       "dalvik-/data/app/.../com.example.unhashed/base.apk"},
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/"
+       "com.example.myapp.with.a.long.package.name/base.apk",
+       "dalvik-/data/app/.../com.example.myapp.with.a.long.package.name/base.apk"},
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.unhashed/"
+       "very_long_outer_directory_12345/sub/base.art",
+       "dalvik-/data/app/.../com.example.unhashed/.../sub/base.art"},
+      // /mnt/expand and custom mount prefixes (collapsing mount prefix).
+      {"/mnt/expand/12345678-1234-1234-1234-123456789abc/app/"
+       "~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/base.apk",
+       "dalvik-/.../com.example.app-.../base.apk"},
+      {"/mnt/expand/12345678-1234-1234-1234-123456789abc/app/"
+       "~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.pkg-hash/base.apk",
+       "dalvik-/.../com.example.pkg-.../base.apk"},
+      {"/custom/very_long_path_name_here_that_is_long/"
+       "~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/base.apk",
+       "dalvik-/.../com.example.app-.../base.apk"},
+      // Intermediate subdirectories collapsing.
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/"
+       "long_dir_1/long_dir_2/sub/base.art",
+       "dalvik-/data/app/.../com.example.app-.../long_dir_1/long_dir_2/sub/base.art"},
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/"
+       "very_long_outer_directory_12345/sub/base.art",
+       "dalvik-/data/app/.../com.example.app-.../sub/base.art"},
+      {"/data/app/~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/"
+       "very_long_subdirectory_path_component_exceeding_budget/base.apk",
+       "dalvik-/data/app/.../com.example.app-.../base.apk"},
+      // Long filename and multiple slashes before staging directory.
+      {"/data/app///~~rGYMKtie-3M2je789BIa5tYD37Ipdrg==/com.example.app-hash/base_long_name.apk",
+       "dalvik-/data/app///.../com.example.app-.../base_long_name.apk"},
+
+      // 5. Generic non-staging paths (deep directory collapsing to parent + filename,
+      // single parent directory paths, oversized directory names falling back to interior
+      // ellipsization).
+      // Deep directory collapsing to parent directory + filename.
+      {"/mnt/expand/12345678-1234-1234-1234-123456789abc/app/com.example.app-hash/base.apk",
+       "dalvik-/.../com.example.app-hash/base.apk"},
+      {"/mnt/expand/12345678-1234-1234-1234-123456789abc/app/com.example.plain/base.apk",
+       "dalvik-/.../com.example.plain/base.apk"},
+      {"/data/user/0/com.example.messaging.extended/files/secondary_dex_dir/extra.dex",
+       "dalvik-/.../secondary_dex_dir/extra.dex"},
+      // Single parent directory path (no leading directories before parent to collapse).
+      {"/data/very_long_standalone_filename_exceeding_budget_for_testing_purposes.dex",
+       "dalvik-/data/very_long_stan...ilename_exceeding_budget_for_testing_purposes.dex"},
+      // Long filename in dalvik-cache falling back to interior ellipsization.
+      {"/data/dalvik-cache/x86_64/system@framework@boot-framework_very_long_path_component_for_"
+       "testing.art",
+       "dalvik-/data/dalvik-cache/x...ramework_very_long_path_component_for_testing.art"},
+      // Last 2 path components alone exceed budget, falling back to interior ellipsization.
+      {"/data/local/tmp/this_is_an_extremely_long_parent_directory_name_that_exceeds_budget/"
+       "base.apk",
+       "dalvik-/data/local/tmp/this...arent_directory_name_that_exceeds_budget/base.apk"},
+  };
+
+  for (const auto& [input, expected] : kTestCases) {
+    const std::string formatted = MemMap::FormatDebugName(input);
+    EXPECT_LE(formatted.size(), 79u) << "Input: " << (input != nullptr ? input : "nullptr");
+    EXPECT_EQ(formatted, expected) << "Input: " << (input != nullptr ? input : "nullptr");
+  }
 }
 
 TEST_F(MemMapTest, MapAnonymousEmpty) {
