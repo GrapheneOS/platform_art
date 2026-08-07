@@ -1113,10 +1113,11 @@ class CodeGenerator : public DeletableArenaObject<kArenaAllocCodeGenerator> {
   // needs the environment including a valid stack frame.
   bool requires_current_method_;
 
-  // The CodeGenerationData contains a ScopedArenaAllocator intended for reusing the
-  // ArenaStack memory allocated in previous passes instead of adding to the memory
-  // held by the ArenaAllocator. This ScopedArenaAllocator is created in
-  // CodeGenerator::Compile() and remains alive until the CodeGenerator is destroyed.
+  // At the start of `CodeGenerator::Compile()`, we create a new `ScopedArenaAllocator`
+  // to reuse the `ArenaStack` memory allocated in previous passes instead of adding
+  // to the memory held by the ArenaAllocator. We use it for the `CodeGenerationData`
+  // and other data as needed. It remains alive until the CodeGenerator is destroyed.
+  std::optional<ScopedArenaAllocator> code_generation_data_allocator_;
   std::unique_ptr<CodeGenerationData> code_generation_data_;
 
   // Which intrinsics we don't have handcrafted code for.

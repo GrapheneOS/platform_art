@@ -140,7 +140,7 @@ class ArenaStack : private DebugStackRefCounter, private ArenaAllocatorMemoryToo
 class ScopedArenaAllocator
     : private DebugStackReference, private DebugStackRefCounter, private ArenaAllocatorStats {
  public:
-  ScopedArenaAllocator(ScopedArenaAllocator&& other) noexcept;
+  ScopedArenaAllocator(ScopedArenaAllocator&& other) = delete;
   explicit ScopedArenaAllocator(ArenaStack* arena_stack);
   ~ScopedArenaAllocator();
 
@@ -178,8 +178,6 @@ class ScopedArenaAllocator
   Arena* mark_arena_;
   uint8_t* mark_ptr_;
   uint8_t* mark_end_;
-
-  void DoReset();
 
   template <typename T>
   friend class ScopedArenaAllocatorAdapter;

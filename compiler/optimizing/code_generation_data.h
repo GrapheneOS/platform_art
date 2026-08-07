@@ -37,16 +37,16 @@ namespace art HIDDEN {
 
 class CodeGenerationData : public DeletableArenaObject<kArenaAllocCodeGenerator> {
  public:
-  static std::unique_ptr<CodeGenerationData> Create(ArenaStack* arena_stack,
-                                                    InstructionSet instruction_set) {
-    ScopedArenaAllocator allocator(arena_stack);
-    void* memory = allocator.Alloc<CodeGenerationData>(kArenaAllocCodeGenerator);
-    return std::unique_ptr<CodeGenerationData>(
-        ::new (memory) CodeGenerationData(std::move(allocator), instruction_set));
-  }
-
-  ScopedArenaAllocator* GetScopedAllocator() {
-    return &allocator_;
+  CodeGenerationData(ScopedArenaAllocator* allocator, InstructionSet instruction_set)
+      : stack_map_stream_(allocator, instruction_set),
+        slow_paths_(allocator->Adapter(kArenaAllocCodeGenerator)),
+        jit_string_roots_(StringReferenceValueComparator(),
+                          allocator->Adapter(kArenaAllocCodeGenerator)),
+        jit_class_roots_(TypeReferenceValueComparator(),
+                         allocator->Adapter(kArenaAllocCodeGenerator)),
+        jit_method_type_roots_(ProtoReferenceValueComparator(),
+                               allocator->Adapter(kArenaAllocCodeGenerator)) {
+    slow_paths_.reserve(kDefaultSlowPathsCapacity);
   }
 
   void AddSlowPath(SlowPathCode* slow_path) {
@@ -108,22 +108,8 @@ class CodeGenerationData : public DeletableArenaObject<kArenaAllocCodeGenerator>
       REQUIRES_SHARED(Locks::mutator_lock_);
 
  private:
-  CodeGenerationData(ScopedArenaAllocator&& allocator, InstructionSet instruction_set)
-      : allocator_(std::move(allocator)),
-        stack_map_stream_(&allocator_, instruction_set),
-        slow_paths_(allocator_.Adapter(kArenaAllocCodeGenerator)),
-        jit_string_roots_(StringReferenceValueComparator(),
-                          allocator_.Adapter(kArenaAllocCodeGenerator)),
-        jit_class_roots_(TypeReferenceValueComparator(),
-                         allocator_.Adapter(kArenaAllocCodeGenerator)),
-        jit_method_type_roots_(ProtoReferenceValueComparator(),
-                               allocator_.Adapter(kArenaAllocCodeGenerator)) {
-    slow_paths_.reserve(kDefaultSlowPathsCapacity);
-  }
-
   static constexpr size_t kDefaultSlowPathsCapacity = 8;
 
-  ScopedArenaAllocator allocator_;
   StackMapStream stack_map_stream_;
   ScopedArenaVector<std::unique_ptr<SlowPathCode>> slow_paths_;
 
