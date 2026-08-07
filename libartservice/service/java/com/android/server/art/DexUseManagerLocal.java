@@ -757,15 +757,6 @@ public class DexUseManagerLocal {
         maybeSaveAsync();
     }
 
-    @Hide
-    public @NonNull String dump() {
-        var builder = DexUseProto.newBuilder();
-        synchronized (mLock) {
-            mDexUse.toProto(builder);
-        }
-        return builder.build().toString();
-    }
-
     private void save() {
         Utils.check(!mInjector.isPreReboot());
         var builder = DexUseProto.newBuilder();
