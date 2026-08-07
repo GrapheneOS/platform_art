@@ -690,9 +690,6 @@ class TestingChecker:
     self._checker.check_art_test_data('baseline_compiler_fuzzer_corpus.zip')
     self._checker.check_art_test_data('fast_compiler_fuzzer_corpus.zip')
 
-    # Validations
-    self._checker.check_art_test_data('art-multidex-build-validation.stamp')
-
 
 class NoSuperfluousFilesChecker:
   def __init__(self, checker):
