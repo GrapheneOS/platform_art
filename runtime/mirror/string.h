@@ -147,8 +147,15 @@ class MANAGED String final : public Object {
                                                          Handle<ByteArray> array,
                                                          int32_t offset,
                                                          int32_t high_byte,
-                                                         gc::AllocatorType allocator_type,
-                                                         bool known_all_ascii = false)
+                                                         gc::AllocatorType allocator_type)
+      REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);
+
+  template <bool kIsInstrumented = true>
+  ALWAYS_INLINE static ObjPtr<String> AllocAsciiFromByteArray(Thread* self,
+                                                              int32_t byte_length,
+                                                              Handle<ByteArray> array,
+                                                              int32_t offset,
+                                                              gc::AllocatorType allocator_type)
       REQUIRES_SHARED(Locks::mutator_lock_) REQUIRES(!Roles::uninterruptible_);
 
   template <bool kIsInstrumented = true>

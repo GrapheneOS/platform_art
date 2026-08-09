@@ -157,13 +157,8 @@ static jstring StringFactory_newStringFromUtf8Bytes(JNIEnv* env, jclass, jbyteAr
   // general decoder's widen/rescan/narrow.
   if (ascii_prefix_len == static_cast<size_t>(byte_count)) {
     gc::AllocatorType allocator_type = Runtime::Current()->GetHeap()->GetCurrentAllocator();
-    ObjPtr<mirror::String> result = mirror::String::AllocFromByteArray(soa.Self(),
-                                                                       byte_count,
-                                                                       byte_array,
-                                                                       offset,
-                                                                       /*high_byte=*/0,
-                                                                       allocator_type,
-                                                                       /*known_all_ascii=*/true);
+    ObjPtr<mirror::String> result = mirror::String::AllocAsciiFromByteArray(
+        soa.Self(), byte_count, byte_array, offset, allocator_type);
     return soa.AddLocalReference<jstring>(result);
   }
 
