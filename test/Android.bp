@@ -313,11 +313,11 @@ art_cc_defaults {
         // symbols with `--exclude-libs` breaks art_standalone_sigchain_tests.
         "libsigchain",
     ],
-    data: [
+    required: [
         // Perform the validation when building gtests. Many gtests rely on multidex jars and they
         // will fail if multidex jars are not actually multidex. This validation gives users a clear
         // message about the actual issue instead of weird test failures.
-        ":art-multidex-build-validation",
+        "art-multidex-build-validation",
     ],
 }
 
