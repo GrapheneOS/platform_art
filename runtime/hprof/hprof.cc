@@ -33,6 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <optional>
 #include <set>
 
 #include <android-base/logging.h>
@@ -487,6 +488,8 @@ class Hprof : public SingleRootVisitor {
     }
   }
 
+  const std::optional<std::string>& GetErrorMsg() const { return error_msg_; }
+
  private:
   void DumpHeapObject(mirror::Object* obj)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -774,14 +777,15 @@ class Hprof : public SingleRootVisitor {
     if (fd_ >= 0) {
       out_fd = DupCloexec(fd_);
       if (out_fd < 0) {
-        ThrowRuntimeException("Couldn't dump heap; dup(%d) failed: %s", fd_, strerror(errno));
+        error_msg_ = android::base::StringPrintf(
+            "Couldn't dump heap; dup(%d) failed: %s", fd_, strerror(errno));
         return false;
       }
     } else {
       out_fd = open(filename_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
       if (out_fd < 0) {
-        ThrowRuntimeException("Couldn't dump heap; open(\"%s\") failed: %s", filename_.c_str(),
-                              strerror(errno));
+        error_msg_ = android::base::StringPrintf(
+            "Couldn't dump heap; open(\"%s\") failed: %s", filename_.c_str(), strerror(errno));
         return false;
       }
     }
@@ -811,7 +815,7 @@ class Hprof : public SingleRootVisitor {
       std::string msg(android::base::StringPrintf("Couldn't dump heap; writing \"%s\" failed: %s",
                                                   filename_.c_str(),
                                                   strerror(errno)));
-      ThrowRuntimeException("%s", msg.c_str());
+      error_msg_ = msg;
       LOG(ERROR) << msg;
     }
 
@@ -921,6 +925,8 @@ class Hprof : public SingleRootVisitor {
 
   // To make sure we don't dump the same object multiple times. b/34967844
   std::unordered_set<mirror::Object*> visited_objects_;
+
+  std::optional<std::string> error_msg_;
 
   friend class GcRootVisitor;
   DISALLOW_COPY_AND_ASSIGN(Hprof);
@@ -1628,14 +1634,20 @@ void Hprof::VisitRoot(mirror::Object* obj, const RootInfo& info) {
 void DumpHeap(const char* filename, int fd, bool direct_to_ddms) {
   CHECK(filename != nullptr);
   Thread* self = Thread::Current();
-  // Need to take a heap dump while GC isn't running. See the comment in Heap::VisitObjects().
-  // Also we need the critical section to avoid visiting the same object twice. See b/34967844
-  gc::ScopedGCCriticalSection gcs(self,
-                                  gc::kGcCauseHprof,
-                                  gc::kCollectorTypeHprof);
-  ScopedSuspendAll ssa(__FUNCTION__, true /* long suspend */);
   Hprof hprof(filename, fd, direct_to_ddms);
-  hprof.Dump();
+  {
+    // Need to take a heap dump while GC isn't running. See the comment in Heap::VisitObjects().
+    // Also we need the critical section to avoid visiting the same object twice. See b/34967844
+    gc::ScopedGCCriticalSection gcs(self,
+                                    gc::kGcCauseHprof,
+                                    gc::kCollectorTypeHprof);
+    ScopedSuspendAll ssa(__FUNCTION__, true /* long suspend */);
+    hprof.Dump();
+  }
+  if (hprof.GetErrorMsg().has_value()) {
+    ScopedObjectAccess soa(self);
+    ThrowIOException("%s", hprof.GetErrorMsg()->c_str());
+  }
 }
 
 }  // namespace hprof
