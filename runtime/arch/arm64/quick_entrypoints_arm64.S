@@ -1445,9 +1445,7 @@ ART_QUICK_ALLOC_OBJECT_ROSALLOC art_quick_alloc_object_resolved_rosalloc, \
 ART_QUICK_ALLOC_OBJECT_ROSALLOC art_quick_alloc_object_initialized_rosalloc, \
                                 artAllocObjectFromCodeInitializedRosAlloc, /* isInitialized */ 1
 
-// If isInitialized=1 then the compiler assumes the object's class has already been initialized.
-// If isInitialized=0 the compiler can only assume it's been at least resolved.
-.macro ALLOC_OBJECT_TLAB_FAST_PATH_RESOLVED slowPathLabel isInitialized
+.macro ALLOC_OBJECT_TLAB_FAST_PATH_RESOLVED slowPathLabel
     ldr    x4, [xSELF, #THREAD_LOCAL_POS_OFFSET]
     ldr    x5, [xSELF, #THREAD_LOCAL_END_OFFSET]
     ldr    w7, [x0, #MIRROR_CLASS_OBJECT_SIZE_ALLOC_FAST_PATH_OFFSET]  // Load the object size (x7).
@@ -1472,14 +1470,13 @@ ART_QUICK_ALLOC_OBJECT_ROSALLOC art_quick_alloc_object_initialized_rosalloc, \
 .endm
 
 // The common code for art_quick_alloc_object_*region_tlab
-// Currently the implementation ignores isInitialized. TODO(b/172087402): clean this up.
 // Caller must execute a constructor fence after this.
-.macro GENERATE_ALLOC_OBJECT_RESOLVED_TLAB name, entrypoint, isInitialized
+.macro GENERATE_ALLOC_OBJECT_RESOLVED_TLAB name, entrypoint
 ENTRY \name
     // Fast path region tlab allocation.
     // x0: type, xSELF(x19): Thread::Current
     // x1-x7: free.
-    ALLOC_OBJECT_TLAB_FAST_PATH_RESOLVED .Lslow_path\name, \isInitialized
+    ALLOC_OBJECT_TLAB_FAST_PATH_RESOLVED .Lslow_path\name
 .Lslow_path\name:
     SETUP_SAVE_REFS_ONLY_FRAME                 // Save callee saves in case of GC.
     mov    x1, xSELF                           // Pass Thread::Current.
@@ -1492,16 +1489,16 @@ END \name
 
 GENERATE_ALLOC_OBJECT_RESOLVED_TLAB \
     art_quick_alloc_object_resolved_region_tlab, \
-    artAllocObjectFromCodeResolvedRegionTLAB, /* isInitialized */ 0
+    artAllocObjectFromCodeResolvedRegionTLAB
 GENERATE_ALLOC_OBJECT_RESOLVED_TLAB \
     art_quick_alloc_object_initialized_region_tlab, \
-    artAllocObjectFromCodeInitializedRegionTLAB, /* isInitialized */ 1
+    artAllocObjectFromCodeInitializedRegionTLAB
 GENERATE_ALLOC_OBJECT_RESOLVED_TLAB \
     art_quick_alloc_object_resolved_tlab, \
-    artAllocObjectFromCodeResolvedTLAB, /* isInitialized */ 0
+    artAllocObjectFromCodeResolvedTLAB
 GENERATE_ALLOC_OBJECT_RESOLVED_TLAB \
     art_quick_alloc_object_initialized_tlab, \
-    artAllocObjectFromCodeInitializedTLAB, /* isInitialized */ 1
+    artAllocObjectFromCodeInitializedTLAB
 
 .macro ALLOC_ARRAY_TLAB_FAST_PATH_RESOLVED_WITH_SIZE \
     slowPathLabel, xClass, wClass, xCount, wCount, xTemp0, wTemp0, xTemp1, wTemp1, xTemp2, wTemp2
