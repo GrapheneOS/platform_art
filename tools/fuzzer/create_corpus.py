@@ -18,17 +18,20 @@ import pathlib
 import sys
 import zipfile
 
-""" Extract dex files into flat directory with unique names """
+""" Extract dex files and package them into a zip file with unique names """
 
-assert len(sys.argv) >= 3, "Usage: " + __file__ + " output_dir input_zip+"
+assert len(sys.argv) >= 3, "Usage: " + __file__ + " output_zip input_zip+"
 dst = pathlib.Path(sys.argv[1])
-assert dst.exists()
 srcs = [pathlib.Path(f) for f in sys.argv[2:]]
 assert all(src.exists() for src in srcs)
 
-for src in srcs:
-  with zipfile.ZipFile(src, 'r') as zip:
-    for name in zip.namelist():
-      if name.endswith(".dex"):
-        with zip.open(name) as f:
-          (dst / name.replace("/", "_")).write_bytes(f.read())
+with zipfile.ZipFile(dst, 'w', compression=zipfile.ZIP_DEFLATED) as out_zip:
+  written = set()
+  for src in srcs:
+    with zipfile.ZipFile(src, 'r') as in_zip:
+      for name in in_zip.namelist():
+        if name.endswith(".dex"):
+          flat_name = name.replace("/", "_")
+          if flat_name not in written:
+            written.add(flat_name)
+            out_zip.writestr(flat_name, in_zip.read(name))
