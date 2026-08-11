@@ -83,7 +83,7 @@ extern "C" void art_quick_unlock_object(art::mirror::Object*);
 extern "C" void art_quick_lock_object_no_inline(art::mirror::Object*);
 extern "C" void art_quick_unlock_object_no_inline(art::mirror::Object*);
 
-extern "C" int art_quick_compare_objects(art::mirror::Object*, art::mirror::Object*);
+extern "C" int art_quick_compare_value_objects(art::mirror::Object*, art::mirror::Object*);
 
 // Math entrypoints.
 extern "C" int64_t art_quick_d2l(double);

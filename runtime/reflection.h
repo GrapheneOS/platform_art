@@ -35,6 +35,7 @@ union JValue;
 class ScopedObjectAccessAlreadyRunnable;
 class ShadowFrame;
 
+// Get a boxed primitive object from boxing cache or allocate a new boxed primitive object.
 EXPORT ObjPtr<mirror::Object> BoxPrimitive(Primitive::Type src_class, JValue value)
     REQUIRES_SHARED(Locks::mutator_lock_);
 

@@ -86,10 +86,31 @@ public class Main {
         }
     }
 
+    private static void testWriteFailure() throws Exception {
+        Method dumpHprofDataMethod = getDumpHprofDataMethod();
+        if (dumpHprofDataMethod == null) {
+            throw new RuntimeException("Could not find dump method!");
+        }
+
+        String invalidPath = "/proc/invalid-path-for-test/dump.hprof";
+        try {
+            dumpHprofDataMethod.invoke(null, invalidPath);
+            throw new RuntimeException("Error: dump succeeded on invalid path: " + invalidPath);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (!(cause instanceof java.io.IOException)) {
+                throw new RuntimeException(
+                    "Unexpected exception type: "
+                        + (cause == null ? "null" : cause.getClass().getName()), cause);
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         testBasicDump();
         testAllocationTrackingAndClassUnloading();
         testGcAndDump();
+        testWriteFailure();
     }
 
     private static void testBasicDump() throws Exception {

@@ -274,9 +274,19 @@ public class Main {
                 String.format("a (%s[%s]) == b (%s[%s])", a.getClass(), a, b.getClass(), b);
             throw new AssertionError(msg);
         }
+        if ($noinline$equals(b, a)) {
+            String msg =
+                String.format("b (%s[%s]) == a (%s[%s])", b.getClass(), b, a.getClass(), a);
+            throw new AssertionError(msg);
+        }
         if (!$noinline$notEquals(a, b)) {
             String msg =
                 String.format("a (%s[%s]) != b (%s[%s])", a.getClass(), a, b.getClass(), b);
+            throw new AssertionError(msg);
+        }
+        if (!$noinline$notEquals(b, a)) {
+            String msg =
+                String.format("b (%s[%s]) != a (%s[%s])", b.getClass(), b, a.getClass(), a);
             throw new AssertionError(msg);
         }
     }
