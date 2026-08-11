@@ -1123,10 +1123,12 @@ static ObjPtr<mirror::Object> AllocBoxedPrimitive(ArtMethod* alloc_class_valueOf
   }
   static constexpr MemberOffset kValueOffset(mirror::kObjectHeaderSize);
 
-  return Runtime::Current()->GetHeap()->AllocObject(
+  gc::Heap* heap = Runtime::Current()->GetHeap();
+  return heap->AllocObjectWithAllocator</*kInstrumented=*/ true, /*kCheckLargeObject=*/ false>(
       Thread::Current(),
       alloc_class,
       alloc_class->GetObjectSize(),
+      heap->GetCurrentAllocator(),
       [value](ObjPtr<mirror::Object> obj, [[maybe_unused]] size_t usable_size)
           REQUIRES_SHARED(Locks::mutator_lock_) {
         // Set the value field and store zeros to the object allocation padding if any.
