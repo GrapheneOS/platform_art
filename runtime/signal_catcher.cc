@@ -18,7 +18,6 @@
 
 #ifdef ART_TARGET_ANDROID
 #include <android/api-level.h>
-#include <bionic/reserved_signals.h>
 #endif
 
 #include <android-base/file.h>
@@ -38,7 +37,6 @@
 #include "arch/instruction_set.h"
 #include "base/debugstore.h"
 #include "base/logging.h"  // For GetCmdLine.
-#include "com_android_art_rw_flags.h"
 #include "base/os.h"
 #include "base/time_utils.h"
 #include "base/utils.h"
@@ -256,7 +254,6 @@ void* SignalCatcher::Run(void* arg) {
   SignalSet signals;
   signals.Add(SIGQUIT);
   signals.Add(SIGUSR1);
-
 
   while (true) {
     siginfo_t info;
