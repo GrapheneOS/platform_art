@@ -163,6 +163,7 @@ SwapSpace::SpaceChunk SwapSpace::NewFileChunk(size_t min_size) {
     LOG(ERROR) << "In free list: " << CollectFree(free_by_start_, free_by_size_);
     PLOG(FATAL) << "Unable to mmap new swap file chunk.";
   }
+  sigbus_regions_.emplace_back(ptr, next_part, fd_, /*offset=*/ size_, "swap space");
   size_ += next_part;
   SpaceChunk new_chunk = {ptr, next_part};
   return new_chunk;

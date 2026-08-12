@@ -54,6 +54,7 @@
 #include "dex/type_lookup_table.h"
 #include "dex/type_reference.h"
 #include "dex/verification_results.h"
+#include "dex2oat_sigbus_handler.h"
 #include "driver/compiled_method-inl.h"
 #include "driver/compiler_driver-inl.h"
 #include "driver/compiler_options.h"
@@ -3593,6 +3594,8 @@ bool OatWriter::WriteDexFiles(File* file,
                  << " error: " << error_msg;
       return false;
     }
+    Dex2oatSigbusHandler::RegisterRegion(
+        dex_files_map.Begin(), dex_files_map.Size(), file->Fd(), /*offset=*/ 0, file->GetPath());
     vdex_begin_ = dex_files_map.Begin();
 
     // Write dex files.
@@ -3883,6 +3886,7 @@ bool OatWriter::FinishVdexFile(File* vdex_file, verifier::VerifierDeps* verifier
 
   uint8_t* vdex_begin = vdex_begin_;
   MemMap extra_map;
+  std::optional<ScopedDex2oatSigbusHandlerRegion> extra_map_region(std::nullopt);
   if (extract_dex_files_into_vdex_) {
     DCHECK(vdex_begin != nullptr);
     // Write data to the last already mmapped page of the vdex file.
@@ -3908,6 +3912,11 @@ bool OatWriter::FinishVdexFile(File* vdex_file, verifier::VerifierDeps* verifier
                    << " error: " << error_msg;
         return false;
       }
+      extra_map_region.emplace(extra_map.Begin(),
+                               extra_map.Size(),
+                               vdex_file->Fd(),
+                               /*offset=*/ mmapped_vdex_size,
+                               vdex_file->GetPath());
       memcpy(extra_map.Begin(), buffer.data() + first_chunk_size, tail_size);
     }
   } else {
@@ -3927,6 +3936,8 @@ bool OatWriter::FinishVdexFile(File* vdex_file, verifier::VerifierDeps* verifier
                  << " error: " << error_msg;
       return false;
     }
+    extra_map_region.emplace(
+        extra_map.Begin(), extra_map.Size(), vdex_file->Fd(), /*offset=*/ 0, vdex_file->GetPath());
     vdex_begin = extra_map.Begin();
     memcpy(vdex_begin + old_vdex_size, buffer.data(), buffer.size());
   }

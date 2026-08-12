@@ -29,6 +29,7 @@
 #include "base/logging.h"
 #include "base/macros.h"
 #include "base/mutex.h"
+#include "dex2oat_sigbus_handler.h"
 
 namespace art {
 
@@ -98,6 +99,8 @@ class SwapSpace {
   int fd_;
   size_t size_;
 
+  mutable Mutex lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
+
   // NOTE: Boost.Bimap would be useful for the two following members.
 
   // Map start of a free chunk to its size.
@@ -105,7 +108,9 @@ class SwapSpace {
   // Free chunks ordered by size.
   FreeBySizeSet free_by_size_ GUARDED_BY(lock_);
 
-  mutable Mutex lock_ DEFAULT_MUTEX_ACQUIRED_AFTER;
+  // Mapped regions guarded by the `Dex2oatSigbusHandler`.
+  std::vector<ScopedDex2oatSigbusHandlerRegion> sigbus_regions_;
+
   DISALLOW_COPY_AND_ASSIGN(SwapSpace);
 };
 
