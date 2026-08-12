@@ -46,7 +46,7 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
                                                       ObjPtr<mirror::Class> klass,
                                                       size_t byte_count,
                                                       AllocatorType allocator,
-                                                      const PreFenceVisitor& pre_fence_visitor) {
+                                                      PreFenceVisitor&& pre_fence_visitor) {
   auto no_suspend_pre_fence_visitor =
       [&pre_fence_visitor](auto... x) REQUIRES_SHARED(Locks::mutator_lock_) {
         ScopedAssertNoThreadSuspension sants("No thread suspension during pre-fence visitor");
@@ -93,8 +93,7 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
     // code path includes this function. If we didn't check we would have an infinite loop.
     if (kCheckLargeObject && UNLIKELY(ShouldAllocLargeObject(klass, byte_count))) {
       // AllocLargeObject can suspend and will recall PreObjectAllocated if needed.
-      obj = AllocLargeObject<kInstrumented, PreFenceVisitor>(self, &klass, byte_count,
-                                                             pre_fence_visitor);
+      obj = AllocLargeObject<kInstrumented>(self, &klass, byte_count, pre_fence_visitor);
       if (obj != nullptr) {
         return obj.Ptr();
       }
@@ -106,8 +105,12 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
       // fragmentation.
       // kInstrumented may be out of date, so recurse without large object checking, rather than
       // continue.
-      return AllocObjectWithAllocator</*kInstrumented=*/ true, /*kCheckLargeObject=*/ false>
-          (self, klass, byte_count, GetUpdatedAllocator(allocator), pre_fence_visitor);
+      return AllocObjectWithAllocator</*kInstrumented=*/ true, /*kCheckLargeObject=*/ false>(
+          self,
+          klass,
+          byte_count,
+          GetUpdatedAllocator(allocator),
+          std::forward<PreFenceVisitor>(pre_fence_visitor));
     }
     ScopedAssertNoThreadSuspension ants("Called PreObjectAllocated, no suspend until alloc");
     if (IsTLABAllocator(allocator)) {
@@ -163,11 +166,12 @@ inline mirror::Object* Heap::AllocObjectWithAllocator(Thread* self,
             int new_byte_count = klass->IsVariableSize()? byte_count : klass->GetObjectSize();
             // AllocObject will pick up the new allocator type, and instrumented as true is the safe
             // default.
-            return AllocObjectWithAllocator</*kInstrumented=*/true>(self,
-                                                                    klass,
-                                                                    new_byte_count,
-                                                                    GetUpdatedAllocator(allocator),
-                                                                    pre_fence_visitor);
+            return AllocObjectWithAllocator</*kInstrumented=*/true>(
+                self,
+                klass,
+                new_byte_count,
+                GetUpdatedAllocator(allocator),
+                std::forward<PreFenceVisitor>(pre_fence_visitor));
           }
           return nullptr;
         }
@@ -268,12 +272,16 @@ template <bool kInstrumented, typename PreFenceVisitor>
 inline mirror::Object* Heap::AllocLargeObject(Thread* self,
                                               ObjPtr<mirror::Class>* klass,
                                               size_t byte_count,
-                                              const PreFenceVisitor& pre_fence_visitor) {
+                                              PreFenceVisitor&& pre_fence_visitor) {
   // Save and restore the class in case it moves.
   StackHandleScope<1> hs(self);
   auto klass_wrapper = hs.NewHandleWrapper(klass);
-  mirror::Object* obj = AllocObjectWithAllocator<kInstrumented, false, PreFenceVisitor>
-                        (self, *klass, byte_count, kAllocatorTypeLOS, pre_fence_visitor);
+  mirror::Object* obj = AllocObjectWithAllocator<kInstrumented, /*kCheckLargeObject=*/ false>(
+      self,
+      *klass,
+      byte_count,
+      kAllocatorTypeLOS,
+      std::forward<PreFenceVisitor>(pre_fence_visitor));
   ReportAllocationForJavaHeapProf(obj, byte_count);
   return obj;
 }

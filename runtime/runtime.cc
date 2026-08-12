@@ -16,6 +16,7 @@
 
 #include "runtime.h"
 
+// Dummy comment to force new patchset for presubmit re-trigger.
 #include <optional>
 #include <utility>
 
@@ -24,12 +25,7 @@
 #endif
 
 #include <fcntl.h>
-#include <unistd.h>
-#include <inttypes.h>
-#include <signal.h>
-#ifdef ART_TARGET_ANDROID
-#include <bionic/reserved_signals.h>
-#endif
+
 #include <sys/mount.h>
 #include <sys/syscall.h>
 
@@ -1380,7 +1376,6 @@ void Runtime::InitNonZygoteOrPostFork(
   StartSignalCatcher();
 
   ScopedObjectAccess soa(Thread::Current());
-
   if (IsPerfettoHprofEnabled() &&
       (Dbg::IsJdwpAllowed() || IsProfileable() || IsProfileableFromShell() || IsJavaDebuggable() ||
        Runtime::Current()->IsSystemServer())) {
@@ -2733,7 +2728,6 @@ void Runtime::BlockSignals() {
   signals.Add(SIGQUIT);
   // SIGUSR1 is used to initiate a GC.
   signals.Add(SIGUSR1);
-
   signals.Block();
 }
 
@@ -3803,8 +3797,6 @@ void Runtime::WaitForHeapDumpHookToFinish() {
     heap_dump_hook_in_use_.wait(true, std::memory_order_relaxed);
   }
 }
-
-
 
 void Runtime::OutOfMemoryErrorHook(Thread* self,
                                    size_t byte_count,

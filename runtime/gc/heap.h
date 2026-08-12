@@ -271,25 +271,26 @@ class Heap {
   mirror::Object* AllocObject(Thread* self,
                               ObjPtr<mirror::Class> klass,
                               size_t num_bytes,
-                              const PreFenceVisitor& pre_fence_visitor)
+                              PreFenceVisitor&& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
                !*backtrace_lock_,
                !process_state_update_lock_,
                !Roles::uninterruptible_) {
-    return AllocObjectWithAllocator<kInstrumented>(self,
-                                                   klass,
-                                                   num_bytes,
-                                                   GetCurrentAllocator(),
-                                                   pre_fence_visitor);
+    return AllocObjectWithAllocator<kInstrumented>(
+        self,
+        klass,
+        num_bytes,
+        GetCurrentAllocator(),
+        std::forward<PreFenceVisitor>(pre_fence_visitor));
   }
 
   template <bool kInstrumented = true, typename PreFenceVisitor>
   mirror::Object* AllocNonMovableObject(Thread* self,
                                         ObjPtr<mirror::Class> klass,
                                         size_t num_bytes,
-                                        const PreFenceVisitor& pre_fence_visitor)
+                                        PreFenceVisitor&& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
@@ -299,11 +300,12 @@ class Heap {
                !Roles::uninterruptible_) {
     bool checked_large_object = kIsDebugBuild && ShouldAllocLargeObject(klass, num_bytes);
 
-    mirror::Object* obj = AllocObjectWithAllocator<kInstrumented>(self,
-                                                                  klass,
-                                                                  num_bytes,
-                                                                  GetCurrentNonMovingAllocator(),
-                                                                  pre_fence_visitor);
+    mirror::Object* obj = AllocObjectWithAllocator<kInstrumented>(
+        self,
+        klass,
+        num_bytes,
+        GetCurrentNonMovingAllocator(),
+        std::forward<PreFenceVisitor>(pre_fence_visitor));
     space::LargeObjectSpace* los = GetLargeObjectsSpace();
     if (los != nullptr && los->Contains(obj)) {
       // We cannot easily avoid this by leaving these in the NonMovable space.
@@ -322,7 +324,7 @@ class Heap {
                                                          ObjPtr<mirror::Class> klass,
                                                          size_t byte_count,
                                                          AllocatorType allocator,
-                                                         const PreFenceVisitor& pre_fence_visitor)
+                                                         PreFenceVisitor&& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!gc_complete_lock_,
                !*pending_task_lock_,
@@ -1175,7 +1177,7 @@ class Heap {
   mirror::Object* AllocLargeObject(Thread* self,
                                    ObjPtr<mirror::Class>* klass,
                                    size_t byte_count,
-                                   const PreFenceVisitor& pre_fence_visitor)
+                                   PreFenceVisitor&& pre_fence_visitor)
       REQUIRES_SHARED(Locks::mutator_lock_)
       REQUIRES(!gc_complete_lock_, !*pending_task_lock_,
                !*backtrace_lock_, !process_state_update_lock_);
