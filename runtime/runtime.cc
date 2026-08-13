@@ -16,7 +16,6 @@
 
 #include "runtime.h"
 
-// Dummy comment to force new patchset for presubmit re-trigger.
 #include <optional>
 #include <utility>
 
