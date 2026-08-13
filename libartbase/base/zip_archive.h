@@ -40,6 +40,8 @@ class MemMap;
 
 class ZipEntry {
  public:
+  static constexpr std::string_view kExtractedInMemoryFrom = " extracted in memory from ";
+
   // Extracts this entry to file.
   // Returns true on success, false on failure.
   bool ExtractToFile(File& file, /*out*/std::string* error_msg);

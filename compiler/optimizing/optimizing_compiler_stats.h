@@ -127,7 +127,6 @@ enum class MethodCompilationStat {
   kConstructorFenceGeneratedNew,
   kConstructorFenceGeneratedFinal,
   kConstructorFenceRemovedLSE,
-  kConstructorFenceRemovedPFRA,
   kConstructorFenceRemovedCFRE,
   kPossibleWriteBarrier,
   kRemovedWriteBarrier,

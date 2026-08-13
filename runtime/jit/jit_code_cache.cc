@@ -624,11 +624,29 @@ void JitCodeCache::RemoveMethodsIn(Thread* self, const LinearAlloc& alloc) {
       }
     }
     for (auto it = method_code_map_.begin(); it != method_code_map_.end();) {
-      if (alloc.ContainsUnsafe(it->second)) {
-        method_headers.insert(OatQuickMethodHeader::FromCodePointer(it->first));
-        VLOG(jit) << "JIT removed " << it->second->PrettyMethod() << ": " << it->first;
-        zombie_code_.erase(it->first);
-        processed_zombie_code_.erase(it->first);
+      ArtMethod* method = it->second;
+      if (alloc.ContainsUnsafe(method)) {
+        const void* code_ptr = it->first;
+        method_headers.insert(OatQuickMethodHeader::FromCodePointer(code_ptr));
+        VLOG(jit) << "JIT removed " << method->PrettyMethod() << ": " << code_ptr;
+        zombie_code_.erase(code_ptr);
+        processed_zombie_code_.erase(code_ptr);
+        // Ensure copied methods are erased from the interface's linear-alloc code-set.
+        LinearAlloc* alloc_for_method = GetLinearAllocForMethod(method);
+        if (alloc_for_method != &alloc) {
+          DCHECK(method->IsCopied());
+          auto latcs_it = linear_alloc_to_code_set_.find(alloc_for_method);
+          if (latcs_it != linear_alloc_to_code_set_.end()) {
+            auto code_ptrs_it = latcs_it->second.find(code_ptr);
+            if (code_ptrs_it != latcs_it->second.end()) {
+              latcs_it->second.erase(code_ptrs_it);
+              // Erase the map entry if no code_ptrs are left.
+              if (latcs_it->second.empty()) {
+                linear_alloc_to_code_set_.erase(latcs_it);
+              }
+            }
+          }
+        }
         it = method_code_map_.erase(it);
       } else {
         ++it;
@@ -644,11 +662,9 @@ void JitCodeCache::RemoveMethodsIn(Thread* self, const LinearAlloc& alloc) {
         ++it;
       }
     }
-    for (auto it = linear_alloc_to_code_set_.begin(); it != linear_alloc_to_code_set_.end(); it++) {
-      if (it->first == &alloc) {
-        linear_alloc_to_code_set_.erase(it);
-        break;
-      }
+    auto latcs_it = linear_alloc_to_code_set_.find(&alloc);
+    if (latcs_it != linear_alloc_to_code_set_.end()) {
+      linear_alloc_to_code_set_.erase(latcs_it);
     }
   }
 

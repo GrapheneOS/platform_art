@@ -69,7 +69,7 @@ MemMap ZipEntry::ExtractToMemMap(const char* zip_filename,
                                  const char* entry_filename,
                                  std::string* error_msg) {
   std::string name(entry_filename);
-  name += " extracted in memory from ";
+  name += kExtractedInMemoryFrom;
   name += zip_filename;
   MemMap map = MemMap::MapAnonymous(name.c_str(),
                                     GetUncompressedLength(),

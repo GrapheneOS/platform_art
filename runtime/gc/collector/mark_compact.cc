@@ -958,6 +958,8 @@ class MarkCompact::MarkThreadFlipVisitor : public Closure, public RootVisitor {
                                                                      Locks::heap_bitmap_lock_) {
       if (obj != nullptr &&
           mark_compact->MarkObjectNonNullNoPush</*kConcurrent=*/true>(obj, holder, offset)) {
+        DCHECK_IMPLIES(mark_compact_->HasAddress(obj),
+                       reinterpret_cast<uint8_t*>(obj) < mark_compact_->black_allocations_begin_);
         stack_.push(StackRef::FromMirrorPtr(obj));
       }
     };
@@ -1357,7 +1359,8 @@ bool MarkCompact::PrepareForCompaction() {
   }
   for (size_t i = vector_len; i < vector_length_; i++) {
     DCHECK_EQ(chunk_info_vec_[i], 0u);
-    DCHECK_EQ(chunk_info_vec_[i], live_words_bitmap_->LiveBytesInBitmapWord(i));
+    DCHECK_EQ(chunk_info_vec_[i], live_words_bitmap_->LiveBytesInBitmapWord(i))
+        << "i:" << i << " vector_length:" << vector_len << " vector_length_:" << vector_length_;
   }
   DCHECK_EQ(chunk_info_vec_[vector_length_], 0u);
 
@@ -1680,7 +1683,11 @@ class MarkCompact::VerifyRootMarkedVisitor : public SingleRootVisitor {
 
   void VisitRoot(mirror::Object* root, const RootInfo& info) override
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
-    CHECK(collector_->IsMarked(root) != nullptr) << info.ToString();
+    if (collector_->IsMarked(root) == nullptr) {
+      LOG(FATAL_WITHOUT_ABORT) << "root:" << root << " " << info.ToString();
+      collector_->GetHeap()->GetVerification()->LogHeapCorruption(
+          /*holder=*/nullptr, MemberOffset(0), root, /*fatal=*/true);
+    }
   }
 
  private:
