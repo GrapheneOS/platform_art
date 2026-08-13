@@ -25,7 +25,7 @@
 #include "art_field-inl.h"
 #include "art_method-inl.h"
 #include "art_method.h"
-#include "class_root.h"
+#include "class_root-inl.h"
 #include "class_linker-inl.h"
 #include "debug_print.h"
 #include "dex/dex_file-inl.h"
