@@ -1771,7 +1771,8 @@
                 "2239-varhandle-perf-vh-set-bav",
                 "2239-varhandle-perf-vh-unsafe-cas",
                 "2239-varhandle-perf-vh-unsafe-get",
-                "2239-varhandle-perf-vh-unsafe-put"],
+                "2239-varhandle-perf-vh-unsafe-put",
+                "2410-too-many-methods"],
       "bug": "b/328023607",
       "description": ["Fails on QEMU"],
       "env_vars": {"ART_TEST_ON_VM": "true"}
