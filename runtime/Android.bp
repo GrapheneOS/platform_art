@@ -1368,6 +1368,8 @@ art_cc_test {
         "libart_fuzzerd-common",
         "libflagtest",
     ],
+    // Bulk-suppressed; see b/477268523 for details
+    cflags: ["-Wno-nontrivial-memcall"],
 }
 
 // Standalone version of ART gtest `art_runtime_tests`, not bundled with the ART APEX on target.
