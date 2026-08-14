@@ -71,6 +71,11 @@ class EXPORT ArtField final {
     access_flags_ = new_access_flags;
   }
 
+  void SetInvalid() {
+    // Not called within a transaction.
+    access_flags_ = kAccInvalid;
+  }
+
   void SetMonotonicField();
 
   void SetStableField();
@@ -326,7 +331,7 @@ class EXPORT ArtField final {
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   bool IsValid() {
-    return !declaring_class_.IsNull();
+    return (GetAccessFlags() & kAccInvalid) == 0;
   }
 
   template<ReadBarrierOption kReadBarrierOption = kWithReadBarrier>

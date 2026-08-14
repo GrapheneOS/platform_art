@@ -128,6 +128,8 @@ static constexpr uint32_t kAccStable             =       0x40000000;  // field (
 static constexpr uint32_t kAccIntrinsic  =            0x80000000;  // method (runtime)
 // Whether this field's value can be modified only once.
 static constexpr uint32_t kAccMonotonic  =            0x80000000;  // field (runtime)
+// Whether this field is invalid.
+static constexpr uint32_t kAccInvalid    =            0x00008000;  // field (runtime)
 
 // Special runtime-only flags.
 // Interface and all its super-interfaces with default methods have been recursively initialized.

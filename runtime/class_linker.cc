@@ -4562,7 +4562,7 @@ void ClassLinker::LoadClassHelper::FillFields(ObjPtr<mirror::Class> klass,
       dst->SetDexFieldIndex(src.dex_field_index);
       // The `ArtField::offset_` shall be set in `LinkFields()`.
     } else {
-      DCHECK(!dst->IsValid());
+      dst->SetInvalid();
     }
   }
 }
