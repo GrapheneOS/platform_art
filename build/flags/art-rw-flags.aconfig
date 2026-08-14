@@ -183,11 +183,19 @@ flag {
   bug: "333926583"
 }
 
-# Flag for enabling the per process profiles and app images feature
+# Flag for enabling the per process profiles feature
 flag {
   name: "per_process_profiles_and_app_images"
   namespace: "art_cloud"
-  description: "Flag to control per process profiles and app images feature"
+  description: "Flag to control per process profiles feature"
+  bug: "526074716"
+}
+
+# Flag for enabling the per process app images feature
+flag {
+  name: "per_process_app_images"
+  namespace: "art_cloud"
+  description: "Flag to control per process app images feature"
   bug: "526074716"
 }
 

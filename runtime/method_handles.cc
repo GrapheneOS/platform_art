@@ -101,12 +101,11 @@ bool GetUnboxedTypeAndValue(ObjPtr<mirror::Object> o, Primitive::Type* type, JVa
     REQUIRES_SHARED(Locks::mutator_lock_) {
   ScopedAssertNoThreadSuspension ants(__FUNCTION__);
   ObjPtr<mirror::Class> klass = o->GetClass();
-#define CASE_PRIMITIVE(primitive, abbrev, java_name, shorthand)                 \
-  if (klass == GetBoxedPrimitiveClass(primitive)) {                             \
-    *type = primitive;                                                          \
-    value->Set ## shorthand(                                                    \
-        WellKnownClasses::java_lang_ ## java_name ## _value->Get ## abbrev(o)); \
-    return true;                                                                \
+#define CASE_PRIMITIVE(primitive, abbrev, java_name, shorthand)                                    \
+  if (klass == GetBoxedPrimitiveClass(primitive)) {                                                \
+    *type = primitive;                                                                             \
+    value->Set##shorthand(WellKnownClasses::java_lang_##java_name##_value->Get##abbrev(klass, o)); \
+    return true;                                                                                   \
   }
   PRIMITIVES_LIST(CASE_PRIMITIVE)
 #undef CASE_PRIMITIVE
@@ -640,7 +639,7 @@ bool MethodHandleFieldAccess(Thread* self,
   ObjPtr<mirror::Class> declaring_class =
       ObjPtr<mirror::MethodHandleImpl>::DownCast(method_handle.Get())
           ->GetField()->GetDeclaringClass();
-  Primitive::Type field_type = field->GetTypeAsPrimitiveType();
+  Primitive::Type field_type = field->GetTypeAsPrimitiveType(declaring_class);
   switch (handle_kind) {
     case mirror::MethodHandle::kInstanceGet: {
       size_t obj_reg = operands->GetOperand(0);

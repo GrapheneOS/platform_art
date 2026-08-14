@@ -389,6 +389,11 @@ class ProfileCompilationInfo {
     return (it != processes_.end()) ? it->get() : nullptr;
   }
 
+  // Returns all tracked processes.
+  const ArenaSet<std::unique_ptr<ProcessInfo>, ProcessNameComparator>& GetProcesses() const {
+    return processes_;
+  }
+
   // Returns a pointer to the ProcessInfo object for the given process key.
   // If the process key does not exist, it is added and the new object is returned.
   // Returns nullptr if the maximum number of processes has been reached.

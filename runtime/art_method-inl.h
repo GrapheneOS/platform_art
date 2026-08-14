@@ -404,6 +404,17 @@ inline std::string_view ArtMethod::GetDeclaringClassDescriptorView() {
   return GetDexFile()->GetMethodDeclaringClassDescriptorView(GetDexMethodIndex());
 }
 
+inline const DexFile* ArtMethod::GetDexFile(ObjPtr<mirror::Class> declaring_class) {
+  return declaring_class->GetDexCache<kDefaultVerifyFlags, kWithoutReadBarrier>()->GetDexFile();
+}
+
+inline std::string_view ArtMethod::GetDeclaringClassDescriptorView(
+    ObjPtr<mirror::Class> declaring_class) {
+  DCHECK(!IsRuntimeMethod());
+  DCHECK(!IsProxyMethod());
+  return GetDexFile(declaring_class)->GetMethodDeclaringClassDescriptorView(GetDexMethodIndex());
+}
+
 inline const char* ArtMethod::GetShorty() {
   uint32_t unused_length;
   return GetShorty(&unused_length);

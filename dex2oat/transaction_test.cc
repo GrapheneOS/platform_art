@@ -180,49 +180,49 @@ TEST_F(TransactionTest, StaticFieldsTest) {
   // Lookup fields.
   ArtField* booleanField = h_klass->FindDeclaredStaticField("booleanField", "Z");
   ASSERT_TRUE(booleanField != nullptr);
-  ASSERT_EQ(booleanField->GetTypeAsPrimitiveType(), Primitive::kPrimBoolean);
-  ASSERT_EQ(booleanField->GetBoolean(h_klass.Get()), false);
+  ASSERT_EQ(booleanField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimBoolean);
+  ASSERT_EQ(booleanField->GetBoolean(h_klass.Get(), h_klass.Get()), false);
 
   ArtField* byteField = h_klass->FindDeclaredStaticField("byteField", "B");
   ASSERT_TRUE(byteField != nullptr);
-  ASSERT_EQ(byteField->GetTypeAsPrimitiveType(), Primitive::kPrimByte);
-  ASSERT_EQ(byteField->GetByte(h_klass.Get()), 0);
+  ASSERT_EQ(byteField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimByte);
+  ASSERT_EQ(byteField->GetByte(h_klass.Get(), h_klass.Get()), 0);
 
   ArtField* charField = h_klass->FindDeclaredStaticField("charField", "C");
   ASSERT_TRUE(charField != nullptr);
-  ASSERT_EQ(charField->GetTypeAsPrimitiveType(), Primitive::kPrimChar);
-  ASSERT_EQ(charField->GetChar(h_klass.Get()), 0u);
+  ASSERT_EQ(charField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimChar);
+  ASSERT_EQ(charField->GetChar(h_klass.Get(), h_klass.Get()), 0u);
 
   ArtField* shortField = h_klass->FindDeclaredStaticField("shortField", "S");
   ASSERT_TRUE(shortField != nullptr);
-  ASSERT_EQ(shortField->GetTypeAsPrimitiveType(), Primitive::kPrimShort);
-  ASSERT_EQ(shortField->GetShort(h_klass.Get()), 0);
+  ASSERT_EQ(shortField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimShort);
+  ASSERT_EQ(shortField->GetShort(h_klass.Get(), h_klass.Get()), 0);
 
   ArtField* intField = h_klass->FindDeclaredStaticField("intField", "I");
   ASSERT_TRUE(intField != nullptr);
-  ASSERT_EQ(intField->GetTypeAsPrimitiveType(), Primitive::kPrimInt);
-  ASSERT_EQ(intField->GetInt(h_klass.Get()), 0);
+  ASSERT_EQ(intField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimInt);
+  ASSERT_EQ(intField->GetInt(h_klass.Get(), h_klass.Get()), 0);
 
   ArtField* longField = h_klass->FindDeclaredStaticField("longField", "J");
   ASSERT_TRUE(longField != nullptr);
-  ASSERT_EQ(longField->GetTypeAsPrimitiveType(), Primitive::kPrimLong);
-  ASSERT_EQ(longField->GetLong(h_klass.Get()), static_cast<int64_t>(0));
+  ASSERT_EQ(longField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimLong);
+  ASSERT_EQ(longField->GetLong(h_klass.Get(), h_klass.Get()), static_cast<int64_t>(0));
 
   ArtField* floatField = h_klass->FindDeclaredStaticField("floatField", "F");
   ASSERT_TRUE(floatField != nullptr);
-  ASSERT_EQ(floatField->GetTypeAsPrimitiveType(), Primitive::kPrimFloat);
-  ASSERT_FLOAT_EQ(floatField->GetFloat(h_klass.Get()), static_cast<float>(0.0f));
+  ASSERT_EQ(floatField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimFloat);
+  ASSERT_FLOAT_EQ(floatField->GetFloat(h_klass.Get(), h_klass.Get()), static_cast<float>(0.0f));
 
   ArtField* doubleField = h_klass->FindDeclaredStaticField("doubleField", "D");
   ASSERT_TRUE(doubleField != nullptr);
-  ASSERT_EQ(doubleField->GetTypeAsPrimitiveType(), Primitive::kPrimDouble);
-  ASSERT_DOUBLE_EQ(doubleField->GetDouble(h_klass.Get()), static_cast<double>(0.0));
+  ASSERT_EQ(doubleField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimDouble);
+  ASSERT_DOUBLE_EQ(doubleField->GetDouble(h_klass.Get(), h_klass.Get()), static_cast<double>(0.0));
 
   ArtField* objectField = h_klass->FindDeclaredStaticField("objectField",
                                                                    "Ljava/lang/Object;");
   ASSERT_TRUE(objectField != nullptr);
-  ASSERT_EQ(objectField->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
-  ASSERT_EQ(objectField->GetObject(h_klass.Get()), nullptr);
+  ASSERT_EQ(objectField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimNot);
+  ASSERT_EQ(objectField->GetObject(h_klass.Get(), h_klass.Get()), nullptr);
 
   // Create a java.lang.Object instance to set objectField.
   Handle<mirror::Class> object_klass(
@@ -234,27 +234,27 @@ TEST_F(TransactionTest, StaticFieldsTest) {
 
   // Modify fields inside transaction then rollback changes.
   EnterTransactionMode();
-  booleanField->SetBoolean<true>(h_klass.Get(), true);
-  byteField->SetByte<true>(h_klass.Get(), 1);
-  charField->SetChar<true>(h_klass.Get(), 1u);
-  shortField->SetShort<true>(h_klass.Get(), 1);
-  intField->SetInt<true>(h_klass.Get(), 1);
-  longField->SetLong<true>(h_klass.Get(), 1);
-  floatField->SetFloat<true>(h_klass.Get(), 1.0);
-  doubleField->SetDouble<true>(h_klass.Get(), 1.0);
-  objectField->SetObject<true>(h_klass.Get(), h_obj.Get());
+  booleanField->SetBoolean<true>(h_klass.Get(), h_klass.Get(), true);
+  byteField->SetByte<true>(h_klass.Get(), h_klass.Get(), 1);
+  charField->SetChar<true>(h_klass.Get(), h_klass.Get(), 1u);
+  shortField->SetShort<true>(h_klass.Get(), h_klass.Get(), 1);
+  intField->SetInt<true>(h_klass.Get(), h_klass.Get(), 1);
+  longField->SetLong<true>(h_klass.Get(), h_klass.Get(), 1);
+  floatField->SetFloat<true>(h_klass.Get(), h_klass.Get(), 1.0);
+  doubleField->SetDouble<true>(h_klass.Get(), h_klass.Get(), 1.0);
+  objectField->SetObject<true>(h_klass.Get(), h_klass.Get(), h_obj.Get());
   RollbackAndExitTransactionMode();
 
   // Check values have properly been restored to their original (default) value.
-  EXPECT_EQ(booleanField->GetBoolean(h_klass.Get()), false);
-  EXPECT_EQ(byteField->GetByte(h_klass.Get()), 0);
-  EXPECT_EQ(charField->GetChar(h_klass.Get()), 0u);
-  EXPECT_EQ(shortField->GetShort(h_klass.Get()), 0);
-  EXPECT_EQ(intField->GetInt(h_klass.Get()), 0);
-  EXPECT_EQ(longField->GetLong(h_klass.Get()), static_cast<int64_t>(0));
-  EXPECT_FLOAT_EQ(floatField->GetFloat(h_klass.Get()), static_cast<float>(0.0f));
-  EXPECT_DOUBLE_EQ(doubleField->GetDouble(h_klass.Get()), static_cast<double>(0.0));
-  EXPECT_EQ(objectField->GetObject(h_klass.Get()), nullptr);
+  EXPECT_EQ(booleanField->GetBoolean(h_klass.Get(), h_klass.Get()), false);
+  EXPECT_EQ(byteField->GetByte(h_klass.Get(), h_klass.Get()), 0);
+  EXPECT_EQ(charField->GetChar(h_klass.Get(), h_klass.Get()), 0u);
+  EXPECT_EQ(shortField->GetShort(h_klass.Get(), h_klass.Get()), 0);
+  EXPECT_EQ(intField->GetInt(h_klass.Get(), h_klass.Get()), 0);
+  EXPECT_EQ(longField->GetLong(h_klass.Get(), h_klass.Get()), static_cast<int64_t>(0));
+  EXPECT_FLOAT_EQ(floatField->GetFloat(h_klass.Get(), h_klass.Get()), static_cast<float>(0.0f));
+  EXPECT_DOUBLE_EQ(doubleField->GetDouble(h_klass.Get(), h_klass.Get()), static_cast<double>(0.0));
+  EXPECT_EQ(objectField->GetObject(h_klass.Get(), h_klass.Get()), nullptr);
 }
 
 // Tests instance fields are reset to their default value after transaction rollback.
@@ -279,49 +279,50 @@ TEST_F(TransactionTest, InstanceFieldsTest) {
   // Lookup fields.
   ArtField* booleanField = h_klass->FindDeclaredInstanceField("booleanField", "Z");
   ASSERT_TRUE(booleanField != nullptr);
-  ASSERT_EQ(booleanField->GetTypeAsPrimitiveType(), Primitive::kPrimBoolean);
-  ASSERT_EQ(booleanField->GetBoolean(h_instance.Get()), false);
+  ASSERT_EQ(booleanField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimBoolean);
+  ASSERT_EQ(booleanField->GetBoolean(h_klass.Get(), h_instance.Get()), false);
 
   ArtField* byteField = h_klass->FindDeclaredInstanceField("byteField", "B");
   ASSERT_TRUE(byteField != nullptr);
-  ASSERT_EQ(byteField->GetTypeAsPrimitiveType(), Primitive::kPrimByte);
-  ASSERT_EQ(byteField->GetByte(h_instance.Get()), 0);
+  ASSERT_EQ(byteField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimByte);
+  ASSERT_EQ(byteField->GetByte(h_klass.Get(), h_instance.Get()), 0);
 
   ArtField* charField = h_klass->FindDeclaredInstanceField("charField", "C");
   ASSERT_TRUE(charField != nullptr);
-  ASSERT_EQ(charField->GetTypeAsPrimitiveType(), Primitive::kPrimChar);
-  ASSERT_EQ(charField->GetChar(h_instance.Get()), 0u);
+  ASSERT_EQ(charField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimChar);
+  ASSERT_EQ(charField->GetChar(h_klass.Get(), h_instance.Get()), 0u);
 
   ArtField* shortField = h_klass->FindDeclaredInstanceField("shortField", "S");
   ASSERT_TRUE(shortField != nullptr);
-  ASSERT_EQ(shortField->GetTypeAsPrimitiveType(), Primitive::kPrimShort);
-  ASSERT_EQ(shortField->GetShort(h_instance.Get()), 0);
+  ASSERT_EQ(shortField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimShort);
+  ASSERT_EQ(shortField->GetShort(h_klass.Get(), h_instance.Get()), 0);
 
   ArtField* intField = h_klass->FindDeclaredInstanceField("intField", "I");
   ASSERT_TRUE(intField != nullptr);
-  ASSERT_EQ(intField->GetTypeAsPrimitiveType(), Primitive::kPrimInt);
-  ASSERT_EQ(intField->GetInt(h_instance.Get()), 0);
+  ASSERT_EQ(intField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimInt);
+  ASSERT_EQ(intField->GetInt(h_klass.Get(), h_instance.Get()), 0);
 
   ArtField* longField = h_klass->FindDeclaredInstanceField("longField", "J");
   ASSERT_TRUE(longField != nullptr);
-  ASSERT_EQ(longField->GetTypeAsPrimitiveType(), Primitive::kPrimLong);
-  ASSERT_EQ(longField->GetLong(h_instance.Get()), static_cast<int64_t>(0));
+  ASSERT_EQ(longField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimLong);
+  ASSERT_EQ(longField->GetLong(h_klass.Get(), h_instance.Get()), static_cast<int64_t>(0));
 
   ArtField* floatField = h_klass->FindDeclaredInstanceField("floatField", "F");
   ASSERT_TRUE(floatField != nullptr);
-  ASSERT_EQ(floatField->GetTypeAsPrimitiveType(), Primitive::kPrimFloat);
-  ASSERT_FLOAT_EQ(floatField->GetFloat(h_instance.Get()), static_cast<float>(0.0f));
+  ASSERT_EQ(floatField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimFloat);
+  ASSERT_FLOAT_EQ(floatField->GetFloat(h_klass.Get(), h_instance.Get()), static_cast<float>(0.0f));
 
   ArtField* doubleField = h_klass->FindDeclaredInstanceField("doubleField", "D");
   ASSERT_TRUE(doubleField != nullptr);
-  ASSERT_EQ(doubleField->GetTypeAsPrimitiveType(), Primitive::kPrimDouble);
-  ASSERT_DOUBLE_EQ(doubleField->GetDouble(h_instance.Get()), static_cast<double>(0.0));
+  ASSERT_EQ(doubleField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimDouble);
+  ASSERT_DOUBLE_EQ(doubleField->GetDouble(h_klass.Get(), h_instance.Get()),
+                   static_cast<double>(0.0));
 
   ArtField* objectField = h_klass->FindDeclaredInstanceField("objectField",
                                                                         "Ljava/lang/Object;");
   ASSERT_TRUE(objectField != nullptr);
-  ASSERT_EQ(objectField->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
-  ASSERT_EQ(objectField->GetObject(h_instance.Get()), nullptr);
+  ASSERT_EQ(objectField->GetTypeAsPrimitiveType(h_klass.Get()), Primitive::kPrimNot);
+  ASSERT_EQ(objectField->GetObject(h_klass.Get(), h_instance.Get()), nullptr);
 
   // Create a java.lang.Object instance to set objectField.
   Handle<mirror::Class> object_klass(
@@ -333,27 +334,28 @@ TEST_F(TransactionTest, InstanceFieldsTest) {
 
   // Modify fields inside transaction then rollback changes.
   EnterTransactionMode();
-  booleanField->SetBoolean<true>(h_instance.Get(), true);
-  byteField->SetByte<true>(h_instance.Get(), 1);
-  charField->SetChar<true>(h_instance.Get(), 1u);
-  shortField->SetShort<true>(h_instance.Get(), 1);
-  intField->SetInt<true>(h_instance.Get(), 1);
-  longField->SetLong<true>(h_instance.Get(), 1);
-  floatField->SetFloat<true>(h_instance.Get(), 1.0);
-  doubleField->SetDouble<true>(h_instance.Get(), 1.0);
-  objectField->SetObject<true>(h_instance.Get(), h_obj.Get());
+  booleanField->SetBoolean<true>(h_klass.Get(), h_instance.Get(), true);
+  byteField->SetByte<true>(h_klass.Get(), h_instance.Get(), 1);
+  charField->SetChar<true>(h_klass.Get(), h_instance.Get(), 1u);
+  shortField->SetShort<true>(h_klass.Get(), h_instance.Get(), 1);
+  intField->SetInt<true>(h_klass.Get(), h_instance.Get(), 1);
+  longField->SetLong<true>(h_klass.Get(), h_instance.Get(), 1);
+  floatField->SetFloat<true>(h_klass.Get(), h_instance.Get(), 1.0);
+  doubleField->SetDouble<true>(h_klass.Get(), h_instance.Get(), 1.0);
+  objectField->SetObject<true>(h_klass.Get(), h_instance.Get(), h_obj.Get());
   RollbackAndExitTransactionMode();
 
   // Check values have properly been restored to their original (default) value.
-  EXPECT_EQ(booleanField->GetBoolean(h_instance.Get()), false);
-  EXPECT_EQ(byteField->GetByte(h_instance.Get()), 0);
-  EXPECT_EQ(charField->GetChar(h_instance.Get()), 0u);
-  EXPECT_EQ(shortField->GetShort(h_instance.Get()), 0);
-  EXPECT_EQ(intField->GetInt(h_instance.Get()), 0);
-  EXPECT_EQ(longField->GetLong(h_instance.Get()), static_cast<int64_t>(0));
-  EXPECT_FLOAT_EQ(floatField->GetFloat(h_instance.Get()), static_cast<float>(0.0f));
-  EXPECT_DOUBLE_EQ(doubleField->GetDouble(h_instance.Get()), static_cast<double>(0.0));
-  EXPECT_EQ(objectField->GetObject(h_instance.Get()), nullptr);
+  EXPECT_EQ(booleanField->GetBoolean(h_klass.Get(), h_instance.Get()), false);
+  EXPECT_EQ(byteField->GetByte(h_klass.Get(), h_instance.Get()), 0);
+  EXPECT_EQ(charField->GetChar(h_klass.Get(), h_instance.Get()), 0u);
+  EXPECT_EQ(shortField->GetShort(h_klass.Get(), h_instance.Get()), 0);
+  EXPECT_EQ(intField->GetInt(h_klass.Get(), h_instance.Get()), 0);
+  EXPECT_EQ(longField->GetLong(h_klass.Get(), h_instance.Get()), static_cast<int64_t>(0));
+  EXPECT_FLOAT_EQ(floatField->GetFloat(h_klass.Get(), h_instance.Get()), static_cast<float>(0.0f));
+  EXPECT_DOUBLE_EQ(doubleField->GetDouble(h_klass.Get(), h_instance.Get()),
+                   static_cast<double>(0.0));
+  EXPECT_EQ(objectField->GetObject(h_klass.Get(), h_instance.Get()), nullptr);
 
   // Fail to modify fields with strong CAS inside transaction, then rollback changes.
   EnterTransactionMode();
@@ -377,9 +379,9 @@ TEST_F(TransactionTest, InstanceFieldsTest) {
   RollbackAndExitTransactionMode();
 
   // Check values have properly been restored to their original (default) value.
-  EXPECT_EQ(intField->GetInt(h_instance.Get()), 0);
-  EXPECT_EQ(longField->GetLong(h_instance.Get()), static_cast<int64_t>(0));
-  EXPECT_EQ(objectField->GetObject(h_instance.Get()), nullptr);
+  EXPECT_EQ(intField->GetInt(h_klass.Get(), h_instance.Get()), 0);
+  EXPECT_EQ(longField->GetLong(h_klass.Get(), h_instance.Get()), static_cast<int64_t>(0));
+  EXPECT_EQ(objectField->GetObject(h_klass.Get(), h_instance.Get()), nullptr);
 
   // Fail to modify fields with weak CAS inside transaction, then rollback changes.
   EnterTransactionMode();
@@ -403,9 +405,9 @@ TEST_F(TransactionTest, InstanceFieldsTest) {
   RollbackAndExitTransactionMode();
 
   // Check values have properly been restored to their original (default) value.
-  EXPECT_EQ(intField->GetInt(h_instance.Get()), 0);
-  EXPECT_EQ(longField->GetLong(h_instance.Get()), static_cast<int64_t>(0));
-  EXPECT_EQ(objectField->GetObject(h_instance.Get()), nullptr);
+  EXPECT_EQ(intField->GetInt(h_klass.Get(), h_instance.Get()), 0);
+  EXPECT_EQ(longField->GetLong(h_klass.Get(), h_instance.Get()), static_cast<int64_t>(0));
+  EXPECT_EQ(objectField->GetObject(h_klass.Get(), h_instance.Get()), nullptr);
 }
 
 // Tests static array fields are reset to their default value after transaction rollback.
@@ -426,8 +428,8 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   // Lookup fields.
   ArtField* booleanArrayField = h_klass->FindDeclaredStaticField("booleanArrayField", "[Z");
   ASSERT_TRUE(booleanArrayField != nullptr);
-  Handle<mirror::BooleanArray> booleanArray = hs.NewHandle(
-      booleanArrayField->GetObject(h_klass.Get())->AsBooleanArray());
+  Handle<mirror::BooleanArray> booleanArray =
+      hs.NewHandle(booleanArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsBooleanArray());
   ASSERT_TRUE(booleanArray != nullptr);
   ASSERT_EQ(booleanArray->GetLength(), 1);
   ASSERT_EQ(booleanArray->GetWithoutChecks(0), false);
@@ -435,7 +437,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* byteArrayField = h_klass->FindDeclaredStaticField("byteArrayField", "[B");
   ASSERT_TRUE(byteArrayField != nullptr);
   Handle<mirror::ByteArray> byteArray =
-      hs.NewHandle(byteArrayField->GetObject(h_klass.Get())->AsByteArray());
+      hs.NewHandle(byteArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsByteArray());
   ASSERT_TRUE(byteArray != nullptr);
   ASSERT_EQ(byteArray->GetLength(), 1);
   ASSERT_EQ(byteArray->GetWithoutChecks(0), 0);
@@ -443,7 +445,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* charArrayField = h_klass->FindDeclaredStaticField("charArrayField", "[C");
   ASSERT_TRUE(charArrayField != nullptr);
   Handle<mirror::CharArray> charArray =
-      hs.NewHandle(charArrayField->GetObject(h_klass.Get())->AsCharArray());
+      hs.NewHandle(charArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsCharArray());
   ASSERT_TRUE(charArray != nullptr);
   ASSERT_EQ(charArray->GetLength(), 1);
   ASSERT_EQ(charArray->GetWithoutChecks(0), 0u);
@@ -451,7 +453,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* shortArrayField = h_klass->FindDeclaredStaticField("shortArrayField", "[S");
   ASSERT_TRUE(shortArrayField != nullptr);
   Handle<mirror::ShortArray> shortArray =
-      hs.NewHandle(shortArrayField->GetObject(h_klass.Get())->AsShortArray());
+      hs.NewHandle(shortArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsShortArray());
   ASSERT_TRUE(shortArray != nullptr);
   ASSERT_EQ(shortArray->GetLength(), 1);
   ASSERT_EQ(shortArray->GetWithoutChecks(0), 0);
@@ -459,7 +461,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* intArrayField = h_klass->FindDeclaredStaticField("intArrayField", "[I");
   ASSERT_TRUE(intArrayField != nullptr);
   Handle<mirror::IntArray> intArray =
-      hs.NewHandle(intArrayField->GetObject(h_klass.Get())->AsIntArray());
+      hs.NewHandle(intArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsIntArray());
   ASSERT_TRUE(intArray != nullptr);
   ASSERT_EQ(intArray->GetLength(), 1);
   ASSERT_EQ(intArray->GetWithoutChecks(0), 0);
@@ -467,7 +469,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* longArrayField = h_klass->FindDeclaredStaticField("longArrayField", "[J");
   ASSERT_TRUE(longArrayField != nullptr);
   Handle<mirror::LongArray> longArray =
-      hs.NewHandle(longArrayField->GetObject(h_klass.Get())->AsLongArray());
+      hs.NewHandle(longArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsLongArray());
   ASSERT_TRUE(longArray != nullptr);
   ASSERT_EQ(longArray->GetLength(), 1);
   ASSERT_EQ(longArray->GetWithoutChecks(0), static_cast<int64_t>(0));
@@ -475,7 +477,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* floatArrayField = h_klass->FindDeclaredStaticField("floatArrayField", "[F");
   ASSERT_TRUE(floatArrayField != nullptr);
   Handle<mirror::FloatArray> floatArray =
-      hs.NewHandle(floatArrayField->GetObject(h_klass.Get())->AsFloatArray());
+      hs.NewHandle(floatArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsFloatArray());
   ASSERT_TRUE(floatArray != nullptr);
   ASSERT_EQ(floatArray->GetLength(), 1);
   ASSERT_FLOAT_EQ(floatArray->GetWithoutChecks(0), static_cast<float>(0.0f));
@@ -483,7 +485,7 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* doubleArrayField = h_klass->FindDeclaredStaticField("doubleArrayField", "[D");
   ASSERT_TRUE(doubleArrayField != nullptr);
   Handle<mirror::DoubleArray> doubleArray =
-      hs.NewHandle(doubleArrayField->GetObject(h_klass.Get())->AsDoubleArray());
+      hs.NewHandle(doubleArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsDoubleArray());
   ASSERT_TRUE(doubleArray != nullptr);
   ASSERT_EQ(doubleArray->GetLength(), 1);
   ASSERT_DOUBLE_EQ(doubleArray->GetWithoutChecks(0), static_cast<double>(0.0f));
@@ -491,8 +493,8 @@ TEST_F(TransactionTest, StaticArrayFieldsTest) {
   ArtField* objectArrayField =
       h_klass->FindDeclaredStaticField("objectArrayField", "[Ljava/lang/Object;");
   ASSERT_TRUE(objectArrayField != nullptr);
-  Handle<mirror::ObjectArray<mirror::Object>> objectArray =
-      hs.NewHandle(objectArrayField->GetObject(h_klass.Get())->AsObjectArray<mirror::Object>());
+  Handle<mirror::ObjectArray<mirror::Object>> objectArray = hs.NewHandle(
+      objectArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsObjectArray<mirror::Object>());
   ASSERT_TRUE(objectArray != nullptr);
   ASSERT_EQ(objectArray->GetLength(), 1);
   ASSERT_EQ(objectArray->GetWithoutChecks(0), nullptr);
@@ -549,7 +551,7 @@ TEST_F(TransactionTest, StaticArrayFieldsNonZeroDoubleAndFloatTest) {
   ArtField* floatArrayField = h_klass->FindDeclaredStaticField("floatArrayField", "[F");
   ASSERT_TRUE(floatArrayField != nullptr);
   Handle<mirror::FloatArray> floatArray =
-      hs.NewHandle(floatArrayField->GetObject(h_klass.Get())->AsFloatArray());
+      hs.NewHandle(floatArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsFloatArray());
   ASSERT_TRUE(floatArray != nullptr);
   ASSERT_EQ(floatArray->GetLength(), 1);
   floatArray->SetWithoutChecks<false>(0, 42.0f);
@@ -557,7 +559,7 @@ TEST_F(TransactionTest, StaticArrayFieldsNonZeroDoubleAndFloatTest) {
   ArtField* doubleArrayField = h_klass->FindDeclaredStaticField("doubleArrayField", "[D");
   ASSERT_TRUE(doubleArrayField != nullptr);
   Handle<mirror::DoubleArray> doubleArray =
-      hs.NewHandle(doubleArrayField->GetObject(h_klass.Get())->AsDoubleArray());
+      hs.NewHandle(doubleArrayField->GetObject(h_klass.Get(), h_klass.Get())->AsDoubleArray());
   ASSERT_TRUE(doubleArray != nullptr);
   ASSERT_EQ(doubleArray->GetLength(), 1);
   doubleArray->SetWithoutChecks<false>(0, 123.0);
@@ -769,7 +771,8 @@ TEST_F(TransactionTest, Constraints) {
   ArtField* true_field = boolean_class->FindDeclaredStaticField("TRUE", "Ljava/lang/Boolean;");
   ASSERT_TRUE(true_field != nullptr);
   ASSERT_TRUE(true_field->IsStatic());
-  Handle<mirror::Object> true_value = hs.NewHandle(true_field->GetObject(boolean_class.Get()));
+  Handle<mirror::Object> true_value =
+      hs.NewHandle(true_field->GetObject(boolean_class.Get(), boolean_class.Get()));
   ASSERT_TRUE(true_value != nullptr);
   ASSERT_TRUE(heap->ObjectIsInBootImageSpace(true_value.Get()));
   ArtField* value_field = boolean_class->FindDeclaredInstanceField("value", "Z");

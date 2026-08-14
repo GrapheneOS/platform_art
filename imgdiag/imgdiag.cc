@@ -27,6 +27,8 @@
 #include <ostream>
 #include <set>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -110,10 +112,11 @@ static std::string GetClassDescriptor(mirror::Class* klass)
   return std::string(descriptor_str);
 }
 
-static std::string PrettyFieldValue(ArtField* field, mirror::Object* object)
-    REQUIRES_SHARED(Locks::mutator_lock_) {
+static std::string PrettyFieldValue(ArtField* field,
+                                    ObjPtr<mirror::Class> declaring_class,
+                                    mirror::Object* object) REQUIRES_SHARED(Locks::mutator_lock_) {
   std::ostringstream oss;
-  switch (field->GetTypeAsPrimitiveType()) {
+  switch (field->GetTypeAsPrimitiveType(declaring_class)) {
     case Primitive::kPrimNot: {
       oss << object->GetFieldObject<mirror::Object, kVerifyNone, kWithoutReadBarrier>(
           field->GetOffset());
@@ -355,7 +358,7 @@ class RegionSpecializedBase : public RegionCommon<T> {
 // Doesn't work with ObjectArray instances, because array elements don't have ArtField.
 class ReferenceFieldVisitor {
  public:
-  using VisitFunc = std::function<void(mirror::Object&, ArtField&)>;
+  using VisitFunc = std::function<void(mirror::Object&, ObjPtr<mirror::Class>, ArtField&)>;
 
   explicit ReferenceFieldVisitor(VisitFunc visit_func) : visit_func_(std::move(visit_func)) {}
 
@@ -373,16 +376,19 @@ class ReferenceFieldVisitor {
     }
 
     ArtField* field = nullptr;
+    ObjPtr<mirror::Class> declaring_class = nullptr;
     // Don't use Object::FindFieldByOffset, because it can't find instance fields in classes.
     // field = obj->FindFieldByOffset(offset);
     if (is_static) {
       CHECK(obj->IsClass());
-      field = ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value()).second;
+      std::tie(declaring_class, field) =
+          ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value());
     } else {
-      field = ArtField::FindInstanceFieldWithOffset(obj->GetClass(), offset.Uint32Value()).second;
+      std::tie(declaring_class, field) =
+          ArtField::FindInstanceFieldWithOffset(obj->GetClass(), offset.Uint32Value());
     }
     CHECK(field != nullptr);
-    visit_func_(*field_obj, *field);
+    visit_func_(*field_obj, declaring_class, *field);
   }
 
   void operator()([[maybe_unused]] ObjPtr<mirror::Class> klass, ObjPtr<mirror::Reference> ref) const
@@ -501,14 +507,16 @@ ParentMap CalculateParentMap(const std::vector<const ImageHeader*>& image_header
       REQUIRES_SHARED(Locks::mutator_lock_) {
     CHECK(!parent_obj->IsObjectArray());
     ReferenceFieldVisitor::VisitFunc visit_func =
-        [&](mirror::Object& ref_obj, ArtField& ref_field) REQUIRES_SHARED(Locks::mutator_lock_) {
-          if (parent_map.count(&ref_obj) == 0) {
-            std::string path =
-                ART_FORMAT("{}:{}", ref_field.GetName(), ref_field.GetTypeDescriptor());
-            parent_map[&ref_obj] = ParentInfo{parent_obj, path};
-            next.push_back(&ref_obj);
-          }
-        };
+        [&](mirror::Object& ref_obj, ObjPtr<mirror::Class> declaring_class, ArtField& ref_field)
+            REQUIRES_SHARED(Locks::mutator_lock_) {
+              if (parent_map.count(&ref_obj) == 0) {
+                std::string path = ART_FORMAT("{}:{}",
+                                              ref_field.GetName(declaring_class),
+                                              ref_field.GetTypeDescriptor(declaring_class));
+                parent_map[&ref_obj] = ParentInfo{parent_obj, path};
+                next.push_back(&ref_obj);
+              }
+            };
     ReferenceFieldVisitor visitor(visit_func);
     parent_obj->VisitReferences</*kVisitNativeRoots=*/false, kVerifyNone, kWithoutReadBarrier>(
         visitor, visitor);
@@ -650,21 +658,25 @@ class RegionSpecializedBase<mirror::Object> : public RegionCommon<mirror::Object
     os_ << "dirty_obj: " << path_from_root << "\n";
     PrintEntryPages(reinterpret_cast<uintptr_t>(entry), EntrySize(entry), os_);
 
-    std::unordered_set<ArtField*> dirty_instance_fields;
-    std::unordered_set<ArtField*> dirty_static_fields;
+    std::unordered_map<ArtField*, ObjPtr<mirror::Class>> dirty_instance_fields;
+    std::unordered_map<ArtField*, ObjPtr<mirror::Class>> dirty_static_fields;
     // Examine the bytes comprising the Object, computing which fields are dirty
     // and recording them for later display.  If the Object is an array object,
     // compute the dirty entries.
     mirror::Object* remote_entry = reinterpret_cast<mirror::Object*>(remote_bytes);
     for (size_t i = 0, count = entry->SizeOf(); i < count; ++i) {
       if (base_ptr[i] != remote_bytes[i]) {
-        ArtField* field = ArtField::FindInstanceFieldWithOffset</*exact*/false>(klass, i).second;
+        ArtField* field = nullptr;
+        ObjPtr<mirror::Class> declaring_class = nullptr;
+        std::tie(declaring_class, field) =
+            ArtField::FindInstanceFieldWithOffset</*exact*/ false>(klass, i);
         if (field != nullptr) {
-          dirty_instance_fields.insert(field);
+          dirty_instance_fields.insert({field, declaring_class});
         } else if (entry->IsClass()) {
-          field = ArtField::FindStaticFieldWithOffset</*exact*/false>(entry->AsClass(), i).second;
+          std::tie(declaring_class, field) =
+              ArtField::FindStaticFieldWithOffset</*exact*/ false>(entry->AsClass(), i);
           if (field != nullptr) {
-            dirty_static_fields.insert(field);
+            dirty_static_fields.insert({field, declaring_class});
           }
         }
         if (field == nullptr) {
@@ -689,10 +701,10 @@ class RegionSpecializedBase<mirror::Object> : public RegionCommon<mirror::Object
     // Dump different fields.
     if (!dirty_instance_fields.empty()) {
       os_ << tabs << "Dirty instance fields " << dirty_instance_fields.size() << "\n";
-      for (ArtField* field : dirty_instance_fields) {
-        os_ << tabs << ArtField::PrettyField(field)
-            << " original=" << PrettyFieldValue(field, entry)
-            << " remote=" << PrettyFieldValue(field, remote_entry) << "\n";
+      for (auto [field, declaring_class] : dirty_instance_fields) {
+        os_ << tabs << ArtField::PrettyField(field, declaring_class)
+            << " original=" << PrettyFieldValue(field, declaring_class, entry)
+            << " remote=" << PrettyFieldValue(field, declaring_class, remote_entry) << "\n";
       }
     }
     if (!dirty_static_fields.empty()) {
@@ -700,10 +712,10 @@ class RegionSpecializedBase<mirror::Object> : public RegionCommon<mirror::Object
         dirty_objects_.insert(entry);
       }
       os_ << tabs << "Dirty static fields " << dirty_static_fields.size() << "\n";
-      for (ArtField* field : dirty_static_fields) {
-        os_ << tabs << ArtField::PrettyField(field)
-            << " original=" << PrettyFieldValue(field, entry)
-            << " remote=" << PrettyFieldValue(field, remote_entry) << "\n";
+      for (auto [field, declaring_class] : dirty_static_fields) {
+        os_ << tabs << ArtField::PrettyField(field, declaring_class)
+            << " original=" << PrettyFieldValue(field, declaring_class, entry)
+            << " remote=" << PrettyFieldValue(field, declaring_class, remote_entry) << "\n";
       }
     }
     os_ << "\n";
@@ -1390,15 +1402,17 @@ class ImgDiagDumper {
     return true;
   }
 
-  bool Dump(const ImageHeader& image_header,
-            const std::string& image_location,
-            const ParentMap& parent_map) REQUIRES_SHARED(Locks::mutator_lock_) {
+  bool Dump(const gc::space::ImageSpace& image_space, const ParentMap& parent_map)
+      REQUIRES_SHARED(Locks::mutator_lock_) {
     std::ostream& os = *os_;
+    const std::string& image_location = image_space.GetImageLocation();
+    const ImageHeader& image_header = image_space.GetImageHeader();
+    const GlobalImageHeader& global_header = image_space.GetGlobalImageHeader();
     os << "IMAGE LOCATION: " << image_location << "\n\n";
 
-    os << "MAGIC: " << image_header.GetMagic() << "\n\n";
+    os << "MAGIC: " << global_header.GetMagic() << "\n\n";
 
-    os << "IMAGE BEGIN: " << reinterpret_cast<void*>(image_header.GetImageBegin()) << "\n\n";
+    os << "IMAGE BEGIN: " << reinterpret_cast<void*>(global_header.GetImageBegin()) << "\n\n";
 
     PrintPidLine("IMAGE", image_diff_pid_);
     os << "\n\n";
@@ -1838,24 +1852,22 @@ static int DumpImage(Runtime* runtime,
 
   std::vector<const ImageHeader*> image_headers;
   for (gc::space::ImageSpace* image_space : image_spaces) {
-    const ImageHeader& image_header = image_space->GetImageHeader();
-    if (!image_header.IsValid()) {
+    if (!image_space->GetGlobalImageHeader().IsValid()) {
       continue;
     }
-    image_headers.push_back(&image_header);
+    image_headers.push_back(&image_space->GetImageHeader());
   }
   ParentMap parent_map = CalculateParentMap(image_headers);
   size_t unreachable_objects = CountUnreachableObjects(parent_map, image_headers);
   *os << "Number of non-string objects not reached from classes: " << unreachable_objects << "\n";
 
   for (gc::space::ImageSpace* image_space : image_spaces) {
-    const ImageHeader& image_header = image_space->GetImageHeader();
-    if (!image_header.IsValid()) {
+    if (!image_space->GetGlobalImageHeader().IsValid()) {
       fprintf(stderr, "Invalid image header %s\n", image_space->GetImageLocation().c_str());
       return EXIT_FAILURE;
     }
 
-    if (!img_diag_dumper.Dump(image_header, image_space->GetImageLocation(), parent_map)) {
+    if (!img_diag_dumper.Dump(*image_space, parent_map)) {
       return EXIT_FAILURE;
     }
   }

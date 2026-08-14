@@ -187,22 +187,24 @@ size_t GetIdIndex(ObjPtr<mirror::Class> k, ArtMethod* method, PointerSize pointe
 
 // Calls the relevant PrettyMethod/PrettyField on the input.
 template <typename ArtType>
-std::string PrettyGeneric(ArtType t) REQUIRES_SHARED(Locks::mutator_lock_);
+std::string PrettyGeneric(Handle<mirror::Class> declaring_class, ArtType t)
+    REQUIRES_SHARED(Locks::mutator_lock_);
 template <>
-std::string PrettyGeneric(ArtMethod* f) {
+std::string PrettyGeneric([[maybe_unused]] Handle<mirror::Class> declaring_class, ArtMethod* f) {
   return f->PrettyMethod();
 }
 template <>
-std::string PrettyGeneric(ReflectiveHandle<ArtMethod> f) {
+std::string PrettyGeneric([[maybe_unused]] Handle<mirror::Class> declaring_class,
+                           ReflectiveHandle<ArtMethod> f) {
   return f->PrettyMethod();
 }
 template <>
-std::string PrettyGeneric(ArtField* f) {
-  return f->PrettyField();
+std::string PrettyGeneric(Handle<mirror::Class> declaring_class, ArtField* f) {
+  return f->PrettyField(declaring_class.Get());
 }
 template <>
-std::string PrettyGeneric(ReflectiveHandle<ArtField> f) {
-  return f->PrettyField();
+std::string PrettyGeneric(Handle<mirror::Class> declaring_class, ReflectiveHandle<ArtField> f) {
+  return f->PrettyField(declaring_class.Get());
 }
 
 // Checks if the field or method can use the ID array from class extension.
@@ -288,7 +290,10 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   }
   Thread* self = Thread::Current();
   ScopedExceptionStorage ses(self);
-  DCHECK(!declaring_class.IsNull()) << "Null declaring class " << PrettyGeneric(t);
+  StackHandleScope<1> class_hs(self);
+  MutableHandle<mirror::Class> h_expected_class = class_hs.NewHandle<mirror::Class>(nullptr);
+  DCHECK(!declaring_class.IsNull())
+      << "Null declaring class " << PrettyGeneric(declaring_class, t);
   size_t idx = -1;
   bool allocation_failure = false;
   // When we cannot use ID arrays, we just fallback to looking through the list to obtain the ID.
@@ -318,8 +323,10 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
   ObjPtr<mirror::PointerArray> ids(GetIds(declaring_class.Get(), t.Get()));
   uintptr_t cur_id = 0;
   if (!ids.IsNull()) {
-    DCHECK_GT(ids->GetLength(), static_cast<int32_t>(idx)) << " is " << PrettyGeneric(t);
-    DCHECK_LE(0, static_cast<int32_t>(idx)) << " is " << PrettyGeneric(t);
+    DCHECK_GT(ids->GetLength(), static_cast<int32_t>(idx))
+        << " is " << PrettyGeneric(declaring_class, t);
+    DCHECK_LE(0, static_cast<int32_t>(idx))
+        << " is " << PrettyGeneric(declaring_class, t);
     cur_id = ids->GetElementPtrSize<uintptr_t>(idx, kRuntimePointerSize);
   }
   if (cur_id != 0) {
@@ -349,7 +356,7 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
     // We cannot allocate anything here or don't have an ids array (we might be an obsolete method).
     DCHECK(!CanUseIdArrays(t) || deferred_allocation_refcount_ > 0u)
         << "deferred_allocation_refcount_: " << deferred_allocation_refcount_
-        << " t: " << PrettyGeneric(t);
+        << " t: " << PrettyGeneric(declaring_class, t);
     // Check to see if we raced and lost to another thread.
     bool found = false;
     // simple count-while.
@@ -379,14 +386,17 @@ uintptr_t JniIdManager::EncodeGenericId(Handle<mirror::Class> declaring_class,
       // We were either racing some other thread and lost or this thread was asked to encode the
       // same method multiple times while holding the mutator lock.
       if constexpr (std::is_same_v<ArtType, ArtField>) {
+        h_expected_class.Assign(field_id_map_[index].first.Read());
         DCHECK_EQ(field_id_map_[index].second, t.Get())
-            << "Expected: " << PrettyGeneric(field_id_map_[index].second)
-            << " got " << PrettyGeneric(t)
+            << "Expected: "
+            << PrettyGeneric(h_expected_class, field_id_map_[index].second)
+            << " got " << PrettyGeneric(declaring_class, t)
             << " at index " << index << " (id: " << IndexToId(index) << ").";
       } else {
         DCHECK_EQ(method_id_map_[index], t.Get())
-            << "Expected: " << PrettyGeneric(method_id_map_[index])
-            << " got " << PrettyGeneric(t)
+            << "Expected: "
+            << PrettyGeneric(Handle<mirror::Class>(), method_id_map_[index])
+            << " got " << PrettyGeneric(declaring_class, t)
             << " at index " << index << " (id: " << IndexToId(index) << ").";
       }
       return IndexToId(index);
@@ -433,7 +443,8 @@ jfieldID JniIdManager::EncodeFieldId(Handle<mirror::Class> declaring_class,
                                      ReflectiveHandle<ArtField> field) {
   auto* res = reinterpret_cast<jfieldID>(EncodeGenericId(declaring_class, field));
   if (kTraceIds && field != nullptr) {
-    LOG(INFO) << "Returning " << res << " for field " << field->PrettyField();
+    LOG(INFO) << "Returning " << res << " for field "
+              << field->PrettyField(declaring_class.Get());
   }
   return res;
 }

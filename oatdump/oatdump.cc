@@ -2039,24 +2039,30 @@ class ImageDumper {
   bool Dump() REQUIRES_SHARED(Locks::mutator_lock_) {
     std::ostream& os = *os_;
     std::ostream& indent_os = vios_.Stream();
+    const GlobalImageHeader& global_image_header = image_space_.GetGlobalImageHeader();
 
-    os << "MAGIC: " << image_header_.GetMagic() << "\n\n";
+    os << "MAGIC: " << global_image_header.GetMagic() << "\n\n";
 
     os << "IMAGE LOCATION: " << image_space_.GetImageLocation() << "\n\n";
 
-    os << "IMAGE BEGIN: " << reinterpret_cast<void*>(image_header_.GetImageBegin()) << "\n";
-    os << "IMAGE SIZE: " << image_header_.GetImageSize() << "\n";
-    os << "IMAGE CHECKSUM: " << std::hex << image_header_.GetImageChecksum() << std::dec << "\n\n";
+    os << "IMAGE BEGIN: " << reinterpret_cast<void*>(global_image_header.GetImageBegin()) << "\n";
+    // TODO(b/546129230): Add image_size_ for per process app images.
+    os << "IMAGE RESERVATION SIZE: " << global_image_header.GetImageReservationSize() << "\n";
+    os << "IMAGE CHECKSUM: " << std::hex << global_image_header.GetImageChecksum() << std::dec
+       << "\n\n";
 
-    os << "OAT CHECKSUM: " << StringPrintf("0x%08x\n\n", image_header_.GetOatChecksum()) << "\n";
-    os << "OAT FILE BEGIN:" << reinterpret_cast<void*>(image_header_.GetOatFileBegin()) << "\n";
-    os << "OAT DATA BEGIN:" << reinterpret_cast<void*>(image_header_.GetOatDataBegin()) << "\n";
-    os << "OAT DATA END:" << reinterpret_cast<void*>(image_header_.GetOatDataEnd()) << "\n";
-    os << "OAT FILE END:" << reinterpret_cast<void*>(image_header_.GetOatFileEnd()) << "\n\n";
+    os << "OAT CHECKSUM: " << StringPrintf("0x%08x\n\n", global_image_header.GetOatChecksum())
+       << "\n";
+    os << "OAT FILE BEGIN:" << reinterpret_cast<void*>(global_image_header.GetOatFileBegin())
+       << "\n";
+    os << "OAT DATA BEGIN:" << reinterpret_cast<void*>(global_image_header.GetOatDataBegin())
+       << "\n";
+    os << "OAT DATA END:" << reinterpret_cast<void*>(global_image_header.GetOatDataEnd()) << "\n";
+    os << "OAT FILE END:" << reinterpret_cast<void*>(global_image_header.GetOatFileEnd()) << "\n\n";
 
-    os << "BOOT IMAGE BEGIN: " << reinterpret_cast<void*>(image_header_.GetBootImageBegin())
-        << "\n";
-    os << "BOOT IMAGE SIZE: " << image_header_.GetBootImageSize() << "\n\n";
+    os << "BOOT IMAGE BEGIN: " << reinterpret_cast<void*>(global_image_header.GetBootImageBegin())
+       << "\n";
+    os << "BOOT IMAGE SIZE: " << global_image_header.GetBootImageSize() << "\n\n";
 
     for (size_t i = 0; i < ImageHeader::kSectionCount; ++i) {
       auto section = static_cast<ImageHeader::ImageSections>(i);
@@ -2106,11 +2112,12 @@ class ImageDumper {
     {
       os << "METHOD ROOTS\n";
       static_assert(arraysize(image_methods_descriptions_) ==
-          static_cast<size_t>(ImageHeader::kImageMethodsCount), "sizes must match");
-      for (int i = 0; i < ImageHeader::kImageMethodsCount; i++) {
-        auto image_root = static_cast<ImageHeader::ImageMethod>(i);
+                        static_cast<size_t>(GlobalImageHeader::kImageMethodsCount),
+                    "sizes must match");
+      for (int i = 0; i < GlobalImageHeader::kImageMethodsCount; i++) {
+        auto image_root = static_cast<GlobalImageHeader::ImageMethod>(i);
         const char* description = image_methods_descriptions_[i];
-        auto* image_method = image_header_.GetImageMethod(image_root);
+        auto* image_method = global_image_header.GetImageMethod(image_root);
         indent_os << StringPrintf("%s: %p\n", description, image_method);
       }
     }
@@ -2192,20 +2199,32 @@ class ImageDumper {
       indent_os << "\n";
     }
     os << "STATS:\n" << std::flush;
+    // TODO(b/546129230): Update oatdump file size stats for ProcessMetadata in multi-process apps.
+    // We should also avoid reopening the file to read ProcessMetadata here (ImageSpace should
+    // expose it). For now, this defaults to the wildcard process metadata, which keeps the logic
+    // intact for head (boot images and single-process app images).
     std::unique_ptr<File> file(OS::OpenFileForReading(image_filename.c_str()));
-    size_t data_size = image_header_.GetDataSize();  // stored size in file.
     if (file == nullptr) {
       LOG(WARNING) << "Failed to find image in " << image_filename;
     } else {
-      size_t file_bytes = file->GetLength();
-      // If the image is compressed, adjust to decompressed size.
-      size_t uncompressed_size = image_header_.GetImageSize() - sizeof(ImageHeader);
-      if (!image_header_.HasCompressedBlock()) {
-        DCHECK_EQ(uncompressed_size, data_size) << "Sizes should match for uncompressed image";
+      GlobalImageHeader global_header;
+      ProcessMetadata process_metadata;
+      std::string pm_error_msg;
+      if (gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+              file.get(), &global_header, &process_metadata, &pm_error_msg)) {
+        size_t data_size = process_metadata.GetDataSize();
+        size_t file_bytes = file->GetLength();
+        // If the image is compressed, adjust to decompressed size.
+        size_t uncompressed_size = image_header_.GetImageSize() - sizeof(ImageHeader);
+        if (!process_metadata.HasCompressedBlock()) {
+          DCHECK_EQ(uncompressed_size, data_size) << "Sizes should match for uncompressed image";
+        }
+        file_bytes += uncompressed_size - data_size;
+        stats_.art_file_stats.AddBytes(file_bytes);
+        stats_.art_file_stats["Header"].AddBytes(sizeof(ImageHeader));
+      } else {
+        LOG(WARNING) << "Failed to read process metadata: " << pm_error_msg;
       }
-      file_bytes += uncompressed_size - data_size;
-      stats_.art_file_stats.AddBytes(file_bytes);
-      stats_.art_file_stats["Header"].AddBytes(sizeof(ImageHeader));
     }
 
     size_t pointer_size = static_cast<size_t>(image_header_.GetPointerSize());
@@ -2252,56 +2271,71 @@ class ImageDumper {
     }
   }
 
-  static void PrintField(std::ostream& os, ArtField* field, ObjPtr<mirror::Object> obj)
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    os << StringPrintf("%s: ", field->GetName());
-    switch (field->GetTypeAsPrimitiveType()) {
+  static void PrintField(std::ostream& os,
+                         ArtField* field,
+                         ObjPtr<mirror::Class> declaring_class,
+                         ObjPtr<mirror::Object> obj) REQUIRES_SHARED(Locks::mutator_lock_) {
+    os << StringPrintf("%s: ", field->GetName(declaring_class));
+    switch (field->GetTypeAsPrimitiveType(declaring_class)) {
       case Primitive::kPrimLong:
-        os << StringPrintf("%" PRId64 " (0x%" PRIx64 ")\n", field->Get64(obj), field->Get64(obj));
+        os << StringPrintf("%" PRId64 " (0x%" PRIx64 ")\n",
+                           field->Get64(declaring_class, obj),
+                           field->Get64(declaring_class, obj));
         break;
       case Primitive::kPrimDouble:
-        os << StringPrintf("%f (%a)\n", field->GetDouble(obj), field->GetDouble(obj));
+        os << StringPrintf("%f (%a)\n",
+                           field->GetDouble(declaring_class, obj),
+                           field->GetDouble(declaring_class, obj));
         break;
       case Primitive::kPrimFloat:
-        os << StringPrintf("%f (%a)\n", field->GetFloat(obj), field->GetFloat(obj));
+        os << StringPrintf("%f (%a)\n",
+                           field->GetFloat(declaring_class, obj),
+                           field->GetFloat(declaring_class, obj));
         break;
       case Primitive::kPrimInt:
-        os << StringPrintf("%d (0x%x)\n", field->Get32(obj), field->Get32(obj));
+        os << StringPrintf(
+            "%d (0x%x)\n", field->Get32(declaring_class, obj), field->Get32(declaring_class, obj));
         break;
       case Primitive::kPrimChar:
-        os << StringPrintf("%u (0x%x)\n", field->GetChar(obj), field->GetChar(obj));
+        os << StringPrintf("%u (0x%x)\n",
+                           field->GetChar(declaring_class, obj),
+                           field->GetChar(declaring_class, obj));
         break;
       case Primitive::kPrimShort:
-        os << StringPrintf("%d (0x%x)\n", field->GetShort(obj), field->GetShort(obj));
+        os << StringPrintf("%d (0x%x)\n",
+                           field->GetShort(declaring_class, obj),
+                           field->GetShort(declaring_class, obj));
         break;
       case Primitive::kPrimBoolean:
-        os << StringPrintf("%s (0x%x)\n", field->GetBoolean(obj) ? "true" : "false",
-            field->GetBoolean(obj));
+        os << StringPrintf("%s (0x%x)\n",
+                           field->GetBoolean(declaring_class, obj) ? "true" : "false",
+                           field->GetBoolean(declaring_class, obj));
         break;
       case Primitive::kPrimByte:
-        os << StringPrintf("%d (0x%x)\n", field->GetByte(obj), field->GetByte(obj));
+        os << StringPrintf("%d (0x%x)\n",
+                           field->GetByte(declaring_class, obj),
+                           field->GetByte(declaring_class, obj));
         break;
       case Primitive::kPrimNot: {
         // Get the value, don't compute the type unless it is non-null as we don't want
         // to cause class loading.
-        ObjPtr<mirror::Object> value = field->GetObj(obj);
+        ObjPtr<mirror::Object> value = field->GetObj(declaring_class, obj);
+        const char* type_desc = field->GetTypeDescriptor(declaring_class);
         if (value == nullptr) {
-          os << StringPrintf("null   %s\n", PrettyDescriptor(field->GetTypeDescriptor()).c_str());
+          os << StringPrintf("null   %s\n", PrettyDescriptor(type_desc).c_str());
         } else {
           // Grab the field type without causing resolution.
-          ObjPtr<mirror::Class> field_type = field->LookupResolvedType();
+          ObjPtr<mirror::Class> field_type = field->LookupResolvedType(declaring_class);
           if (field_type != nullptr) {
             PrettyObjectValue(os, field_type, value);
           } else {
-            os << StringPrintf("%p   %s\n",
-                               value.Ptr(),
-                               PrettyDescriptor(field->GetTypeDescriptor()).c_str());
+            os << StringPrintf("%p   %s\n", value.Ptr(), PrettyDescriptor(type_desc).c_str());
           }
         }
         break;
       }
       default:
-        os << "unexpected field type: " << field->GetTypeDescriptor() << "\n";
+        os << "unexpected field type: " << field->GetTypeDescriptor(declaring_class) << "\n";
         break;
     }
   }
@@ -2314,7 +2348,7 @@ class ImageDumper {
     }
     for (ArtField& field : klass->GetFields()) {
       if (field.IsValid() && !field.IsStatic()) {
-        PrintField(os, &field, obj);
+        PrintField(os, &field, klass, obj);
       }
     }
   }
@@ -2434,7 +2468,7 @@ class ImageDumper {
         ScopedIndentation indent2(&vios_);
         for (ArtField& field : klass->GetFields()) {
           if (field.IsValid() && field.IsStatic()) {
-            PrintField(os, &field, klass);
+            PrintField(os, &field, klass, klass);
           }
         }
       }
@@ -2766,11 +2800,12 @@ static std::unique_ptr<OatFile> OpenOat(const std::string& oat_filename,
 static int DumpImage(gc::space::ImageSpace* image_space,
                      OatDumperOptions* options,
                      std::ostream* os) REQUIRES_SHARED(Locks::mutator_lock_) {
-  const ImageHeader& image_header = image_space->GetImageHeader();
-  if (!image_header.IsValid()) {
-    LOG(ERROR) << "Invalid image header " << image_space->GetImageLocation();
+  const GlobalImageHeader& global_image_header = image_space->GetGlobalImageHeader();
+  if (!global_image_header.IsValid()) {
+    LOG(ERROR) << "Invalid global image header " << image_space->GetImageLocation();
     return EXIT_FAILURE;
   }
+  const ImageHeader& image_header = image_space->GetImageHeader();
   ImageDumper image_dumper(os, *image_space, image_header, options);
   if (!image_dumper.Dump()) {
     return EXIT_FAILURE;

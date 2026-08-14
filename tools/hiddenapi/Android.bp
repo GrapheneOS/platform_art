@@ -52,15 +52,6 @@ art_cc_binary {
         "libartbase_static_defaults",
         "libdexfile_static_defaults",
     ],
-    target: {
-        host: {
-            // Override the prefer32 added by art_cc_binary when
-            // HOST_PREFER_32_BIT is in use. Note that this override cannot be
-            // in cc_defaults because it'd get overridden by the load hook even
-            // when it uses PrependProperties.
-            compile_multilib: "64",
-        },
-    },
 }
 
 art_cc_binary {

@@ -69,17 +69,6 @@ inline ObjPtr<mirror::Class> ClassLinker::FindArrayClass(Thread* self,
   return array_class;
 }
 
-inline ObjPtr<mirror::String> ClassLinker::ResolveString(dex::StringIndex string_idx,
-                                                         ArtField* referrer) {
-  Thread::PoisonObjectPointersOnCurrentThread();
-  DCHECK(!Thread::Current()->IsExceptionPending());
-  ObjPtr<mirror::DexCache> dex_cache = referrer->GetDexCache();
-  ObjPtr<mirror::String> resolved = dex_cache->GetResolvedString(string_idx);
-  if (resolved == nullptr) {
-    resolved = DoResolveString(string_idx, dex_cache);
-  }
-  return resolved;
-}
 
 inline ObjPtr<mirror::String> ClassLinker::ResolveString(dex::StringIndex string_idx,
                                                          ArtMethod* referrer) {

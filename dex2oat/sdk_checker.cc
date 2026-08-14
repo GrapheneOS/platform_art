@@ -43,12 +43,14 @@ SdkChecker* SdkChecker::Create(const std::string& public_sdk, std::string* error
   return sdk_checker.release();
 }
 
-bool SdkChecker::ShouldDenyAccess(ArtMethod* art_method) const {
+bool SdkChecker::ShouldDenyAccess(ObjPtr<mirror::Class> declaring_class,
+                                  ArtMethod* art_method) const {
   if (!enabled_) {
     return false;
   }
 
-  std::string_view declaring_class_descriptor = art_method->GetDeclaringClassDescriptorView();
+  std::string_view declaring_class_descriptor =
+      art_method->GetDeclaringClassDescriptorView(declaring_class);
   const char* name = art_method->GetName();
 
   bool found = false;
@@ -89,14 +91,16 @@ bool SdkChecker::ShouldDenyAccess(ArtMethod* art_method) const {
   return !found;
 }
 
-bool SdkChecker::ShouldDenyAccess(ArtField* art_field) const {
+bool SdkChecker::ShouldDenyAccess(ObjPtr<mirror::Class> declaring_class,
+                                  ArtField* art_field) const {
   if (!enabled_) {
     return false;
   }
 
-  std::string_view declaring_class_descriptor = art_field->GetDeclaringClassDescriptorView();
-  const char* name = art_field->GetName();
-  std::string_view type_descriptor = art_field->GetTypeDescriptorView();
+  std::string_view declaring_class_descriptor =
+      art_field->GetDeclaringClassDescriptorView(declaring_class);
+  const char* name = art_field->GetName(declaring_class);
+  std::string_view type_descriptor = art_field->GetTypeDescriptorView(declaring_class);
 
   bool found = false;
   for (const std::unique_ptr<const DexFile>& dex_file : sdk_dex_files_) {
@@ -121,7 +125,7 @@ bool SdkChecker::ShouldDenyAccess(ArtField* art_field) const {
   }
 
   if (!found) {
-    VLOG(verifier) << "Deny for " << ArtField::PrettyField(art_field, true);
+    VLOG(verifier) << "Deny for " << ArtField::PrettyField(art_field, declaring_class, true);
   }
 
   // Deny access if we didn't find the descriptor in the public api dex files.

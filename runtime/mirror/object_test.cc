@@ -452,16 +452,16 @@ TEST_F(ObjectTest, StaticFieldFromCode) {
                                                           clinit,
                                                           Thread::Current(),
                                                           sizeof(HeapReference<Object>));
-  ObjPtr<Object> s0 = field->GetObj(klass.Get());
-  EXPECT_TRUE(s0 != nullptr) << field->PrettyField();
+  ObjPtr<Object> s0 = field->GetObj(klass.Get(), klass.Get());
+  EXPECT_TRUE(s0 != nullptr) << field->PrettyField(klass.Get());
 
   Handle<Class> declaring_class = hs.NewHandle(cls);
   Handle<CharArray> char_array(hs.NewHandle(CharArray::Alloc(soa.Self(), 0)));
-  field->SetObj<false>(declaring_class.Get(), char_array.Get());
-  EXPECT_OBJ_PTR_EQ(char_array.Get(), field->GetObj(klass.Get()));
+  field->SetObj<false>(declaring_class.Get(), declaring_class.Get(), char_array.Get());
+  EXPECT_OBJ_PTR_EQ(char_array.Get(), field->GetObj(klass.Get(), klass.Get()));
 
-  field->SetObj<false>(declaring_class.Get(), nullptr);
-  EXPECT_EQ(nullptr, field->GetObj(klass.Get()));
+  field->SetObj<false>(declaring_class.Get(), declaring_class.Get(), nullptr);
+  EXPECT_EQ(nullptr, field->GetObj(klass.Get(), klass.Get()));
 
   // TODO: more exhaustive tests of all 6 cases of ArtField::*FromCode
 }

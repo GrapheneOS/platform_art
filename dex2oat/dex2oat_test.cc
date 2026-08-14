@@ -44,10 +44,12 @@
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_loader.h"
 #include "dex2oat_environment_test.h"
+#include "gc/space/image_space.h"
 #include "gc_root-inl.h"
 #include "intern_table-inl.h"
 #include "oat/elf_file.h"
 #include "oat/elf_file_impl.h"
+#include "oat/image.h"
 #include "oat/oat.h"
 #include "oat/oat_file.h"
 #include "profile/profile_compilation_info.h"
@@ -703,10 +705,14 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     EXPECT_FALSE(image_file_name.empty());
     std::unique_ptr<File> file(OS::OpenFileForReading(image_file_name.c_str()));
     CHECK(file != nullptr);
+    GlobalImageHeader global_header;
+    ProcessMetadata process_metadata;
+    std::string error_msg;
+    CHECK(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+        file.get(), &global_header, &process_metadata, &error_msg))
+        << error_msg;
     ImageHeader image_header;
-    const bool success = file->ReadFully(&image_header, sizeof(image_header));
-    CHECK(success);
-    CHECK(image_header.IsValid());
+    CHECK(file->PreadFully(&image_header, sizeof(image_header), process_metadata.GetImageOffset()));
     ReaderMutexLock mu(Thread::Current(), *Locks::mutator_lock_);
     return image_header.GetObjectsSection().Size();
   }
@@ -847,10 +853,16 @@ class Dex2oatLayoutTest : public Dex2oatTest {
     if (!app_image_file_name.empty()) {
       // Go peek at the image header to make sure it was large enough to contain the class.
       std::unique_ptr<File> file(OS::OpenFileForReading(app_image_file_name.c_str()));
+      GlobalImageHeader global_header;
+      ProcessMetadata process_metadata;
+      ASSERT_TRUE(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+          file.get(), &global_header, &process_metadata, &error_msg))
+          << error_msg;
       ImageHeader image_header;
-      bool success = file->ReadFully(&image_header, sizeof(image_header));
+      bool success =
+          file->PreadFully(&image_header, sizeof(image_header), process_metadata.GetImageOffset());
       ASSERT_TRUE(success);
-      ASSERT_TRUE(image_header.IsValid());
+      ASSERT_TRUE(global_header.IsValid());
       EXPECT_GT(image_header.GetObjectsSection().Size(), 0u);
     }
   }
@@ -877,6 +889,38 @@ class Dex2oatLayoutTest : public Dex2oatTest {
 TEST_F(Dex2oatLayoutTest, TestLayout) { RunTest(/*app_image=*/false); }
 
 TEST_F(Dex2oatLayoutTest, TestLayoutAppImage) { RunTest(/*app_image=*/true); }
+
+TEST_F(Dex2oatLayoutTest, TestGlobalContainerMetadata) {
+  std::string dex_location = GetScratchDir() + "/DexNoOat.jar";
+  std::string odex_location = GetOdexDir() + "/DexOdexNoOat.odex";
+  std::string app_image_file = GetOdexDir() + "/DexOdexNoOat.art";
+  Copy(GetDexSrc2(), dex_location);
+
+  CompileProfileOdex(dex_location,
+                     odex_location,
+                     app_image_file,
+                     /*use_fd=*/false,
+                     /*num_profile_classes=*/1);
+
+  std::unique_ptr<File> file(OS::OpenFileForReading(app_image_file.c_str()));
+  ASSERT_NE(file, nullptr);
+  GlobalImageHeader global_header;
+  ProcessMetadata process_metadata;
+  std::string error_msg;
+  ASSERT_TRUE(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+      file.get(), &global_header, &process_metadata, &error_msg))
+      << error_msg;
+  EXPECT_TRUE(global_header.IsValid());
+  EXPECT_EQ(global_header.GetProcessCount(), 1u);
+  EXPECT_EQ(process_metadata.GetImageOffset(),
+            RoundUp(sizeof(GlobalImageHeader), kElfSegmentAlignment));
+  EXPECT_GT(process_metadata.GetBitmapOffset(), 0u);
+  EXPECT_GT(process_metadata.GetBitmapSize(), 0u);
+
+  ImageHeader image_header;
+  ASSERT_TRUE(
+      file->PreadFully(&image_header, sizeof(image_header), process_metadata.GetImageOffset()));
+}
 
 TEST_F(Dex2oatLayoutTest, TestLayoutAppImageMissingBootImage) {
   std::string dex_location = GetScratchDir() + "/DexNoOat.jar";
@@ -1638,10 +1682,14 @@ TEST_F(Dex2oatWithExpectedFilterTest, AppImageNoProfile) {
                                                    /*low_4gb=*/false,
                                                    &error_msg));
   ASSERT_TRUE(odex_file != nullptr);
+  GlobalImageHeader global_header;
+  ProcessMetadata process_metadata;
+  ASSERT_TRUE(gc::space::ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+      app_image_file.GetFile(), &global_header, &process_metadata, &error_msg))
+      << error_msg;
   ImageHeader header = {};
-  ASSERT_TRUE(app_image_file.GetFile()->PreadFully(reinterpret_cast<void*>(&header),
-                                                   sizeof(header),
-                                                   /*offset*/ 0u))
+  ASSERT_TRUE(app_image_file.GetFile()->PreadFully(
+      reinterpret_cast<void*>(&header), sizeof(header), process_metadata.GetImageOffset()))
       << app_image_file.GetFile()->GetLength();
   EXPECT_GT(header.GetImageSection(ImageHeader::kSectionObjects).Size(), 0u);
   EXPECT_EQ(header.GetImageSection(ImageHeader::kSectionArtMethods).Size(), 0u);

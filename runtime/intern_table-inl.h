@@ -87,7 +87,9 @@ inline void InternTable::AddImageStringsToTable(gc::space::ImageSpace* image_spa
   const ImageHeader& header = image_space->GetImageHeader();
   const ImageSection& section = header.GetInternedStringsSection();
   if (section.Size() > 0) {
-    AddTableFromMemory(image_space->Begin() + section.Offset(), visitor, !header.IsAppImage());
+    AddTableFromMemory(image_space->Begin() + section.Offset(),
+                       visitor,
+                       !image_space->GetGlobalImageHeader().IsAppImage());
   }
 }
 

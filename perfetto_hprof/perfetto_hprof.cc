@@ -38,6 +38,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <unordered_set>
 
@@ -505,16 +506,17 @@ class ReferredObjectsFinder {
     }
     art::mirror::Object* ref = obj->GetFieldObject<art::mirror::Object>(offset);
     art::ArtField* field;
+    art::ObjPtr<art::mirror::Class> declaring_class;
     if (is_static) {
-      field = art::ArtField::FindStaticFieldWithOffset(
-          obj->AsClass(), offset.Uint32Value()).second;
+      std::tie(declaring_class, field) =
+          art::ArtField::FindStaticFieldWithOffset(obj->AsClass(), offset.Uint32Value());
     } else {
-      field = art::ArtField::FindInstanceFieldWithOffset(
-          obj->GetClass(), offset.Uint32Value()).second;
+      std::tie(declaring_class, field) =
+          art::ArtField::FindInstanceFieldWithOffset(obj->GetClass(), offset.Uint32Value());
     }
     std::string field_name = "";
     if (field != nullptr && emit_field_ids_) {
-      field_name = field->PrettyField(/*with_type=*/true);
+      field_name = field->PrettyField(declaring_class, /*with_type=*/true);
     }
     referred_objects_->emplace_back(std::move(field_name), ref);
   }
@@ -700,9 +702,7 @@ uint64_t GetObjectId(const art::mirror::Object* obj) {
 template <typename F>
 void ForInstanceReferenceField(art::mirror::Class* klass, F fn) NO_THREAD_SAFETY_ANALYSIS {
   for (art::ArtField& af : klass->GetFields()) {
-    if (!af.IsValid() ||
-        af.IsStatic() ||
-        af.IsPrimitiveType() ||
+    if (!af.IsValid() || af.IsStatic() || af.IsPrimitiveType(klass) ||
         af.GetOffset().Uint32Value() == art::mirror::Object::ClassOffset().Uint32Value()) {
       continue;
     }
@@ -944,10 +944,12 @@ class HeapGraphDumper {
     }
     ForInstanceReferenceField(
         klass, [klass, this](art::MemberOffset offset) NO_THREAD_SAFETY_ANALYSIS {
-          auto art_field = art::ArtField::FindInstanceFieldWithOffset(
-              klass, offset.Uint32Value()).second;
+          art::ArtField* art_field;
+          art::ObjPtr<art::mirror::Class> declaring_class;
+          std::tie(declaring_class, art_field) =
+              art::ArtField::FindInstanceFieldWithOffset(klass, offset.Uint32Value());
           reference_field_ids_->Append(
-              FindOrAppend(&interned_fields_, art_field->PrettyField(true)));
+              FindOrAppend(&interned_fields_, art_field->PrettyField(declaring_class, true)));
         });
     type_proto->set_reference_field_id(*reference_field_ids_);
     reference_field_ids_->Reset();
@@ -1110,20 +1112,20 @@ class HeapGraphDumper {
     art::ArtField* id_field = cls->FindDeclaredInstanceField(
         "mId", art::Primitive::Descriptor(art::Primitive::kPrimLong));
     if (id_field) {
-      object_proto->set_bitmap_id_field(id_field->GetLong(obj));
+      object_proto->set_bitmap_id_field(id_field->GetLong(cls, obj));
     }
     art::ArtField* source_id_field = cls->FindDeclaredInstanceField(
         "mSourceId", art::Primitive::Descriptor(art::Primitive::kPrimLong));
     if (source_id_field) {
-      object_proto->set_bitmap_source_id_field(source_id_field->GetLong(obj));
+      object_proto->set_bitmap_source_id_field(source_id_field->GetLong(cls, obj));
     }
     art::ArtField* width_field = cls->FindDeclaredInstanceField(
         "mWidth", art::Primitive::Descriptor(art::Primitive::kPrimInt));
     art::ArtField* height_field = cls->FindDeclaredInstanceField(
         "mHeight", art::Primitive::Descriptor(art::Primitive::kPrimInt));
     if (width_field && height_field) {
-      object_proto->set_bitmap_width_field(width_field->GetInt(obj));
-      object_proto->set_bitmap_height_field(height_field->GetInt(obj));
+      object_proto->set_bitmap_width_field(width_field->GetInt(cls, obj));
+      object_proto->set_bitmap_height_field(height_field->GetInt(cls, obj));
     }
   }
 
@@ -1146,7 +1148,7 @@ class HeapGraphDumper {
         art::ArtField* af = cls->FindDeclaredInstanceField(
             "size", art::Primitive::Descriptor(art::Primitive::kPrimLong));
         if (af) {
-          object_proto->set_native_allocation_registry_size_field(af->GetLong(obj));
+          object_proto->set_native_allocation_registry_size_field(af->GetLong(cls, obj));
         }
       } else if (com::android::art::rw::flags::bitmap_metadata_values() &&
                  cls->DescriptorEquals("Landroid/graphics/Bitmap;")) {
@@ -1156,7 +1158,7 @@ class HeapGraphDumper {
         art::ArtField* af = cls->FindDeclaredInstanceField(
             "longVersionCode", art::Primitive::Descriptor(art::Primitive::kPrimLong));
         if (af) {
-          object_proto->set_application_info_long_version_code_field(af->GetLong(obj));
+          object_proto->set_application_info_long_version_code_field(af->GetLong(cls, obj));
         }
       }
     }

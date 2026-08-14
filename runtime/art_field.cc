@@ -31,41 +31,44 @@
 
 namespace art HIDDEN {
 
-void ArtField::SetOffset(MemberOffset num_bytes) {
-  DCHECK(GetDeclaringClass()->IsLoaded() || GetDeclaringClass()->IsErroneous());
+void ArtField::SetOffset(ObjPtr<mirror::Class> declaring_class, MemberOffset num_bytes) {
+  DCHECK(declaring_class->IsLoaded() || declaring_class->IsErroneous());
   DCHECK_ALIGNED_PARAM(num_bytes.Uint32Value(),
-                       Primitive::ComponentSize(GetTypeAsPrimitiveType()));
+                       Primitive::ComponentSize(GetTypeAsPrimitiveType(declaring_class)));
   // Not called within a transaction.
   offset_ = num_bytes.Uint32Value();
 }
 
-ObjPtr<mirror::Class> ArtField::ProxyFindSystemClass(std::string_view descriptor) {
-  DCHECK(IsProxyField());
+ObjPtr<mirror::Class> ArtField::ProxyFindSystemClass(ObjPtr<mirror::Class> declaring_class,
+                                                     std::string_view descriptor) {
+  DCHECK(IsProxyField(declaring_class));
   ObjPtr<mirror::Class> klass = Runtime::Current()->GetClassLinker()->LookupClass(
       Thread::Current(), descriptor, /* class_loader= */ nullptr);
   DCHECK(klass != nullptr);
   return klass;
 }
 
-std::string ArtField::PrettyField(ArtField* f, bool with_type) {
+std::string ArtField::PrettyField(ArtField* f,
+                                  ObjPtr<mirror::Class> declaring_class,
+                                  bool with_type) {
   if (f == nullptr) {
     return "null";
   }
-  return f->PrettyField(with_type);
+  return f->PrettyField(declaring_class, with_type);
 }
 
-std::string ArtField::PrettyField(bool with_type) {
+std::string ArtField::PrettyField(ObjPtr<mirror::Class> declaring_class, bool with_type) {
+  DCHECK(declaring_class != nullptr);
   std::string result;
   if (with_type) {
-    result += PrettyDescriptor(GetTypeDescriptor());
+    result += PrettyDescriptor(GetTypeDescriptor(declaring_class));
     result += ' ';
   }
   // Note: `GetDeclaringClassDescriptor()` does not support proxy classes.
   std::string temp;
-  result += PrettyDescriptor(GetDeclaringClass()->GetDescriptor(&temp));
+  result += PrettyDescriptor(declaring_class->GetDescriptor(&temp));
   result += '.';
-  result += GetName();
+  result += GetName(declaring_class);
   return result;
 }
-
 }  // namespace art

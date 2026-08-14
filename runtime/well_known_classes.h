@@ -322,6 +322,8 @@ struct EXPORT WellKnownClasses {
   static constexpr ClassFromMethod<&java_lang_Long_LongCache_init> java_lang_Long_LongCache;
   static constexpr ClassFromMethod<&jdk_internal_foreign_NativeMemorySegmentImpl_isNative>
       jdk_internal_foreign_NativeMemorySegmentImpl;
+  static constexpr ClassFromMethod<&jdk_internal_vm_Continuation_enter>
+      jdk_internal_vm_Continuation;
 
   static constexpr ClassFromMethod<&java_lang_Boolean_valueOf> java_lang_Boolean;
   static constexpr ClassFromMethod<&java_lang_Byte_valueOf> java_lang_Byte;

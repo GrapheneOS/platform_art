@@ -446,7 +446,8 @@ class JvmtiParkListener : public art::ParkCallback {
       art::Thread* self = art::Thread::Current();
       art::JNIEnvExt* jnienv = self->GetJniEnv();
       art::ObjPtr<art::mirror::Object> blocker_obj =
-          art::WellKnownClasses::java_lang_Thread_parkBlocker->GetObj(self->GetPeer());
+          art::WellKnownClasses::java_lang_Thread_parkBlocker->GetObj(
+              art::WellKnownClasses::java_lang_Thread.Get(), self->GetPeer());
       if (blocker_obj.IsNull()) {
         blocker_obj = self->GetPeer();
       }
@@ -503,7 +504,8 @@ class JvmtiParkListener : public art::ParkCallback {
       art::Thread* self = art::Thread::Current();
       art::JNIEnvExt* jnienv = self->GetJniEnv();
       art::ObjPtr<art::mirror::Object> blocker_obj =
-          art::WellKnownClasses::java_lang_Thread_parkBlocker->GetObj(self->GetPeer());
+          art::WellKnownClasses::java_lang_Thread_parkBlocker->GetObj(
+              art::WellKnownClasses::java_lang_Thread.Get(), self->GetPeer());
       if (blocker_obj.IsNull()) {
         blocker_obj = self->GetPeer();
       }
@@ -871,7 +873,8 @@ class JvmtiMethodTraceListener final : public art::instrumentation::Instrumentat
       ScopedLocalRef<jobject> fklass(jnienv,
                                      AddLocalRef<jobject>(jnienv,
                                                           declaring_class.Get()));
-      char type_char = art::Primitive::Descriptor(field->GetTypeAsPrimitiveType())[0];
+      char type_char =
+          art::Primitive::Descriptor(field->GetTypeAsPrimitiveType(declaring_class.Get()))[0];
       jvalue val;
       // 64bit integer is the largest value in the union so we should be fine simply copying it into
       // the union.

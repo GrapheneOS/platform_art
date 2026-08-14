@@ -593,8 +593,8 @@ MemberSignature::MemberSignature(Handle<mirror::Class> declaring_class, ArtField
     : type_signature_sig_(Signature::NoSignature()) {
   // Note: `ArtField::GetDeclaringClassDescriptor()` does not support proxy classes.
   class_name_ = declaring_class->GetDescriptor(&tmp_);
-  member_name_ = field->GetNameView();
-  type_signature_str_ = field->GetTypeDescriptorView();
+  member_name_ = field->GetNameView(declaring_class.Get());
+  type_signature_str_ = field->GetTypeDescriptorView(declaring_class.Get());
   type_ = kField;
 }
 
@@ -814,7 +814,8 @@ void MemberSignature::NotifyHiddenApiListener(AccessMethod access_method) {
     ObjPtr<mirror::Class> vm_runtime = WellKnownClasses::dalvik_system_VMRuntime.Get();
     ArtField* consumer_field = WellKnownClasses::dalvik_system_VMRuntime_nonSdkApiUsageConsumer;
     DCHECK(WellKnownClasses::dalvik_system_VMRuntime->IsInitialized());
-    Handle<mirror::Object> consumer_object = hs.NewHandle(consumer_field->GetObject(vm_runtime));
+    Handle<mirror::Object> consumer_object =
+        hs.NewHandle(consumer_field->GetObject(vm_runtime, vm_runtime));
 
     // If the consumer is non-null, we call back to it to let it know that we
     // have encountered an API that's in one of our lists.
@@ -1126,7 +1127,7 @@ bool ShouldDenyAccessToMember(Handle<mirror::Class> declaring_class,
   Runtime* runtime = Runtime::Current();
   if (UNLIKELY(runtime->IsAotCompiler())) {
     if (declaring_class->IsBootStrapClassLoaded() &&
-        runtime->GetClassLinker()->DenyAccessBasedOnPublicSdk(member)) {
+        runtime->GetClassLinker()->DenyAccessBasedOnPublicSdk(declaring_class.Get(), member)) {
       return true;
     }
   }

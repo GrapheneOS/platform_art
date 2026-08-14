@@ -16,12 +16,12 @@
 
 #include "runtime_image.h"
 
-#include "thread_pool.h"
 #include <lz4.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "android-base/file.h"
+#include "android-base/scopeguard.h"
 #include "android-base/stringprintf.h"
 #include "android-base/strings.h"
 #include "arch/instruction_set.h"
@@ -54,6 +54,7 @@
 #include "oat/oat.h"
 #include "profile/profile_compilation_info.h"
 #include "scoped_thread_state_change-inl.h"
+#include "thread_pool.h"
 #include "vdex_file.h"
 
 namespace art HIDDEN {
@@ -146,37 +147,36 @@ class RuntimeImageHelper {
     uint32_t boot_image_checksums = 0u;
     const std::vector<gc::space::ImageSpace*>& image_spaces = heap->GetBootImageSpaces();
     for (size_t i = 0u, size = image_spaces.size(); i != size; ) {
-      const ImageHeader& header = image_spaces[i]->GetImageHeader();
+      const GlobalImageHeader& header = image_spaces[i]->GetGlobalImageHeader();
       boot_image_components += header.GetComponentCount();
       boot_image_checksums ^= header.GetImageChecksum();
       DCHECK_LE(header.GetImageSpaceCount(), size - i);
       i += header.GetImageSpaceCount();
     }
 
-    header_ = ImageHeader(
-        /* image_reservation_size= */ RoundUp(sections_end, kElfSegmentAlignment),
-        /* component_count= */ 1,
+    global_header_ = GlobalImageHeader(
+        /*image_reservation_size=*/0u,
+        /*component_count=*/1,
         image_begin_,
-        sections_end,
-        sections_.data(),
-        /* image_roots= */ image_begin_ + sizeof(ImageHeader),
-        /* oat_checksum= */ 0,
-        /* oat_file_begin= */ 0,
-        /* oat_data_begin= */ 0,
-        /* oat_data_end= */ 0,
-        /* oat_file_end= */ 0,
-        heap->GetBootImagesStartAddress(),
-        heap->GetBootImagesSize(),
+        /*image_checksum=*/0,
+        /*oat_checksum=*/0,
+        /*oat_file_begin=*/0,
+        /*oat_data_begin=*/0,
+        /*oat_data_end=*/0,
+        /*oat_file_end=*/0,
+        boot_image_begin_,
+        boot_image_size_,
         boot_image_components,
         boot_image_checksums,
-        kRuntimePointerSize);
+        /*process_count=*/1,
+        /*process_metadata_section_offset=*/0,
+        GlobalImageHeader::ImageType::kRuntimeImage);
 
-    // Data size includes everything except the bitmap and the header.
-    header_.data_size_ = sections_end - sizeof(ImageHeader);
+    header_ = ImageHeader(
+        sections_end, sections_.data(), image_begin_ + sizeof(ImageHeader), kRuntimePointerSize);
 
     // Write image methods - needs to happen after creation of the header.
     WriteImageMethods();
-
     return true;
   }
 
@@ -224,6 +224,8 @@ class RuntimeImageHelper {
   ImageHeader* GetHeader() {
     return &header_;
   }
+
+  GlobalImageHeader* GetGlobalHeader() { return &global_header_; }
 
   const gc::accounting::ContinuousSpaceBitmap& GetImageBitmap() const {
     return image_bitmap_;
@@ -1766,30 +1768,33 @@ class RuntimeImageHelper {
     ScopedObjectAccess soa(Thread::Current());
     // We can just use plain runtime pointers.
     Runtime* runtime = Runtime::Current();
-    header_.image_methods_[ImageHeader::kResolutionMethod] =
-        PointerToUint64(runtime->GetResolutionMethod());
-    header_.image_methods_[ImageHeader::kImtConflictMethod] =
-        PointerToUint64(runtime->GetImtConflictMethod());
-    header_.image_methods_[ImageHeader::kImtUnimplementedMethod] =
-        PointerToUint64(runtime->GetImtUnimplementedMethod());
-    header_.image_methods_[ImageHeader::kSaveAllCalleeSavesMethod] =
-        PointerToUint64(runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveAllCalleeSaves));
-    header_.image_methods_[ImageHeader::kSaveRefsOnlyMethod] =
-        PointerToUint64(runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveRefsOnly));
-    header_.image_methods_[ImageHeader::kSaveRefsAndArgsMethod] =
-        PointerToUint64(runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveRefsAndArgs));
-    header_.image_methods_[ImageHeader::kSaveEverythingMethod] =
-        PointerToUint64(runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveEverything));
-    header_.image_methods_[ImageHeader::kSaveEverythingMethodForClinit] =
-        PointerToUint64(runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveEverythingForClinit));
-    header_.image_methods_[ImageHeader::kSaveEverythingMethodForSuspendCheck] =
-        PointerToUint64(
-            runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveEverythingForSuspendCheck));
+    global_header_.SetImageMethod(GlobalImageHeader::kResolutionMethod,
+                                  runtime->GetResolutionMethod());
+    global_header_.SetImageMethod(GlobalImageHeader::kImtConflictMethod,
+                                  runtime->GetImtConflictMethod());
+    global_header_.SetImageMethod(GlobalImageHeader::kImtUnimplementedMethod,
+                                  runtime->GetImtUnimplementedMethod());
+    global_header_.SetImageMethod(
+        GlobalImageHeader::kSaveAllCalleeSavesMethod,
+        runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveAllCalleeSaves));
+    global_header_.SetImageMethod(GlobalImageHeader::kSaveRefsOnlyMethod,
+                                  runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveRefsOnly));
+    global_header_.SetImageMethod(GlobalImageHeader::kSaveRefsAndArgsMethod,
+                                  runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveRefsAndArgs));
+    global_header_.SetImageMethod(GlobalImageHeader::kSaveEverythingMethod,
+                                  runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveEverything));
+    global_header_.SetImageMethod(
+        GlobalImageHeader::kSaveEverythingMethodForClinit,
+        runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveEverythingForClinit));
+    global_header_.SetImageMethod(
+        GlobalImageHeader::kSaveEverythingMethodForSuspendCheck,
+        runtime->GetCalleeSaveMethod(CalleeSaveType::kSaveEverythingForSuspendCheck));
   }
 
   // Header for the image, created at the end once we know the size of all
   // sections.
   ImageHeader header_;
+  GlobalImageHeader global_header_;
 
   // Allocator for the various data structures to allocate while generating the
   // image.
@@ -1909,13 +1914,14 @@ bool RuntimeImage::WriteImageToDisk(std::string* error_msg) {
   // We first generate the app image in a temporary file, which we will then
   // move to `path`.
   const std::string temp_path = ReplaceFileExtension(path, std::to_string(getpid()) + ".tmp");
-  ImageFileGuard image_file;
-  image_file.reset(OS::CreateEmptyFileWriteOnly(temp_path.c_str()));
+  std::unique_ptr<File> image_file(OS::CreateEmptyFileWriteOnly(temp_path.c_str()));
 
   if (image_file == nullptr) {
     *error_msg = "Could not open " + temp_path + " for writing";
     return false;
   }
+
+  auto remove_temp_guard = android::base::make_scope_guard([&]() { unlink(temp_path.c_str()); });
 
   // Make the file read-only immediately after creation to prevent tampering
   // during the generation window. Writes to the open file descriptor will
@@ -1928,6 +1934,8 @@ bool RuntimeImage::WriteImageToDisk(std::string* error_msg) {
   std::vector<uint8_t> full_data(image->GetHeader()->GetImageSize());
   image->FillData(full_data);
 
+  uint32_t file_offset = sizeof(GlobalImageHeader);
+
   // Specify default block size of 512K to enable parallel image decompression.
   static constexpr size_t kMaxImageBlockSize = 524288;
   // Use LZ4 as good compromise between CPU time and compression. LZ4HC
@@ -1935,29 +1943,55 @@ bool RuntimeImage::WriteImageToDisk(std::string* error_msg) {
   static constexpr ImageHeader::StorageMode kImageStorageMode = ImageHeader::kStorageModeLZ4;
   // Note: no need to update the checksum of the runtime app image: we have no
   // use for it, and computing it takes CPU time.
+  ProcessMetadata process_metadata;
   if (!image->GetHeader()->WriteData(
-          image_file,
+          image_file.get(),
           full_data.data(),
           reinterpret_cast<const uint8_t*>(image->GetImageBitmap().Begin()),
           kImageStorageMode,
           kMaxImageBlockSize,
           /* update_checksum= */ false,
+          /* file_offset= */ file_offset,
+          &process_metadata,
+          /* out_image_checksum= */ nullptr,
           error_msg)) {
     return false;
   }
 
-  if (!image_file.WriteHeaderAndClose(temp_path, image->GetHeader(), error_msg)) {
+  // Runtime images are currently generated for a single running app.
+  // We use the default wildcard process name (ProcessMetadata::kWildcardProcessName).
+  ProcessTocEntry entry = {
+      ProcessMetadata::kWildcardProcessName,
+      process_metadata,
+  };
+  const gc::accounting::ContinuousSpaceBitmap& bitmap = image->GetImageBitmap();
+  if (!image->GetGlobalHeader()->WriteGlobalContainerMetadata(
+          image_file.get(),
+          ArrayRef<ProcessTocEntry>(&entry, 1u),
+          ArrayRef<const gc::accounting::ContinuousSpaceBitmap>(&bitmap, 1u),
+          error_msg)) {
+    return false;
+  }
+
+  if (!image_file->PwriteFully(image->GetHeader(), sizeof(ImageHeader), file_offset)) {
+    *error_msg =
+        "Failed to write image file header " + temp_path + ": " + std::string(strerror(errno));
+    return false;
+  }
+
+  if (image_file->FlushCloseOrErase() != 0) {
+    *error_msg =
+        "Failed to flush and close image file " + temp_path + ": " + std::string(strerror(errno));
     return false;
   }
 
   if (rename(temp_path.c_str(), path.c_str()) != 0) {
     *error_msg =
         "Failed to move runtime app image to " + path + ": " + std::string(strerror(errno));
-    // Unlink directly: we cannot use `out` as we have closed it.
-    unlink(temp_path.c_str());
     return false;
   }
 
+  remove_temp_guard.Disable();
   return true;
 }
 

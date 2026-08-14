@@ -51,7 +51,7 @@
 #include "mirror/class-alloc-inl.h"
 #include "mirror/class.h"
 #include "mirror/executable-inl.h"
-#include "mirror/field.h"
+#include "mirror/field-inl.h"
 #include "mirror/method.h"
 #include "mirror/object-inl.h"
 #include "mirror/object_array-alloc-inl.h"
@@ -361,7 +361,7 @@ void UnstartedRuntime::UnstartedClassGetDeclaredField(
   ObjPtr<mirror::String> name2 = shadow_frame->GetVRegReference(arg_offset + 1)->AsString();
   ArtField* found = nullptr;
   for (ArtField& field : klass->GetFields()) {
-    if (field.IsValid() && name2->Equals(field.GetName())) {
+    if (field.IsValid() && name2->Equals(field.GetName(klass))) {
       found = &field;
       break;
     }
@@ -1041,7 +1041,8 @@ static void GetSystemProperty(Thread* self,
                            kAndroidHardcodedSystemPropertiesFieldName);
     return;
   }
-  ObjPtr<mirror::Object> props = static_properties->GetObject(h_props_class.Get());
+  ObjPtr<mirror::Object> props =
+      static_properties->GetObject(h_props_class.Get(), h_props_class.Get());
   Handle<mirror::ObjectArray<mirror::ObjectArray<mirror::String>>> h_2string_array(hs.NewHandle(
       props->AsObjectArray<mirror::ObjectArray<mirror::String>>()));
   if (h_2string_array == nullptr) {
@@ -2347,7 +2348,7 @@ void UnstartedRuntime::UnstartedJNIFieldGetNameInternal([[maybe_unused]] Thread*
                                                         JValue* result) {
   ObjPtr<mirror::Field> field = ObjPtr<mirror::Field>::DownCast(receiver);
   ArtField* art_field = field->GetArtField();
-  result->SetL(art_field->ResolveNameString());
+  result->SetL(art_field->ResolveNameString(field->GetDeclaringClass()));
 }
 
 using InvokeHandler = void(*)(Thread* self,

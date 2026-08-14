@@ -662,7 +662,7 @@ jvmtiError StackUtil::GetThreadListStackTraces(jvmtiEnv* env,
       art::ObjPtr<art::mirror::Class> klass = peer->GetClass();
       art::ArtField* started_field = klass->FindDeclaredInstanceField("started", "Z");
       CHECK(started_field != nullptr);
-      bool started = started_field->GetBoolean(peer) != 0;
+      bool started = started_field->GetBoolean(klass, peer) != 0;
       constexpr jint kStartedState = JVMTI_JAVA_LANG_THREAD_STATE_NEW;
       constexpr jint kTerminatedState = JVMTI_THREAD_STATE_TERMINATED |
           JVMTI_JAVA_LANG_THREAD_STATE_TERMINATED;

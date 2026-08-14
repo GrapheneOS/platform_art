@@ -596,14 +596,15 @@ void Jit::NotifyZygoteCompilationDone() {
   size_t offset = 0;
   for (gc::space::ImageSpace* space : Runtime::Current()->GetHeap()->GetBootImageSpaces()) {
     const ImageHeader& header = space->GetImageHeader();
+    const GlobalImageHeader& global_header = space->GetGlobalImageHeader();
     const ImageSection& section = header.GetMethodsSection();
     // Because mremap works at page boundaries, we can only handle methods
     // within a page range. For methods that falls above or below the range,
     // the child processes will copy their contents to their private mapping
     // in `child_mapping_methods`. See `MapBootImageMethods`.
-    uint8_t* page_start = AlignUp(header.GetImageBegin() + section.Offset(), gPageSize);
+    uint8_t* page_start = AlignUp(global_header.GetImageBegin() + section.Offset(), gPageSize);
     uint8_t* page_end =
-        AlignDown(header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
+        AlignDown(global_header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
     if (page_end > page_start) {
       uint64_t capacity = page_end - page_start;
       memcpy(zygote_mapping_methods_.Begin() + offset, page_start, capacity);
@@ -656,14 +657,15 @@ void Jit::NotifyZygoteCompilationDone() {
   offset = 0;
   for (gc::space::ImageSpace* space : Runtime::Current()->GetHeap()->GetBootImageSpaces()) {
     const ImageHeader& header = space->GetImageHeader();
+    const GlobalImageHeader& global_header = space->GetGlobalImageHeader();
     const ImageSection& section = header.GetMethodsSection();
     // Because mremap works at page boundaries, we can only handle methods
     // within a page range. For methods that falls above or below the range,
     // the child processes will copy their contents to their private mapping
     // in `child_mapping_methods`. See `MapBootImageMethods`.
-    uint8_t* page_start = AlignUp(header.GetImageBegin() + section.Offset(), gPageSize);
+    uint8_t* page_start = AlignUp(global_header.GetImageBegin() + section.Offset(), gPageSize);
     uint8_t* page_end =
-        AlignDown(header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
+        AlignDown(global_header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
     if (page_end > page_start) {
       uint64_t capacity = page_end - page_start;
       if (memcmp(child_mapping_methods.Begin() + offset, page_start, capacity) != 0) {
@@ -684,14 +686,15 @@ void Jit::NotifyZygoteCompilationDone() {
   offset = 0;
   for (gc::space::ImageSpace* space : Runtime::Current()->GetHeap()->GetBootImageSpaces()) {
     const ImageHeader& header = space->GetImageHeader();
+    const GlobalImageHeader& global_header = space->GetGlobalImageHeader();
     const ImageSection& section = header.GetMethodsSection();
     // Because mremap works at page boundaries, we can only handle methods
     // within a page range. For methods that falls above or below the range,
     // the child processes will copy their contents to their private mapping
     // in `child_mapping_methods`. See `MapBootImageMethods`.
-    uint8_t* page_start = AlignUp(header.GetImageBegin() + section.Offset(), gPageSize);
+    uint8_t* page_start = AlignUp(global_header.GetImageBegin() + section.Offset(), gPageSize);
     uint8_t* page_end =
-        AlignDown(header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
+        AlignDown(global_header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
     if (page_end > page_start) {
       uint64_t capacity = page_end - page_start;
       if (mremap(child_mapping_methods.Begin() + offset,
@@ -1089,10 +1092,11 @@ void Jit::MapBootImageMethods() {
   size_t offset = 0;
   for (gc::space::ImageSpace* space : Runtime::Current()->GetHeap()->GetBootImageSpaces()) {
     const ImageHeader& header = space->GetImageHeader();
+    const GlobalImageHeader& global_header = space->GetGlobalImageHeader();
     const ImageSection& section = header.GetMethodsSection();
-    uint8_t* page_start = AlignUp(header.GetImageBegin() + section.Offset(), gPageSize);
+    uint8_t* page_start = AlignUp(global_header.GetImageBegin() + section.Offset(), gPageSize);
     uint8_t* page_end =
-        AlignDown(header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
+        AlignDown(global_header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
     if (page_end <= page_start) {
       // Section doesn't contain one aligned entire page.
       continue;
@@ -1204,11 +1208,12 @@ void Jit::CreateThreadPool() {
     uint64_t total_capacity = 0;
     for (gc::space::ImageSpace* space : Runtime::Current()->GetHeap()->GetBootImageSpaces()) {
       const ImageHeader& header = space->GetImageHeader();
+      const GlobalImageHeader& global_header = space->GetGlobalImageHeader();
       const ImageSection& section = header.GetMethodsSection();
       // Mappings need to be at the page level.
-      uint8_t* page_start = AlignUp(header.GetImageBegin() + section.Offset(), gPageSize);
+      uint8_t* page_start = AlignUp(global_header.GetImageBegin() + section.Offset(), gPageSize);
       uint8_t* page_end =
-          AlignDown(header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
+          AlignDown(global_header.GetImageBegin() + section.Offset() + section.Size(), gPageSize);
       if (page_end > page_start) {
         total_capacity += (page_end - page_start);
       }

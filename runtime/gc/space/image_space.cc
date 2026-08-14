@@ -16,6 +16,7 @@
 
 #include "image_space.h"
 
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
@@ -57,6 +58,7 @@
 #include "gc/accounting/space_bitmap-inl.h"
 #include "gc/task_processor.h"
 #include "intern_table-inl.h"
+#include "jit/profile_saver.h"
 #include "mirror/class-inl.h"
 #include "mirror/executable-inl.h"
 #include "mirror/object-inl.h"
@@ -94,7 +96,8 @@ ImageSpace::ImageSpace(const std::string& image_filename,
                        const std::vector<std::string>& profile_files,
                        MemMap&& mem_map,
                        accounting::ContinuousSpaceBitmap&& live_bitmap,
-                       uint8_t* end)
+                       uint8_t* end,
+                       std::unique_ptr<GlobalImageHeader>&& global_image_header)
     : MemMapSpace(image_filename,
                   std::move(mem_map),
                   mem_map.Begin(),
@@ -104,7 +107,8 @@ ImageSpace::ImageSpace(const std::string& image_filename,
       live_bitmap_(std::move(live_bitmap)),
       oat_file_non_owned_(nullptr),
       image_location_(image_location),
-      profile_files_(profile_files) {
+      profile_files_(profile_files),
+      global_image_header_(std::move(global_image_header)) {
   DCHECK(live_bitmap_.IsValid());
 }
 
@@ -146,6 +150,67 @@ static bool FindImageFilenameImpl(const char* image_location,
   return *has_system;
 }
 
+// Searches the process metadata table in `image_file` for an entry matching `target_process`
+// (or the wildcard fallback process name `ProcessMetadata::kWildcardProcessName`).
+//
+// In a multi-process / partitioned .art file, the process metadata section begins at
+// `global_header.GetProcessMetadataSectionOffset()` and contains `GetProcessCount()` entries.
+// Each entry on disk is formatted as:
+//   1. uint32_t name_len         - Size of the process name string in bytes.
+//   2. char name[name_len]       - Process name ASCII characters.
+//   3. ProcessMetadata struct    - Offsets and sizes for this process's slice
+//                                  (header/payload/bitmap).
+//
+// If a matching process name (or `ProcessMetadata::kWildcardProcessName`) is found,
+// `out_process_metadata` is populated with its slice coordinates and returns true. Otherwise
+// returns false and sets `error_msg`.
+bool ImageSpace::FindProcessMetadata(File* image_file,
+                                     const char* file_description,
+                                     std::string_view target_process,
+                                     off_t start,
+                                     const GlobalImageHeader& global_header,
+                                     ProcessMetadata* out_process_metadata,
+                                     std::string* error_msg) {
+  uint32_t metadata_offset = start + global_header.GetProcessMetadataSectionOffset();
+  for (uint32_t i = 0; i < global_header.GetProcessCount(); ++i) {
+    uint32_t name_len;
+    if (!image_file->PreadFully(&name_len, sizeof(name_len), metadata_offset)) {
+      *error_msg = StringPrintf("Failed to read process name length in \"%s\"", file_description);
+      return false;
+    }
+    if (name_len > /*kMaxProcessNameLen=*/4096u) {
+      *error_msg =
+          StringPrintf("Invalid process name length %u in \"%s\"", name_len, file_description);
+      return false;
+    }
+    metadata_offset += sizeof(name_len);
+
+    std::string process_name(name_len, '\0');
+    if (!image_file->PreadFully(&process_name[0], name_len, metadata_offset)) {
+      *error_msg = StringPrintf("Failed to read process name in \"%s\"", file_description);
+      return false;
+    }
+    metadata_offset += name_len;
+
+    if (process_name != target_process && process_name != ProcessMetadata::kWildcardProcessName) {
+      metadata_offset += sizeof(ProcessMetadata);
+      continue;
+    }
+
+    if (!image_file->PreadFully(out_process_metadata, sizeof(ProcessMetadata), metadata_offset)) {
+      *error_msg = StringPrintf("Failed to read process metadata in \"%s\"", file_description);
+      return false;
+    }
+    return true;
+  }
+
+  *error_msg =
+      StringPrintf("Could not find process metadata for %s in \"%s\"",
+                   (!target_process.empty()) ? std::string(target_process).c_str() : "<null>",
+                   file_description);
+  return false;
+}
+
 bool ImageSpace::FindImageFilename(const char* image_location,
                                    const InstructionSet image_isa,
                                    std::string* system_filename,
@@ -156,39 +221,64 @@ bool ImageSpace::FindImageFilename(const char* image_location,
                                system_filename);
 }
 
-static bool ReadSpecificImageHeader(File* image_file,
-                                    const char* file_description,
-                                    /*out*/ImageHeader* image_header,
-                                    /*out*/std::string* error_msg) {
-  if (!image_file->PreadFully(image_header, sizeof(ImageHeader), /*offset=*/ 0)) {
-    *error_msg = StringPrintf("Unable to read image header from \"%s\"", file_description);
+static bool ReadSpecificGlobalImageHeader(File* image_file,
+                                          const char* file_description,
+                                          off_t start,
+                                          /*out*/ GlobalImageHeader* global_header,
+                                          /*out*/ std::string* error_msg) {
+  if (!image_file->PreadFully(global_header, sizeof(GlobalImageHeader), start)) {
+    *error_msg = StringPrintf("Unable to read global image header from \"%s\"", file_description);
     return false;
   }
-  if (!image_header->IsValid()) {
-    *error_msg = StringPrintf("Image header from \"%s\" is invalid", file_description);
+  if (!global_header->IsValid()) {
+    *error_msg = StringPrintf("Invalid global image header in \"%s\"", file_description);
     return false;
   }
   return true;
 }
 
-static bool ReadSpecificImageHeader(const char* filename,
-                                    /*out*/ImageHeader* image_header,
-                                    /*out*/std::string* error_msg) {
+static bool ReadSpecificGlobalImageHeader(const char* filename,
+                                          /*out*/ GlobalImageHeader* global_header,
+                                          /*out*/ std::string* error_msg) {
   std::unique_ptr<File> image_file(OS::OpenFileForReading(filename));
   if (image_file.get() == nullptr) {
     *error_msg = StringPrintf("Unable to open file \"%s\" for reading image header", filename);
     return false;
   }
-  return ReadSpecificImageHeader(image_file.get(), filename, image_header, error_msg);
+  return ReadSpecificGlobalImageHeader(
+      image_file.get(), filename, /*start=*/0, global_header, error_msg);
 }
 
-static std::unique_ptr<ImageHeader> ReadSpecificImageHeader(const char* filename,
-                                                            std::string* error_msg) {
-  std::unique_ptr<ImageHeader> hdr(new ImageHeader);
-  if (!ReadSpecificImageHeader(filename, hdr.get(), error_msg)) {
-    return nullptr;
+bool ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+    File* image_file,
+    /*out*/ GlobalImageHeader* out_global_header,
+    /*out*/ ProcessMetadata* out_process_metadata,
+    /*out*/ std::string* error_msg) {
+  return ReadGlobalImageHeaderAndProcessMetadata(image_file,
+                                                 ProcessMetadata::kWildcardProcessName,
+                                                 /*start=*/0,
+                                                 /*file_description=*/nullptr,
+                                                 out_global_header,
+                                                 out_process_metadata,
+                                                 error_msg);
+}
+
+bool ImageSpace::ReadGlobalImageHeaderAndProcessMetadata(
+    File* image_file,
+    std::string_view target_process,
+    off_t start,
+    const char* file_description,
+    /*out*/ GlobalImageHeader* out_global_header,
+    /*out*/ ProcessMetadata* out_process_metadata,
+    /*out*/ std::string* error_msg) {
+  DCHECK(error_msg != nullptr);
+  const char* desc =
+      (file_description != nullptr) ? file_description : image_file->GetPath().c_str();
+  if (!ReadSpecificGlobalImageHeader(image_file, desc, start, out_global_header, error_msg)) {
+    return false;
   }
-  return hdr;
+  return FindProcessMetadata(
+      image_file, desc, target_process, start, *out_global_header, out_process_metadata, error_msg);
 }
 
 void ImageSpace::VerifyImageAllocations() {
@@ -263,16 +353,16 @@ class ImageSpace::Relocator {
             "Marked objects",
             spaces.front()->Begin(),
             spaces.back()->End() - spaces.front()->Begin()));
-    const ImageHeader& base_header = spaces[0]->GetImageHeader();
-    size_t base_image_space_count = base_header.GetImageSpaceCount();
+    const GlobalImageHeader& base_global_header = spaces[0]->GetGlobalImageHeader();
+    size_t base_image_space_count = base_global_header.GetImageSpaceCount();
     DCHECK_LE(base_image_space_count, spaces.size());
     RelocateImage<kPointerSize>(spaces.SubArray(/*pos=*/ 0u, base_image_space_count),
                                 base_diff64,
                                 &patched_objects);
 
     for (size_t i = base_image_space_count, size = spaces.size(); i != size; ) {
-      const ImageHeader& ext_header = spaces[i]->GetImageHeader();
-      size_t ext_image_space_count = ext_header.GetImageSpaceCount();
+      const GlobalImageHeader& ext_global_header = spaces[i]->GetGlobalImageHeader();
+      size_t ext_image_space_count = ext_global_header.GetImageSpaceCount();
       DCHECK_LE(ext_image_space_count, size - i);
       RelocateImage<kPointerSize>(spaces.SubArray(/*pos=*/ i, ext_image_space_count),
                                   base_diff64,
@@ -622,23 +712,26 @@ void ImageSpace::Relocator::RelocateImage(ArrayRef<const std::unique_ptr<ImageSp
 
   DCHECK(!spaces.empty());
   const ImageHeader& first_header = spaces.front()->GetImageHeader();
-  const ImageHeader& last_header = spaces.back()->GetImageHeader();
-  const bool is_primary = (first_header.GetBootImageBegin() == 0u);
-  DCHECK_EQ(is_primary, first_header.GetBootImageSize() == 0u);
+  const GlobalImageHeader& first_global_header = spaces.front()->GetGlobalImageHeader();
+  const GlobalImageHeader& last_global_header = spaces.back()->GetGlobalImageHeader();
+  const bool is_primary = (first_global_header.GetBootImageBegin() == 0u);
+  DCHECK_EQ(is_primary, first_global_header.GetBootImageSize() == 0u);
 
   // Prepare source ranges. The layout recorded in the image header always specifies the
   // boot image it depends on first (except the primary boot image which has no dependency),
   // followed immediatelly by the image and oat files. For boot images, the oat file ranges
   // are included in the image reservation, for an app oat file the oat file is outside the
   // reservation if present (there is no oat file for a runtime app image).
-  const uint32_t image_begin = reinterpret_cast32<uint32_t>(first_header.GetImageBegin());
-  uint32_t image_size = first_header.GetImageReservationSize();
+  const uint32_t image_begin = reinterpret_cast32<uint32_t>(first_global_header.GetImageBegin());
+  uint32_t image_size = (first_global_header.IsAppImage() || first_global_header.IsRuntimeImage())
+                            ? first_header.GetImageSize()
+                            : first_global_header.GetImageReservationSize();
   DCHECK_NE(image_size, 0u);
-  const uint32_t source_begin = is_primary ? image_begin : first_header.GetBootImageBegin();
-  const uint32_t boot_image_size = is_primary ? image_size : first_header.GetBootImageSize();
+  const uint32_t source_begin = is_primary ? image_begin : first_global_header.GetBootImageBegin();
+  const uint32_t boot_image_size = is_primary ? image_size : first_global_header.GetBootImageSize();
   DCHECK_IMPLIES(!is_primary, source_begin + boot_image_size == image_begin);
   uint32_t source_size = (is_primary ? 0u : boot_image_size) + image_size;
-  uint32_t oat_files_end = reinterpret_cast32<uint32_t>(last_header.GetOatDataEnd());
+  uint32_t oat_files_end = reinterpret_cast32<uint32_t>(last_global_header.GetOatDataEnd());
   uint32_t oat_source_size = oat_files_end != 0u ? oat_files_end - source_begin : boot_image_size;
 
   // Prepare adjustments.
@@ -700,14 +793,17 @@ void ImageSpace::Relocator::RelocateImage(ArrayRef<const std::unique_ptr<ImageSp
     }
 
     // Calculate oat file diff before patching the image header.
-    uintptr_t oat_diff = static_cast<uintptr_t>(
-        space->oat_file_non_owned_->Begin() - space->GetImageHeader().GetOatDataBegin());
+    uintptr_t oat_diff = static_cast<uintptr_t>(space->oat_file_non_owned_->Begin() -
+                                                space->GetGlobalImageHeader().GetOatDataBegin());
 
     // Patch the image header.
     DCHECK(forward_current_image.InSource(image_header.GetImageRoots<kWithoutReadBarrier>().Ptr()));
     const_cast<ImageHeader&>(image_header).RelocateImageReferences(image_diff64);
-    const_cast<ImageHeader&>(image_header).RelocateBootImageReferences(base_diff64);
-    DCHECK_EQ(image_header.GetImageBegin(), space->Begin());
+    const_cast<GlobalImageHeader&>(space->GetGlobalImageHeader())
+        .RelocateImageReferences(image_diff64);
+    const_cast<GlobalImageHeader&>(space->GetGlobalImageHeader())
+        .RelocateBootImageReferences(base_diff64);
+    DCHECK_EQ(space->GetGlobalImageHeader().GetImageBegin(), space->Begin());
 
     // Patch fields and methods.
     {
@@ -947,7 +1043,7 @@ class ImageSpace::Loader {
 
       // Check the oat file checksum.
       const uint32_t oat_checksum = oat_file->GetOatHeader().GetChecksum();
-      const uint32_t image_oat_checksum = image_header.GetOatChecksum();
+      const uint32_t image_oat_checksum = space->GetGlobalImageHeader().GetOatChecksum();
       // Note image_oat_checksum is 0 for images generated by the runtime.
       if (image_oat_checksum != 0u && oat_checksum != image_oat_checksum) {
         *error_msg = StringPrintf("Oat checksum 0x%x does not match the image one 0x%x in image %s",
@@ -957,8 +1053,9 @@ class ImageSpace::Loader {
         return nullptr;
       }
       size_t boot_image_space_dependencies;
+      const GlobalImageHeader& global_image_header = space->GetGlobalImageHeader();
       if (!ValidateBootImageChecksum(image_filename,
-                                     image_header,
+                                     global_image_header,
                                      oat_file,
                                      boot_image_spaces,
                                      &boot_image_space_dependencies,
@@ -967,10 +1064,8 @@ class ImageSpace::Loader {
         return nullptr;
       }
 
-      uint32_t expected_reservation_size = RoundUp(image_header.GetImageSize(),
-          kElfSegmentAlignment);
-      if (!CheckImageReservationSize(*space, expected_reservation_size, error_msg) ||
-          !CheckImageComponentCount(*space, /*expected_component_count=*/ 1u, error_msg)) {
+      if (!CheckImageReservationSize(*space, /*expected_reservation_size=*/0u, error_msg) ||
+          !CheckImageComponentCount(*space, /*expected_component_count=*/1u, error_msg)) {
         return nullptr;
       }
 
@@ -979,7 +1074,7 @@ class ImageSpace::Loader {
         const PointerSize pointer_size = image_header.GetPointerSize();
         uint32_t boot_image_begin =
             reinterpret_cast32<uint32_t>(boot_image_spaces.front()->Begin());
-        uint32_t source_begin = space->GetImageHeader().GetBootImageBegin();
+        uint32_t source_begin = space->GetGlobalImageHeader().GetBootImageBegin();
         intptr_t base_diff64 = static_cast<int64_t>(boot_image_begin) - source_begin;
         gc::accounting::ContinuousSpaceBitmap patched_objects(
             gc::accounting::ContinuousSpaceBitmap::Create("Relocate bitmap",
@@ -1032,11 +1127,13 @@ class ImageSpace::Loader {
                                         &init_app_image_relocations);
       }
 
-      const ImageHeader& primary_header = boot_image_spaces.front()->GetImageHeader();
-      static_assert(static_cast<size_t>(ImageHeader::kResolutionMethod) == 0u);
-      for (size_t i = 0u; i != static_cast<size_t>(ImageHeader::kImageMethodsCount); ++i) {
-        ImageHeader::ImageMethod method = static_cast<ImageHeader::ImageMethod>(i);
-        CHECK_EQ(primary_header.GetImageMethod(method), image_header.GetImageMethod(method))
+      const GlobalImageHeader& primary_global_header =
+          boot_image_spaces.front()->GetGlobalImageHeader();
+      static_assert(static_cast<size_t>(GlobalImageHeader::kResolutionMethod) == 0u);
+      for (size_t i = 0u; i != static_cast<size_t>(GlobalImageHeader::kImageMethodsCount); ++i) {
+        GlobalImageHeader::ImageMethod method = static_cast<GlobalImageHeader::ImageMethod>(i);
+        CHECK_EQ(primary_global_header.GetImageMethod(method),
+                 global_image_header.GetImageMethod(method))
             << method;
       }
 
@@ -1107,21 +1204,27 @@ class ImageSpace::Loader {
     CHECK(image_location != nullptr);
 
     VLOG(image) << "ImageSpace::Init entering image_filename=" << image_filename;
+    std::string current_process = ProfileSaver::GetProcessName();
 
+    GlobalImageHeader global_image_header;
+    ProcessMetadata process_metadata;
     ImageHeader image_header;
     {
-      TimingLogger::ScopedTiming timing("ReadImageHeader", logger);
-      bool success = file->PreadFully(&image_header, sizeof(image_header), start);
-      if (!success || !image_header.IsValid()) {
-        *error_msg = StringPrintf("Invalid image header in '%s'", image_filename);
+      TimingLogger::ScopedTiming timing("ReadGlobalImageHeaderAndProcessMetadata", logger);
+      if (!ReadGlobalImageHeaderAndProcessMetadata(file,
+                                                   current_process,
+                                                   start,
+                                                   image_filename,
+                                                   &global_image_header,
+                                                   &process_metadata,
+                                                   error_msg)) {
         return nullptr;
       }
     }
-    // Check that the file is larger or equal to the header size + data size.
-    if (image_file_size < sizeof(ImageHeader) + image_header.GetDataSize()) {
-      *error_msg = StringPrintf("Image file truncated: %zu vs. %" PRIu64 ".",
-                                image_file_size,
-                                sizeof(ImageHeader) + image_header.GetDataSize());
+
+    if (!file->PreadFully(
+            &image_header, sizeof(ImageHeader), start + process_metadata.GetImageOffset())) {
+      *error_msg = StringPrintf("Unable to read image header from \"%s\"", image_filename);
       return nullptr;
     }
 
@@ -1131,19 +1234,18 @@ class ImageSpace::Loader {
         const auto section_idx = static_cast<ImageHeader::ImageSections>(i);
         auto& section = image_header.GetImageSection(section_idx);
         LOG(INFO) << section_idx << " start="
-            << reinterpret_cast<void*>(image_header.GetImageBegin() + section.Offset()) << " "
-            << section;
+                  << reinterpret_cast<void*>(global_image_header.GetImageBegin() + section.Offset())
+                  << " " << section;
       }
     }
 
-    const auto& bitmap_section = image_header.GetImageBitmapSection();
-    // The location we want to map from is the first aligned page after the end of the stored
-    // (possibly compressed) data.
-    const size_t image_bitmap_offset =
-        RoundUp(sizeof(ImageHeader) + image_header.GetDataSize(), kElfSegmentAlignment);
-    const size_t end_of_bitmap = image_bitmap_offset + bitmap_section.Size();
-    if (end_of_bitmap != image_file_size) {
-      *error_msg = StringPrintf("Image file size does not equal end of bitmap: size=%zu vs. %zu.",
+    // In multi-process app images, the gc bitmap is grouped at the end of the file.
+    // The byte offset and size of the gc bitmap is stored in the ProcessMetadata.
+    const size_t image_bitmap_offset = process_metadata.GetBitmapOffset();
+    const size_t image_bitmap_size = process_metadata.GetBitmapSize();
+    const size_t end_of_bitmap = image_bitmap_offset + image_bitmap_size;
+    if (image_file_size < end_of_bitmap) {
+      *error_msg = StringPrintf("Image file size does not contain bitmap: size=%zu vs. %zu.",
                                 image_file_size,
                                 end_of_bitmap);
       return nullptr;
@@ -1157,6 +1259,7 @@ class ImageSpace::Loader {
     // into the `image_reservation`.
     MemMap map = LoadImageFile(image_filename,
                                image_location,
+                               process_metadata,
                                image_header,
                                file->Fd(),
                                start,
@@ -1170,7 +1273,7 @@ class ImageSpace::Loader {
     }
     DCHECK_EQ(0, memcmp(&image_header, map.Begin(), sizeof(ImageHeader)));
 
-    MemMap image_bitmap_map = MemMap::MapFile(bitmap_section.Size(),
+    MemMap image_bitmap_map = MemMap::MapFile(image_bitmap_size,
                                               PROT_READ,
                                               MAP_PRIVATE,
                                               file->Fd(),
@@ -1205,19 +1308,21 @@ class ImageSpace::Loader {
       }
     }
     // We only want the mirror object, not the ArtFields and ArtMethods.
-    std::unique_ptr<ImageSpace> space(new ImageSpace(image_filename,
-                                                     image_location,
-                                                     profile_files,
-                                                     std::move(map),
-                                                     std::move(bitmap),
-                                                     image_end));
+    std::unique_ptr<ImageSpace> space(
+        new ImageSpace(image_filename,
+                       image_location,
+                       profile_files,
+                       std::move(map),
+                       std::move(bitmap),
+                       image_end,
+                       std::make_unique<GlobalImageHeader>(global_image_header)));
     return space;
   }
 
   static bool CheckImageComponentCount(const ImageSpace& space,
                                        uint32_t expected_component_count,
                                        /*out*/std::string* error_msg) {
-    const ImageHeader& header = space.GetImageHeader();
+    const GlobalImageHeader& header = space.GetGlobalImageHeader();
     if (header.GetComponentCount() != expected_component_count) {
       *error_msg = StringPrintf("Unexpected component count in %s, received %u, expected %u",
                                 space.GetImageFilename().c_str(),
@@ -1231,7 +1336,7 @@ class ImageSpace::Loader {
   static bool CheckImageReservationSize(const ImageSpace& space,
                                         uint32_t expected_reservation_size,
                                         /*out*/std::string* error_msg) {
-    const ImageHeader& header = space.GetImageHeader();
+    const GlobalImageHeader& header = space.GetGlobalImageHeader();
     if (header.GetImageReservationSize() != expected_reservation_size) {
       *error_msg = StringPrintf("Unexpected reservation size in %s, received %u, expected %u",
                                 space.GetImageFilename().c_str(),
@@ -1314,14 +1419,14 @@ class ImageSpace::Loader {
   }
 
   static bool ValidateBootImageChecksum(const char* image_filename,
-                                        const ImageHeader& image_header,
+                                        const GlobalImageHeader& global_image_header,
                                         const OatFile* oat_file,
                                         ArrayRef<ImageSpace* const> boot_image_spaces,
-                                        /*out*/size_t* boot_image_space_dependencies,
-                                        /*out*/std::string* error_msg) {
+                                        /*out*/ size_t* boot_image_space_dependencies,
+                                        /*out*/ std::string* error_msg) {
     // Use the boot image component count to calculate the checksum from
     // the appropriate number of boot image chunks.
-    uint32_t boot_image_component_count = image_header.GetBootImageComponentCount();
+    uint32_t boot_image_component_count = global_image_header.GetBootImageComponentCount();
     size_t expected_image_component_count = ImageSpace::GetNumberOfComponents(boot_image_spaces);
     if (boot_image_component_count > expected_image_component_count) {
       *error_msg = StringPrintf("Too many boot image dependencies (%u > %zu) in image %s",
@@ -1335,32 +1440,35 @@ class ImageSpace::Loader {
     size_t space_pos = 0u;
     uint64_t boot_image_size = 0u;
     for (size_t component_count = 0u; component_count != boot_image_component_count; ) {
-      const ImageHeader& current_header = boot_image_spaces[space_pos]->GetImageHeader();
-      if (current_header.GetComponentCount() > boot_image_component_count - component_count) {
-        *error_msg = StringPrintf("Boot image component count in %s ends in the middle of a chunk, "
-                                      "%u is between %zu and %zu",
-                                  image_filename,
-                                  boot_image_component_count,
-                                  component_count,
-                                  component_count + current_header.GetComponentCount());
+      const GlobalImageHeader& current_global_header =
+          boot_image_spaces[space_pos]->GetGlobalImageHeader();
+      if (current_global_header.GetComponentCount() >
+          boot_image_component_count - component_count) {
+        *error_msg = StringPrintf(
+            "Boot image component count in %s ends in the middle of a chunk, "
+            "%u is between %zu and %zu",
+            image_filename,
+            boot_image_component_count,
+            component_count,
+            component_count + current_global_header.GetComponentCount());
         return false;
       }
-      component_count += current_header.GetComponentCount();
-      checksum ^= current_header.GetImageChecksum();
+      component_count += current_global_header.GetComponentCount();
+      checksum ^= current_global_header.GetImageChecksum();
       chunk_count += 1u;
-      space_pos += current_header.GetImageSpaceCount();
-      boot_image_size += current_header.GetImageReservationSize();
+      space_pos += current_global_header.GetImageSpaceCount();
+      boot_image_size += current_global_header.GetImageReservationSize();
     }
-    if (image_header.GetBootImageChecksum() != checksum) {
+    if (global_image_header.GetBootImageChecksum() != checksum) {
       *error_msg = StringPrintf("Boot image checksum mismatch (0x%08x != 0x%08x) in image %s",
-                                image_header.GetBootImageChecksum(),
+                                global_image_header.GetBootImageChecksum(),
                                 checksum,
                                 image_filename);
       return false;
     }
-    if (image_header.GetBootImageSize() != boot_image_size) {
+    if (global_image_header.GetBootImageSize() != boot_image_size) {
       *error_msg = StringPrintf("Boot image size mismatch (0x%08x != 0x%08" PRIx64 ") in image %s",
-                                image_header.GetBootImageSize(),
+                                global_image_header.GetBootImageSize(),
                                 boot_image_size,
                                 image_filename);
       return false;
@@ -1393,6 +1501,7 @@ class ImageSpace::Loader {
 
   static MemMap LoadImageFile(const char* image_filename,
                               const char* image_location,
+                              const ProcessMetadata& process_metadata,
                               const ImageHeader& image_header,
                               int fd,
                               off_t start,
@@ -1407,23 +1516,26 @@ class ImageSpace::Loader {
     Runtime* runtime = Runtime::Current();
     const size_t madvise_size_limit = runtime ? runtime->GetMadviseWillNeedSizeArt() : 0;
 
-    const bool is_compressed = image_header.HasCompressedBlock();
+    const bool is_compressed = process_metadata.HasCompressedBlock();
+    // The reserved memory size is aligned up to kElfSegmentAlignment to ensure
+    // that the next reserved area will be aligned to the value.
+    const size_t map_size = RoundUp(image_header.GetImageSize(), kElfSegmentAlignment);
+
     if (!is_compressed && allow_direct_mapping) {
       uint8_t* address = (image_reservation != nullptr) ? image_reservation->Begin() : nullptr;
       // The reserved memory size is aligned up to kElfSegmentAlignment to ensure
       // that the next reserved area will be aligned to the value.
-      MemMap map = MemMap::MapFileAtAddress(
-          address,
-          CondRoundUp<kPageSizeAgnostic>(image_header.GetImageSize(), kElfSegmentAlignment),
-          PROT_READ | PROT_WRITE,
-          MAP_PRIVATE,
-          fd,
-          start,
-          /*low_4gb=*/true,
-          image_filename,
-          /*reuse=*/false,
-          image_reservation,
-          error_msg);
+      MemMap map = MemMap::MapFileAtAddress(address,
+                                            map_size,
+                                            PROT_READ | PROT_WRITE,
+                                            MAP_PRIVATE,
+                                            fd,
+                                            start + process_metadata.GetImageOffset(),
+                                            /*low_4gb=*/true,
+                                            image_filename,
+                                            /*reuse=*/false,
+                                            image_reservation,
+                                            error_msg);
       if (map.IsValid()) {
         Runtime::MadviseFileForRange(
             madvise_size_limit, map.Size(), map.Begin(), map.End(), image_filename);
@@ -1435,19 +1547,17 @@ class ImageSpace::Loader {
     // The reserved memory size is aligned up to kElfSegmentAlignment to ensure
     // that the next reserved area will be aligned to the value.
     MemMap map = MemMap::MapAnonymous(image_location,
-                                      CondRoundUp<kPageSizeAgnostic>(image_header.GetImageSize(),
-                                                                     kElfSegmentAlignment),
+                                      map_size,
                                       PROT_READ | PROT_WRITE,
-                                      /*low_4gb=*/ true,
+                                      /*low_4gb=*/true,
                                       image_reservation,
                                       error_msg);
     if (map.IsValid()) {
-      const size_t stored_size = image_header.GetDataSize();
-      MemMap temp_map = MemMap::MapFile(sizeof(ImageHeader) + stored_size,
+      MemMap temp_map = MemMap::MapFile(sizeof(ImageHeader) + process_metadata.GetDataSize(),
                                         PROT_READ,
                                         MAP_PRIVATE,
                                         fd,
-                                        start,
+                                        start + process_metadata.GetImageOffset(),
                                         /*low_4gb=*/false,
                                         image_filename,
                                         error_msg);
@@ -1467,9 +1577,17 @@ class ImageSpace::Loader {
         const uint64_t start_time = NanoTime();
         Thread* const self = Thread::Current();
         static constexpr size_t kMinBlocks = 2u;
-        const bool use_parallel = pool != nullptr && image_header.GetBlockCount() >= kMinBlocks;
+        const bool use_parallel =
+            pool != nullptr && process_metadata.GetBlocksCount() >= kMinBlocks;
+        ArrayRef<const ImageHeader::Block> blocks =
+            process_metadata.GetBlocks(temp_map.Begin(), temp_map.Size());
+        if (process_metadata.GetBlocksCount() > 0 && blocks.empty()) {
+          *error_msg =
+              StringPrintf("Corrupted or out-of-bounds block metadata in \"%s\"", image_filename);
+          return MemMap::Invalid();
+        }
         bool failed_decompression = false;
-        for (const ImageHeader::Block& block : image_header.GetBlocks(temp_map.Begin())) {
+        for (const ImageHeader::Block& block : blocks) {
           auto function = [&](Thread*) {
             const uint64_t start2 = NanoTime();
             ScopedTrace trace("LZ4 decompress block");
@@ -1754,9 +1872,9 @@ bool ImageSpace::BootImageLayout::MatchNamedComponents(
 }
 
 bool ImageSpace::BootImageLayout::ValidateBootImageChecksum(const char* file_description,
-                                                            const ImageHeader& header,
-                                                            /*out*/std::string* error_msg) {
-  uint32_t boot_image_component_count = header.GetBootImageComponentCount();
+                                                            const GlobalImageHeader& global_header,
+                                                            /*out*/ std::string* error_msg) {
+  uint32_t boot_image_component_count = global_header.GetBootImageComponentCount();
   if (chunks_.empty() != (boot_image_component_count == 0u)) {
     *error_msg = StringPrintf("Unexpected boot image component count in %s: %u, %s",
                               file_description,
@@ -1795,50 +1913,51 @@ bool ImageSpace::BootImageLayout::ValidateBootImageChecksum(const char* file_des
                               component_count);
     return false;
   }
-  if (composite_checksum != header.GetBootImageChecksum()) {
+  if (composite_checksum != global_header.GetBootImageChecksum()) {
     *error_msg = StringPrintf("Boot image checksum mismatch in %s: 0x%08x != 0x%08x",
                               file_description,
-                              header.GetBootImageChecksum(),
+                              global_header.GetBootImageChecksum(),
                               composite_checksum);
     return false;
   }
-  if (boot_image_size != header.GetBootImageSize()) {
+  if (boot_image_size != global_header.GetBootImageSize()) {
     *error_msg = StringPrintf("Boot image size mismatch in %s: 0x%08x != 0x%08" PRIx64,
                               file_description,
-                              header.GetBootImageSize(),
+                              global_header.GetBootImageSize(),
                               boot_image_size);
     return false;
   }
   return true;
 }
 
-bool ImageSpace::BootImageLayout::ValidateHeader(const ImageHeader& header,
+bool ImageSpace::BootImageLayout::ValidateHeader(const GlobalImageHeader& global_header,
                                                  size_t bcp_index,
                                                  const char* file_description,
-                                                 /*out*/std::string* error_msg) {
+                                                 /*out*/ std::string* error_msg) {
   size_t bcp_component_count = boot_class_path_.size();
   DCHECK_LT(bcp_index, bcp_component_count);
   size_t allowed_component_count = bcp_component_count - bcp_index;
   DCHECK_LE(total_reservation_size_, kMaxTotalImageReservationSize);
   size_t allowed_reservation_size = kMaxTotalImageReservationSize - total_reservation_size_;
 
-  if (header.GetComponentCount() == 0u ||
-      header.GetComponentCount() > allowed_component_count) {
-    *error_msg = StringPrintf("Unexpected component count in %s, received %u, "
-                                  "expected non-zero and <= %zu",
-                              file_description,
-                              header.GetComponentCount(),
-                              allowed_component_count);
+  if (global_header.GetComponentCount() == 0u ||
+      global_header.GetComponentCount() > allowed_component_count) {
+    *error_msg = StringPrintf(
+        "Unexpected component count in %s, received %u, "
+        "expected non-zero and <= %zu",
+        file_description,
+        global_header.GetComponentCount(),
+        allowed_component_count);
     return false;
   }
-  if (header.GetImageReservationSize() > allowed_reservation_size) {
+  if (global_header.GetImageReservationSize() > allowed_reservation_size) {
     *error_msg = StringPrintf("Reservation size too big in %s: %u > %zu",
                               file_description,
-                              header.GetImageReservationSize(),
+                              global_header.GetImageReservationSize(),
                               allowed_reservation_size);
     return false;
   }
-  if (!ValidateBootImageChecksum(file_description, header, error_msg)) {
+  if (!ValidateBootImageChecksum(file_description, global_header, error_msg)) {
     return false;
   }
 
@@ -1921,7 +2040,7 @@ bool ImageSpace::BootImageLayout::ReadHeader(const std::string& base_location,
   int bcp_image_fd = bcp_index < boot_class_path_image_files_.size() ?
                          boot_class_path_image_files_[bcp_index].Fd() :
                          -1;
-  ImageHeader header;
+  GlobalImageHeader global_header;
   // When BCP image is provided as FD, it needs to be dup'ed (since it's stored in unique_fd) so
   // that it can later be used in LoadComponents.
   auto image_file = bcp_image_fd >= 0
@@ -1932,41 +2051,43 @@ bool ImageSpace::BootImageLayout::ReadHeader(const std::string& base_location,
                               actual_filename.c_str());
     return false;
   }
-  if (!ReadSpecificImageHeader(image_file.get(), actual_filename.c_str(), &header, error_msg)) {
+  if (!ReadSpecificGlobalImageHeader(
+          image_file.get(), actual_filename.c_str(), /*start=*/0, &global_header, error_msg)) {
     return false;
   }
   const char* file_description = actual_filename.c_str();
-  if (!ValidateHeader(header, bcp_index, file_description, error_msg)) {
+  if (!ValidateHeader(global_header, bcp_index, file_description, error_msg)) {
     return false;
   }
 
   // Validate oat files. We do it here so that the boot image will be re-compiled in memory if it's
   // outdated.
-  size_t component_count = (header.GetImageSpaceCount() == 1u) ? header.GetComponentCount() : 1u;
-  for (size_t i = 0; i < header.GetImageSpaceCount(); i++) {
+  size_t component_count =
+      (global_header.GetImageSpaceCount() == 1u) ? global_header.GetComponentCount() : 1u;
+  for (size_t i = 0; i < global_header.GetImageSpaceCount(); i++) {
     if (!ValidateOatFile(base_location, base_filename, bcp_index + i, component_count, error_msg)) {
       return false;
     }
   }
 
   if (chunks_.empty()) {
-    base_address_ = reinterpret_cast32<uint32_t>(header.GetImageBegin());
+    base_address_ = reinterpret_cast32<uint32_t>(global_header.GetImageBegin());
   }
   ImageChunk chunk;
   chunk.base_location = base_location;
   chunk.base_filename = base_filename;
   chunk.start_index = bcp_index;
-  chunk.component_count = header.GetComponentCount();
-  chunk.image_space_count = header.GetImageSpaceCount();
-  chunk.reservation_size = header.GetImageReservationSize();
-  chunk.checksum = header.GetImageChecksum();
-  chunk.boot_image_component_count = header.GetBootImageComponentCount();
-  chunk.boot_image_checksum = header.GetBootImageChecksum();
-  chunk.boot_image_size = header.GetBootImageSize();
+  chunk.component_count = global_header.GetComponentCount();
+  chunk.image_space_count = global_header.GetImageSpaceCount();
+  chunk.reservation_size = global_header.GetImageReservationSize();
+  chunk.checksum = global_header.GetImageChecksum();
+  chunk.boot_image_component_count = global_header.GetBootImageComponentCount();
+  chunk.boot_image_checksum = global_header.GetBootImageChecksum();
+  chunk.boot_image_size = global_header.GetBootImageSize();
   chunks_.push_back(std::move(chunk));
-  next_bcp_index_ = bcp_index + header.GetComponentCount();
-  total_component_count_ += header.GetComponentCount();
-  total_reservation_size_ += header.GetImageReservationSize();
+  next_bcp_index_ = bcp_index + global_header.GetComponentCount();
+  total_component_count_ += global_header.GetComponentCount();
+  total_reservation_size_ += global_header.GetImageReservationSize();
   return true;
 }
 
@@ -2133,16 +2254,17 @@ bool ImageSpace::BootImageLayout::CompileBootclasspathElements(
   }
 
   // Read and validate the image header.
-  ImageHeader header;
+  GlobalImageHeader global_header;
   {
     File image_file(art_fd.release(), /*check_usage=*/ false);
-    if (!ReadSpecificImageHeader(&image_file, "compiled image file", &header, error_msg)) {
+    if (!ReadSpecificGlobalImageHeader(
+            &image_file, "compiled image file", /*start=*/0, &global_header, error_msg)) {
       return false;
     }
     art_fd.reset(image_file.Release());
   }
   const char* file_description = "compiled image file";
-  if (!ValidateHeader(header, bcp_index, file_description, error_msg)) {
+  if (!ValidateHeader(global_header, bcp_index, file_description, error_msg)) {
     return false;
   }
 
@@ -2152,20 +2274,20 @@ bool ImageSpace::BootImageLayout::CompileBootclasspathElements(
   chunk.base_filename = base_filename;
   chunk.profile_files = profile_filenames;
   chunk.start_index = bcp_index;
-  chunk.component_count = header.GetComponentCount();
-  chunk.image_space_count = header.GetImageSpaceCount();
-  chunk.reservation_size = header.GetImageReservationSize();
-  chunk.checksum = header.GetImageChecksum();
-  chunk.boot_image_component_count = header.GetBootImageComponentCount();
-  chunk.boot_image_checksum = header.GetBootImageChecksum();
-  chunk.boot_image_size = header.GetBootImageSize();
+  chunk.component_count = global_header.GetComponentCount();
+  chunk.image_space_count = global_header.GetImageSpaceCount();
+  chunk.reservation_size = global_header.GetImageReservationSize();
+  chunk.checksum = global_header.GetImageChecksum();
+  chunk.boot_image_component_count = global_header.GetBootImageComponentCount();
+  chunk.boot_image_checksum = global_header.GetBootImageChecksum();
+  chunk.boot_image_size = global_header.GetBootImageSize();
   chunk.art_fd.reset(art_fd.release());
   chunk.vdex_fd.reset(vdex_fd.release());
   chunk.oat_fd.reset(oat_fd.release());
   chunks_.push_back(std::move(chunk));
-  next_bcp_index_ = bcp_index + header.GetComponentCount();
-  total_component_count_ += header.GetComponentCount();
-  total_reservation_size_ += header.GetImageReservationSize();
+  next_bcp_index_ = bcp_index + global_header.GetComponentCount();
+  total_component_count_ += global_header.GetComponentCount();
+  total_reservation_size_ += global_header.GetImageReservationSize();
   return true;
 }
 
@@ -2479,8 +2601,8 @@ class ImageSpace::BootImageLoader {
 
     if (executable_) {
       const void* boot_image_begin = spaces.front()->Begin();
-      ArtMethod* resolution_method =
-          spaces.front()->GetImageHeader().GetImageMethod(ImageHeader::kResolutionMethod);
+      ArtMethod* resolution_method = spaces.front()->GetGlobalImageHeader().GetImageMethod(
+          GlobalImageHeader::kResolutionMethod);
       for (const std::unique_ptr<ImageSpace>& space : spaces) {
         DCHECK(space->oat_file_non_owned_->IsExecutable());
         space->oat_file_non_owned_->InitializeRelocations(resolution_method, boot_image_begin);
@@ -2499,9 +2621,10 @@ class ImageSpace::BootImageLoader {
     TimingLogger::ScopedTiming timing("MaybeRelocateSpaces", logger);
     ImageSpace* first_space = spaces.front().get();
     const ImageHeader& first_space_header = first_space->GetImageHeader();
-    int64_t base_diff64 =
-        static_cast<int64_t>(reinterpret_cast32<uint32_t>(first_space->Begin())) -
-        static_cast<int64_t>(reinterpret_cast32<uint32_t>(first_space_header.GetImageBegin()));
+    const GlobalImageHeader& first_space_global_header = first_space->GetGlobalImageHeader();
+    int64_t base_diff64 = static_cast<int64_t>(reinterpret_cast32<uint32_t>(first_space->Begin())) -
+                          static_cast<int64_t>(reinterpret_cast32<uint32_t>(
+                              first_space_global_header.GetImageBegin()));
     if (!relocate_) {
       DCHECK_EQ(base_diff64, 0);
     }
@@ -2524,9 +2647,9 @@ class ImageSpace::BootImageLoader {
     TimingLogger::ScopedTiming timing("DeduplicateInternedStrings", logger);
     DCHECK(!spaces.empty());
     size_t num_spaces = spaces.size();
-    const ImageHeader& primary_header = spaces.front()->GetImageHeader();
-    size_t primary_image_count = primary_header.GetImageSpaceCount();
-    size_t primary_image_component_count = primary_header.GetComponentCount();
+    const GlobalImageHeader& primary_global_header = spaces.front()->GetGlobalImageHeader();
+    size_t primary_image_count = primary_global_header.GetImageSpaceCount();
+    size_t primary_image_component_count = primary_global_header.GetComponentCount();
     DCHECK_LE(primary_image_count, num_spaces);
     // The primary boot image can be generated with `--single-image` on device, when generated
     // in-memory or with odrefresh.
@@ -2534,10 +2657,10 @@ class ImageSpace::BootImageLoader {
     size_t component_count = primary_image_component_count;
     size_t space_pos = primary_image_count;
     while (space_pos != num_spaces) {
-      const ImageHeader& current_header = spaces[space_pos]->GetImageHeader();
-      size_t image_space_count = current_header.GetImageSpaceCount();
+      const GlobalImageHeader& current_global_header = spaces[space_pos]->GetGlobalImageHeader();
+      size_t image_space_count = current_global_header.GetImageSpaceCount();
       DCHECK_LE(image_space_count, num_spaces - space_pos);
-      size_t dependency_component_count = current_header.GetBootImageComponentCount();
+      size_t dependency_component_count = current_global_header.GetBootImageComponentCount();
       DCHECK_LE(dependency_component_count, component_count);
       if (dependency_component_count < component_count) {
         // There shall be no duplicate strings with the components that this space depends on.
@@ -2545,11 +2668,12 @@ class ImageSpace::BootImageLoader {
         size_t start_component_count = primary_image_component_count;
         size_t start_pos = primary_image_count;
         while (start_component_count != dependency_component_count) {
-          const ImageHeader& dependency_header = spaces[start_pos]->GetImageHeader();
-          DCHECK_LE(dependency_header.GetComponentCount(),
+          const GlobalImageHeader& dependency_global_header =
+              spaces[start_pos]->GetGlobalImageHeader();
+          DCHECK_LE(dependency_global_header.GetComponentCount(),
                     dependency_component_count - start_component_count);
-          start_component_count += dependency_header.GetComponentCount();
-          start_pos += dependency_header.GetImageSpaceCount();
+          start_component_count += dependency_global_header.GetComponentCount();
+          start_pos += dependency_global_header.GetImageSpaceCount();
         }
         // Remove duplicates from all intern tables belonging to the chunk.
         ArrayRef<const std::unique_ptr<ImageSpace>> old_spaces =
@@ -2567,7 +2691,7 @@ class ImageSpace::BootImageLoader {
           }
         }
       }
-      component_count += current_header.GetComponentCount();
+      component_count += current_global_header.GetComponentCount();
       space_pos += image_space_count;
     }
   }
@@ -2676,9 +2800,9 @@ class ImageSpace::BootImageLoader {
                                   error_msg->c_str());
         return false;
       }
-      const ImageHeader& image_header = space->GetImageHeader();
+      const GlobalImageHeader& global_image_header = space->GetGlobalImageHeader();
       uint32_t oat_checksum = oat_file->GetOatHeader().GetChecksum();
-      uint32_t image_oat_checksum = image_header.GetOatChecksum();
+      uint32_t image_oat_checksum = global_image_header.GetOatChecksum();
       if (oat_checksum != image_oat_checksum) {
         *error_msg = StringPrintf("Failed to match oat file checksum 0x%x to expected oat checksum"
                                   " 0x%x in image %s",
@@ -2694,7 +2818,7 @@ class ImageSpace::BootImageLoader {
           oat_file->GetOatHeader().GetStoreValueByKey(OatHeader::kBootClassPathChecksumsKey);
       oat_boot_class_path_checksums =
           (oat_boot_class_path_checksums != nullptr) ? oat_boot_class_path_checksums : "";
-      size_t component_count = image_header.GetComponentCount();
+      size_t component_count = global_image_header.GetComponentCount();
       if (component_count == 0u) {
         if (oat_boot_class_path[0] != 0 || oat_boot_class_path_checksums[0] != 0) {
           *error_msg = StringPrintf("Unexpected non-empty boot class path %s and/or checksums %s"
@@ -2732,9 +2856,9 @@ class ImageSpace::BootImageLoader {
           return false;
         }
       }
-      ptrdiff_t relocation_diff = space->Begin() - image_header.GetImageBegin();
-      CHECK(image_header.GetOatDataBegin() != nullptr);
-      uint8_t* oat_data_begin = image_header.GetOatDataBegin() + relocation_diff;
+      ptrdiff_t relocation_diff = space->Begin() - global_image_header.GetImageBegin();
+      CHECK(global_image_header.GetOatDataBegin() != nullptr);
+      uint8_t* oat_data_begin = global_image_header.GetOatDataBegin() + relocation_diff;
       if (oat_file->Begin() != oat_data_begin) {
         *error_msg = StringPrintf("Oat file '%s' referenced from image %s has unexpected begin"
                                       " %p v. %p",
@@ -2852,29 +2976,31 @@ class ImageSpace::BootImageLoader {
           !Loader::CheckImageComponentCount(*space, expected_component_count, error_msg)) {
         return false;
       }
-      const ImageHeader& header = space->GetImageHeader();
-      if (i == 0 && (chunk.checksum != header.GetImageChecksum() ||
-                     chunk.image_space_count != header.GetImageSpaceCount() ||
-                     chunk.boot_image_component_count != header.GetBootImageComponentCount() ||
-                     chunk.boot_image_checksum != header.GetBootImageChecksum() ||
-                     chunk.boot_image_size != header.GetBootImageSize())) {
-        *error_msg = StringPrintf("Image header modified since previously read from %s; "
-                                      "checksum: 0x%08x -> 0x%08x,"
-                                      "image_space_count: %u -> %u"
-                                      "boot_image_component_count: %u -> %u, "
-                                      "boot_image_checksum: 0x%08x -> 0x%08x"
-                                      "boot_image_size: 0x%08x -> 0x%08x",
-                                  space->GetImageFilename().c_str(),
-                                  chunk.checksum,
-                                  chunk.image_space_count,
-                                  header.GetImageSpaceCount(),
-                                  header.GetImageChecksum(),
-                                  chunk.boot_image_component_count,
-                                  header.GetBootImageComponentCount(),
-                                  chunk.boot_image_checksum,
-                                  header.GetBootImageChecksum(),
-                                  chunk.boot_image_size,
-                                  header.GetBootImageSize());
+      const GlobalImageHeader& global_header = space->GetGlobalImageHeader();
+      if (i == 0 &&
+          (chunk.checksum != global_header.GetImageChecksum() ||
+           chunk.image_space_count != global_header.GetImageSpaceCount() ||
+           chunk.boot_image_component_count != global_header.GetBootImageComponentCount() ||
+           chunk.boot_image_checksum != global_header.GetBootImageChecksum() ||
+           chunk.boot_image_size != global_header.GetBootImageSize())) {
+        *error_msg = StringPrintf(
+            "Image header modified since previously read from %s; "
+            "checksum: 0x%08x -> 0x%08x,"
+            "image_space_count: %u -> %u"
+            "boot_image_component_count: %u -> %u, "
+            "boot_image_checksum: 0x%08x -> 0x%08x"
+            "boot_image_size: 0x%08x -> 0x%08x",
+            space->GetImageFilename().c_str(),
+            chunk.checksum,
+            chunk.image_space_count,
+            global_header.GetImageSpaceCount(),
+            global_header.GetImageChecksum(),
+            chunk.boot_image_component_count,
+            global_header.GetBootImageComponentCount(),
+            chunk.boot_image_checksum,
+            global_header.GetBootImageChecksum(),
+            chunk.boot_image_size,
+            global_header.GetBootImageSize());
         return false;
       }
     }
@@ -2883,9 +3009,10 @@ class ImageSpace::BootImageLoader {
     size_t dependency_component_count = 0;
     while (dependency_component_count < chunk.boot_image_component_count &&
            dependency_count < max_dependency_count) {
-      const ImageHeader& current_header = (*spaces)[dependency_count]->GetImageHeader();
-      dependency_component_count += current_header.GetComponentCount();
-      dependency_count += current_header.GetImageSpaceCount();
+      const GlobalImageHeader& current_global_header =
+          (*spaces)[dependency_count]->GetGlobalImageHeader();
+      dependency_component_count += current_global_header.GetComponentCount();
+      dependency_count += current_global_header.GetImageSpaceCount();
     }
     if (dependency_component_count != chunk.boot_image_component_count) {
       *error_msg = StringPrintf(
@@ -3056,7 +3183,6 @@ bool ImageSpace::IsBootClassPathOnDisk(InstructionSet image_isa) {
                          runtime->GetBootClassPathOatFiles(),
                          &runtime->GetApexVersions());
   const std::string image_location = layout.GetPrimaryImageLocation();
-  std::unique_ptr<ImageHeader> image_header;
   std::string error_msg;
 
   std::string system_filename;
@@ -3067,10 +3193,11 @@ bool ImageSpace::IsBootClassPathOnDisk(InstructionSet image_isa) {
                         &system_filename,
                         &has_system)) {
     DCHECK(has_system);
-    image_header = ReadSpecificImageHeader(system_filename.c_str(), &error_msg);
+    GlobalImageHeader global_header;
+    return ReadSpecificGlobalImageHeader(system_filename.c_str(), &global_header, &error_msg);
   }
 
-  return image_header != nullptr;
+  return false;
 }
 
 bool ImageSpace::LoadBootImage(const std::vector<std::string>& boot_class_path,
@@ -3347,15 +3474,16 @@ std::string ImageSpace::GetBootClassPathChecksums(
     DCHECK_NE(main_space->oat_file_non_owned_->GetOatDexFiles().size(), 0u);
     DCHECK_EQ(main_space->oat_file_non_owned_->GetOatDexFiles()[0]->GetDexFileLocation().ToString(),
               boot_class_path[bcp_pos]->GetLocation().ToString());
-    const ImageHeader& current_header = main_space->GetImageHeader();
-    uint32_t image_space_count = current_header.GetImageSpaceCount();
+    const GlobalImageHeader& current_global_header = main_space->GetGlobalImageHeader();
+    uint32_t image_space_count = current_global_header.GetImageSpaceCount();
     DCHECK_NE(image_space_count, 0u);
     DCHECK_LE(image_space_count, image_spaces.size() - image_pos);
     if (image_pos != 0u) {
       boot_image_checksum += ':';
     }
-    uint32_t component_count = current_header.GetComponentCount();
-    AppendImageChecksum(component_count, current_header.GetImageChecksum(), &boot_image_checksum);
+    uint32_t component_count = current_global_header.GetComponentCount();
+    AppendImageChecksum(
+        component_count, current_global_header.GetImageChecksum(), &boot_image_checksum);
     for (size_t space_index = 0; space_index != image_space_count; ++space_index) {
       const ImageSpace* space = image_spaces[image_pos + space_index];
       const OatFile* oat_file = space->oat_file_non_owned_;
@@ -3466,12 +3594,13 @@ bool ImageSpace::VerifyBootClassPathChecksums(
   size_t image_pos = 0u;
   while (image_pos != num_image_spaces && oat_checksums.starts_with("i")) {
     // Verify the current image checksum.
-    const ImageHeader& current_header = image_spaces[image_pos]->GetImageHeader();
-    uint32_t image_space_count = current_header.GetImageSpaceCount();
+    const GlobalImageHeader& current_global_header =
+        image_spaces[image_pos]->GetGlobalImageHeader();
+    uint32_t image_space_count = current_global_header.GetImageSpaceCount();
     DCHECK_NE(image_space_count, 0u);
     DCHECK_LE(image_space_count, image_spaces.size() - image_pos);
-    uint32_t component_count = current_header.GetComponentCount();
-    uint32_t checksum = current_header.GetImageChecksum();
+    uint32_t component_count = current_global_header.GetComponentCount();
+    uint32_t checksum = current_global_header.GetImageChecksum();
     if (!CheckAndRemoveImageChecksum(component_count, checksum, &oat_checksums, error_msg)) {
       DCHECK(!error_msg->empty());
       return false;

@@ -32,7 +32,9 @@
 #include "scoped_thread_state_change-inl.h"
 #include "scoped_thread_state_change.h"
 #include "thread.h"
+#include "art_field-inl.h"
 #include "virtual_thread_common.h"
+#include "well_known_classes-inl.h"
 #include "well_known_classes.h"
 
 namespace art HIDDEN {
@@ -71,10 +73,11 @@ static void Continuation_enterSpecial(
   ScopedObjectAccess soa(env);
   StackHandleScope<2> hs(self);
   Handle<mirror::Object> continuation = hs.NewHandle(soa.Decode<mirror::Object>(cont));
-  Handle<mirror::VirtualThreadContext> v_context = hs.NewHandle(
-    ObjPtr<mirror::VirtualThreadContext>::DownCast(
-      WellKnownClasses::jdk_internal_vm_Continuation_virtualThreadContext->GetObject(
-        continuation.Get())));
+  ArtField* const vtc_field = WellKnownClasses::jdk_internal_vm_Continuation_virtualThreadContext;
+  Handle<mirror::VirtualThreadContext> v_context =
+      hs.NewHandle(ObjPtr<mirror::VirtualThreadContext>::DownCast(
+          vtc_field->GetObject(WellKnownClasses::jdk_internal_vm_Continuation.Get(),
+                               continuation.Get())));
   ObjPtr<mirror::Object> parked_states = v_context->GetParkedStates();
 
   bool is_continue = j_is_continue;

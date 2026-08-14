@@ -73,7 +73,7 @@ OatFileAssistantContext::OatFileAssistantContext(Runtime* runtime)
       BootImageInfo& boot_image_info = boot_image_info_list.emplace_back();
       boot_image_info.component_count = image_space->GetComponentCount();
       ImageSpace::AppendImageChecksum(image_space->GetComponentCount(),
-                                      image_space->GetImageHeader().GetImageChecksum(),
+                                      image_space->GetGlobalImageHeader().GetImageChecksum(),
                                       &boot_image_info.checksum);
     }
   }

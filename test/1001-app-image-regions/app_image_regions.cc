@@ -39,9 +39,9 @@ extern "C" JNIEXPORT jint JNICALL Java_Main_checkAppImageSectionSize(JNIEnv*, jc
   for (auto* space : Runtime::Current()->GetHeap()->GetContinuousSpaces()) {
     if (space->IsImageSpace()) {
       auto* image_space = space->AsImageSpace();
-      const auto& image_header = image_space->GetImageHeader();
-      if (image_header.IsAppImage() && image_space->HasAddress(klass_ptr.Ptr())) {
-        return image_header.GetObjectsSection().Size();
+      if (image_space->GetGlobalImageHeader().IsAppImage() &&
+          image_space->HasAddress(klass_ptr.Ptr())) {
+        return image_space->GetImageHeader().GetObjectsSection().Size();
       }
     }
   }

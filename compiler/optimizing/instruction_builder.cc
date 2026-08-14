@@ -2412,7 +2412,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(ui
                                     class_loader);
   DCHECK_EQ(resolved_field == nullptr, soa.Self()->IsExceptionPending())
       << "field="
-      << ((resolved_field == nullptr) ? "null" : resolved_field->PrettyField())
+      << ((resolved_field == nullptr) ? "null" : resolved_field->PrettyField(declaring_class))
       << ", exception="
       << (soa.Self()->IsExceptionPending() ? soa.Self()->GetException()->Dump() : "null");
   if (UNLIKELY(resolved_field == nullptr)) {
@@ -2472,7 +2472,7 @@ std::pair<ObjPtr<mirror::Class>, ArtField*> HInstructionBuilder::ResolveField(ui
     ReflectiveHandle<ArtField> resolved_field_handle(rhs.NewHandle(resolved_field));
     StackHandleScope<1> hs(soa.Self());
     HandleWrapperObjPtr<mirror::Class> h = hs.NewHandleWrapper(&declaring_class);
-    if (resolved_field->ResolveType().IsNull()) {
+    if (resolved_field->ResolveType(declaring_class).IsNull()) {
       // ArtField::ResolveType() may fail as evidenced with a dexing bug (b/78788577).
       soa.Self()->ClearException();
       return std::make_pair(nullptr, nullptr);  // Failure

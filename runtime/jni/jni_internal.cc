@@ -242,13 +242,17 @@ char* GetUncompressedStringUTFChars(const uint16_t* chars, size_t length, char* 
   return dest;
 }
 
-bool IsUnmodifiable(ArtField* field) REQUIRES_SHARED(Locks::mutator_lock_) {
-  return field->IsUnmodifiable([field]() REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE {
-    // The field type should have been resolved by `FindFieldJNI()` before returning a `fieldID`.
-    ObjPtr<mirror::Class> field_type = field->LookupResolvedType();
-    DCHECK(field_type != nullptr);
-    return field_type;
-  });
+bool IsUnmodifiable(ObjPtr<mirror::Class> declaring_class, ArtField* field)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  return field->IsUnmodifiable(
+      declaring_class,
+      [declaring_class, field]() REQUIRES_SHARED(Locks::mutator_lock_) ALWAYS_INLINE {
+        // The field type should have been resolved by `FindFieldJNI()` before
+        // returning a `fieldID`.
+        ObjPtr<mirror::Class> field_type = field->LookupResolvedType(declaring_class);
+        DCHECK(field_type != nullptr);
+        return field_type;
+      });
 }
 
 // Fast-path helper to read primitive values directly from an object at the
@@ -358,7 +362,7 @@ static void NotifySetObjectField(ObjPtr<mirror::Class>& declaring_class,
                                  jobject obj,
                                  jobject jval)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCHECK_EQ(field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
+  DCHECK_EQ(field->GetTypeAsPrimitiveType(declaring_class), Primitive::kPrimNot);
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
   if (UNLIKELY(instrumentation->HasFieldWriteListeners())) {
     Thread* self = Thread::Current();
@@ -391,7 +395,7 @@ static void NotifySetPrimitiveField(ObjPtr<mirror::Class>& declaring_class,
                                     jobject obj,
                                     JValue val)
     REQUIRES_SHARED(Locks::mutator_lock_) {
-  DCHECK_NE(field->GetTypeAsPrimitiveType(), Primitive::kPrimNot);
+  DCHECK_NE(field->GetTypeAsPrimitiveType(declaring_class), Primitive::kPrimNot);
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
   if (UNLIKELY(instrumentation->HasFieldWriteListeners())) {
     Thread* self = Thread::Current();
@@ -738,7 +742,7 @@ jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField*
     return jni::EncodeOffsetId(field->GetOffset().Uint32Value(), field->IsVolatile());
   }
   return reinterpret_cast<jfieldID>(const_cast<dex::FieldId*>(
-      &field->GetDexFile()->GetFieldId(field->GetDexFieldIndex())));
+      &field->GetDexFile(declaring_class)->GetFieldId(field->GetDexFieldIndex())));
 }
 
 // Helper to recursively search the class hierarchy (superclass and interfaces)
@@ -1846,7 +1850,7 @@ class JNI {
     }
     auto [cls, f] = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass());
     NotifyGetField(cls, f, obj);
-    return soa.AddLocalReference<jobject>(f->GetObject(soa.Decode<mirror::Object>(obj)));
+    return soa.AddLocalReference<jobject>(f->GetObject(cls, soa.Decode<mirror::Object>(obj)));
   }
 
   static jobject GetStaticObjectField(JNIEnv* env, jclass java_class, jfieldID fid) {
@@ -1887,7 +1891,7 @@ class JNI {
     auto [cls, f] =
         jni::DecodeArtField<kEnableIndexIds>(fid, soa.Decode<mirror::Class>(java_class));
     NotifyGetField(cls, f, nullptr);
-    return soa.AddLocalReference<jobject>(f->GetObject(cls));
+    return soa.AddLocalReference<jobject>(f->GetObject(cls, cls));
   }
 
   static void SetObjectField(JNIEnv* env, jobject java_object, jfieldID fid, jobject java_value) {
@@ -1911,22 +1915,22 @@ class JNI {
     ObjPtr<mirror::Class> cls = pair.first;
     ArtField* f = pair.second;
     NotifySetObjectField(cls, f, java_object, java_value);
-    f->SetObject<false>(o, soa.Decode<mirror::Object>(java_value));
+    f->SetObject<false>(cls, o, soa.Decode<mirror::Object>(java_value));
   }
 
   static bool IsInitialized(ObjPtr<mirror::Class> declaring_class, ArtField* f)
       REQUIRES_SHARED(Locks::mutator_lock_) {
-    DCHECK(f->IsStatic()) << f->PrettyField();
-    bool is_prim = f->IsPrimitiveType();
+    DCHECK(f->IsStatic()) << f->PrettyField(declaring_class);
+    bool is_prim = f->IsPrimitiveType(declaring_class);
     bool is_ref = !is_prim;
-    return (is_ref && !f->GetObject(declaring_class).IsNull()) ||
+    return (is_ref && !f->GetObject(declaring_class, declaring_class).IsNull()) ||
             (is_prim && !IsZero(declaring_class, f));
   }
 
   static void RecordModificationAttempt(ObjPtr<mirror::Class> declaring_class, ArtField* f)
       REQUIRES_SHARED(Locks::mutator_lock_) {
-    DCHECK(f->IsStatic()) << f->PrettyField();
-    if (UNLIKELY(f->IsFinal() && !f->IsWriteProtected())) {
+    DCHECK(f->IsStatic()) << f->PrettyField(declaring_class);
+    if (UNLIKELY(f->IsFinal() && !f->IsWriteProtected(declaring_class))) {
       if (!Runtime::Current()->IsJavaDebuggableAtInit() || IsInitialized(declaring_class, f)) {
         if (declaring_class->IsBootStrapClassLoaded()) {
           Runtime::Current()->GetMetrics()->BcpStaticFinalFieldOverwrite()->AddOne();
@@ -1942,12 +1946,12 @@ class JNI {
     RecordModificationAttempt(declaring_class, f);
     // Android Studio needs to be able to overwrite newly introduced fields in class redefinition
     // process.
-    if (IsUnmodifiable(f)) {
+    if (IsUnmodifiable(declaring_class, f)) {
       if (!Runtime::Current()->IsJavaDebuggableAtInit()) {
         LOG(FATAL) << "Cannot set "
                    << PrettyJavaAccessFlags(f->GetAccessFlags())
                    << " field "
-                   << ArtField::PrettyField(f)
+                   << ArtField::PrettyField(f, declaring_class)
                    << " of class "
                    << declaring_class->PrettyClass();
       } else {
@@ -1955,7 +1959,7 @@ class JNI {
           LOG(FATAL) << "Cannot set value of already initialized "
                      << PrettyJavaAccessFlags(f->GetAccessFlags())
                      << " field "
-                     << ArtField::PrettyField(f)
+                     << ArtField::PrettyField(f, declaring_class)
                      << " of class "
                      << declaring_class->PrettyClass();
         }
@@ -1983,7 +1987,7 @@ class JNI {
     }
     NotifySetObjectField(cls, f, nullptr, java_value);
     ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
-    f->SetObject<false>(cls, v);
+    f->SetObject<false>(cls, cls, v);
   }
 
 #define GET_PRIMITIVE_FIELD(fn, instance) \
@@ -1998,14 +2002,14 @@ class JNI {
     uint32_t offset = jni::DecodeOffsetId(fid); \
     bool is_volatile = jni::IsVolatileOffsetId(fid); \
     using ReturnType = decltype(std::declval<ArtField*>()->Get ##fn ( \
-        std::declval<ObjPtr<mirror::Object>>())); \
+        std::declval<ObjPtr<mirror::Class>>(), std::declval<ObjPtr<mirror::Object>>())); \
     return GetPrimitiveFieldValue<ReturnType>(o, MemberOffset(offset), is_volatile); \
   } \
   auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass()); \
   ObjPtr<mirror::Class> cls = pair.first; \
   ArtField* f = pair.second; \
   NotifyGetField(cls, f, instance); \
-  return f->Get ##fn (soa.Decode<mirror::Object>(instance))
+  return f->Get ##fn (cls, soa.Decode<mirror::Object>(instance))
 
 #define GET_STATIC_PRIMITIVE_FIELD(fn, java_class) \
   CHECK_NON_NULL_ARGUMENT_RETURN_ZERO(fid); \
@@ -2020,7 +2024,7 @@ class JNI {
       !Runtime::Current()->GetInstrumentation()->HasFieldReadListeners()) { \
     uintptr_t fid_val = jni::DecodeDirectFieldPointer(fid); \
     using ReturnType = decltype(std::declval<ArtField*>()->Get ##fn ( \
-        std::declval<ObjPtr<mirror::Object>>())); \
+        std::declval<ObjPtr<mirror::Class>>(), std::declval<ObjPtr<mirror::Object>>())); \
     auto* raw_ptr = reinterpret_cast<ReturnType*>(fid_val); \
     std::atomic_ref<ReturnType> atomic_val(*raw_ptr); \
     if (jni::IsDirectFieldPointerVolatile(fid)) { \
@@ -2034,7 +2038,7 @@ class JNI {
   ObjPtr<mirror::Class> cls = pair.first; \
   ArtField* f = pair.second; \
   NotifyGetField(cls, f, nullptr); \
-  return f->Get ##fn (cls);
+  return f->Get ##fn (cls, cls);
 
 #define SET_PRIMITIVE_FIELD(fn, instance, value) \
   CHECK_NON_NULL_ARGUMENT_RETURN_VOID(instance); \
@@ -2053,34 +2057,34 @@ class JNI {
   ObjPtr<mirror::Class> cls = pair.first; \
   ArtField* f = pair.second; \
   NotifySetPrimitiveField(cls, f, instance, JValue::FromPrimitive<decltype(value)>(value)); \
-  f->Set ##fn <false>(soa.Decode<mirror::Object>(instance), value)
+  f->Set ##fn <false>(cls, soa.Decode<mirror::Object>(instance), value)
 
   static bool IsZero(ObjPtr<mirror::Class> declaring_class, ArtField* f)
       REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(f->IsStatic());
 
-    switch (f->GetTypeAsPrimitiveType()) {
+    switch (f->GetTypeAsPrimitiveType(declaring_class)) {
       case Primitive::Type::kPrimBoolean:
-        return f->GetBoolean(declaring_class) == 0;
+        return f->GetBoolean(declaring_class, declaring_class) == 0;
       case Primitive::kPrimByte:
-        return f->GetByte(declaring_class) == 0;
+        return f->GetByte(declaring_class, declaring_class) == 0;
       case Primitive::kPrimChar:
-        return f->GetChar(declaring_class) == 0;
+        return f->GetChar(declaring_class, declaring_class) == 0;
       case Primitive::kPrimShort:
-        return f->GetShort(declaring_class) == 0;
+        return f->GetShort(declaring_class, declaring_class) == 0;
       case Primitive::kPrimInt:
-        return f->GetInt(declaring_class) == 0;
+        return f->GetInt(declaring_class, declaring_class) == 0;
       case Primitive::kPrimLong:
-        return f->GetLong(declaring_class) == 0;
+        return f->GetLong(declaring_class, declaring_class) == 0;
       case Primitive::kPrimFloat:
-        return f->GetFloat(declaring_class) == 0.0f;
+        return f->GetFloat(declaring_class, declaring_class) == 0.0f;
       case Primitive::kPrimDouble:
-        return f->GetDouble(declaring_class) == 0.0;
+        return f->GetDouble(declaring_class, declaring_class) == 0.0;
       case Primitive::kPrimVoid:
       case Primitive::kPrimNot:
-        LOG(FATAL) << f->PrettyField()
+        LOG(FATAL) << f->PrettyField(declaring_class)
                    << " expected to be primitive, but is "
-                   << f->GetTypeAsPrimitiveType();
+                   << f->GetTypeAsPrimitiveType(declaring_class);
         UNREACHABLE();
     }
   }
@@ -2116,7 +2120,7 @@ class JNI {
     Runtime::Current()->GetMetrics()->StableFieldOverwrite()->AddOne(); \
   } \
   NotifySetPrimitiveField(cls, f, nullptr, JValue::FromPrimitive<decltype(value)>(value)); \
-  f->Set ##fn <false>(cls, value)
+  f->Set ##fn <false>(cls, cls, value)
 
   static jboolean GetBooleanField(JNIEnv* env, jobject obj, jfieldID fid) {
     GET_PRIMITIVE_FIELD(Boolean, obj);
@@ -3327,7 +3331,8 @@ class JNI {
     }
 
     // Buffer.address is non-null when the |java_buffer| is direct.
-    return reinterpret_cast<void*>(WellKnownClasses::java_nio_Buffer_address->GetLong(buffer));
+    return reinterpret_cast<void*>(WellKnownClasses::java_nio_Buffer_address->GetLong(
+        WellKnownClasses::java_nio_Buffer.Get(), buffer));
   }
 
   static jlong GetDirectBufferCapacity(JNIEnv* env, jobject java_buffer) {
@@ -3358,7 +3363,8 @@ class JNI {
       return -1;
     }
 
-    return static_cast<jlong>(WellKnownClasses::java_nio_Buffer_capacity->GetInt(buffer.Get()));
+    return static_cast<jlong>(WellKnownClasses::java_nio_Buffer_capacity->GetInt(
+        WellKnownClasses::java_nio_Buffer.Get(), buffer.Get()));
   }
 
   static jobjectRefType GetObjectRefType([[maybe_unused]] JNIEnv* env, jobject java_object) {

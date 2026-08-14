@@ -680,7 +680,7 @@ TEST_F(Dex2oatImageTest, TestExtension) {
     ASSERT_TRUE(load_ok) << error_msg;
     ASSERT_EQ(head_dex_files.size() + 1u, boot_image_spaces.size());
     ASSERT_EQ(single_dex_files.size(),
-              boot_image_spaces.back()->GetImageHeader().GetComponentCount());
+              boot_image_spaces.back()->GetGlobalImageHeader().GetComponentCount());
 
     // Load primary boot image and fail to load the single extension, specifying
     // invalid extension component name but a valid profile file.
@@ -700,7 +700,7 @@ TEST_F(Dex2oatImageTest, TestExtension) {
     ASSERT_TRUE(load_ok) << error_msg;
     ASSERT_EQ(head_dex_files.size() + 1u, boot_image_spaces.size());
     ASSERT_EQ(single_dex_files.size(),
-              boot_image_spaces.back()->GetImageHeader().GetComponentCount());
+              boot_image_spaces.back()->GetGlobalImageHeader().GetComponentCount());
 
     // Load primary boot image and two extensions, specifying invalid extension component
     // names but valid profile files. (Compile extensions by running dex2oat.)
@@ -713,9 +713,10 @@ TEST_F(Dex2oatImageTest, TestExtension) {
     ASSERT_TRUE(load_ok) << error_msg;
     ASSERT_EQ(head_dex_files.size() + 2u, boot_image_spaces.size());
     ASSERT_EQ(mid_dex_files.size(),
-              boot_image_spaces[head_dex_files.size()]->GetImageHeader().GetComponentCount());
-    ASSERT_EQ(tail_dex_files.size(),
-              boot_image_spaces[head_dex_files.size() + 1u]->GetImageHeader().GetComponentCount());
+              boot_image_spaces[head_dex_files.size()]->GetGlobalImageHeader().GetComponentCount());
+    ASSERT_EQ(
+        tail_dex_files.size(),
+        boot_image_spaces[head_dex_files.size() + 1u]->GetGlobalImageHeader().GetComponentCount());
 
     // Load primary boot image and fail to load extensions, specifying invalid component
     // names but valid profile file only for the second one. As we fail to load the first

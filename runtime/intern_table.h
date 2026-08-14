@@ -205,6 +205,9 @@ class InternTable {
   void ChangeWeakRootState(gc::WeakRootState new_state)
       REQUIRES(!Locks::intern_table_lock_);
 
+  // Clears non-boot-image (app) strings from the intern table.
+  EXPORT void ClearAppStrings() REQUIRES(!Locks::intern_table_lock_);
+
  private:
   // Table which holds pre zygote and post zygote interned strings. There is one instance for
   // weak interns and strong interns.

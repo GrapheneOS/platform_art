@@ -40,7 +40,6 @@
 #include "base/macros.h"
 #include "base/mutex.h"
 #include "base/socket_peer_is_trusted.h"
-#include "com_android_art_rw_flags.h"
 #include "debugger.h"
 #include "fd_transport.h"
 #include "jdwpargs.h"
@@ -487,7 +486,7 @@ void AdbConnectionState::SendDdmPacket(uint32_t id,
                                        DdmPacketType packet_type,
                                        uint32_t type,
                                        art::ArrayRef<const uint8_t> data) {
-  if (com::android::art::rw::flags::reject_ddm_packets_in_jdwp()) {
+  if (art::Dbg::IsDdmDisabled()) {
     LOG(ERROR) << "Not sending ddms data of type "
                << StringPrintf("%c%c%c%c",
                                static_cast<char>(type >> 24),
@@ -921,7 +920,7 @@ void AdbConnectionState::HandleDataWithoutAgent(art::Thread* self) {
 
   // At this point, we are dealing with a ddm packet which according to this flag, is no longer
   // supported
-  if (com::android::art::rw::flags::reject_ddm_packets_in_jdwp()) {
+  if (art::Dbg::IsDdmDisabled()) {
     LOG(ERROR) << "Rejecting incoming DDM packet due to DDM being disabled";
     // Send JDWP NOT_IMPLEMENTED (99) error reply
     SendJdwpError(pkt_id, kJdwpErrorNotImplemented);

@@ -3004,8 +3004,9 @@ void ConcurrentCopying::AssertToSpaceInvariant(GcRootSource* gc_root_source,
           // No info.
         } else if (gc_root_source->HasArtField()) {
           ArtField* field = gc_root_source->GetArtField();
-          LOG(FATAL_WITHOUT_ABORT) << "gc root in field " << field << " "
-                                   << ArtField::PrettyField(field);
+          LOG(FATAL_WITHOUT_ABORT)
+              << "gc root in field " << field << " "
+              << ArtField::PrettyField(field, field->GetDeclaringClassDeprecated());
           RootPrinter root_printer;
           field->VisitRoots(root_printer);
         } else if (gc_root_source->HasArtMethod()) {

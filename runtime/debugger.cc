@@ -25,7 +25,6 @@
 
 #include "android-base/macros.h"
 #include "android-base/stringprintf.h"
-
 #include "arch/context.h"
 #include "art_field-inl.h"
 #include "art_method-inl.h"
@@ -34,10 +33,12 @@
 #include "base/memory_tool.h"
 #include "base/pointer_size.h"
 #include "base/safe_map.h"
+#include "base/sdk_version.h"
 #include "base/strlcpy.h"
 #include "base/time_utils.h"
 #include "class_linker-inl.h"
 #include "class_linker.h"
+#include "com_android_art_rw_flags.h"
 #include "dex/descriptors_names.h"
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_annotations.h"
@@ -224,11 +225,15 @@ bool Dbg::DdmHandleChunk(JNIEnv* env,
    *
    * So we're pretty much stuck with copying data around multiple times.
    */
+  ObjPtr<mirror::Class> chunk_class = chunk->GetClass();
   ObjPtr<mirror::ByteArray> reply_data = ObjPtr<mirror::ByteArray>::DownCast(
-      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_data->GetObject(chunk));
-  jint offset = WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_offset->GetInt(chunk);
-  jint length = WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_length->GetInt(chunk);
-  *out_type = WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_type->GetInt(chunk);
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_data->GetObject(chunk_class, chunk));
+  jint offset =
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_offset->GetInt(chunk_class, chunk);
+  jint length =
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_length->GetInt(chunk_class, chunk);
+  *out_type =
+      WellKnownClasses::org_apache_harmony_dalvik_ddmc_Chunk_type->GetInt(chunk_class, chunk);
 
   VLOG(jdwp) << StringPrintf("DDM reply: type=0x%08x data=%p offset=%d length=%d",
                              type,
@@ -285,6 +290,13 @@ void Dbg::DdmDisconnected() {
   gDdmThreadNotification = false;
 }
 
+// Returns true if DDM packet handling is disabled. DDM rejection is gated by flag
+// and limited to Android releases starting from API 38 and above (SdkVersion::kC is
+// API 37, so checking that the SDK version is strictly greater than kC targets API 38+).
+bool Dbg::IsDdmDisabled() {
+  return com::android::art::rw::flags::reject_ddm_packets_in_jdwp() &&
+         IsSdkVersionSetAndMoreThan(Runtime::Current()->GetSdkVersion(), SdkVersion::kC);
+}
 
 /*
  * Send a notification when a thread starts, stops, or changes its name.

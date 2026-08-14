@@ -547,7 +547,7 @@ static void Unsafe_unpark(JNIEnv* env, jobject, jobject jthread) {
     // already terminated.
     ArtField* unparked = WellKnownClasses::java_lang_Thread_unparkedBeforeStart;
     // JNI must use non transactional mode.
-    unparked->SetBoolean<false>(mirror_thread, JNI_TRUE);
+    unparked->SetBoolean<false>(WellKnownClasses::java_lang_Thread.Get(), mirror_thread, JNI_TRUE);
   }
 }
 

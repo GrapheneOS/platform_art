@@ -852,7 +852,7 @@ TEST_F(ConstantFoldingTest, AssumeValueStaticFieldGetKnownValue) {
   ASSERT_TRUE(integer_class->IsInitialized() || integer_class->IsInitializing());
   ArtField* field = integer_class->FindDeclaredStaticField("MAX_VALUE", "I");
   ASSERT_NE(field, nullptr) << "Could not find java.lang.Integer.MAX_VALUE";
-  ASSERT_EQ(field->GetTypeAsPrimitiveType(), Primitive::kPrimInt);
+  ASSERT_EQ(field->GetTypeAsPrimitiveType(integer_class), Primitive::kPrimInt);
 
   // Setup graph: Entry -> Main -> Exit
   // Main block will contain: LoadClass -> StaticFieldGet -> Return

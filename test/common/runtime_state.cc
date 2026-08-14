@@ -629,8 +629,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_Main_getPerProcessProfileFilename(JNIE
                                                                             jstring filename) {
   ScopedUtfChars filename_chars(env, filename);
   CHECK(filename_chars.c_str() != nullptr);
-  std::string per_process_filename =
-      ProfileSaver::GetPerProcessProfileFilename(filename_chars.c_str());
+  std::string per_process_filename = ProfileSaver::GetPerProcessProfileFilename(
+      filename_chars.c_str(), ProfileSaver::GetCachedProcessName());
   return env->NewStringUTF(per_process_filename.c_str());
 }
 

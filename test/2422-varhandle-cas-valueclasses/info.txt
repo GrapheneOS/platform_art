@@ -1,0 +1,1 @@
+CAS operation on value class instances should behave as per `==` operator.

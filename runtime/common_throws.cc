@@ -25,6 +25,7 @@
 #include "art_field-inl.h"
 #include "art_method-inl.h"
 #include "art_method.h"
+#include "class_root-inl.h"
 #include "class_linker-inl.h"
 #include "debug_print.h"
 #include "dex/dex_file-inl.h"
@@ -233,16 +234,22 @@ void ThrowIllegalAccessErrorMethod(ObjPtr<mirror::Class> referrer, ArtMethod* ac
   ThrowException("Ljava/lang/IllegalAccessError;", referrer, msg.str().c_str());
 }
 
-void ThrowIllegalAccessErrorField(ObjPtr<mirror::Class> referrer, ArtField* accessed) {
+void ThrowIllegalAccessErrorField(ObjPtr<mirror::Class> referrer,
+                                  ObjPtr<mirror::Class> declaring_class,
+                                  ArtField* accessed) {
   std::ostringstream msg;
-  msg << "Field '" << ArtField::PrettyField(accessed, false) << "' is inaccessible to class '"
-      << mirror::Class::PrettyDescriptor(referrer) << "'";
+  msg << "Field '"
+      << ArtField::PrettyField(accessed, declaring_class, false)
+      << "' is inaccessible to class '" << mirror::Class::PrettyDescriptor(referrer) << "'";
   ThrowException("Ljava/lang/IllegalAccessError;", referrer, msg.str().c_str());
 }
 
-void ThrowIllegalAccessErrorFinalField(ArtMethod* referrer, ArtField* accessed) {
+void ThrowIllegalAccessErrorFinalField(ArtMethod* referrer,
+                                       ObjPtr<mirror::Class> declaring_class,
+                                       ArtField* accessed) {
   std::ostringstream msg;
-  msg << "Final field '" << ArtField::PrettyField(accessed, false)
+  msg << "Final field '"
+      << ArtField::PrettyField(accessed, declaring_class, false)
       << "' cannot be written to by method '" << ArtMethod::PrettyMethod(referrer) << "'";
   ThrowException("Ljava/lang/IllegalAccessError;",
                  referrer != nullptr ? referrer->GetDeclaringClass() : nullptr,
@@ -319,12 +326,14 @@ void ThrowIncompatibleClassChangeErrorClassForInterfaceDispatch(ArtMethod* inter
                  msg.str().c_str());
 }
 
-void ThrowIncompatibleClassChangeErrorField(ArtField* resolved_field,
+void ThrowIncompatibleClassChangeErrorField(ObjPtr<mirror::Class> declaring_class,
+                                            ArtField* resolved_field,
                                             bool is_static,
                                             ArtMethod* referrer) {
   std::ostringstream msg;
-  msg << "Expected '" << ArtField::PrettyField(resolved_field) << "' to be a "
-      << (is_static ? "static" : "instance") << " field" << " rather than a "
+  msg << "Expected '"
+      << ArtField::PrettyField(resolved_field, declaring_class)
+      << "' to be a " << (is_static ? "static" : "instance") << " field" << " rather than a "
       << (is_static ? "instance" : "static") << " field";
   ThrowException("Ljava/lang/IncompatibleClassChangeError;", referrer->GetDeclaringClass(),
                  msg.str().c_str());
@@ -455,11 +464,18 @@ void ThrowNoSuchMethodError(ObjPtr<mirror::Class> c,
 
 // NullPointerException
 
-void ThrowNullPointerExceptionForFieldAccess(ArtField* field, ArtMethod* method, bool is_read) {
+void ThrowNullPointerExceptionForFieldAccess(ObjPtr<mirror::Class> declaring_class,
+                                             ArtField* field,
+                                             ArtMethod* method,
+                                             bool is_read) {
   std::ostringstream msg;
-  msg << "Attempt to " << (is_read ? "read from" : "write to") << " field '"
-      << ArtField::PrettyField(field) << "' on a null object reference in method '"
-      << ArtMethod::PrettyMethod(method) << "'";
+  msg << "Attempt to " << (is_read ? "read from" : "write to") << " field '";
+  if (field != nullptr) {
+    msg << ArtField::PrettyField(field, declaring_class);
+  } else {
+    msg << "null";
+  }
+  msg << "' on a null object reference in method '" << ArtMethod::PrettyMethod(method) << "'";
   ThrowException("Ljava/lang/NullPointerException;", nullptr, msg.str().c_str());
 }
 
@@ -635,7 +651,7 @@ void ThrowNullPointerExceptionFromDexPC(bool check_address, uintptr_t addr) {
       auto [cls, field] =
           Runtime::Current()->GetClassLinker()->ResolveField(instr.VRegC_22c(), method, false);
       Thread::Current()->ClearException();  // Resolution may fail, ignore.
-      ThrowNullPointerExceptionForFieldAccess(field, method, /* is_read= */ true);
+      ThrowNullPointerExceptionForFieldAccess(cls, field, method, /* is_read= */ true);
       break;
     }
     case Instruction::IPUT:
@@ -648,7 +664,7 @@ void ThrowNullPointerExceptionFromDexPC(bool check_address, uintptr_t addr) {
       auto [cls, field] = Runtime::Current()->GetClassLinker()->ResolveField(
           instr.VRegC_22c(), method, /* is_static= */ false);
       Thread::Current()->ClearException();  // Resolution may fail, ignore.
-      ThrowNullPointerExceptionForFieldAccess(field, method, /* is_read= */ false);
+      ThrowNullPointerExceptionForFieldAccess(cls, field, method, /* is_read= */ false);
       break;
     }
     case Instruction::AGET:
@@ -791,40 +807,49 @@ void ThrowStackOverflowError(Thread* self) {
         LOG(WARNING) << "Could not throw new StackOverflowError because message allocation failed.";
         return;
       }
-      WellKnownClasses::java_lang_Throwable_detailMessage
-          ->SetObject</*kTransactionActive=*/ false>(exc.Get(), s);
+      ArtField* const detail_message_field = WellKnownClasses::java_lang_Throwable_detailMessage;
+      detail_message_field->SetObject</*kTransactionActive=*/false>(
+          GetClassRoot(ClassRoot::kJavaLangThrowable), exc.Get(), s);
     }
 
     // cause.
-    WellKnownClasses::java_lang_Throwable_cause
-        ->SetObject</*kTransactionActive=*/ false>(exc.Get(), exc.Get());
+    ArtField* const cause_field = WellKnownClasses::java_lang_Throwable_cause;
+    cause_field->SetObject</*kTransactionActive=*/false>(
+        GetClassRoot(ClassRoot::kJavaLangThrowable), exc.Get(), exc.Get());
 
     // suppressedExceptions.
     {
       ObjPtr<mirror::Class> j_u_c = WellKnownClasses::java_util_Collections.Get();
       DCHECK(j_u_c->IsInitialized());
+      ArtField* const empty_list_field = WellKnownClasses::java_util_Collections_EMPTY_LIST;
       ObjPtr<mirror::Object> empty_list =
-          WellKnownClasses::java_util_Collections_EMPTY_LIST->GetObject(j_u_c);
+          empty_list_field->GetObject(j_u_c, j_u_c);
       CHECK(empty_list != nullptr);
-      WellKnownClasses::java_lang_Throwable_suppressedExceptions
-          ->SetObject</*kTransactionActive=*/ false>(exc.Get(), empty_list);
+      ArtField* const suppressed_exceptions_field =
+          WellKnownClasses::java_lang_Throwable_suppressedExceptions;
+      suppressed_exceptions_field->SetObject</*kTransactionActive=*/false>(
+          GetClassRoot(ClassRoot::kJavaLangThrowable), exc.Get(), empty_list);
     }
 
     // stackState is set as result of fillInStackTrace. fillInStackTrace calls
     // nativeFillInStackTrace.
     ObjPtr<mirror::Object> stack_state_val = self->CreateInternalStackTrace(soa);
     if (stack_state_val != nullptr) {
-      WellKnownClasses::java_lang_Throwable_stackState
-          ->SetObject</*kTransactionActive=*/ false>(exc.Get(), stack_state_val);
+      ArtField* const stack_state_field = WellKnownClasses::java_lang_Throwable_stackState;
+      stack_state_field->SetObject</*kTransactionActive=*/false>(
+          GetClassRoot(ClassRoot::kJavaLangThrowable), exc.Get(), stack_state_val);
 
       // stackTrace.
       ObjPtr<mirror::Class> l_u_ea = WellKnownClasses::libcore_util_EmptyArray.Get();
       DCHECK(l_u_ea->IsInitialized());
+      ArtField* const empty_ste_field =
+          WellKnownClasses::libcore_util_EmptyArray_STACK_TRACE_ELEMENT;
       ObjPtr<mirror::Object> empty_ste =
-          WellKnownClasses::libcore_util_EmptyArray_STACK_TRACE_ELEMENT->GetObject(l_u_ea);
+          empty_ste_field->GetObject(l_u_ea, l_u_ea);
       CHECK(empty_ste != nullptr);
-      WellKnownClasses::java_lang_Throwable_stackTrace
-          ->SetObject</*kTransactionActive=*/ false>(exc.Get(), empty_ste);
+      ArtField* const stack_trace_field = WellKnownClasses::java_lang_Throwable_stackTrace;
+      stack_trace_field->SetObject</*kTransactionActive=*/false>(
+          GetClassRoot(ClassRoot::kJavaLangThrowable), exc.Get(), empty_ste);
     } else {
       LOG(WARNING) << "Could not create stack trace.";
       // Note: we'll create an exception without stack state, which is valid.

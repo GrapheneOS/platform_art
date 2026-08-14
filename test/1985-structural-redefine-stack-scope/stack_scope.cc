@@ -81,10 +81,11 @@ extern "C" JNICALL jobject JNIEXPORT Java_Main_NativeFieldScopeCheck(JNIEnv* env
           (rf->IsStatic() ? mirror::MethodHandle::Kind::kStaticGet
                           : mirror::MethodHandle::Kind::kInstanceGet),
           mt)));
-  CHECK_EQ(rf.Get(), bf.Get()) << "rf: " << rf->PrettyField() << " bf: " << bf->PrettyField();
+  CHECK_EQ(rf.Get(), bf.Get()) << "rf: " << rf->PrettyField(h_klass.Get())
+                               << " bf: " << bf->PrettyField(h_klass.Get());
   // TODO Modify this to work for when run doesn't cause a change.
-  CHECK_NE(pre_ptr, rf.Get()) << "pre_ptr: " << pre_ptr->PrettyField()
-                              << " rf: " << rf->PrettyField();
+  CHECK_NE(pre_ptr, rf.Get()) << "pre_ptr: " << pre_ptr->PrettyField(h_klass.Get())
+                              << " rf: " << rf->PrettyField(h_klass.Get());
   CHECK_EQ(fid, jni::EncodeArtField(h_klass.Get(), rf.Get()));
   return soa.AddLocalReference<jobject>(mhi.Get());
 }

@@ -296,11 +296,11 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
         if (f.IsStatic() || !f.IsValid()) {
           continue;
         }
-        DCHECK(f.IsFinal()) << f.PrettyField();
-        switch (f.GetTypeAsPrimitiveType()) {
+        DCHECK(f.IsFinal()) << f.PrettyField(clazz);
+        switch (f.GetTypeAsPrimitiveType(clazz)) {
           case Primitive::kPrimNot: {
-            ObjPtr<mirror::Object> lhs_ref_field = f.GetObject(lhs);
-            ObjPtr<mirror::Object> rhs_ref_field = f.GetObject(rhs);
+            ObjPtr<mirror::Object> lhs_ref_field = f.GetObject(clazz, lhs);
+            ObjPtr<mirror::Object> rhs_ref_field = f.GetObject(clazz, rhs);
             if (lhs_ref_field == rhs_ref_field) {
               break;
             }
@@ -318,34 +318,34 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
             break;
           }
           case Primitive::kPrimByte:
-            if (f.GetByte(lhs) != f.GetByte(rhs)) {
+            if (f.GetByte(clazz, lhs) != f.GetByte(clazz, rhs)) {
               return false;
             }
             break;
           case Primitive::kPrimBoolean:
-            if (f.GetBoolean(lhs) != f.GetBoolean(rhs)) {
+            if (f.GetBoolean(clazz, lhs) != f.GetBoolean(clazz, rhs)) {
               return false;
             }
             break;
           case Primitive::kPrimChar:
-            if (f.GetChar(lhs) != f.GetChar(rhs)) {
+            if (f.GetChar(clazz, lhs) != f.GetChar(clazz, rhs)) {
               return false;
             }
             break;
           case Primitive::kPrimShort:
-            if (f.GetShort(lhs) != f.GetShort(rhs)) {
+            if (f.GetShort(clazz, lhs) != f.GetShort(clazz, rhs)) {
               return false;
             }
             break;
           case Primitive::kPrimInt:
           case Primitive::kPrimFloat:
-            if (f.Get32(lhs) != f.Get32(rhs)) {
+            if (f.Get32(clazz, lhs) != f.Get32(clazz, rhs)) {
               return false;
             }
             break;
           case Primitive::kPrimLong:
           case Primitive::kPrimDouble:
-            if (f.Get64(lhs) != f.Get64(rhs)) {
+            if (f.Get64(clazz, lhs) != f.Get64(clazz, rhs)) {
               return false;
             }
             break;
@@ -423,10 +423,10 @@ void Object::CheckFieldAssignmentImpl(MemberOffset field_offset, ObjPtr<Object> 
   for (ObjPtr<Class> cur = c; cur != nullptr; cur = cur->GetSuperClass()) {
     for (ArtField& field : cur->GetFields()) {
       if (!field.IsStatic() && field.GetOffset().Int32Value() == field_offset.Int32Value()) {
-        CHECK_NE(field.GetTypeAsPrimitiveType(), Primitive::kPrimNot);
+        CHECK_NE(field.GetTypeAsPrimitiveType(cur), Primitive::kPrimNot);
         // TODO: resolve the field type for moving GC.
         ObjPtr<mirror::Class> field_type =
-            kMovingCollector ? field.LookupResolvedType() : field.ResolveType();
+            kMovingCollector ? field.LookupResolvedType(cur) : field.ResolveType(cur);
         if (field_type != nullptr) {
           CHECK(field_type->IsAssignableFrom(new_value->GetClass()));
         }
@@ -439,12 +439,14 @@ void Object::CheckFieldAssignmentImpl(MemberOffset field_offset, ObjPtr<Object> 
     return;
   }
   if (IsClass()) {
-    for (ArtField& field : AsClass()->GetFields()) {
+    ObjPtr<Class> declaring_class = AsClass();
+    for (ArtField& field : declaring_class->GetFields()) {
       if (field.IsStatic() && field.GetOffset().Int32Value() == field_offset.Int32Value()) {
-        CHECK_NE(field.GetTypeAsPrimitiveType(), Primitive::kPrimNot);
+        CHECK_NE(field.GetTypeAsPrimitiveType(declaring_class), Primitive::kPrimNot);
         // TODO: resolve the field type for moving GC.
-        ObjPtr<mirror::Class> field_type =
-            kMovingCollector ? field.LookupResolvedType() : field.ResolveType();
+        ObjPtr<mirror::Class> field_type = kMovingCollector
+                                               ? field.LookupResolvedType(declaring_class)
+                                               : field.ResolveType(declaring_class);
         if (field_type != nullptr) {
           CHECK(field_type->IsAssignableFrom(new_value->GetClass()));
         }

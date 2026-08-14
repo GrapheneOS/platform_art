@@ -381,9 +381,10 @@ class ScopedCheck {
       return false;
     }
     ObjPtr<mirror::Class> c = o->GetClass();
-    if (c->FindInstanceField(f->GetName(), f->GetTypeDescriptor()).second == nullptr) {
+    if (c->FindInstanceField(f->GetName(cls), f->GetTypeDescriptor(cls)).second == nullptr) {
       AbortF("jfieldID %s not valid for an object of class %s",
-             f->PrettyField().c_str(), o->PrettyTypeOf().c_str());
+             f->PrettyField(cls).c_str(),
+             o->PrettyTypeOf().c_str());
       return false;
     }
     return true;
@@ -789,34 +790,43 @@ class ScopedCheck {
     DCHECK(field != nullptr);  // Already checked by Check.
     if (is_static != field->IsStatic()) {
       AbortF("attempt to access %s field %s: %p",
-             field->IsStatic() ? "static" : "non-static", field->PrettyField().c_str(), fid);
+             field->IsStatic() ? "static" : "non-static",
+             field->PrettyField(cls).c_str(),
+             fid);
       return false;
     }
-    if (type != field->GetTypeAsPrimitiveType()) {
+    if (type != field->GetTypeAsPrimitiveType(cls)) {
       AbortF("attempt to access field %s of type %s with the wrong type %s: %p",
-             field->PrettyField().c_str(),
-             PrettyDescriptor(field->GetTypeDescriptor()).c_str(),
-             PrettyDescriptor(type).c_str(), fid);
+             field->PrettyField(cls).c_str(),
+             PrettyDescriptor(field->GetTypeDescriptor(cls)).c_str(),
+             PrettyDescriptor(type).c_str(),
+             fid);
       return false;
     }
     if (is_static) {
       ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(obj);
       if (o == nullptr || !o->IsClass()) {
         AbortF("attempt to access static field %s with a class argument of type %s: %p",
-               field->PrettyField().c_str(), o->PrettyTypeOf().c_str(), fid);
+               field->PrettyField(cls).c_str(),
+               o->PrettyTypeOf().c_str(),
+               fid);
         return false;
       }
       ObjPtr<mirror::Class> c = o->AsClass();
       if (!cls->IsAssignableFrom(c)) {
         AbortF("attempt to access static field %s with an incompatible class argument of %s: %p",
-               field->PrettyField().c_str(), mirror::Class::PrettyDescriptor(c).c_str(), fid);
+               field->PrettyField(cls).c_str(),
+               mirror::Class::PrettyDescriptor(c).c_str(),
+               fid);
         return false;
       }
     } else {
       ObjPtr<mirror::Object> o = soa.Decode<mirror::Object>(obj);
       if (o == nullptr || !cls->IsAssignableFrom(o->GetClass())) {
         AbortF("attempt to access field %s from an object argument of type %s: %p",
-               field->PrettyField().c_str(), o->PrettyTypeOf().c_str(), fid);
+               field->PrettyField(cls).c_str(),
+               o->PrettyTypeOf().c_str(),
+               fid);
         return false;
       }
     }

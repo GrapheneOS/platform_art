@@ -113,10 +113,14 @@ void ThrowIllegalAccessErrorClassForMethodDispatch(ObjPtr<mirror::Class> referre
 void ThrowIllegalAccessErrorMethod(ObjPtr<mirror::Class> referrer, ArtMethod* accessed)
     REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
-EXPORT void ThrowIllegalAccessErrorField(ObjPtr<mirror::Class> referrer, ArtField* accessed)
+EXPORT void ThrowIllegalAccessErrorField(ObjPtr<mirror::Class> referrer,
+                                         ObjPtr<mirror::Class> declaring_class,
+                                         ArtField* accessed)
     REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
-EXPORT void ThrowIllegalAccessErrorFinalField(ArtMethod* referrer, ArtField* accessed)
+EXPORT void ThrowIllegalAccessErrorFinalField(ArtMethod* referrer,
+                                              ObjPtr<mirror::Class> declaring_class,
+                                              ArtField* accessed)
     REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
 EXPORT void ThrowIllegalAccessError(ObjPtr<mirror::Class> referrer, const char* fmt, ...)
@@ -155,8 +159,10 @@ EXPORT void ThrowIncompatibleClassChangeErrorClassForInterfaceDispatch(
     ArtMethod* interface_method, ObjPtr<mirror::Object> this_object, ArtMethod* referrer)
     REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
-EXPORT void ThrowIncompatibleClassChangeErrorField(
-    ArtField* resolved_field, bool is_static, ArtMethod* referrer)
+EXPORT void ThrowIncompatibleClassChangeErrorField(ObjPtr<mirror::Class> declaring_class,
+                                                   ArtField* resolved_field,
+                                                   bool is_static,
+                                                   ArtMethod* referrer)
     REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
 void ThrowIncompatibleClassChangeError(ObjPtr<mirror::Class> referrer, const char* fmt, ...)
@@ -230,7 +236,10 @@ void ThrowNoSuchMethodError(ObjPtr<mirror::Class> c,
 
 // NullPointerException
 EXPORT
-void ThrowNullPointerExceptionForFieldAccess(ArtField* field, ArtMethod* method, bool is_read)
+void ThrowNullPointerExceptionForFieldAccess(ObjPtr<mirror::Class> declaring_class,
+                                             ArtField* field,
+                                             ArtMethod* method,
+                                             bool is_read)
     REQUIRES_SHARED(Locks::mutator_lock_) COLD_ATTR;
 
 EXPORT void ThrowNullPointerExceptionForMethodAccess(uint32_t method_idx, InvokeType type)

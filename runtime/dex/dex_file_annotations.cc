@@ -219,7 +219,8 @@ static const AnnotationSetItem* FindAnnotationSetForField(Handle<mirror::Class> 
     DCHECK(declaring_class->IsProxyClass());
     return nullptr;
   }
-  return FindAnnotationSetForField(*field->GetDexFile(), *class_def, field->GetDexFieldIndex());
+  return FindAnnotationSetForField(
+      *field->GetDexFile(declaring_class.Get()), *class_def, field->GetDexFieldIndex());
 }
 
 const AnnotationItem* SearchAnnotationSet(const DexFile& dex_file,
@@ -626,7 +627,7 @@ bool ProcessAnnotationValue(const ClassData& klass,
         }
         Handle<mirror::Class> field_class(hs.NewHandle(cls));
         Runtime::Current()->GetClassLinker()->EnsureInitialized(self, field_class, true, true);
-        element_object = enum_field->GetObject(field_class.Get());
+        element_object = enum_field->GetObject(field_class.Get(), field_class.Get());
         set_object = true;
       }
       break;
@@ -1977,27 +1978,44 @@ void RuntimeEncodedStaticFieldValueIterator::ReadValueToField(Handle<mirror::Cla
                                                               ArtField* field) const {
   DCHECK(dex_cache_ != nullptr);
   switch (type_) {
-    case kBoolean: field->SetBoolean<kTransactionActive>(declaring_class.Get(), jval_.z);
-        break;
-    case kByte:    field->SetByte<kTransactionActive>(declaring_class.Get(), jval_.b); break;
-    case kShort:   field->SetShort<kTransactionActive>(declaring_class.Get(), jval_.s); break;
-    case kChar:    field->SetChar<kTransactionActive>(declaring_class.Get(), jval_.c); break;
-    case kInt:     field->SetInt<kTransactionActive>(declaring_class.Get(), jval_.i); break;
-    case kLong:    field->SetLong<kTransactionActive>(declaring_class.Get(), jval_.j); break;
-    case kFloat:   field->SetFloat<kTransactionActive>(declaring_class.Get(), jval_.f); break;
-    case kDouble:  field->SetDouble<kTransactionActive>(declaring_class.Get(), jval_.d); break;
-    case kNull:    field->SetObject<kTransactionActive>(declaring_class.Get(), nullptr); break;
+    case kBoolean:
+      field->SetBoolean<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.z);
+      break;
+    case kByte:
+      field->SetByte<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.b);
+      break;
+    case kShort:
+      field->SetShort<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.s);
+      break;
+    case kChar:
+      field->SetChar<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.c);
+      break;
+    case kInt:
+      field->SetInt<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.i);
+      break;
+    case kLong:
+      field->SetLong<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.j);
+      break;
+    case kFloat:
+      field->SetFloat<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.f);
+      break;
+    case kDouble:
+      field->SetDouble<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), jval_.d);
+      break;
+    case kNull:
+      field->SetObject<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), nullptr);
+      break;
     case kString: {
       ObjPtr<mirror::String> resolved = linker_->ResolveString(dex::StringIndex(jval_.i),
                                                                dex_cache_);
-      field->SetObject<kTransactionActive>(declaring_class.Get(), resolved);
+      field->SetObject<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), resolved);
       break;
     }
     case kType: {
       ObjPtr<mirror::Class> resolved = linker_->ResolveType(dex::TypeIndex(jval_.i),
                                                             dex_cache_,
                                                             class_loader_);
-      field->SetObject<kTransactionActive>(declaring_class.Get(), resolved);
+      field->SetObject<kTransactionActive>(declaring_class.Get(), declaring_class.Get(), resolved);
       break;
     }
     default: UNIMPLEMENTED(FATAL) << ": type " << type_;

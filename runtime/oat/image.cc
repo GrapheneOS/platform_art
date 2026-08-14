@@ -18,15 +18,16 @@
 
 #include <lz4.h>
 #include <lz4hc.h>
-#include <sstream>
 #include <sys/stat.h>
 #include <zlib.h>
 
-#include "android-base/stringprintf.h"
+#include <sstream>
 
 #include "base/bit_utils.h"
 #include "base/length_prefixed_array.h"
+#include "base/stl_util.h"
 #include "base/utils.h"
+#include "gc/accounting/space_bitmap.h"
 #include "mirror/object-inl.h"
 #include "mirror/object_array-inl.h"
 #include "mirror/object_array.h"
@@ -34,59 +35,66 @@
 
 namespace art HIDDEN {
 
-const uint8_t ImageHeader::kImageMagic[] = { 'a', 'r', 't', '\n' };
-// Last change: Add an intrinsic for Class.isAssignableFrom.
-const uint8_t ImageHeader::kImageVersion[] = { '1', '1', '9', '\0' };
+void GlobalImageHeader::SetMagicAndVersion() {
+  memcpy(magic_, kImageMagic, sizeof(kImageMagic));
+  memcpy(version_, kImageVersion, sizeof(kImageVersion));
+}
 
-ImageHeader::ImageHeader(uint32_t image_reservation_size,
-                         uint32_t component_count,
-                         uint32_t image_begin,
-                         uint32_t image_size,
-                         ImageSection* sections,
-                         uint32_t image_roots,
-                         uint32_t oat_checksum,
-                         uint32_t oat_file_begin,
-                         uint32_t oat_data_begin,
-                         uint32_t oat_data_end,
-                         uint32_t oat_file_end,
-                         uint32_t boot_image_begin,
-                         uint32_t boot_image_size,
-                         uint32_t boot_image_component_count,
-                         uint32_t boot_image_checksum,
-                         PointerSize pointer_size)
-  : image_reservation_size_(image_reservation_size),
-    component_count_(component_count),
-    image_begin_(image_begin),
-    image_size_(image_size),
-    image_checksum_(0u),
-    oat_checksum_(oat_checksum),
-    oat_file_begin_(oat_file_begin),
-    oat_data_begin_(oat_data_begin),
-    oat_data_end_(oat_data_end),
-    oat_file_end_(oat_file_end),
-    boot_image_begin_(boot_image_begin),
-    boot_image_size_(boot_image_size),
-    boot_image_component_count_(boot_image_component_count),
-    boot_image_checksum_(boot_image_checksum),
-    image_roots_(image_roots),
-    pointer_size_(pointer_size) {
+GlobalImageHeader::GlobalImageHeader(uint32_t image_reservation_size,
+                                     uint32_t component_count,
+                                     uint32_t image_begin,
+                                     uint32_t image_checksum,
+                                     uint32_t oat_checksum,
+                                     uint32_t oat_file_begin,
+                                     uint32_t oat_data_begin,
+                                     uint32_t oat_data_end,
+                                     uint32_t oat_file_end,
+                                     uint32_t boot_image_begin,
+                                     uint32_t boot_image_size,
+                                     uint32_t boot_image_component_count,
+                                     uint32_t boot_image_checksum,
+                                     uint32_t process_count,
+                                     uint32_t process_metadata_section_offset,
+                                     ImageType image_type)
+    : image_reservation_size_(image_reservation_size),
+      component_count_(component_count),
+      image_begin_(image_begin),
+      image_checksum_(image_checksum),
+      oat_checksum_(oat_checksum),
+      oat_file_begin_(oat_file_begin),
+      oat_data_begin_(oat_data_begin),
+      oat_data_end_(oat_data_end),
+      oat_file_end_(oat_file_end),
+      boot_image_begin_(boot_image_begin),
+      boot_image_size_(boot_image_size),
+      boot_image_component_count_(boot_image_component_count),
+      boot_image_checksum_(boot_image_checksum),
+      process_count_(process_count),
+      process_metadata_section_offset_(process_metadata_section_offset),
+      image_type_(image_type) {
   CHECK_EQ(image_begin, RoundUp(image_begin, kElfSegmentAlignment));
   if (oat_checksum != 0u) {
     CHECK_EQ(oat_file_begin, RoundUp(oat_file_begin, kElfSegmentAlignment));
     CHECK_EQ(oat_data_begin, RoundUp(oat_data_begin, alignof(OatHeader)));
-    CHECK_LT(image_roots, oat_file_begin);
     CHECK_LE(oat_file_begin, oat_data_begin);
     CHECK_LT(oat_data_begin, oat_data_end);
     CHECK_LE(oat_data_end, oat_file_end);
   }
-  static_assert(sizeof(PointerSize) == sizeof(uint32_t),
-                "PointerSize class is expected to be a uint32_t for the header");
   memcpy(magic_, kImageMagic, sizeof(kImageMagic));
   memcpy(version_, kImageVersion, sizeof(kImageVersion));
+}
+
+ImageHeader::ImageHeader(uint32_t image_size,
+                         ImageSection* sections,
+                         uint32_t image_roots,
+                         PointerSize pointer_size)
+    : image_size_(image_size), image_roots_(image_roots), pointer_size_(pointer_size) {
+  static_assert(sizeof(PointerSize) == sizeof(uint32_t),
+                "PointerSize class is expected to be a uint32_t for the header");
   std::copy_n(sections, kSectionCount, sections_);
 }
 
-void ImageHeader::RelocateImageReferences(int64_t delta) {
+void GlobalImageHeader::RelocateImageReferences(int64_t delta) {
   // App Images can be relocated to a page aligned address.
   // Unlike with the Boot Image, for which the memory is reserved in advance of
   // loading and is aligned to kElfSegmentAlignment, the App Images can be mapped
@@ -113,10 +121,14 @@ void ImageHeader::RelocateImageReferences(int64_t delta) {
   oat_data_end_ += delta;
   oat_file_end_ += delta;
   image_begin_ += delta;
+}
+
+void ImageHeader::RelocateImageReferences(int64_t delta) {
+  CHECK_ALIGNED_PARAM(delta, gPageSize) << "relocation delta must be page aligned";
   image_roots_ += delta;
 }
 
-void ImageHeader::RelocateBootImageReferences(int64_t delta) {
+void GlobalImageHeader::RelocateBootImageReferences(int64_t delta) {
   CHECK_ALIGNED(delta, kElfSegmentAlignment) << "relocation delta must be Elf segment aligned";
   DCHECK_EQ(boot_image_begin_ != 0u, boot_image_size_ != 0u);
   if (boot_image_begin_ != 0u) {
@@ -127,34 +139,35 @@ void ImageHeader::RelocateBootImageReferences(int64_t delta) {
   }
 }
 
-bool ImageHeader::IsAppImage() const {
-  // Unlike boot image and boot image extensions which include address space for
-  // oat files in their reservation size, app images are loaded separately from oat
-  // files and their reservation size is the image size rounded up to Elf alignment.
-  return image_reservation_size_ == RoundUp(image_size_, kElfSegmentAlignment);
-}
+bool GlobalImageHeader::IsAppImage() const { return image_type_ == ImageType::kAppImage; }
+bool GlobalImageHeader::IsRuntimeImage() const { return image_type_ == ImageType::kRuntimeImage; }
 
-uint32_t ImageHeader::GetImageSpaceCount() const {
+uint32_t GlobalImageHeader::GetImageSpaceCount() const {
   DCHECK(!IsAppImage());
-  DCHECK_NE(component_count_, 0u);  // Must be the header for the first component.
   // For images compiled with --single-image, there is only one oat file. To detect
-  // that, check whether the reservation ends at the end of the first oat file.
+  // that, we check whether the reservation ends at the end of the first oat file.
+  // If --single-image is not used, each boot image component has its own oat file.
+  // In that case, `image_reservation_size_` covers all of them combined, so it will
+  // extend far beyond this first component's `oat_file_end_` and fail this check.
+  DCHECK_NE(component_count_, 0u);  // Must be the header for the first component.
   return (image_begin_ + image_reservation_size_ == oat_file_end_) ? 1u : component_count_;
 }
 
-bool ImageHeader::IsValid() const {
+bool GlobalImageHeader::IsValid() const {
   if (memcmp(magic_, kImageMagic, sizeof(kImageMagic)) != 0) {
     return false;
   }
   if (memcmp(version_, kImageVersion, sizeof(kImageVersion)) != 0) {
     return false;
   }
-  if (!IsAligned<kElfSegmentAlignment>(image_reservation_size_)) {
-    return false;
-  }
-  // Unsigned so wraparound is well defined.
-  if (image_begin_ >= image_begin_ + image_size_) {
-    return false;
+  if (image_reservation_size_ != 0u) {
+    if (!IsAligned<kElfSegmentAlignment>(image_reservation_size_)) {
+      return false;
+    }
+    // Unsigned so wraparound is well defined.
+    if (image_begin_ >= image_begin_ + image_reservation_size_) {
+      return false;
+    }
   }
   if (oat_checksum_ != 0u) {
     if (oat_file_begin_ > oat_file_end_) {
@@ -170,14 +183,19 @@ bool ImageHeader::IsValid() const {
   return true;
 }
 
-const char* ImageHeader::GetMagic() const {
+const char* GlobalImageHeader::GetMagic() const {
   CHECK(IsValid());
   return reinterpret_cast<const char*>(magic_);
 }
 
-ArtMethod* ImageHeader::GetImageMethod(ImageMethod index) const {
+ArtMethod* GlobalImageHeader::GetImageMethod(GlobalImageHeader::ImageMethod index) const {
   CHECK_LT(static_cast<size_t>(index), kImageMethodsCount);
   return reinterpret_cast<ArtMethod*>(image_methods_[index]);
+}
+
+void GlobalImageHeader::SetImageMethod(GlobalImageHeader::ImageMethod index, ArtMethod* method) {
+  CHECK_LT(static_cast<size_t>(index), kImageMethodsCount);
+  image_methods_[index] = reinterpret_cast<uint64_t>(method);
 }
 
 std::ostream& operator<<(std::ostream& os, const ImageSection& section) {
@@ -209,8 +227,7 @@ bool LZ4_decompress_safe_checked(const char* source,
                                  /*out*/ std::string* error_msg) {
   int decompressed_size = LZ4_decompress_safe(source, dest, compressed_size, max_decompressed_size);
   if (UNLIKELY(decompressed_size < 0)) {
-    *error_msg = android::base::StringPrintf("LZ4_decompress_safe() returned negative size: %d",
-                                             decompressed_size);
+    *error_msg = ART_FORMAT("LZ4_decompress_safe() returned negative size: {}", decompressed_size);
     return false;
   } else {
     *decompressed_size_checked = static_cast<size_t>(decompressed_size);
@@ -333,12 +350,15 @@ static bool CompressData(ArrayRef<const uint8_t> source,
   return true;
 }
 
-bool ImageHeader::WriteData(const ImageFileGuard& image_file,
+bool ImageHeader::WriteData(File* image_file,
                             const uint8_t* data,
                             const uint8_t* bitmap_data,
                             ImageHeader::StorageMode image_storage_mode,
                             uint32_t max_image_block_size,
                             bool update_checksum,
+                            uint32_t file_offset,
+                            ProcessMetadata* out_process_metadata,
+                            uint32_t* out_image_checksum,
                             std::string* error_msg) {
   const bool is_compressed = image_storage_mode != ImageHeader::kStorageModeUncompressed;
   dchecked_vector<std::pair<uint32_t, uint32_t>> block_sources;
@@ -393,7 +413,7 @@ bool ImageHeader::WriteData(const ImageFileGuard& image_file,
         /*image_offset=*/ block.first,
         /*image_size=*/ block.second));
 
-    if (!image_file->PwriteFully(image_data.data(), image_data.size(), out_offset)) {
+    if (!image_file->PwriteFully(image_data.data(), image_data.size(), file_offset + out_offset)) {
       *error_msg = "Failed to write image file data " +
           image_file->GetPath() + ": " + std::string(strerror(errno));
       return false;
@@ -404,37 +424,32 @@ bool ImageHeader::WriteData(const ImageFileGuard& image_file,
     }
   }
 
+  ProcessMetadata process_metadata;
+  process_metadata.SetImageOffset(file_offset);
   if (is_compressed) {
-    // Align up since the compressed data is not necessarily aligned.
+    // Align up since the data is not necessarily aligned.
     out_offset = RoundUp(out_offset, alignof(ImageHeader::Block));
     CHECK(!blocks.empty());
     const size_t blocks_bytes = blocks.size() * sizeof(blocks[0]);
-    if (!image_file->PwriteFully(&blocks[0], blocks_bytes, out_offset)) {
-      *error_msg = "Failed to write image blocks " +
-          image_file->GetPath() + ": " + std::string(strerror(errno));
+    if (!image_file->PwriteFully(&blocks[0], blocks_bytes, file_offset + out_offset)) {
+      *error_msg = "Failed to write image blocks " + image_file->GetPath() + ": " +
+                   std::string(strerror(errno));
       return false;
     }
-    this->blocks_offset_ = out_offset;
-    this->blocks_count_ = blocks.size();
+    process_metadata.SetBlocksOffset(file_offset + out_offset);
+    process_metadata.SetBlocksCount(blocks.size());
     out_offset += blocks_bytes;
   }
 
-  // Data size includes everything except the bitmap.
-  this->data_size_ = out_offset - sizeof(ImageHeader);
-
-  // Update and write the bitmap section. Note that the bitmap section is relative to the
-  // possibly compressed image.
+  // The GCBitmap (bitmap_section) is now grouped at the end of the file by dex2oat,
+  // so we do not determine its file offset or write it here.
   ImageSection& bitmap_section = GetImageSection(ImageHeader::kSectionImageBitmap);
-  // Align up since data size may be unaligned if the image is compressed.
-  out_offset = RoundUp(out_offset, kElfSegmentAlignment);
-  bitmap_section = ImageSection(out_offset, bitmap_section.Size());
 
-  if (!image_file->PwriteFully(bitmap_data,
-                               bitmap_section.Size(),
-                               bitmap_section.Offset())) {
-    *error_msg = "Failed to write image file bitmap " +
-        image_file->GetPath() + ": " + std::string(strerror(errno));
-    return false;
+  // Data size includes everything except the bitmap and local image header
+  process_metadata.SetDataSize(out_offset - sizeof(ImageHeader));
+  process_metadata.SetBitmapSize(bitmap_section.Size());
+  if (out_process_metadata != nullptr) {
+    *out_process_metadata = std::move(process_metadata);
   }
 
   int err = image_file->Flush();
@@ -448,7 +463,9 @@ bool ImageHeader::WriteData(const ImageFileGuard& image_file,
     image_checksum = adler32(image_checksum,
                              reinterpret_cast<const uint8_t*>(bitmap_data),
                              bitmap_section.Size());
-    this->SetImageChecksum(image_checksum);
+    if (out_image_checksum != nullptr) {
+      *out_image_checksum = image_checksum;
+    }
   }
 
   if (VLOG_IS_ON(image)) {
@@ -462,8 +479,85 @@ bool ImageHeader::WriteData(const ImageFileGuard& image_file,
     }
   }
 
-  DCHECK_EQ(bitmap_section.End(), static_cast<size_t>(image_file->GetLength()))
-      << "Bitmap should be at the end of the file";
+  return true;
+}
+
+bool GlobalImageHeader::WriteGlobalContainerMetadata(
+    File* image_file,
+    ArrayRef<ProcessTocEntry> process_metadata_entries,
+    ArrayRef<const gc::accounting::ContinuousSpaceBitmap> gc_bitmaps,
+    /*out*/ std::string* error_msg) {
+  DCHECK(error_msg != nullptr);
+  if (process_metadata_entries.empty()) {
+    *error_msg = "Process metadata entries should not be empty";
+    return false;
+  }
+  if (process_metadata_entries.size() != gc_bitmaps.size()) {
+    *error_msg =
+        ART_FORMAT("Mismatched process metadata entries count ({}) and GC bitmaps count ({})",
+                   process_metadata_entries.size(),
+                   gc_bitmaps.size());
+    return false;
+  }
+
+  const ProcessMetadata& last_metadata = process_metadata_entries.back().metadata;
+  uint32_t metadata_offset = last_metadata.GetPayloadEndOffset();
+  SetProcessMetadataSectionOffset(metadata_offset);
+  SetProcessCount(process_metadata_entries.size());
+
+  // Compute where the process metadata table ends so we can align for GC bitmaps.
+  uint32_t table_size = 0;
+  for (const ProcessTocEntry& entry : process_metadata_entries) {
+    table_size += sizeof(uint32_t) + entry.process_name.size() + sizeof(ProcessMetadata);
+  }
+  uint32_t bitmap_offset = RoundUp(metadata_offset + table_size, kElfSegmentAlignment);
+
+  // Update bitmap offsets and write each process's GC bitmap at the end of the file.
+  for (auto&& [entry, p] : ZipCount(process_metadata_entries)) {
+    ProcessMetadata& metadata = entry.metadata;
+    const gc::accounting::ContinuousSpaceBitmap& bitmap = gc_bitmaps[p];
+    DCHECK_EQ(metadata.GetBitmapSize(), bitmap.Size());
+    metadata.SetBitmapOffset(bitmap_offset);
+
+    if (!image_file->PwriteFully(
+            reinterpret_cast<const uint8_t*>(bitmap.Begin()), bitmap.Size(), bitmap_offset)) {
+      *error_msg = ART_FORMAT(
+          "Failed to write GC bitmap for process {}: {}", entry.process_name, strerror(errno));
+      return false;
+    }
+    // Note: bitmap.Size() is guaranteed to be a multiple of word size, so bitmap_offset
+    // is also a multiple of word size. This is important because bitmap_offset has to be
+    // a multiple of word size to be mapped by art::MemMap at runtime.
+    bitmap_offset += bitmap.Size();
+    DCHECK_ALIGNED(bitmap_offset, sizeof(intptr_t));
+  }
+
+  for (const ProcessTocEntry& entry : process_metadata_entries) {
+    uint32_t name_len = entry.process_name.size();
+    if (!image_file->PwriteFully(&name_len, sizeof(name_len), metadata_offset)) {
+      *error_msg = ART_FORMAT("Failed to write process name length: {}", strerror(errno));
+      return false;
+    }
+    metadata_offset += sizeof(name_len);
+
+    if (!image_file->PwriteFully(entry.process_name.data(), name_len, metadata_offset)) {
+      *error_msg = ART_FORMAT("Failed to write process name: {}", strerror(errno));
+      return false;
+    }
+    metadata_offset += name_len;
+
+    if (!image_file->PwriteFully(&entry.metadata, sizeof(ProcessMetadata), metadata_offset)) {
+      *error_msg = ART_FORMAT("Failed to write process metadata section: {}", strerror(errno));
+      return false;
+    }
+    metadata_offset += sizeof(ProcessMetadata);
+  }
+
+  if (!image_file->PwriteFully(this, sizeof(GlobalImageHeader), /*offset=*/0)) {
+    *error_msg = ART_FORMAT("Failed to write global image header: {}", strerror(errno));
+    return false;
+  }
+
   return true;
 }
 

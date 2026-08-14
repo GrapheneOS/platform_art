@@ -1670,8 +1670,8 @@ TEST_F(OatFileAssistantBaseTest, DexOptStatusValues) {
   for (std::pair<OatFileAssistant::DexOptNeeded, const char*> field : mapping) {
     ArtField* art_field = dexfile->FindStaticField(field.second, "I").second;
     ASSERT_FALSE(art_field == nullptr);
-    EXPECT_EQ(art_field->GetTypeAsPrimitiveType(), Primitive::kPrimInt);
-    EXPECT_EQ(field.first, art_field->GetInt(dexfile.Get()));
+    EXPECT_EQ(art_field->GetTypeAsPrimitiveType(dexfile.Get()), Primitive::kPrimInt);
+    EXPECT_EQ(field.first, art_field->GetInt(dexfile.Get(), dexfile.Get()));
   }
 }
 
@@ -3004,7 +3004,7 @@ class OptionalAppImageTest : public OatFileAssistantBaseTest {
     for (auto* space : runtime_->GetHeap()->GetContinuousSpaces()) {
       if (space->IsImageSpace()) {
         gc::space::ImageSpace* image_space = space->AsImageSpace();
-        if (image_space->GetImageHeader().IsAppImage() &&
+        if (image_space->GetGlobalImageHeader().IsAppImage() &&
             image_space->GetOatFile()->GetLocation() == oat_location) {
           return true;
         }

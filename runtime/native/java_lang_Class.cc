@@ -242,7 +242,8 @@ static jobjectArray Class_getPublicDeclaredFields(JNIEnv* env, jobject javaThis)
 // Performs a binary search through an array of fields, TODO: Is this fast enough if we don't use
 // the dex cache for lookups? I think CompareModifiedUtf8ToUtf16AsCodePointValues should be fairly
 // fast.
-ALWAYS_INLINE static inline ArtField* FindFieldByName(ObjPtr<mirror::String> name,
+ALWAYS_INLINE static inline ArtField* FindFieldByName(ObjPtr<mirror::Class> c,
+                                                      ObjPtr<mirror::String> name,
                                                       LengthPrefixedArray<ArtField>* fields)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   if (fields == nullptr) {
@@ -265,14 +266,14 @@ ALWAYS_INLINE static inline ArtField* FindFieldByName(ObjPtr<mirror::String> nam
     }
     int result = 0;
     if (is_name_compressed) {
-      size_t field_length = strlen(field->GetName());
+      size_t field_length = strlen(field->GetName(c));
       size_t min_size = (length < field_length) ? length : field_length;
-      result = memcmp(field->GetName(), data_compressed, min_size);
+      result = memcmp(field->GetName(c), data_compressed, min_size);
       if (result == 0) {
         result = field_length - length;
       }
     } else {
-      result = CompareModifiedUtf8ToUtf16AsCodePointValues(field->GetName(), data, length);
+      result = CompareModifiedUtf8ToUtf16AsCodePointValues(field->GetName(c), data, length);
     }
     // Alternate approach, only a few % faster at the cost of more allocations.
     // int result = field->GetStringName(self, true)->CompareTo(name);
@@ -287,7 +288,7 @@ ALWAYS_INLINE static inline ArtField* FindFieldByName(ObjPtr<mirror::String> nam
   if (kIsDebugBuild) {
     for (ArtField& field : MakeIterationRangeFromLengthPrefixedArray(fields)) {
       if (field.IsValid()) {
-        CHECK_NE(field.GetName(), name->ToModifiedUtf8());
+        CHECK_NE(field.GetName(c), name->ToModifiedUtf8());
       }
     }
   }
@@ -302,7 +303,7 @@ ALWAYS_INLINE static inline ObjPtr<mirror::Field> GetDeclaredField(Thread* self,
     ThrowRuntimeException("Obsolete Object!");
     return nullptr;
   }
-  ArtField* art_field = FindFieldByName(name, c->GetFieldsPtr());
+  ArtField* art_field = FindFieldByName(c, name, c->GetFieldsPtr());
   if (art_field != nullptr) {
     StackHandleScope<1> hs(self);
     Handle<mirror::Class> h_clazz(hs.NewHandle(c));
@@ -704,7 +705,7 @@ static jstring Class_getSimpleNameNative(JNIEnv* env, jobject javaThis) {
       if (class_name == nullptr) {  // Anonymous class
         ObjPtr<mirror::Class> j_l_String = GetClassRoot<mirror::String>();
         ObjPtr<mirror::Object> empty_string =
-            WellKnownClasses::java_lang_String_EMPTY->GetObject(j_l_String);
+            WellKnownClasses::java_lang_String_EMPTY->GetObject(j_l_String, j_l_String);
         DCHECK(empty_string != nullptr);
         return soa.AddLocalReference<jstring>(empty_string);
       }

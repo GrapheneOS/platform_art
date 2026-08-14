@@ -5429,7 +5429,8 @@ ArtField* MethodVerifierImpl::GetStaticField(uint32_t field_idx, bool is_put) {
         << " not found in the resolved type " << klass_type;
     return nullptr;
   } else if (!field->IsStatic()) {
-    Fail(VERIFY_ERROR_CLASS_CHANGE) << "expected field " << field->PrettyField() << " to be static";
+    Fail(VERIFY_ERROR_CLASS_CHANGE)
+        << "expected field " << field->PrettyField(field_class) << " to be static";
     return nullptr;
   }
 
@@ -5538,10 +5539,9 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
       // of C1. For resolution to occur the declared class of the field must be compatible with
       // obj_type, we've discovered this wasn't so, so report the field didn't exist.
       DCHECK(!field_klass.IsUnresolvedTypes());
-      Fail(obj_type.IsUnresolvedTypes()
-                 ? VERIFY_ERROR_UNRESOLVED_TYPE_CHECK
-                 : VERIFY_ERROR_BAD_CLASS_HARD)
-          << "cannot access instance field " << field->PrettyField()
+      Fail(obj_type.IsUnresolvedTypes() ? VERIFY_ERROR_UNRESOLVED_TYPE_CHECK
+                                        : VERIFY_ERROR_BAD_CLASS_HARD)
+          << "cannot access instance field " << field->PrettyField(field_class.Get())
           << " from object of type " << obj_type;
       return nullptr;
     }
@@ -5549,8 +5549,8 @@ ArtField* MethodVerifierImpl::GetInstanceField(uint32_t vregB, uint32_t field_id
 
   // Few last soft failure checks.
   if (field->IsStatic()) {
-    Fail(VERIFY_ERROR_CLASS_CHANGE) << "expected field " << field->PrettyField()
-                                    << " to not be static";
+    Fail(VERIFY_ERROR_CLASS_CHANGE)
+        << "expected field " << field->PrettyField(field_class.Get()) << " to not be static";
     return nullptr;
   }
 
@@ -5564,13 +5564,13 @@ ArtField* MethodVerifierImpl::GetISFieldCommon(ObjPtr<mirror::Class> field_class
   if (!CanAccessMember(field_class, field->GetAccessFlags())) {
     Fail(VERIFY_ERROR_ACCESS_FIELD)
         << "cannot access " << (field->IsStatic() ? "static" : "instance") << " field "
-        << field->PrettyField() << " from " << GetDeclaringClass();
+        << field->PrettyField(field_class) << " from " << GetDeclaringClass();
     return nullptr;
   }
   if (is_put && field->IsFinal() && field_class != GetDeclaringClass().GetClass()) {
     Fail(VERIFY_ERROR_ACCESS_FIELD)
-        << "cannot modify final field " << field->PrettyField()
-        << " from other class " << GetDeclaringClass();
+        << "cannot modify final field " << field->PrettyField(field_class) << " from other class "
+        << GetDeclaringClass();
     return nullptr;
   }
   CheckForFinalAbstractClass(field_class);

@@ -59,7 +59,7 @@ class JvmtiFieldReflectionSource : public art::ReflectionSourceInfo {
   void Describe(std::ostream& os) const override REQUIRES_SHARED(art::Locks::mutator_lock_) {
     art::ReflectionSourceInfo::Describe(os);
     os << " jvmti Field" << (is_access_ ? "Access" : "Modification")
-       << "Watch Target=" << f_->PrettyField();
+       << "Watch Target=" << f_->PrettyField(f_->GetDeclaringClassDeprecated());
   }
 
  private:
@@ -152,7 +152,7 @@ jvmtiError FieldUtil::GetFieldName(jvmtiEnv* env,
 
   JvmtiUniquePtr<char[]> name_copy;
   if (name_ptr != nullptr) {
-    const char* field_name = art_field->GetName();
+    const char* field_name = art_field->GetName(declaring_class);
     if (field_name == nullptr) {
       field_name = "<error>";
     }
@@ -166,7 +166,7 @@ jvmtiError FieldUtil::GetFieldName(jvmtiEnv* env,
 
   JvmtiUniquePtr<char[]> signature_copy;
   if (signature_ptr != nullptr) {
-    const char* sig = art_field->GetTypeDescriptor();
+    const char* sig = art_field->GetTypeDescriptor(declaring_class);
     jvmtiError ret;
     signature_copy = CopyString(env, sig, &ret);
     if (signature_copy == nullptr) {

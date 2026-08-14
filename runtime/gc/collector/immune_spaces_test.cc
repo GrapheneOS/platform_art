@@ -50,13 +50,15 @@ class FakeImageSpace : public space::ImageSpace {
   FakeImageSpace(MemMap&& map,
                  accounting::ContinuousSpaceBitmap&& live_bitmap,
                  std::unique_ptr<FakeOatFile>&& oat_file,
-                 MemMap&& oat_map)
+                 MemMap&& oat_map,
+                 std::unique_ptr<GlobalImageHeader>&& global_header)
       : ImageSpace("FakeImageSpace",
                    /*image_location=*/"",
                    /*profile_files=*/{},
                    std::move(map),
                    std::move(live_bitmap),
-                   map.End()),
+                   map.End(),
+                   std::move(global_header)),
         oat_map_(std::move(oat_map)) {
     oat_file_ = std::move(oat_file);
     oat_file_non_owned_ = oat_file_.get();
@@ -141,27 +143,37 @@ class ImmuneSpacesTest : public CommonArtTest {
     // Create image header.
     ImageSection sections[ImageHeader::kSectionCount];
     new (image_map.Begin()) ImageHeader(
-        /*image_reservation_size=*/ image_size,
-        /*component_count=*/ 1u,
-        /*image_begin=*/ PointerToLowMemUInt32(image_map.Begin()),
-        /*image_size=*/ image_size,
+        /*image_size=*/image_size,
         sections,
-        /*image_roots=*/ PointerToLowMemUInt32(image_map.Begin()) + 1,
-        /*oat_checksum=*/ 0u,
+        /*image_roots=*/PointerToLowMemUInt32(image_map.Begin()) + 1,
+        /*pointer_size=*/kRuntimePointerSize);
+
+    // Create GlobalImageHeader
+    std::unique_ptr<GlobalImageHeader> global_header(new GlobalImageHeader(
+        /*image_reservation_size=*/image_size,
+        /*component_count=*/1u,
+        /*image_begin=*/PointerToLowMemUInt32(image_map.Begin()),
+        /*image_checksum=*/0u,
+        /*oat_checksum=*/0u,
         // The oat file data in the header is always right after the image space.
-        /*oat_file_begin=*/ PointerToLowMemUInt32(oat_map.Begin()),
-        /*oat_data_begin=*/ PointerToLowMemUInt32(oat_map.Begin()),
-        /*oat_data_end=*/ PointerToLowMemUInt32(oat_map.Begin() + oat_size),
-        /*oat_file_end=*/ PointerToLowMemUInt32(oat_map.Begin() + oat_size),
-        /*boot_image_begin=*/ 0u,
-        /*boot_image_size=*/ 0u,
-        /*boot_image_component_count=*/ 0u,
-        /*boot_image_checksum=*/ 0u,
-        /*pointer_size=*/ kRuntimePointerSize);
+        /*oat_file_begin=*/PointerToLowMemUInt32(oat_map.Begin()),
+        /*oat_data_begin=*/PointerToLowMemUInt32(oat_map.Begin()),
+        /*oat_data_end=*/PointerToLowMemUInt32(oat_map.Begin() + oat_size),
+        /*oat_file_end=*/PointerToLowMemUInt32(oat_map.Begin() + oat_size),
+        /*boot_image_begin=*/0u,
+        /*boot_image_size=*/0u,
+        /*boot_image_component_count=*/0u,
+        /*boot_image_checksum=*/0u,
+        /*process_count=*/1u,
+        // ProcessMetadata is not used in FakeImageSpace immune space tests.
+        /*process_metadata_section_offset=*/0u,
+        /*image_type=*/GlobalImageHeader::ImageType::kBootImage));
+
     return new FakeImageSpace(std::move(image_map),
                               std::move(live_bitmap),
                               std::move(oat_file),
-                              std::move(oat_map));
+                              std::move(oat_map),
+                              std::move(global_header));
   }
 
  private:
@@ -236,10 +248,12 @@ TEST_F(ImmuneSpacesTest, AppendAfterImage) {
   ASSERT_TRUE(reservation.IsValid());
 
   const ImageHeader& image_header = image_space->GetImageHeader();
-  FakeSpace space(image_header.GetOatFileEnd(), image_header.GetOatFileEnd() + kOtherSpaceSize);
+  FakeSpace space(image_space->GetGlobalImageHeader().GetOatFileEnd(),
+                  image_space->GetGlobalImageHeader().GetOatFileEnd() + kOtherSpaceSize);
 
   EXPECT_EQ(image_header.GetImageSize(), kImageSize);
-  EXPECT_EQ(static_cast<size_t>(image_header.GetOatFileEnd() - image_header.GetOatFileBegin()),
+  EXPECT_EQ(static_cast<size_t>(image_space->GetGlobalImageHeader().GetOatFileEnd() -
+                                image_space->GetGlobalImageHeader().GetOatFileBegin()),
             kImageOatSize);
   EXPECT_EQ(image_space->GetOatFile()->Size(), kImageOatSize);
   // Check that we do not include the oat if there is no space after.

@@ -2567,12 +2567,15 @@ void Redefiner::ClassRedefinition::UpdateMethods(art::ObjPtr<art::mirror::Class>
   }
 }
 
-static uint32_t SetNewDexFieldIndex(const art::DexFile& dex_file, art::ArtField* field)
+static uint32_t SetNewDexFieldIndex(const art::DexFile& dex_file,
+                                    art::ArtField* field,
+                                    art::ObjPtr<art::mirror::Class> declaring_class)
     REQUIRES_SHARED(art::Locks::mutator_lock_) {
   const art::dex::TypeId* new_declaring_id =
-      dex_file.FindTypeId(field->GetDeclaringClassDescriptorView());
-  const art::dex::StringId* new_name_id = dex_file.FindStringId(field->GetName());
-  const art::dex::TypeId* new_type_id = dex_file.FindTypeId(field->GetTypeDescriptorView());
+      dex_file.FindTypeId(field->GetDeclaringClassDescriptorView(declaring_class));
+  const art::dex::StringId* new_name_id = dex_file.FindStringId(field->GetName(declaring_class));
+  const art::dex::TypeId* new_type_id =
+      dex_file.FindTypeId(field->GetTypeDescriptorView(declaring_class));
   CHECK(new_name_id != nullptr && new_type_id != nullptr && new_declaring_id != nullptr);
   const art::dex::FieldId* new_field_id =
       dex_file.FindFieldId(*new_declaring_id, *new_name_id, *new_type_id);
@@ -2591,7 +2594,7 @@ void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> 
 
   bool has_invalid_entry = false;
   DCHECK(fields->At(0).IsValid());
-  uint32_t index_start = SetNewDexFieldIndex(*dex_file_, &fields->At(0));
+  uint32_t index_start = SetNewDexFieldIndex(*dex_file_, &fields->At(0), mclass);
   uint32_t last_dex_field_index = index_start;
 
   for (uint32_t i = 1; i < fields->size(); ++i) {
@@ -2600,7 +2603,7 @@ void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> 
       has_invalid_entry = true;
       continue;
     }
-    uint32_t next_index = SetNewDexFieldIndex(*dex_file_, field);
+    uint32_t next_index = SetNewDexFieldIndex(*dex_file_, field, mclass);
     if (next_index != last_dex_field_index + 1) {
       has_invalid_entry = true;
     }
@@ -2637,9 +2640,11 @@ void Redefiner::ClassRedefinition::CollectNewFieldAndMethodMappings(
        art::ZipLeft(data.GetNewClasses()->Iterate(), data.GetOldClasses()->Iterate())) {
     for (art::ArtField& f : old_cls->GetFields()) {
       if (f.IsValid()) {
-        art::ArtField* new_field = f.IsStatic()
-            ? new_cls->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
-            : new_cls->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor());
+        art::ArtField* new_field =
+            f.IsStatic()
+                ? new_cls->FindDeclaredStaticField(f.GetName(old_cls), f.GetTypeDescriptor(old_cls))
+                : new_cls->FindDeclaredInstanceField(f.GetName(old_cls),
+                                                     f.GetTypeDescriptor(old_cls));
         (*field_map)[&f] = art::RedefinedFieldInfo{old_cls, &f, new_cls, new_field};
       }
     }
@@ -2661,19 +2666,21 @@ void Redefiner::ClassRedefinition::CollectNewFieldAndMethodMappings(
 }
 
 static void CopyField(art::ObjPtr<art::mirror::Object> target,
+                      art::ObjPtr<art::mirror::Class> target_class,
                       art::ArtField* new_field,
                       art::ObjPtr<art::mirror::Object> source,
+                      art::ObjPtr<art::mirror::Class> source_class,
                       art::ArtField& old_field) REQUIRES(art::Locks::mutator_lock_) {
-  art::Primitive::Type ftype = old_field.GetTypeAsPrimitiveType();
-  CHECK_EQ(ftype, new_field->GetTypeAsPrimitiveType())
-      << old_field.PrettyField() << " vs " << new_field->PrettyField();
+  art::Primitive::Type ftype = old_field.GetTypeAsPrimitiveType(source_class);
+  CHECK_EQ(ftype, new_field->GetTypeAsPrimitiveType(target_class))
+      << old_field.PrettyField(source_class) << " vs " << new_field->PrettyField(target_class);
   if (ftype == art::Primitive::kPrimNot) {
-    new_field->SetObject<false>(target, old_field.GetObject(source));
+    new_field->SetObject<false>(target_class, target, old_field.GetObject(source_class, source));
   } else {
     switch (ftype) {
-#define UPDATE_FIELD(TYPE)                                            \
-  case art::Primitive::kPrim##TYPE:                                   \
-    new_field->Set##TYPE<false>(target, old_field.Get##TYPE(source)); \
+#define UPDATE_FIELD(TYPE)                                                                        \
+  case art::Primitive::kPrim##TYPE:                                                               \
+    new_field->Set##TYPE<false>(target_class, target, old_field.Get##TYPE(source_class, source)); \
     break
       UPDATE_FIELD(Int);
       UPDATE_FIELD(Float);
@@ -2704,10 +2711,13 @@ static void CopyFields(bool is_static,
   for (art::ArtField& f : source_class->GetFields()) {
     if (f.IsValid() && f.IsStatic() == is_static) {
       art::ArtField* new_field =
-          (is_static ? target_class->FindDeclaredStaticField(f.GetName(), f.GetTypeDescriptor())
-                     : target_class->FindDeclaredInstanceField(f.GetName(), f.GetTypeDescriptor()));
-      CHECK(new_field != nullptr) << "could not find new version of " << f.PrettyField();
-      CopyField(target, new_field, source, f);
+          (is_static ? target_class->FindDeclaredStaticField(f.GetName(source_class),
+                                                             f.GetTypeDescriptor(source_class))
+                     : target_class->FindDeclaredInstanceField(f.GetName(source_class),
+                                                               f.GetTypeDescriptor(source_class)));
+      CHECK(new_field != nullptr) << "could not find new version of "
+                                  << f.PrettyField(source_class);
+      CopyField(target, target_class, new_field, source, source_class, f);
     }
   }
   if (!is_static && !target_class->GetSuperClass()->IsObjectClass()) {
@@ -2716,16 +2726,17 @@ static void CopyFields(bool is_static,
   }
 }
 
-static void ClearField(art::ObjPtr<art::mirror::Object> target, art::ArtField& field)
-    REQUIRES(art::Locks::mutator_lock_) {
-  art::Primitive::Type ftype = field.GetTypeAsPrimitiveType();
+static void ClearField(art::ObjPtr<art::mirror::Object> target,
+                       art::ObjPtr<art::mirror::Class> target_class,
+                       art::ArtField& field) REQUIRES(art::Locks::mutator_lock_) {
+  art::Primitive::Type ftype = field.GetTypeAsPrimitiveType(target_class);
   if (ftype == art::Primitive::kPrimNot) {
-    field.SetObject<false>(target, nullptr);
+    field.SetObject<false>(target_class, target, nullptr);
   } else {
     switch (ftype) {
-#define UPDATE_FIELD(TYPE)             \
-  case art::Primitive::kPrim##TYPE:    \
-    field.Set##TYPE<false>(target, 0); \
+#define UPDATE_FIELD(TYPE)                           \
+  case art::Primitive::kPrim##TYPE:                  \
+    field.Set##TYPE<false>(target_class, target, 0); \
     break
       UPDATE_FIELD(Int);
       UPDATE_FIELD(Float);
@@ -2751,7 +2762,7 @@ static void ClearFields(bool is_static,
   DCHECK(!target_class->IsObjectClass());
   for (art::ArtField& f : target_class->GetFields()) {
     if (f.IsValid() && f.IsStatic() == is_static) {
-      ClearField(target, f);
+      ClearField(target, target_class, f);
     }
   }
   if (!is_static && !target_class->GetSuperClass()->IsObjectClass()) {
@@ -2890,7 +2901,7 @@ void Redefiner::ClassRedefinition::UpdateClassStructurally(const RedefinitionDat
         auto it = field_map.find(f);
         if (it != field_map.end()) {
           VLOG(plugin) << "Updating " << info << " object for (field) "
-                       << it->second.new_field->PrettyField();
+                       << it->second.new_field->PrettyField(it->second.new_class);
           return it->second;
         }
         return std::nullopt;

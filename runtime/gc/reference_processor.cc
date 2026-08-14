@@ -58,7 +58,7 @@ static inline MemberOffset GetSlowPathFlagOffset(ObjPtr<mirror::Class> reference
   // we're being called.
   ArtField* field = reference_class->GetField(reference_class->NumFields() - 1);
   DCHECK(field->IsStatic());
-  DCHECK_STREQ(field->GetName(), "slowPathEnabled");
+  DCHECK_STREQ(field->GetName(reference_class), "slowPathEnabled");
   return field->GetOffset();
 }
 

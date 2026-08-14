@@ -16,7 +16,6 @@
 
 #include "runtime.h"
 
-// Dummy comment to force new patchset for presubmit re-trigger.
 #include <optional>
 #include <utility>
 
@@ -1071,7 +1070,7 @@ static jobject CreateSystemClassLoader(Runtime* runtime) {
   CHECK(contextClassLoader != nullptr);
 
   // We can't run in a transaction yet.
-  contextClassLoader->SetObject<false>(soa.Self()->GetPeer(), system_class_loader);
+  contextClassLoader->SetObject<false>(thread_class, soa.Self()->GetPeer(), system_class_loader);
 
   return g_system_class_loader;
 }
@@ -1512,7 +1511,8 @@ static inline void CreatePreAllocatedException(Thread* self,
   ArtField* detailMessageField =
       throwable->FindDeclaredInstanceField("detailMessage", "Ljava/lang/String;");
   CHECK(detailMessageField != nullptr);
-  detailMessageField->SetObject</* kTransactionActive= */ false>(exception->Read(), message);
+  detailMessageField->SetObject</* kTransactionActive= */ false>(
+      throwable, exception->Read(), message);
 }
 
 inline void Runtime::CreatePreAllocatedExceptions(Thread* self) {
@@ -2544,11 +2544,12 @@ void Runtime::InitThreadGroups(Thread* self) {
   initialized = GetClassLinker()->EnsureInitialized(
       self, thread_class, /*can_init_fields=*/ true, /*can_init_parents=*/ true);
   CHECK(initialized);
-  main_thread_group_ =
-      soa.Vm()->AddGlobalRef(self, main_thread_group_field->GetObject(thread_group_class.Get()));
+  main_thread_group_ = soa.Vm()->AddGlobalRef(
+      self, main_thread_group_field->GetObject(thread_group_class.Get(), thread_group_class.Get()));
   CHECK_IMPLIES(main_thread_group_ == nullptr, IsAotCompiler());
-  system_thread_group_ =
-      soa.Vm()->AddGlobalRef(self, system_thread_group_field->GetObject(thread_group_class.Get()));
+  system_thread_group_ = soa.Vm()->AddGlobalRef(
+      self,
+      system_thread_group_field->GetObject(thread_group_class.Get(), thread_group_class.Get()));
   CHECK_IMPLIES(system_thread_group_ == nullptr, IsAotCompiler());
 }
 
