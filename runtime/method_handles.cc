@@ -274,6 +274,10 @@ bool ConvertJValueCommon(
 
     // Then perform the actual boxing, and then set the reference.
     ObjPtr<mirror::Object> boxed = BoxPrimitive(type, src_value);
+    if (UNLIKELY(boxed == nullptr)) {
+      DCHECK(Thread::Current()->IsExceptionPending());
+      return false;
+    }
     value->SetL(boxed);
     return true;
   } else {
