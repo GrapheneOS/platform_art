@@ -2050,10 +2050,12 @@ bool HInstructionBuilder::HandleInvoke(HInvoke* invoke,
       HInstanceFieldGet* method_handle_type;
       {
         ScopedObjectAccess soa(Thread::Current());
+        Handle<mirror::Class> declaring_class = graph_->GetHandleCache()->NewHandle(
+            WellKnownClasses::java_lang_invoke_MethodHandle.Get());
         method_handle_type = new (allocator_) HInstanceFieldGet(
           receiver,
+          declaring_class,
           WellKnownClasses::java_lang_invoke_MethodHandle_type,
-          WellKnownClasses::java_lang_invoke_MethodHandle.Get(),
           DataType::Type::kReference,
           WellKnownClasses::java_lang_invoke_MethodHandle_type->GetOffset(),
           /*is_volatile=*/ false,
@@ -2340,9 +2342,11 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
+      Handle<mirror::Class> declaring_class = graph_->GetHandleCache()->NewHandle(cls);
       uint16_t class_def_index = cls->GetDexClassDefIndex();
       field_set = new (allocator_) HInstanceFieldSet(object,
                                                      value,
+                                                     declaring_class,
                                                      resolved_field,
                                                      field_type,
                                                      resolved_field->GetOffset(),
@@ -2363,9 +2367,10 @@ bool HInstructionBuilder::BuildInstanceFieldAccess(const Instruction& instructio
                                                                field_index,
                                                                dex_pc);
     } else {
+      Handle<mirror::Class> declaring_class = graph_->GetHandleCache()->NewHandle(cls);
       field_get = new (allocator_) HInstanceFieldGet(object,
+                                                     declaring_class,
                                                      resolved_field,
-                                                     cls,
                                                      field_type,
                                                      resolved_field->GetOffset(),
                                                      resolved_field->IsVolatile(),
@@ -2531,6 +2536,7 @@ void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
     DCHECK_EQ(HPhi::ToPhiType(value->GetType()), HPhi::ToPhiType(field_type));
     AppendInstruction(new (allocator_) HStaticFieldSet(cls,
                                                        value,
+                                                       klass,
                                                        resolved_field,
                                                        field_type,
                                                        resolved_field->GetOffset(),
@@ -2541,6 +2547,7 @@ void HInstructionBuilder::BuildStaticFieldAccess(const Instruction& instruction,
                                                        dex_pc));
   } else {
     AppendInstruction(new (allocator_) HStaticFieldGet(cls,
+                                                       klass,
                                                        resolved_field,
                                                        field_type,
                                                        resolved_field->GetOffset(),

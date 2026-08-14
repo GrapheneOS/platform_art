@@ -954,7 +954,7 @@ void HConstantFoldingVisitor::VisitLoadConstantTableEntry(HLoadConstantTableEntr
 void HConstantFoldingVisitor::FoldFieldValue(HFieldAccess* instruction,
                                              ObjPtr<mirror::Object> receiver) {
   ArtField* field = instruction->GetFieldInfo().GetField();
-  ObjPtr<mirror::Class> declaring_class = field->GetDeclaringClassDeprecated();
+  ObjPtr<mirror::Class> declaring_class = instruction->GetFieldInfo().GetDeclaringClass().Get();
   if (kIsDebugBuild && field->IsStatic()) {
     HLoadClass* load_class = instruction->AsStaticFieldGet()->GetLoadClass();
     CHECK(IsUnmodifiableAndInitialized(load_class->GetClass().Get(), field, compiler_options_))
