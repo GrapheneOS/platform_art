@@ -1629,6 +1629,7 @@ java.time.format.DateTimeFormatterBuilder$DayPeriod$$ExternalSyntheticLambda0
 java.time.format.DateTimeFormatterBuilder$DayPeriod
 java.time.format.DateTimeFormatterBuilder$FractionPrinterParser
 java.time.format.DateTimeFormatterBuilder$InstantPrinterParser
+java.time.format.DateTimeFormatterBuilder$NanosPrinterParser
 java.time.format.DateTimeFormatterBuilder$NumberPrinterParser
 java.time.format.DateTimeFormatterBuilder$OffsetIdPrinterParser
 java.time.format.DateTimeFormatterBuilder$PadPrinterParserDecorator
@@ -2853,6 +2854,8 @@ jdk.internal.ref.PhantomCleanable
 jdk.internal.reflect.Reflection
 jdk.internal.util.ArraysSupport
 jdk.internal.util.ByteArrayLittleEndian
+jdk.internal.util.DateTimeHelper
+jdk.internal.util.DecimalDigits
 jdk.internal.util.NullableKeyValueHolder
 jdk.internal.util.Preconditions$1
 jdk.internal.util.Preconditions$2
@@ -2966,6 +2969,7 @@ org.apache.harmony.xml.ExpatAttributes
 org.apache.harmony.xml.ExpatException
 org.apache.harmony.xml.ExpatParser$CurrentAttributes
 org.apache.harmony.xml.ExpatParser$ExpatLocator
+org.apache.harmony.xml.ExpatParser$JniInitializer
 org.apache.harmony.xml.ExpatParser$ParseException
 org.apache.harmony.xml.ExpatParser-IA
 org.apache.harmony.xml.ExpatParser
