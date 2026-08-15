@@ -772,6 +772,8 @@ art_cc_defaults {
         "libz",
         "slicer_no_rtti",
     ],
+    // Bulk-suppressed; see b/477268523 for details
+    cflags: ["-Wno-nontrivial-memcall"],
 }
 
 art_cc_test_library {

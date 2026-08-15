@@ -596,7 +596,7 @@ void ReferenceTypePropagation::RTPVisitor::UpdateFieldAccessTypeInfo(HInstructio
   // The field is unknown only during tests.
   if (info.GetField() != nullptr) {
     ArtField* field = info.GetField();
-    klass = field->ResolveType(field->GetDeclaringClassDeprecated());
+    klass = field->ResolveType(info.GetDeclaringClass().Get());
     if (klass == nullptr) {
       Thread::Current()->ClearException();
     }

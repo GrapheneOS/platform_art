@@ -5941,7 +5941,7 @@ ObjPtr<mirror::Class> ClassLinker::CreateProxyClass(ScopedObjectAccessAlreadyRun
 
     index = 0;
     for (ArtMethod& m : klass->GetMethods(image_pointer_size_)) {
-      if (m.IsVirtual()) {
+      if (m.IsVirtual() && !m.IsCopied()) {
         CheckProxyMethod(&m, proxied_methods[index++]);
       }
     }

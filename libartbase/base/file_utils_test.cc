@@ -347,4 +347,45 @@ TEST_F(FileUtilsTest, ApexNameFromLocation) {
   EXPECT_EQ("", ApexNameFromLocation("/apexx/foo/baz"));
 }
 
+TEST_F(FileUtilsTest, CanonicalizeOrNormalizeDirectory) {
+  EXPECT_EQ("", CanonicalizeOrNormalizeDirectory(""));
+  EXPECT_EQ(".", CanonicalizeOrNormalizeDirectory("foo.jar"));
+  EXPECT_EQ("/", CanonicalizeOrNormalizeDirectory("/foo.jar"));
+  EXPECT_EQ("/system/framework",
+            CanonicalizeOrNormalizeDirectory("/system/framework/foo.jar"));
+  EXPECT_EQ("/system/framework",
+            CanonicalizeOrNormalizeDirectory("/system/./framework/foo.jar"));
+  EXPECT_EQ("/system/framework/",
+            CanonicalizeOrNormalizeDirectory("/system/framework/./foo.jar"));
+  EXPECT_EQ("/data",
+            CanonicalizeOrNormalizeDirectory("/system/framework/../../data/foo.jar"));
+  EXPECT_EQ("/system/framework",
+            CanonicalizeOrNormalizeDirectory("/system/framework/foo.jar!classes2.dex"));
+  EXPECT_EQ("/data",
+            CanonicalizeOrNormalizeDirectory("/system/framework/../../data/foo.jar!1"));
+}
+
+TEST_F(FileUtilsTest, LocationIsOnSystemFramework) {
+  EXPECT_TRUE(LocationIsOnSystemFramework("/system/framework/foo.jar"));
+  EXPECT_TRUE(LocationIsOnSystemFramework("/system/framework/./foo.jar"));
+  EXPECT_TRUE(LocationIsOnSystemFramework("/system/framework/foo.jar!classes2.dex"));
+  EXPECT_FALSE(LocationIsOnSystemFramework("/system/framework/../../data/foo.jar"));
+  EXPECT_FALSE(LocationIsOnSystemFramework("/system/framework/../../data/foo.jar!1"));
+  EXPECT_FALSE(LocationIsOnSystemFramework("/system/framework_extra/foo.jar"));
+}
+
+TEST_F(FileUtilsTest, LocationIsOnApex) {
+  EXPECT_TRUE(LocationIsOnApex("/apex/com.android.art/javalib/core.jar"));
+  EXPECT_TRUE(LocationIsOnApex("/apex/com.android.art@123/javalib/core.jar"));
+  EXPECT_FALSE(LocationIsOnApex("/apex/../data/foo.jar"));
+  EXPECT_FALSE(LocationIsOnApex("/apexx/foo.jar"));
+}
+
+TEST_F(FileUtilsTest, LocationIsOnArtModule) {
+  EXPECT_TRUE(LocationIsOnArtModule("/apex/com.android.art/javalib/core.jar"));
+  EXPECT_TRUE(LocationIsOnArtModule("/apex/com.android.art@123/javalib/core.jar"));
+  EXPECT_FALSE(LocationIsOnArtModule("/apex/com.android.art_other/foo.jar"));
+  EXPECT_FALSE(LocationIsOnArtModule("/apex/com.android.art/../../data/other.jar"));
+}
+
 }  // namespace art

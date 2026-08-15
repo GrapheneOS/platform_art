@@ -374,4 +374,29 @@ TEST_F(InternTableTest, FreezeSnapshot) {
   ASSERT_TRUE(intern_table.LookupWeak(self, bar.Get()) == nullptr);
 }
 
+TEST_F(InternTableTest, ClearAppStrings) {
+  ScopedObjectAccess soa(Thread::Current());
+  InternTable intern_table;
+
+  StackHandleScope<2> hs(soa.Self());
+  Handle<mirror::String> foo(hs.NewHandle(intern_table.InternStrong(3, "foo")));
+  Handle<mirror::String> bar(hs.NewHandle(intern_table.InternWeak(3, "bar")));
+
+  ASSERT_TRUE(foo != nullptr);
+  ASSERT_TRUE(bar != nullptr);
+  EXPECT_EQ(2U, intern_table.Size());
+
+  // Verify strings are present before clearing.
+  EXPECT_OBJ_PTR_EQ(foo.Get(), intern_table.LookupStrong(soa.Self(), foo.Get()));
+  EXPECT_OBJ_PTR_EQ(bar.Get(), intern_table.LookupWeak(soa.Self(), bar.Get()));
+
+  // Clear app strings.
+  intern_table.ClearAppStrings();
+
+  // Verify that the table size is reset and the interned strings are no longer found.
+  EXPECT_EQ(0U, intern_table.Size());
+  EXPECT_TRUE(intern_table.LookupStrong(soa.Self(), foo.Get()) == nullptr);
+  EXPECT_TRUE(intern_table.LookupWeak(soa.Self(), bar.Get()) == nullptr);
+}
+
 }  // namespace art

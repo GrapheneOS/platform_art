@@ -1,0 +1,2 @@
+Test that reallocation of methods in proxy classes (due to copied methods)
+does not corrupt data pointers and cause GC crashes.

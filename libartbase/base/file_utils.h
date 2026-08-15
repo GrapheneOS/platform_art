@@ -205,29 +205,16 @@ std::string GetSystemOdexFilenameForApex(std::string_view location, InstructionS
 //          ReplaceFileExtension("foo", ".abc") == "foo.abc"
 std::string ReplaceFileExtension(std::string_view filename, std::string_view new_extension);
 
+// Extracts the directory containing the file from `location` (finding the last '/'
+// strips both the filename and any multidex suffix like '!classes2.dex') and returns
+// its lexically normalized path (resolving '.' and '..' purely in-memory).
+std::string CanonicalizeOrNormalizeDirectory(std::string_view location);
+
 // Return whether the location is on /apex/com.android.art
-inline bool LocationIsOnArtModule(std::string_view dex_location) {
-#ifdef ART_TARGET_ANDROID
-  // We assume it's a dex location, so ignore ANDROID_ROOT in the prefix (see DexFile.location_).
-  return dex_location.starts_with(kAndroidArtApexDefaultPath);
-#else
-  // On host paths aren't necessarily absolute, which means we cannot check for a prefix starting
-  // with ANDROID_ROOT. Instead look for the apex directory anywhere in the path on host, to match
-  // e.g. out/host/linux-x86/apex/com.android.art/... (from -Xbootclasspath-locations) and
-  // /full/path/to/android/build/root/out/host/linux-x86/apex/com.android.art/...
-  return dex_location.find(kAndroidArtApexDefaultPath) != std::string::npos;
-#endif
-}
+bool LocationIsOnArtModule(std::string_view dex_location);
 
 // Return whether the location is on /apex/com.android.conscrypt
-inline bool LocationIsOnConscryptModule(std::string_view dex_location) {
-  // See comments in LocationIsOnArtModule.
-#ifdef ART_TARGET_ANDROID
-  return dex_location.starts_with(kAndroidConscryptApexDefaultPath);
-#else
-  return dex_location.find(kAndroidConscryptApexDefaultPath) != std::string::npos;
-#endif
-}
+bool LocationIsOnConscryptModule(std::string_view dex_location);
 
 // Return whether the location is on /data/misc/apexdata/com.android.art/.
 bool LocationIsOnArtApexData(std::string_view location);

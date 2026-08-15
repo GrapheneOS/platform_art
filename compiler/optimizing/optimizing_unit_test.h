@@ -595,6 +595,7 @@ class OptimizingUnitTestHelper {
     HInstanceFieldSet* ifield_set = new (GetAllocator()) HInstanceFieldSet(
         object,
         data,
+        /* declaring_class= */ Handle<mirror::Class>(),
         /* field= */ nullptr,
         field_type,
         /* field_offset= */ off,
@@ -614,8 +615,8 @@ class OptimizingUnitTestHelper {
                                    uint32_t dex_pc = kNoDexPc) {
     HInstanceFieldGet* ifield_get = new (GetAllocator()) HInstanceFieldGet(
         object,
+        /* declaring_class= */ Handle<mirror::Class>(),
         /* field= */ nullptr,
-        /* declaring_class= */ nullptr,
         /* field_type= */ type,
         /* field_offset= */ off,
         /* is_volatile= */ false,
@@ -684,15 +685,17 @@ class OptimizingUnitTestHelper {
                                  DataType::Type field_type,
                                  uint32_t dex_pc = kNoDexPc) {
     CHECK(field->IsStatic());
-    HStaticFieldGet* sget = new (GetAllocator()) HStaticFieldGet(load_class,
-                                                                 field,
-                                                                 field_type,
-                                                                 field->GetOffset(),
-                                                                 field->IsVolatile(),
-                                                                 kUnknownFieldIndex,
-                                                                 kUnknownClassDefIndex,
-                                                                 graph_->GetDexFile(),
-                                                                 dex_pc);
+    HStaticFieldGet* sget =
+        new (GetAllocator()) HStaticFieldGet(load_class,
+                                             /* declaring_class= */ Handle<mirror::Class>(),
+                                             field,
+                                             field_type,
+                                             field->GetOffset(),
+                                             field->IsVolatile(),
+                                             kUnknownFieldIndex,
+                                             kUnknownClassDefIndex,
+                                             graph_->GetDexFile(),
+                                             dex_pc);
     AddOrInsertInstruction(block, sget);
     return sget;
   }

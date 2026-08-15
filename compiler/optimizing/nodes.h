@@ -5360,14 +5360,16 @@ class HNullCheck final : public HExpression<1> {
 // that information to avoid requiring the mutator lock every time we need it.
 class FieldInfo final : public ValueObject {
  public:
-  FieldInfo(ArtField* field,
+  FieldInfo(Handle<mirror::Class> declaring_class,
+            ArtField* field,
             MemberOffset field_offset,
             DataType::Type field_type,
             bool is_volatile,
             uint32_t index,
             uint16_t declaring_class_def_index,
             const DexFile& dex_file)
-      : field_(field),
+      : declaring_class_(declaring_class),
+        field_(field),
         field_offset_(field_offset),
         field_type_(field_type),
         is_volatile_(is_volatile),
@@ -5375,6 +5377,7 @@ class FieldInfo final : public ValueObject {
         declaring_class_def_index_(declaring_class_def_index),
         dex_file_(dex_file) {}
 
+  Handle<mirror::Class> GetDeclaringClass() const { return declaring_class_; }
   ArtField* GetField() const { return field_; }
   MemberOffset GetFieldOffset() const { return field_offset_; }
   DataType::Type GetFieldType() const { return field_type_; }
@@ -5401,6 +5404,7 @@ class FieldInfo final : public ValueObject {
   }
 
  private:
+  const Handle<mirror::Class> declaring_class_;
   ArtField* const field_;
   const MemberOffset field_offset_;
   const DataType::Type field_type_;
@@ -5422,6 +5426,7 @@ class HFieldAccess : public HInstruction {
  public:
   HFieldAccess(InstructionKind kind,
                SideEffects side_effects,
+               Handle<mirror::Class> declaring_class,
                ArtField* field,
                DataType::Type field_type,
                MemberOffset field_offset,
@@ -5431,7 +5436,8 @@ class HFieldAccess : public HInstruction {
                const DexFile& dex_file,
                uint32_t dex_pc)
       : HInstruction(kind, side_effects, dex_pc),
-        field_info_(field,
+        field_info_(declaring_class,
+                    field,
                     field_offset,
                     field_type,
                     is_volatile,
@@ -5482,8 +5488,8 @@ class HFieldAccess : public HInstruction {
 class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
  public:
   HInstanceFieldGet(HInstruction* object,
+                    Handle<mirror::Class> declaring_class,
                     ArtField* field,
-                    ObjPtr<mirror::Class> declaring_class,
                     DataType::Type field_type,
                     MemberOffset field_offset,
                     bool is_volatile,
@@ -5492,7 +5498,13 @@ class HInstanceFieldGet final : public HExpression<1, HFieldAccess> {
                     const DexFile& dex_file,
                     uint32_t dex_pc)
       : HExpression(kInstanceFieldGet,
-                    SideEffects::FieldRead(field, declaring_class, field_type, is_volatile),
+                    SideEffects::FieldRead(
+                        field,
+                        // The declaring class is null only for unit tests.
+                        declaring_class.GetReference() == nullptr ? nullptr : declaring_class.Get(),
+                        field_type,
+                        is_volatile),
+                    declaring_class,
                     field,
                     field_type,
                     field_offset,
@@ -5553,6 +5565,7 @@ class HInstanceFieldSet final : public HExpression<2, HFieldAccess> {
  public:
   HInstanceFieldSet(HInstruction* object,
                     HInstruction* value,
+                    Handle<mirror::Class> declaring_class,
                     ArtField* field,
                     DataType::Type field_type,
                     MemberOffset field_offset,
@@ -5563,6 +5576,7 @@ class HInstanceFieldSet final : public HExpression<2, HFieldAccess> {
                     uint32_t dex_pc)
       : HExpression(kInstanceFieldSet,
                     SideEffects::FieldWriteOfType(field_type, is_volatile),
+                    declaring_class,
                     field,
                     field_type,
                     field_offset,
@@ -6599,6 +6613,7 @@ class HClinitCheck final : public HExpression<1> {
 class HStaticFieldGet final : public HExpression<1, HFieldAccess> {
  public:
   HStaticFieldGet(HInstruction* cls,
+                  Handle<mirror::Class> declaring_class,
                   ArtField* field,
                   DataType::Type field_type,
                   MemberOffset field_offset,
@@ -6609,6 +6624,7 @@ class HStaticFieldGet final : public HExpression<1, HFieldAccess> {
                   uint32_t dex_pc)
       : HExpression(kStaticFieldGet,
                     SideEffects::FieldReadOfType(field_type, is_volatile),
+                    declaring_class,
                     field,
                     field_type,
                     field_offset,
@@ -6659,6 +6675,7 @@ class HStaticFieldSet final : public HExpression<2, HFieldAccess> {
  public:
   HStaticFieldSet(HInstruction* cls,
                   HInstruction* value,
+                  Handle<mirror::Class> declaring_class,
                   ArtField* field,
                   DataType::Type field_type,
                   MemberOffset field_offset,
@@ -6669,6 +6686,7 @@ class HStaticFieldSet final : public HExpression<2, HFieldAccess> {
                   uint32_t dex_pc)
       : HExpression(kStaticFieldSet,
                     SideEffects::FieldWriteOfType(field_type, is_volatile),
+                    declaring_class,
                     field,
                     field_type,
                     field_offset,

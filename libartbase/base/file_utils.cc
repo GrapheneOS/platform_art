@@ -39,6 +39,7 @@
 #endif
 #endif
 
+#include <filesystem>
 #include <memory>
 #include <sstream>
 #include <vector>
@@ -750,9 +751,18 @@ std::string ReplaceFileExtension(std::string_view filename, std::string_view new
   return result;
 }
 
-bool LocationIsOnArtApexData(std::string_view location) {
-  const std::string art_apex_data = GetArtApexData();
-  return location.starts_with(art_apex_data);
+std::string CanonicalizeOrNormalizeDirectory(std::string_view location) {
+  if (location.empty()) {
+    return "";
+  }
+
+  // android::base::Dirname strips the filename as well as any multidex suffix
+  // (e.g. '!classes2.dex' or '!1') since multidex entry suffixes do not contain slashes.
+  // Lexical normalization resolves all '.' and '..' traversal components in-memory
+  // without disk I/O, preventing path traversal attacks (e.g.
+  // '/system/framework/../../data/other.jar'). Note: paths ending in '/.' normalize to a
+  // trailing slash (e.g. '/system/framework/'), which PathStartsWith correctly handles.
+  return std::filesystem::path(android::base::Dirname(location)).lexically_normal().string();
 }
 
 static bool StartsWithSlash(const char* str) {
@@ -786,21 +796,67 @@ static bool PathStartsWith(std::string_view full_path, const char* prefix, const
   return ::art::PathStartsWith(full_path, path_prefix);
 }
 
+static bool LocationIsOnApexModule(std::string_view canonical_dir, std::string_view apex_path) {
+#ifdef ART_TARGET_ANDROID
+  if (canonical_dir.starts_with(apex_path)) {
+    size_t prefix_len = apex_path.size();
+    // Ensure the character following apex_path is a path delimiter ('/'), an APEX version
+    // delimiter ('@' for versioned mounts like /apex/com.android.art@330000000), or end of
+    // string. This prevents prefix collisions from lookalike package names (e.g.
+    // /apex/com.android.art_other).
+    return canonical_dir.size() == prefix_len ||
+           canonical_dir[prefix_len] == '/' ||
+           canonical_dir[prefix_len] == '@';
+  }
+  return false;
+#else
+  // On host, paths are under build/test output directories (e.g. out/host/linux-x86/apex/...)
+  // rather than at root /apex, so search for apex_path anywhere within the path.
+  size_t pos = canonical_dir.find(apex_path);
+  if (pos != std::string::npos) {
+    size_t end_pos = pos + apex_path.size();
+    return end_pos == canonical_dir.size() ||
+           canonical_dir[end_pos] == '/' ||
+           canonical_dir[end_pos] == '@';
+  }
+  return false;
+#endif
+}
+
+bool LocationIsOnArtModule(std::string_view dex_location) {
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(dex_location);
+  return LocationIsOnApexModule(canonical_dir, kAndroidArtApexDefaultPath);
+}
+
+bool LocationIsOnConscryptModule(std::string_view dex_location) {
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(dex_location);
+  return LocationIsOnApexModule(canonical_dir, kAndroidConscryptApexDefaultPath);
+}
+
+bool LocationIsOnArtApexData(std::string_view location) {
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(location);
+  const std::string art_apex_data = GetArtApexData();
+  return PathStartsWith(canonical_dir, art_apex_data.c_str(), /* subdir= */ nullptr);
+}
+
 bool LocationIsOnSystemFramework(std::string_view dex_location) {
-  return PathStartsWith(dex_location, kAndroidRootDefaultPath, /* subdir= */ "framework/");
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(dex_location);
+  return PathStartsWith(canonical_dir, kAndroidRootDefaultPath, /* subdir= */ "framework/");
 }
 
 bool LocationIsOnSystemExtFramework(std::string_view dex_location) {
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(dex_location);
   return PathStartsWith(
-             dex_location, kAndroidSystemExtRootDefaultPath, /* subdir= */ "framework/") ||
+             canonical_dir, kAndroidSystemExtRootDefaultPath, /* subdir= */ "framework/") ||
          // When the 'system_ext' partition is not present, builds will create
          // '/system/system_ext' instead.
          PathStartsWith(
-             dex_location, kAndroidRootDefaultPath, /* subdir= */ "system_ext/framework/");
+             canonical_dir, kAndroidRootDefaultPath, /* subdir= */ "system_ext/framework/");
 }
 
 bool LocationIsOnApex(std::string_view dex_location) {
-  return dex_location.starts_with(GetApexRoot());
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(dex_location);
+  return PathStartsWith(canonical_dir, GetApexRoot().c_str(), /* subdir= */ nullptr);
 }
 
 std::string_view ApexNameFromLocation(std::string_view dex_location) {
@@ -845,7 +901,8 @@ bool LocationIsOnSystem(const std::string& location) {
   LOG(FATAL) << "LocationIsOnSystem is unsupported on Windows.";
   return false;
 #else
-  return location.starts_with(GetAndroidRoot());
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(location);
+  return PathStartsWith(canonical_dir, GetAndroidRoot().c_str(), /* subdir= */ nullptr);
 #endif
 }
 
@@ -855,10 +912,12 @@ bool LocationIsOnSystemExt(const std::string& location) {
   LOG(FATAL) << "LocationIsOnSystemExt is unsupported on Windows.";
   return false;
 #else
-  return IsLocationOn(location, kAndroidSystemExtRootEnvVar, kAndroidSystemExtRootDefaultPath) ||
+  std::string canonical_dir = CanonicalizeOrNormalizeDirectory(location);
+  return IsLocationOn(
+             canonical_dir, kAndroidSystemExtRootEnvVar, kAndroidSystemExtRootDefaultPath) ||
          // When the 'system_ext' partition is not present, builds will create
          // '/system/system_ext' instead.
-         IsLocationOn(location,
+         IsLocationOn(canonical_dir,
                       kAndroidRootEnvVar,
                       kAndroidRootDefaultPath,
                       /* subdir= */ "system_ext/");

@@ -804,10 +804,11 @@ HInstanceFieldGet* HInliner::BuildGetReceiverClass(HInstruction* receiver,
                                                    uint32_t dex_pc) const {
   ArtField* field = WellKnownClasses::java_lang_Object_shadowKlass;
   ObjPtr<mirror::Class> cls = GetClassRoot<mirror::Object>();
+  Handle<mirror::Class> h_cls = graph_->GetHandleCache()->NewHandle(cls);
   HInstanceFieldGet* result =
       new (graph_->GetAllocator()) HInstanceFieldGet(receiver,
+                                                     h_cls,
                                                      field,
-                                                     cls,
                                                      DataType::Type::kReference,
                                                      field->GetOffset(),
                                                      field->IsVolatile(),
@@ -1869,10 +1870,11 @@ HInstanceFieldGet* HInliner::CreateInstanceFieldGet(uint32_t field_index,
   auto [cls, resolved_field] =
       class_linker->LookupResolvedField(field_index, referrer, /* is_static= */ false);
   DCHECK(resolved_field != nullptr);
+  Handle<mirror::Class> h_cls = graph_->GetHandleCache()->NewHandle(cls);
   HInstanceFieldGet* iget = new (graph_->GetAllocator())
       HInstanceFieldGet(obj,
+                        h_cls,
                         resolved_field,
-                        cls,
                         DataType::FromShorty(resolved_field->GetTypeDescriptor(cls)[0]),
                         resolved_field->GetOffset(),
                         resolved_field->IsVolatile(),
@@ -1909,9 +1911,11 @@ HInstanceFieldSet* HInliner::CreateInstanceFieldSet(uint32_t field_index,
     DCHECK(referrer->IsConstructor());
     *is_final = resolved_field->IsFinal();
   }
+  Handle<mirror::Class> h_cls = graph_->GetHandleCache()->NewHandle(cls);
   HInstanceFieldSet* iput = new (graph_->GetAllocator())
       HInstanceFieldSet(obj,
                         value,
+                        h_cls,
                         resolved_field,
                         DataType::FromShorty(resolved_field->GetTypeDescriptor(cls)[0]),
                         resolved_field->GetOffset(),
