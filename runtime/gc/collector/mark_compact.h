@@ -834,6 +834,18 @@ class MarkCompact final : public GarbageCollector {
   // when collecting thread-stack roots using checkpoint. Otherwise, we use it
   // to synchronize on updated_roots_ in debug-builds.
   Mutex lock_;
+
+  // Auxiliary data structure to ensure thread(s) wait for another thread which
+  // is marking through an object referred by both of the threads during marking
+  // thread-flip. For the entire transitive closure starting from a GC-root
+  // found on the stack, bits keep getting set as the marking progresses, all to
+  // be cleared only after completion of the GC-root marking.
+  std::unique_ptr<BitVector> mark_thread_flip_wait_set_;
+  // To wait for the other thread whose marking the object that's also being
+  // referred by this thread. It's changed and notified after any wait_set entry
+  // is cleared.
+  std::atomic<size_t> mark_thread_flip_cond_;
+
   // Counters to synchronize mutator threads and gc-thread at the end of
   // compaction. Counter 0 represents the number of mutators still working on
   // moving space pages which started before gc-thread finished compacting pages,
@@ -1049,6 +1061,7 @@ class MarkCompact final : public GarbageCollector {
   // copying.
   // chunk_info_vec_ holds live bytes for chunks during marking phase. After
   // marking we perform an exclusive scan to compute offset for every chunk.
+  // We use this array during marking thread-flip to avoid memory allocation.
   uint32_t* chunk_info_vec_;
   // moving-space's end pointer at the marking pause. All allocations beyond
   // this will be considered black in the current GC cycle. Aligned up to page

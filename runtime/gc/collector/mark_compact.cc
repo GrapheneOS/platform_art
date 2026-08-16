@@ -40,6 +40,7 @@
 #include "base/bit_vector-inl.h"
 #include "base/file_utils.h"
 #include "base/inlined_stack.h"
+#include "base/inlined_vector.h"
 #include "base/memfd.h"
 #include "base/quasi_atomic.h"
 #include "base/systrace.h"
@@ -359,6 +360,8 @@ static constexpr bool kVerifyGcRootDuringMarking = kIsDebugBuild;
 // of mutator threads trying to access the moving-space during one compaction
 // phase.
 static constexpr size_t kMutatorCompactionBufferCount = 2048;
+// Size (in bits) of auxiliary data structure for marking thread-flip.
+static constexpr uint32_t kMarkThreadFlipWaitSetSize = 1 << 15;
 // Minimum from-space chunk to be madvised (during concurrent compaction) in one go.
 // Choose a reasonable size to avoid making too many batched ioctl and madvise calls.
 static constexpr ssize_t kMinFromSpaceMadviseSize = 8 * MB;
@@ -510,6 +513,7 @@ MarkCompact::MarkCompact(Heap* heap)
       overflow_arrays_(nullptr),
       gc_barrier_(0),
       lock_("mark compact lock", kGenericBottomLock),
+      mark_thread_flip_cond_(0),
       sigbus_in_progress_count_{kSigbusCounterCompactionDoneMask, kSigbusCounterCompactionDoneMask},
       mid_to_old_promo_bit_vec_(nullptr),
       bump_pointer_space_(heap->GetBumpPointerSpace()),
@@ -837,6 +841,7 @@ void MarkCompact::InitializePhase() {
   bytes_scanned_ = 0;
   freed_objects_ = 0;
   conc_compaction_started_ = false;
+  mark_thread_flip_cond_.store(0, std::memory_order_relaxed);
   // The first buffer is used by gc-thread.
   compaction_buffer_counter_.store(1, std::memory_order_relaxed);
   black_allocations_begin_ = bump_pointer_space_->Limit();
@@ -922,9 +927,11 @@ class MarkCompact::MarkThreadFlipVisitor : public Closure, public RootVisitor {
     // class on their stacks and use that.
     if (self == mark_compact_->thread_running_gc_) {
       thread->VisitRoots(this, static_cast<VisitRootFlags>(0));
+      ClearDeferredRefs();
     } else {
       MarkThreadFlipVisitor root_visitor(mark_compact_);
       thread->VisitRoots(&root_visitor, static_cast<VisitRootFlags>(0));
+      root_visitor.ClearDeferredRefs();
     }
   }
 
@@ -947,35 +954,139 @@ class MarkCompact::MarkThreadFlipVisitor : public Closure, public RootVisitor {
   }
 
  private:
-  using StackRef = mirror::CompressedReference<mirror::Object>;
+  uint16_t ObjectHash(ObjReference obj) {
+    static constexpr uint32_t mask = kMarkThreadFlipWaitSetSize - 1;
+    // Need one extra bit for the HashSet's empty-value.
+    static_assert(BitSizeOf<uint16_t>() > POPCOUNT(mask));
+    // One extra bit shift as it's unlikely that two physically contiguous objects
+    // with one of them without any fields will be required to be set in the aux
+    // data structure by a thread at the same time.
+    static constexpr uint32_t right_shift = kObjectAlignmentShift + 1;
+    return (obj.AsVRegValue() >> right_shift) & mask;
+  }
 
   void MarkThroughObject(mirror::Object* obj)
       REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
-    auto mark_and_push = [this](MarkCompact* const mark_compact,
-                                mirror::Object* obj,
-                                mirror::Object* holder,
-                                MemberOffset offset) REQUIRES_SHARED(Locks::mutator_lock_,
-                                                                     Locks::heap_bitmap_lock_) {
-      if (obj != nullptr &&
-          mark_compact->MarkObjectNonNullNoPush</*kConcurrent=*/true>(obj, holder, offset)) {
-        DCHECK_IMPLIES(mark_compact_->HasAddress(obj),
-                       reinterpret_cast<uint8_t*>(obj) < mark_compact_->black_allocations_begin_);
-        stack_.push(StackRef::FromMirrorPtr(obj));
+    // To ensure 0 is a valid value in HashSet.
+    class EmptyFn {
+     public:
+      void MakeEmpty(uint16_t& item) const {
+        item = static_cast<uint16_t>(~0);
+      }
+      bool IsEmpty(const uint16_t& item) const {
+        return item == static_cast<uint16_t>(~0);
+      }
+    };
+    // Set of all the bits set by this thread in the aux flip-wait-set. These
+    // will be cleared once 'obj' is marked through.
+    // Using optional to delay costly construction until it's needed.
+    std::optional<HashSet<uint16_t, EmptyFn>> aux_set;
+
+    auto mark_and_push = [this, &aux_set](MarkCompact* const mark_compact,
+                                           mirror::Object* obj,
+                                           mirror::Object* holder,
+                                           MemberOffset offset)
+        REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+      if (obj != nullptr) {
+        accounting::ContinuousSpaceBitmap* bitmap;
+        if (mark_compact->HasAddress(obj)) {
+          DCHECK(reinterpret_cast<uint8_t*>(obj) < mark_compact_->black_allocations_begin_);
+          if (mark_compact->young_gen_ &&
+              reinterpret_cast<uint8_t*>(obj) < mark_compact->old_gen_end_) {
+            DCHECK(mark_compact->moving_space_bitmap_->Test(obj));
+            return;
+          }
+          bitmap = mark_compact->moving_space_bitmap_;
+        } else if (mark_compact->non_moving_space_bitmap_->HasAddress(obj)) {
+          bitmap = mark_compact->non_moving_space_bitmap_;
+        } else {
+          // Either LOS or immune-space object.
+          // TODO: Once we deprecate MapSpace LOS, we can directly check if the
+          // obj is in LOS and mark it here, avoiding immune-space check overhead.
+          mark_compact->MarkObjectNonNullNoPush</*kConcurrent=*/true>(obj, holder, offset);
+          return;
+        }
+        uint16_t obj_hash = ObjectHash(ObjReference::FromMirrorPtr(obj));
+        if (bitmap->Test(obj)) {
+          // Ensure that the wait-set test doesn't get re-ordered with the
+          // mark-bitmap test above.
+          std::atomic_thread_fence(std::memory_order_acquire);
+          if (mark_compact->mark_thread_flip_wait_set_->AtomicIsBitSet(obj_hash)) {
+            // Somebody else is working on it
+            deferred_stack_.push(ObjReference::FromMirrorPtr(obj));
+          } else {
+            // nothing to do.
+          }
+        } else {
+          bool success = !mark_compact->mark_thread_flip_wait_set_->AtomicTestAndSetBit(obj_hash);
+          // If we fail to CAS in the aux-flip-wait-set because we set the bit previously,
+          // then also we can continue.
+          if (!success && (!aux_set.has_value() || aux_set->find(obj_hash) == aux_set->end())) {
+            // Somebody else won the race in the aux-flip-wait-set.
+            deferred_stack_.push(ObjReference::FromMirrorPtr(obj));
+          } else {
+            if (success) {
+              if (!aux_set.has_value()) {
+                aux_set.emplace(initial_set_buf_, 128);
+              }
+              aux_set->Put(obj_hash);
+              // Ensure the bitmap bit is set after flip_wait_set bit.
+              std::atomic_thread_fence(std::memory_order_release);
+            }
+            if (!bitmap->AtomicTestAndSet(obj)) {
+              mark_stack_.push(ObjReference::FromMirrorPtr(obj));
+            } else {
+              // Somebody marked the object and cleared AUX before we claimed
+              // it. But we don't clear from the aux-set here to keep the
+              // implementation simple and this case is anyways very rare.
+            }
+          }
+        }
       }
     };
 
     mark_and_push(mark_compact_, obj, /*holder=*/nullptr, MemberOffset(0));
-    if (!stack_.empty()) {
+    if (!mark_stack_.empty()) {
       RefFieldsVisitor<decltype(mark_and_push)> field_visitor(mark_compact_, mark_and_push);
       do {
-        obj = stack_.pop().AsMirrorPtr();
-        mark_compact_->ScanObject</*kUpdateLiveWords=*/true, /*kConcurrent=*/true>(obj,
-                                                                                   field_visitor);
-      } while (!stack_.empty());
+        ObjReference ref = mark_stack_.pop();
+        mark_compact_->ScanObject</*kUpdateLiveWords=*/true,
+                                  /*kConcurrent=*/true>(ref.AsMirrorPtr(), field_visitor);
+      } while (!mark_stack_.empty());
+      DCHECK(aux_set.has_value() && !aux_set->empty());
+    }
+    if (aux_set.has_value() && !aux_set->empty()) {
+      // Ensure bitmap bits are flushed to memory before clearing flip_wait_set
+      // bit, which is looked (with acquire fence) by other threads.
+      std::atomic_thread_fence(std::memory_order_release);
+      for (const uint16_t hash : *aux_set) {
+        DCHECK(mark_compact_->mark_thread_flip_wait_set_->AtomicIsBitSet(hash));
+        mark_compact_->mark_thread_flip_wait_set_->AtomicTestAndClearBit(hash);
+      }
+      mark_compact_->mark_thread_flip_cond_.fetch_add(1, std::memory_order_release);
+      mark_compact_->mark_thread_flip_cond_.notify_all();
     }
   }
 
-  InlinedStack<StackRef, 128> stack_;
+  void ClearDeferredRefs() REQUIRES_SHARED(Locks::mutator_lock_, Locks::heap_bitmap_lock_) {
+    // Wait for any references that were found to be under-process by other thread(s).
+    while (!deferred_stack_.empty()) {
+      ObjReference ref = deferred_stack_.pop();
+      size_t old = mark_compact_->mark_thread_flip_cond_.load(std::memory_order_acquire);
+      while (mark_compact_->mark_thread_flip_wait_set_->AtomicIsBitSet(ObjectHash(ref))) {
+        mark_compact_->mark_thread_flip_cond_.wait(old, std::memory_order_relaxed);
+        old = mark_compact_->mark_thread_flip_cond_.load(std::memory_order_acquire);
+      }
+      // There is a possibility that we had to defer due to collision in
+      // mark_thread_flip_set_.
+      MarkThroughObject(ref.AsMirrorPtr());
+    }
+  }
+
+  // Buffer for the aux_set hash-set.
+  uint16_t initial_set_buf_[128];
+  InlinedStack<ObjReference, 32> mark_stack_;
+  InlinedStack<ObjReference, 4> deferred_stack_;
   MarkCompact* const mark_compact_;
 };
 
@@ -1030,11 +1141,28 @@ void MarkCompact::RunPhases() {
     // Marking pause
     MarkThreadFlipVisitor visitor(this);
     MarkFlipCallback callback(this);
+    // Use chunk_info_vec_ to avoid more memory allocation as it is needed only
+    // after marking is done.
+    if (kMarkThreadFlipWaitSetSize / kBitsPerByte <= vector_length_ * sizeof(*chunk_info_vec_)) {
+      mark_thread_flip_wait_set_.reset(
+          new BitVector(/*expandable=*/false,
+                        Allocator::GetNoopAllocator(),
+                        BitVector::BitsToWords(kMarkThreadFlipWaitSetSize),
+                        chunk_info_vec_));
+    } else {
+      mark_thread_flip_wait_set_.reset(new BitVector(kMarkThreadFlipWaitSetSize,
+                                                     /*expandable=*/false,
+                                                     Allocator::GetCallocAllocator()));
+    }
+    // Both cases above must be providing cleared bitmap.
+    DCHECK(!mark_thread_flip_wait_set_->IsAnyBitSet());
     runtime->GetThreadList()->FlipThreadRoots(&visitor,
                                               &callback,
                                               this,
                                               GetHeap()->GetGcPauseListener(),
                                               /*in_flip_critical_section=*/false);
+    // When we are done with marking thread-flip, there should be no bit set in the aux-set.
+    DCHECK(!mark_thread_flip_wait_set_->IsAnyBitSet());
   }
   TraceFaults();
   bool perform_compaction;
@@ -6286,9 +6414,9 @@ void MarkCompact::FinishPhase(bool performed_compaction) {
       }
     }
   }
-
   compacting_ = false;
   marking_done_ = false;
+  mark_thread_flip_wait_set_.reset(nullptr);
   uint8_t* mark_bitmap_clear_end = black_dense_end_;
   LOG(DEBUG) << "ART-GC black_dense_end:" << static_cast<void*>(black_dense_end_)
              << " mid_gen_end:" << static_cast<void*>(mid_gen_end_)
