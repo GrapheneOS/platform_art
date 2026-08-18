@@ -123,7 +123,7 @@ jvmtiError ArtClassDefinition::Init(art::Thread* self, jclass klass) {
         art::ObjPtr<art::mirror::Class> prim_long_class(
             art::GetClassRoot(art::ClassRoot::kPrimitiveLong));
         art::JValue val;
-        if (!art::UnboxPrimitiveForResult(orig_dex.Ptr(), prim_long_class, &val)) {
+        if (!art::UnboxPrimitiveForResult(orig_dex, prim_long_class, &val)) {
           // This should never happen.
           LOG(FATAL) << "Unable to unbox a primitive long value!";
         }

@@ -477,7 +477,7 @@ class JvmtiParkListener : public art::ParkCallback {
           timeout_ms = 1;
         }
       }
-      ScopedLocalRef<jobject> blocker(jnienv, AddLocalRef<jobject>(jnienv, blocker_obj.Ptr()));
+      ScopedLocalRef<jobject> blocker(jnienv, AddLocalRef<jobject>(jnienv, blocker_obj));
       RunEventCallback<ArtJvmtiEvent::kMonitorWait>(
           handler_,
           self,
@@ -509,7 +509,7 @@ class JvmtiParkListener : public art::ParkCallback {
       if (blocker_obj.IsNull()) {
         blocker_obj = self->GetPeer();
       }
-      ScopedLocalRef<jobject> blocker(jnienv, AddLocalRef<jobject>(jnienv, blocker_obj.Ptr()));
+      ScopedLocalRef<jobject> blocker(jnienv, AddLocalRef<jobject>(jnienv, blocker_obj));
       RunEventCallback<ArtJvmtiEvent::kMonitorWaited>(
           handler_,
           self,

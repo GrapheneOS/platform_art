@@ -71,7 +71,7 @@ static jobject Thread_currentThread(JNIEnv* env, jclass) {
 static void Thread_setCurrentThreadNative(JNIEnv* env, jclass, jobject java_thread) {
   ScopedFastNativeObjectAccess soa(env);
   ObjPtr<mirror::Object> new_current_thread = soa.Decode<mirror::Object>(java_thread);
-  soa.Self()->SetCurrentPeer(new_current_thread.Ptr());
+  soa.Self()->SetCurrentPeer(new_current_thread);
 }
 
 static jboolean Thread_interrupted() {
@@ -242,7 +242,7 @@ static int Thread_nicenessForPriority(int priority) {
 static void Thread_sleep(JNIEnv* env, jclass, jobject java_lock, jlong ms, jint ns) {
   ScopedFastNativeObjectAccess soa(env);
   ObjPtr<mirror::Object> lock = soa.Decode<mirror::Object>(java_lock);
-  Monitor::Wait(Thread::Current(), lock.Ptr(), ms, ns, true, ThreadState::kSleeping);
+  Monitor::Wait(Thread::Current(), lock, ms, ns, true, ThreadState::kSleeping);
 }
 
 /*

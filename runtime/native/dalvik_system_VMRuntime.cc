@@ -126,7 +126,7 @@ static jobject VMRuntime_newNonMovableArray(JNIEnv* env, jobject, jclass javaEle
   if (los != nullptr && los->Contains(result.Ptr())) {
     // We cannot easily avoid this by leaving these in the NonMovable space.
     // Empirically it is important to unmap these promptly once collected. (b/360363656)
-    heap->AddStrayNonMovableObject(result.Ptr());
+    heap->AddStrayNonMovableObject(result);
   }
   // TODO (b/365184044) This fails to sample small objects in JHP?
   return soa.AddLocalReference<jobject>(result);

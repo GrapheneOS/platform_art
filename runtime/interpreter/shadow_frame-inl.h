@@ -30,7 +30,7 @@ inline void ShadowFrame::SetVRegReference(size_t i, ObjPtr<mirror::Object> val)
   if (kVerifyFlags & kVerifyWrites) {
     VerifyObject(val);
   }
-  ReadBarrier::MaybeAssertToSpaceInvariant(val.Ptr());
+  ReadBarrier::MaybeAssertToSpaceInvariant(val);
   uint32_t* vreg = &vregs_[i];
   reinterpret_cast<StackReference<mirror::Object>*>(vreg)->Assign(val);
   References()[i].Assign(val);
