@@ -2880,10 +2880,11 @@ void ImageWriter::CreateGlobalHeader(size_t oat_index, size_t component_count) {
   if (VLOG_IS_ON(compiler)) {
     LOG(INFO) << "Creating global header for " << oat_filenames_[oat_index]
               << " with component_count=" << component_count;
-    LOG(INFO) << "Oat file begin=" << std::hex << global_header.GetOatFileBegin()
-              << " Oat data begin=" << global_header.GetOatDataBegin()
-              << " Oat data end=" << global_header.GetOatDataEnd()
-              << " Oat file end=" << global_header.GetOatFileEnd();
+    LOG(INFO) << "Oat file begin=" << std::hex
+              << reinterpret_cast<uintptr_t>(global_header.GetOatFileBegin())
+              << " Oat data begin=" << reinterpret_cast<uintptr_t>(global_header.GetOatDataBegin())
+              << " Oat data end=" << reinterpret_cast<uintptr_t>(global_header.GetOatDataEnd())
+              << " Oat file end=" << reinterpret_cast<uintptr_t>(global_header.GetOatFileEnd());
   }
 }
 

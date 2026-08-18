@@ -164,6 +164,24 @@ static std::string DumpInst35c(Instruction::Code code,
   return Instruction::At(inst)->DumpString(nullptr);
 }
 
+static std::string DumpInst45cc(uint8_t num_args,
+                                uint16_t method_idx,
+                                uint16_t proto_idx,
+                                uint16_t arg_regs) {
+  uint16_t inst[4] = {};
+  Build45cc(num_args, method_idx, proto_idx, arg_regs, inst);
+  return Instruction::At(inst)->DumpString(nullptr);
+}
+
+static std::string DumpInst4rcc(uint16_t num_args,
+                                uint16_t method_idx,
+                                uint16_t proto_idx,
+                                uint16_t arg_regs_start) {
+  uint16_t inst[4] = {};
+  Build4rcc(num_args, method_idx, proto_idx, arg_regs_start, inst);
+  return Instruction::At(inst)->DumpString(nullptr);
+}
+
 TEST(Instruction, DumpString) {
   EXPECT_EQ(DumpInst35c(Instruction::FILLED_NEW_ARRAY, 1234, {3, 2}),
             "filled-new-array {v3, v2}, type@1234");
@@ -171,6 +189,10 @@ TEST(Instruction, DumpString) {
             "invoke-virtual {v3, v2, v1, v5, v6}, thing@1234");
   EXPECT_EQ(DumpInst35c(Instruction::INVOKE_CUSTOM, 1234, {3, 2, 1}),
             "invoke-custom {v3, v2, v1}, thing@1234");
+  EXPECT_EQ(DumpInst45cc(4, 16, 32, 0xcafe),
+            "invoke-polymorphic {v14, v15, v10, v12}, method@16, proto@32");
+  EXPECT_EQ(DumpInst4rcc(4, 16, 32, 2),
+            "invoke-polymorphic/range, {v2 .. v5}, method@16, proto@32");
 }
 
 }  // namespace art

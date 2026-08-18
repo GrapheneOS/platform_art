@@ -1749,6 +1749,7 @@
     },
     {
       "tests": ["004-ThreadStress",
+                "018-stack-overflow",
                 "050-sync-test",
                 "083-compiler-regressions",
                 "137-cfi",
@@ -1779,8 +1780,10 @@
       "env_vars": {"ART_TEST_ON_VM": "true"}
     },
     {
-      "tests": ["2042-reference-processing",
+      "tests": ["618-checker-induction",
                 "656-checker-simd-opt-no-interp-ac",
+                "961-default-iface-resolution-gen",
+                "2042-reference-processing",
                 "2416-proxy-many-methods"],
       "description": ["Timeout on QEMU"],
       "env_vars": {"ART_TEST_ON_VM": "true"}

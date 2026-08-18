@@ -14,21 +14,7 @@
  * limitations under the License.
  */
 
-#include <jni.h>
-#include "mirror/class.h"
-#include "obj_ptr.h"
-#include "scoped_thread_state_change-inl.h"
-#include "thread.h"
+import jdk.internal.ValueBased;
 
-namespace art {
-namespace Test2420 {
-
-extern "C" JNIEXPORT void JNICALL Java_Main_markAsValue(JNIEnv*, jclass, jclass target) {
-  Thread* self = art::Thread::Current();
-  ScopedObjectAccess soa(self);
-  ObjPtr<art::mirror::Class> klass = self->DecodeJObject(target)->AsClass();
-  klass->SetValueClass();
-}
-
-}  // namespace Test2420
-}  // namespace art
+@ValueBased
+public record Record2(Object o1, Object o2) {}
