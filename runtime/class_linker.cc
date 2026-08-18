@@ -615,7 +615,9 @@ static void WrapExceptionInInitializer(Handle<mirror::Class> klass)
   }
 
   // We only wrap non-Error exceptions; an Error can just be used as-is.
-  if (!cause->IsError()) {
+  // Exception: the pre-allocated NoClassDefFoundError lacks class and stack trace details,
+  // so wrap it in an ExceptionInInitializerError to provide context.
+  if (!cause->IsError() || cause == Runtime::Current()->GetPreAllocatedNoClassDefFoundError()) {
     self->ThrowNewWrappedException("Ljava/lang/ExceptionInInitializerError;", nullptr);
   }
   VlogClassInitializationFailure(klass);
