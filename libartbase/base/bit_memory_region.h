@@ -25,6 +25,20 @@
 #include <array>
 #include <cstdint>
 
+// LLVM rejects conflicting always_inline and noinline attributes on the
+// same declaration (https://github.com/llvm/llvm-project/pull/215173).
+// LoadBits and VisitChunks have ALWAYS_INLINE alongside
+// ATTRIBUTE_NO_SANITIZE_ADDRESS and ATTRIBUTE_NO_SANITIZE_HWADDRESS, which
+// add noinline. Globally disabling ALWAYS_INLINE under ASan/HWASan causes a
+// boot failure in BootImageProfileTest (arm_cf/test-mapping-hwasan-presubmit).
+// Thus, it is better to remove ALWAYS_INLINE for LoadBits and VisitChunks when
+// ASan or HWASan is enabled.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_HWADDRESS__)
+#define BIT_MEMORY_REGION_ALWAYS_INLINE
+#else
+#define BIT_MEMORY_REGION_ALWAYS_INLINE ALWAYS_INLINE
+#endif
+
 namespace art {
 
 // Bit memory region is a bit offset subregion of a normal memoryregion. This is useful for
@@ -107,7 +121,7 @@ class BitMemoryRegion final : public ValueObject {
   template<typename Result = size_t>
   ATTRIBUTE_NO_SANITIZE_ADDRESS  // We might touch extra bytes due to the alignment.
   ATTRIBUTE_NO_SANITIZE_HWADDRESS  // The hwasan uses different attribute.
-  ALWAYS_INLINE Result LoadBits(size_t bit_offset, size_t bit_length) const {
+  BIT_MEMORY_REGION_ALWAYS_INLINE Result LoadBits(size_t bit_offset, size_t bit_length) const {
     static_assert(std::is_integral_v<Result>, "Result must be integral");
     static_assert(std::is_unsigned_v<Result>, "Result must be unsigned");
     static_assert(sizeof(Result) <= kMaxSingleLoadBytes);
@@ -270,7 +284,7 @@ class BitMemoryRegion final : public ValueObject {
   template <typename VisitorType>
   ATTRIBUTE_NO_SANITIZE_ADDRESS  // We might touch extra bytes due to the alignment.
   ATTRIBUTE_NO_SANITIZE_HWADDRESS  // The hwasan uses different attribute.
-  ALWAYS_INLINE bool VisitChunks(VisitorType&& visitor) const {
+  BIT_MEMORY_REGION_ALWAYS_INLINE bool VisitChunks(VisitorType&& visitor) const {
     constexpr size_t kChunkSize = BitSizeOf<size_t>();
     size_t remaining_bits = bit_size_;
     if (remaining_bits == 0) {
