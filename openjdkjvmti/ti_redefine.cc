@@ -2624,6 +2624,11 @@ void Redefiner::ClassRedefinition::UpdateFields(art::ObjPtr<art::mirror::Class> 
   art::LinearAlloc* allocator = linker->GetAllocatorForClassLoader(mclass->GetClassLoader());
   art::LengthPrefixedArray<art::ArtField>* new_fields =
       linker->AllocArtFieldArray(art::Thread::Current(), allocator, expected_size);
+  // Mark all entries as invalid so that unpopulated entries (holes due to non-consecutive
+  // dex field indices) remain marked as invalid after copying over valid fields.
+  for (size_t i = 0; i < expected_size; ++i) {
+    new_fields->At(i).SetInvalid();
+  }
   for (size_t i = 0; i < fields->size(); ++i) {
     if (fields->At(i).IsValid()) {
       new_fields->At(fields->At(i).GetDexFieldIndex() - index_start) = fields->At(i);

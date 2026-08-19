@@ -359,8 +359,8 @@ static constexpr bool kWarnJniAbort = false;
 // Helpers to call instrumentation functions for fields.
 static void NotifySetObjectField(ObjPtr<mirror::Class>& declaring_class,
                                  ArtField* field,
-                                 jobject obj,
-                                 jobject jval)
+                                 ObjPtr<mirror::Object>& obj,
+                                 ObjPtr<mirror::Object>& val)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   DCHECK_EQ(field->GetTypeAsPrimitiveType(declaring_class), Primitive::kPrimNot);
   instrumentation::Instrumentation* instrumentation = Runtime::Current()->GetInstrumentation();
@@ -376,17 +376,19 @@ static void NotifySetObjectField(ObjPtr<mirror::Class>& declaring_class,
       return;
     }
     DCHECK(cur_method->IsNative());
-    JValue val;
-    val.SetL(self->DecodeJObject(jval));
-    StackHandleScope<1> hs(self);
-    HandleWrapperObjPtr<mirror::Class> wrapper = hs.NewHandleWrapper(&declaring_class);
+    StackHandleScope<3> hs(self);
+    HandleWrapperObjPtr<mirror::Class> h_declaring_class = hs.NewHandleWrapper(&declaring_class);
+    HandleWrapperObjPtr<mirror::Object> h_obj = hs.NewHandleWrapper(&obj);
+    HandleWrapperObjPtr<mirror::Object> h_val = hs.NewHandleWrapper(&val);
+    JValue jval;
+    jval.SetL(val);
     instrumentation->FieldWriteEvent(self,
-                                     self->DecodeJObject(obj),
+                                     obj,
                                      cur_method,
                                      0,  // dex_pc is always 0 since this is a native method.
                                      declaring_class,
                                      field,
-                                     val);
+                                     jval);
   }
 }
 
@@ -1914,8 +1916,9 @@ class JNI {
     auto pair = jni::DecodeArtField<kEnableIndexIds>(fid, o->GetClass());
     ObjPtr<mirror::Class> cls = pair.first;
     ArtField* f = pair.second;
-    NotifySetObjectField(cls, f, java_object, java_value);
-    f->SetObject<false>(cls, o, soa.Decode<mirror::Object>(java_value));
+    ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
+    NotifySetObjectField(cls, f, o, v);
+    f->SetObject<false>(cls, o, v);
   }
 
   static bool IsInitialized(ObjPtr<mirror::Class> declaring_class, ArtField* f)
@@ -1985,8 +1988,9 @@ class JNI {
     if (UNLIKELY(f->IsStable())) {
       Runtime::Current()->GetMetrics()->StableFieldOverwrite()->AddOne();
     }
-    NotifySetObjectField(cls, f, nullptr, java_value);
     ObjPtr<mirror::Object> v = soa.Decode<mirror::Object>(java_value);
+    ObjPtr<mirror::Object> null_obj = nullptr;
+    NotifySetObjectField(cls, f, null_obj, v);
     f->SetObject<false>(cls, cls, v);
   }
 
