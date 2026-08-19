@@ -1780,7 +1780,8 @@
       "env_vars": {"ART_TEST_ON_VM": "true"}
     },
     {
-      "tests": ["618-checker-induction",
+      "tests": ["021-string2",
+                "618-checker-induction",
                 "656-checker-simd-opt-no-interp-ac",
                 "961-default-iface-resolution-gen",
                 "2042-reference-processing",
