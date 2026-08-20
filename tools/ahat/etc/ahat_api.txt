@@ -182,7 +182,8 @@ package com.android.ahat.heapdump {
     method public com.android.ahat.heapdump.AhatInstance findInstance(long);
     method public java.util.List<com.android.ahat.heapdump.AhatInstance> getActivityLeaks();
     method public com.android.ahat.heapdump.AhatSnapshot getBaseline();
-    method public java.util.List<java.util.List<com.android.ahat.heapdump.AhatInstance>> getDuplicateStrings();
+    method public java.util.List<com.android.ahat.heapdump.DuplicateStringInfo> getDuplicateStringInfos();
+    method @Deprecated public java.util.List<java.util.List<com.android.ahat.heapdump.AhatInstance>> getDuplicateStrings();
     method public com.android.ahat.heapdump.AhatHeap getHeap(String);
     method public java.util.List<com.android.ahat.heapdump.AhatHeap> getHeaps();
     method public com.android.ahat.heapdump.AhatMessageInstance.MessageDumpData getMessageDumpData();
@@ -223,6 +224,17 @@ package com.android.ahat.heapdump {
     enum_constant public static final com.android.ahat.heapdump.DiffedFieldValue.Status ADDED;
     enum_constant public static final com.android.ahat.heapdump.DiffedFieldValue.Status DELETED;
     enum_constant public static final com.android.ahat.heapdump.DiffedFieldValue.Status MATCHED;
+  }
+
+  public class DuplicateStringInfo implements com.android.ahat.heapdump.Diffable<com.android.ahat.heapdump.DuplicateStringInfo> {
+    method public com.android.ahat.heapdump.DuplicateStringInfo getBaseline();
+    method public int getCount();
+    method public boolean isPlaceHolder();
+    field public final com.android.ahat.heapdump.AhatHeap heap;
+    field public final int id;
+    field public final java.util.List<com.android.ahat.heapdump.AhatInstance> instances;
+    field public final String stringValue;
+    field public final com.android.ahat.heapdump.Size totalSize;
   }
 
   public class Field {

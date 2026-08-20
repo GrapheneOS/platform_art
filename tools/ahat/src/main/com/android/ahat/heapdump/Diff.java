@@ -349,5 +349,64 @@ public class Diff {
     for (AhatInstance placeholder : placeholders) {
       placeholder.getBaseline().getSite().getBaseline().addInstance(placeholder);
     }
+
+    // Diff duplicate strings of each snapshot.
+    duplicateStrings(a.getDuplicateStringInfos(), b.getDuplicateStringInfos());
+  }
+
+  /**
+   * Performs a diff between two lists of DuplicateStringInfo.
+   *
+   * Pairs DuplicateStringInfo entries between infos and baselineInfos matching on
+   * (heapName + stringValue). Inserts placeholder DuplicateStringInfo instances
+   * where appropriate and sets baseline references.
+   *
+   * @param infos list of DuplicateStringInfo objects in target snapshot
+   * @param baselineInfos list of DuplicateStringInfo objects in baseline snapshot
+   */
+  private static void duplicateStrings(
+      List<DuplicateStringInfo> infos, List<DuplicateStringInfo> baselineInfos) {
+    Map<String, DuplicateStringInfo> baseMap = new HashMap<>();
+    for (DuplicateStringInfo baseInfo : baselineInfos) {
+      baseInfo.setBaseline(null);
+      String key = baseInfo.heap.getName() + "\0" + baseInfo.stringValue;
+      baseMap.put(key, baseInfo);
+    }
+
+    for (DuplicateStringInfo info : infos) {
+      String key = info.heap.getName() + "\0" + info.stringValue;
+      DuplicateStringInfo baseInfo = baseMap.get(key);
+      if (baseInfo != null) {
+        info.setBaseline(baseInfo);
+        baseInfo.setBaseline(info);
+        // Ensure both DuplicateStringInfo instances contain placeholder AhatInstances
+        // for any individual instances that were added or deleted between snapshots,
+        // so that the instances detail page shows the complete diff (including added/deleted items).
+        for (AhatInstance baseInst : baseInfo.instances) {
+          if (baseInst.getBaseline().isPlaceHolder()) {
+            info.instances.add(baseInst.getBaseline());
+          }
+        }
+        for (AhatInstance inst : info.instances) {
+          if (!inst.isPlaceHolder() && inst.getBaseline().isPlaceHolder()) {
+            baseInfo.instances.add(inst.getBaseline());
+          }
+        }
+      } else {
+        DuplicateStringInfo basePlaceholder =
+            DuplicateStringInfo.newPlaceHolder(baselineInfos.size(), info.heap.getBaseline(), info);
+        info.setBaseline(basePlaceholder);
+        baselineInfos.add(basePlaceholder);
+      }
+    }
+
+    for (DuplicateStringInfo baseInfo : baselineInfos) {
+      if (baseInfo.getBaseline() == null) {
+        DuplicateStringInfo placeholder =
+            DuplicateStringInfo.newPlaceHolder(infos.size(), baseInfo.heap.getBaseline(), baseInfo);
+        baseInfo.setBaseline(placeholder);
+        infos.add(placeholder);
+      }
+    }
   }
 }
