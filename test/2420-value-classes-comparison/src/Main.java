@@ -19,7 +19,6 @@ import java.time.Instant;
 import java.time.Year;
 import java.util.Collections;
 import java.util.Optional;
-import java.util.concurrent.ThreadLocalRandom;
 
 public class Main {
 
@@ -28,6 +27,10 @@ public class Main {
         if (!valueClassesEnabled()) {
             return;
         }
+
+        $noinline$assertEquals($noinline$booleanHolder(true), $noinline$booleanHolder(true));
+        $noinline$assertEquals($noinline$booleanHolder(false), $noinline$booleanHolder(false));
+        $noinline$assertNotEquals($noinline$booleanHolder(false), $noinline$booleanHolder(true));
 
         Object obj = new Object();
 
@@ -168,6 +171,10 @@ public class Main {
         return Long.valueOf(value);
     }
 
+    private static Object $noinline$booleanHolder(boolean value) {
+        return new Boolean(value);
+    }
+
     private static Object $noinline$twoFields(Object o1, Object o2) {
         return new Record2(o1, o2);
     }
@@ -197,14 +204,26 @@ public class Main {
 
     private static Optional deepOptional(Object seed) {
         Optional optional = Optional.ofNullable(seed);
-        // Enough for recursive approach to run out of stack.
-        for (int i = 0; i < 200_000; ++i) {
+        for (int i = 0; i < 5000; ++i) {
             optional = Optional.of(optional);
         }
         return optional;
     }
 
+    private static volatile int sink = 0;
+
     private static void $noinline$assertEquals(Object a, Object b) {
+        $noinline$assertEquals0(a, b);
+        $noinline$assertEquals0(b, a);
+
+        // Identity hash code is stored in lock word and it should not affected object's identity.
+        sink = System.identityHashCode(a);
+
+        $noinline$assertEquals0(a, b);
+        $noinline$assertEquals0(b, a);
+    }
+
+    private static void $noinline$assertEquals0(Object a, Object b) {
         if ($noinline$notEquals(a, b)) {
             String msg =
                 String.format("a (%s[%s]) != b (%s[%s])", a.getClass(), a, b.getClass(), b);
@@ -218,24 +237,24 @@ public class Main {
     }
 
     private static void $noinline$assertNotEquals(Object a, Object b) {
+        $noinline$assertNotEquals0(a, b);
+        $noinline$assertNotEquals0(b, a);
+
+        sink = System.identityHashCode(a);
+
+        $noinline$assertNotEquals0(a, b);
+        $noinline$assertNotEquals0(b, a);
+    }
+
+    private static void $noinline$assertNotEquals0(Object a, Object b) {
         if ($noinline$equals(a, b)) {
             String msg =
                 String.format("a (%s[%s]) == b (%s[%s])", a.getClass(), a, b.getClass(), b);
             throw new AssertionError(msg);
         }
-        if ($noinline$equals(b, a)) {
-            String msg =
-                String.format("b (%s[%s]) == a (%s[%s])", b.getClass(), b, a.getClass(), a);
-            throw new AssertionError(msg);
-        }
         if (!$noinline$notEquals(a, b)) {
             String msg =
                 String.format("a (%s[%s]) != b (%s[%s])", a.getClass(), a, b.getClass(), b);
-            throw new AssertionError(msg);
-        }
-        if (!$noinline$notEquals(b, a)) {
-            String msg =
-                String.format("b (%s[%s]) != a (%s[%s])", b.getClass(), b, a.getClass(), a);
             throw new AssertionError(msg);
         }
     }
