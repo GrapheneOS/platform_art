@@ -399,6 +399,12 @@ Result<void> FileHolderForCompilation::MaybeEnableVerityOnCommittedFiles() {
   std::vector<std::string> errors;
   for (NewFile* file : files_to_enable_verity_) {
     const std::string& path = file->FinalPath();
+
+    if (file->Fd() >= 0) {
+      errors.push_back(ART_FORMAT("A rw fd for '{}' is still open", path));
+      continue;
+    }
+
     Result<std::unique_ptr<File>> read_only_file = OpenFileForReading(path);
     if (!read_only_file.has_value()) {
       errors.push_back(ART_FORMAT(
@@ -406,10 +412,6 @@ Result<void> FileHolderForCompilation::MaybeEnableVerityOnCommittedFiles() {
       continue;
     }
 
-    if (file->Fd() >= 0) {
-      errors.push_back(ART_FORMAT("A rw fd for '{}' is still open", path));
-      continue;
-    }
     if (Result<void> result = injector_->EnableFsVerity(**read_only_file); !result.has_value()) {
       errors.push_back(result.error().message());
     }

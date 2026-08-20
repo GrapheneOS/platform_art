@@ -235,10 +235,17 @@ class BuildTestContext:
 
   def rbe_javac(self, javac_path:Path, args):
     output = relpath(Path(args[args.index("-d") + 1]), self.rbe_exec_root)
-    return self.rbe_wrap(["--output_directories", output, javac_path] + args)
+    inputs = set()
+    jdk_lib = javac_path.parent.parent / "lib"
+    if jdk_lib.exists():
+      inputs.update(p for p in jdk_lib.rglob("*") if p.is_file())
+    return self.rbe_wrap(["--output_directories", output, javac_path] + args, inputs=inputs)
 
   def rbe_d8(self, d8_path:Path, args):
     inputs = set([d8_path.parent.parent / "framework/d8.jar"])
+    jdk21_lib = d8_path.parent.parent.parent / "jdk21/linux-x86/lib"
+    if jdk21_lib.exists():
+      inputs.update(p for p in jdk21_lib.rglob("*") if p.is_file())
     output = relpath(Path(args[args.index("--output") + 1]), self.rbe_exec_root)
     return self.rbe_wrap([
       "--output_files" if output.endswith(".jar") else "--output_directories", output,
