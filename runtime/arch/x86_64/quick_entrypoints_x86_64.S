@@ -412,30 +412,35 @@ END_MACRO
      * On entry:
      *   [sp] = return address
      *   rdi = method pointer
-     *   rsi = argument array that must at least contain the this pointer.
+     *   rsi = argument array (For instance methods, must contain this. For static methods, may be null if there is no argument.)
      *   rdx = size of argument array in bytes
      *   rcx = (managed) thread pointer
      *   r8 = JValue* result
      *   r9 = char* shorty
      */
-DEFINE_FUNCTION art_quick_invoke_stub
+MACRO2(INVOKE_STUB, c_name, is_static)
+DEFINE_FUNCTION VAR(c_name)
 #if defined(__APPLE__)
     int3
     int3
 #else
     // Set up argument XMM registers.
     leaq 1(%r9), %r10             // R10 := shorty + 1  ; ie skip return arg character.
+    .ifc RAW_VAR(is_static), false
     leaq 4(%rsi), %r11            // R11 := arg_array + 4 ; ie skip this pointer.
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm0, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm1, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm2, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm3, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm4, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm5, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm6, .Lxmm_setup_finished
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm7, .Lxmm_setup_finished
+    .else
+    movq %rsi, %r11               // R11 := arg_array
+    .endif
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm0, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm1, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm2, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm3, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm4, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm5, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm6, .Lxmm_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_XMMS xmm7, .Lxmm_setup_finished\c_name
     .balign 16
-.Lxmm_setup_finished:
+.Lxmm_setup_finished\c_name:
     PUSH rbp                      // Save rbp.
     PUSH r8                       // Save r8/result*.
     PUSH r9                       // Save r9/shorty*.
@@ -469,13 +474,17 @@ DEFINE_FUNCTION art_quick_invoke_stub
     rep movsb                     // while (rcx--) { *rdi++ = *rsi++ }
     leaq 1(%r9), %r10             // r10 := shorty + 1  ; ie skip return arg character
     movq %rax, %rdi               // rdi := method to be called
+    .ifc RAW_VAR(is_static), false
     movl (%r11), %esi             // rsi := this pointer
     addq LITERAL(4), %r11         // arg_array++
-    LOOP_OVER_SHORTY_LOADING_GPRS rdx, edx, .Lgpr_setup_finished
-    LOOP_OVER_SHORTY_LOADING_GPRS rcx, ecx, .Lgpr_setup_finished
-    LOOP_OVER_SHORTY_LOADING_GPRS r8, r8d, .Lgpr_setup_finished
-    LOOP_OVER_SHORTY_LOADING_GPRS r9, r9d, .Lgpr_setup_finished
-.Lgpr_setup_finished:
+    .else
+    LOOP_OVER_SHORTY_LOADING_GPRS rsi, esi, .Lgpr_setup_finished\c_name
+    .endif
+    LOOP_OVER_SHORTY_LOADING_GPRS rdx, edx, .Lgpr_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_GPRS rcx, ecx, .Lgpr_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_GPRS r8, r8d, .Lgpr_setup_finished\c_name
+    LOOP_OVER_SHORTY_LOADING_GPRS r9, r9d, .Lgpr_setup_finished\c_name
+.Lgpr_setup_finished\c_name:
     call *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi) // Call the method.
     movq %rbp, %rsp               // Restore stack pointer.
     POP r15                       // Pop r15
@@ -487,112 +496,23 @@ DEFINE_FUNCTION art_quick_invoke_stub
     POP r8                        // Pop r8 - result*.
     POP rbp                       // Pop rbp
     cmpb LITERAL(68), (%r9)       // Test if result type char == 'D'.
-    je .Lreturn_double_quick
+    je .Lreturn_double_quick\c_name
     cmpb LITERAL(70), (%r9)       // Test if result type char == 'F'.
-    je .Lreturn_float_quick
+    je .Lreturn_float_quick\c_name
     movq %rax, (%r8)              // Store the result assuming its a long, int or Object*
     ret
-.Lreturn_double_quick:
+.Lreturn_double_quick\c_name:
     movsd %xmm0, (%r8)            // Store the double floating point result.
     ret
-.Lreturn_float_quick:
+.Lreturn_float_quick\c_name:
     movss %xmm0, (%r8)            // Store the floating point result.
     ret
 #endif  // __APPLE__
-END_FUNCTION art_quick_invoke_stub
+END_FUNCTION VAR(c_name)
+END_MACRO
 
-    /*
-     * Quick invocation stub.
-     * On entry:
-     *   [sp] = return address
-     *   rdi = method pointer
-     *   rsi = argument array or null if no arguments.
-     *   rdx = size of argument array in bytes
-     *   rcx = (managed) thread pointer
-     *   r8 = JValue* result
-     *   r9 = char* shorty
-     */
-DEFINE_FUNCTION art_quick_invoke_static_stub
-#if defined(__APPLE__)
-    int3
-    int3
-#else
-    // Set up argument XMM registers.
-    leaq 1(%r9), %r10             // R10 := shorty + 1  ; ie skip return arg character
-    movq %rsi, %r11               // R11 := arg_array
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm0, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm1, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm2, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm3, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm4, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm5, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm6, .Lxmm_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_XMMS xmm7, .Lxmm_setup_finished2
-    .balign 16
-.Lxmm_setup_finished2:
-    PUSH rbp                      // Save rbp.
-    PUSH r8                       // Save r8/result*.
-    PUSH r9                       // Save r9/shorty*.
-    PUSH rbx                      // Save rbx
-    PUSH r12                      // Save r12
-    PUSH r13                      // Save r13
-    PUSH r14                      // Save r14
-    PUSH r15                      // Save r15
-    movq %rsp, %rbp               // Copy value of stack pointer into base pointer.
-    CFI_DEF_CFA_REGISTER(rbp)
-
-    movl %edx, %r10d
-    addl LITERAL(100), %edx        // Reserve space for return addr, StackReference<method>, rbp,
-                                   // r8, r9, r12, r13, r14, and r15 in frame.
-    andl LITERAL(0xFFFFFFF0), %edx // Align frame size to 16 bytes.
-    subl LITERAL(72), %edx         // Remove space for return address, rbp, r8, r9, rbx, r12,
-                                   // r13, r14, and r15.
-    subq %rdx, %rsp                // Reserve stack space for argument array.
-
-#if (STACK_REFERENCE_SIZE != 4)
-#error "STACK_REFERENCE_SIZE(X86_64) size not as expected."
-#endif
-    movq LITERAL(0), (%rsp)        // Store null for method*
-
-    movl %r10d, %ecx               // Place size of args in rcx.
-    movq %rdi, %rax                // rax := method to be called
-    movq %rsi, %r11                // r11 := arg_array
-    leaq 8(%rsp), %rdi             // rdi is pointing just above the ArtMethod* in the
-                                   // stack arguments.
-    // Copy arg array into stack.
-    rep movsb                      // while (rcx--) { *rdi++ = *rsi++ }
-    leaq 1(%r9), %r10              // r10 := shorty + 1  ; ie skip return arg character
-    movq %rax, %rdi                // rdi := method to be called
-    LOOP_OVER_SHORTY_LOADING_GPRS rsi, esi, .Lgpr_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_GPRS rdx, edx, .Lgpr_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_GPRS rcx, ecx, .Lgpr_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_GPRS r8, r8d, .Lgpr_setup_finished2
-    LOOP_OVER_SHORTY_LOADING_GPRS r9, r9d, .Lgpr_setup_finished2
-.Lgpr_setup_finished2:
-    call *ART_METHOD_QUICK_CODE_OFFSET_64(%rdi) // Call the method.
-    movq %rbp, %rsp                // Restore stack pointer.
-    POP r15                        // Pop r15
-    POP r14                        // Pop r14
-    POP r13                        // Pop r13
-    POP r12                        // Pop r12
-    POP rbx                        // Pop rbx
-    POP r9                         // Pop r9 - shorty*.
-    POP r8                         // Pop r8 - result*.
-    POP rbp                        // Pop rbp
-    cmpb LITERAL(68), (%r9)        // Test if result type char == 'D'.
-    je .Lreturn_double_quick2
-    cmpb LITERAL(70), (%r9)        // Test if result type char == 'F'.
-    je .Lreturn_float_quick2
-    movq %rax, (%r8)               // Store the result assuming its a long, int or Object*
-    ret
-.Lreturn_double_quick2:
-    movsd %xmm0, (%r8)             // Store the double floating point result.
-    ret
-.Lreturn_float_quick2:
-    movss %xmm0, (%r8)             // Store the floating point result.
-    ret
-#endif  // __APPLE__
-END_FUNCTION art_quick_invoke_static_stub
+INVOKE_STUB art_quick_invoke_stub, false
+INVOKE_STUB art_quick_invoke_static_stub, true
 
     /*
      * Long jump stub.
