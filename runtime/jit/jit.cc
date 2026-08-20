@@ -357,7 +357,8 @@ bool Jit::JitAtFirstUse() {
 }
 
 bool Jit::CanInvokeCompiledCode(ArtMethod* method) {
-  return code_cache_->ContainsPc(method->GetEntryPointFromQuickCompiledCode());
+  return code_cache_->ContainsPc(method->GetEntryPointFromQuickCompiledCode()) ||
+         (code_cache_->GetSavedEntryPoint(method) != nullptr);
 }
 
 Jit::~Jit() {
@@ -1585,8 +1586,15 @@ void Jit::MethodEntered(Thread* self, ArtMethod* method) {
   if (UNLIKELY(runtime->UseJitCompilation() && JitAtFirstUse())) {
     ArtMethod* np_method = method->GetInterfaceMethodIfProxy(kRuntimePointerSize);
     if (np_method->IsCompilable()) {
-      if (!CompileMethod(method, self, CompilationKind::kFast, /* prejit= */ false)) {
-        CompileMethod(method, self, CompilationKind::kBaseline, /* prejit= */ false);
+      bool success =
+          CompileMethod(method, self, CompilationKind::kFast, /* prejit= */ true) ||
+          CompileMethod(method, self, CompilationKind::kBaseline, /* prejit= */ true);
+      if (success && np_method->StillNeedsClinitCheck()) {
+        // The method was compiled before its declaring class became visibly initialized.
+        // Update to the resolution stub in order to invoke the compiled code on subsequent
+        // calls via the resolution trampoline.
+        runtime->GetInstrumentation()->UpdateMethodsCode(
+            np_method, GetQuickResolutionStub());
       }
     }
     return;
@@ -1829,14 +1837,8 @@ void Jit::MaybeEnqueueCompilation(ArtMethod* method, Thread* self) {
     return;
   }
 
-  // Check if we have precompiled this method.
+  // Do not compile precompiled methods.
   if (UNLIKELY(method->IsPreCompiled())) {
-    if (!method->StillNeedsClinitCheck()) {
-      const void* entry_point = code_cache_->GetSavedEntryPointOfPreCompiledMethod(method);
-      if (entry_point != nullptr) {
-        Runtime::Current()->GetInstrumentation()->UpdateMethodsCode(method, entry_point);
-      }
-    }
     return;
   }
 
@@ -1905,8 +1907,6 @@ bool Jit::CompileMethod(ArtMethod* method,
   }
   // Fake being in a runtime thread so that class-load behavior will be the same as normal jit.
   ScopedSetRuntimeThread ssrt(self);
-  // TODO(ngeoffray): For JIT at first use, use kPreCompile. Currently we don't due to
-  // conflicts with jitzygote optimizations.
   return CompileMethodInternal(method, self, compilation_kind, prejit, dynamic_instrumentation);
 }
 
