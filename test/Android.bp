@@ -1439,9 +1439,14 @@ art_cc_test {
 // Convert ART apex to zip format so that it can be easily consumed in tradefed.
 // TODO: We should create the zip directly from the needed files and remove testing apex.
 cc_genrule {
-    name: "art-test-target-apex",
+    name: "art-test-target-chroot",
     srcs: [
         ":com.android.art.testing",
+        ":com.android.i18n",
+        ":com.android.runtime",
+        ":com.android.tzdata",
+        ":com.android.conscrypt",
+        ":art_fake_com.android.os.statsd",
     ],
     tools: [
         "deapexer",
@@ -1449,22 +1454,23 @@ cc_genrule {
         "fsck.erofs",
         "soong_zip",
     ],
-    cmd: "OUTPUT_DIR=$(genDir)/extracted && " +
-        "mkdir -p $$OUTPUT_DIR && " +
-        "$(location deapexer) " +
-        "  --debugfs_path $(location debugfs_static) " +
-        "  --fsckerofs_path $(location fsck.erofs) " +
-        "  extract $(in) $$OUTPUT_DIR && " +
-        "$(location soong_zip) -o $(out) -P apex/com.android.art -C $$OUTPUT_DIR -D $$OUTPUT_DIR",
+    tool_files: [
+        "build_chroot.py",
+    ],
+    cmd: "$(location build_chroot.py) " +
+        "--out $(out) " +
+        "--deapexer $(location deapexer) " +
+        "--debugfs $(location debugfs_static) " +
+        "--fsck-erofs $(location fsck.erofs) " +
+        "--soong-zip $(location soong_zip) " +
+        "$(in)",
     out: ["art-test-target-apex.zip"],
 }
 
 art_cc_test {
     name: "art-test-target",
     data: [
-        // We need the ART testing apex, which contains debug binaries and other utilities.
-        ":com.android.art.testing",
-        ":art-test-target-apex",
+        ":art-test-target-chroot",
         // Archive which contains all run-test data and test-specific bash scripts to run them.
         ":art-run-test-target-tgz-fg",
     ],

@@ -55,5 +55,5 @@ apex {
     key: "com.android.art.key",
     certificate: ":com.android.art.certificate",
     file_contexts: ":com.android.os.statsd-file_contexts",
-    visibility: ["//visibility:private"],
+    visibility: ["//art/test:__subpackages__"],
 }
