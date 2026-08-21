@@ -3488,6 +3488,7 @@ genrule_defaults {
         "java",
         "jar",
     ],
+    remote: "enabled_dev_builds",
 }
 
 java_genrule {
