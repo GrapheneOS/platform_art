@@ -17,7 +17,9 @@
 #include "dalvik_system_VMRuntime.h"
 
 #ifdef ART_TARGET_ANDROID
+#include <android/api-level.h>
 #include <sys/resource.h>
+#include <sys/system_properties.h>
 #include <sys/time.h>
 extern "C" void android_set_application_target_sdk_version(uint32_t version);
 #endif
@@ -378,10 +380,15 @@ static void VMRuntime_runHeapTasks(JNIEnv* env, jobject) {
 static void VMRuntime_preloadDexCaches([[maybe_unused]] JNIEnv* env, jobject) {
   Runtime* runtime = Runtime::Current();
 
+#ifdef ART_TARGET_ANDROID
   // Only preload classes in this hook on platforms newer than Android 17.
-  if (!IsSdkVersionSetAndMoreThan(runtime->GetSdkVersion(), SdkVersion::kC)) {
+  int device_api_level = android_get_device_api_level();
+  char codename[PROP_VALUE_MAX];
+  __system_property_get("ro.build.version.codename", codename);
+  if (!(device_api_level >= 38 || (device_api_level == 37 && strcmp(codename, "REL") != 0))) {
     return;
   }
+#endif  // ART_TARGET_ANDROID
 
   // Only initialize classes for the primary zygote, as other zygotes will already have these
   // classes in the shared memory after the fork.
