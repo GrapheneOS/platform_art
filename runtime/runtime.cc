@@ -3553,74 +3553,79 @@ size_t Runtime::MadviseFileForRange(size_t madvise_size_limit_bytes,
                                     const uint8_t* map_end,
                                     const std::string& file_name,
                                     int optional_fd) {
-  // TODO(b/359932564): Fix map_size_bytes adjustment to account for map_begin alignment.
-  map_begin = AlignDown(map_begin, gPageSize);
-  map_size_bytes = RoundUp(map_size_bytes, gPageSize);
+  if (map_size_bytes == 0 || madvise_size_limit_bytes == 0) {
+    return 0;
+  }
+  const uint8_t* aligned_map_begin = AlignDown(map_begin, gPageSize);
+  const uint8_t* aligned_map_end = AlignUp(map_begin + map_size_bytes, gPageSize);
+  map_size_bytes = aligned_map_end - aligned_map_begin;
+  map_begin = aligned_map_begin;
+  map_end = AlignUp(map_end, gPageSize);
 
   size_t madvised_bytes = 0;
   size_t target_size_bytes = std::min<size_t>(map_size_bytes, madvise_size_limit_bytes);
-  if (target_size_bytes > 0) {
-    // Based on requested size (target_size_bytes)
-    const uint8_t* target_pos = map_begin + target_size_bytes;
+  DCHECK_GT(target_size_bytes, 0u);
 
-    // Clamp endOfFile if its past map_end
-    if (target_pos > map_end) {
-      target_pos = map_end;
+  // Based on requested size (target_size_bytes)
+  const uint8_t* target_pos = map_begin + target_size_bytes;
+
+  // Clamp endOfFile if its past map_end
+  if (target_pos > map_end) {
+    target_pos = map_end;
+  }
+
+  // Apply madvise(WILLNEED) to the mapped range up to target_pos, in ideal transfer sized chunks.
+  // Note: madvise(WILLNEED) will prefetch max(fd readahead size, optimal block size for device)
+  // per call, hence the need for chunks. 128KB is a sensible default.
+  static constexpr size_t kDefaultIoTransferSizeBytes = 128 * KB;
+  static constexpr size_t kFadviseSafeIoTransferSizeBytes = 256 * KB;
+  static constexpr size_t kFadviseLargeIoTransferSizeBytes = 16 * MB;
+  static constexpr size_t kFadviseThresholdBytes = kFadviseSafeIoTransferSizeBytes;
+
+  size_t io_transfer_size_bytes = kDefaultIoTransferSizeBytes;
+
+  // fadvise req 1: The target size is sufficiently large *and* we have a valid backing FD.
+  // This unlocks larger readahead and improves IO, but minimizes extra syscalls for small reads.
+  const bool should_fadvise =
+      com::android::art::rw::flags::madvise_optimized_readahead() &&
+      optional_fd >= 0 &&
+      target_size_bytes > kFadviseThresholdBytes;
+  if (should_fadvise) {
+    // fadvise req 2: File is in f2fs-backed /data partition for larger readahead support.
+    // Otherwise, fall back to a more conservative but universally supported window.
+    if (LocationSupportsLargeReadahead(file_name)) {
+      io_transfer_size_bytes = kFadviseLargeIoTransferSizeBytes;
+    } else {
+      io_transfer_size_bytes = kFadviseSafeIoTransferSizeBytes;
     }
+    // Note: We temporarily hint the entire file, resetting after madvise completes.
+    posix_fadvise(optional_fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+  }
 
-    // Apply madvise(WILLNEED) to the mapped range up to target_pos, in ideal transfer sized chunks.
-    // Note: madvise(WILLNEED) will prefetch max(fd readahead size, optimal block size for device)
-    // per call, hence the need for chunks. 128KB is a sensible default.
-    static constexpr size_t kDefaultIoTransferSizeBytes = 128 * KB;
-    static constexpr size_t kFadviseSafeIoTransferSizeBytes = 256 * KB;
-    static constexpr size_t kFadviseLargeIoTransferSizeBytes = 16 * MB;
-    static constexpr size_t kFadviseThresholdBytes = kFadviseSafeIoTransferSizeBytes;
+  size_t chunks = (target_pos - map_begin + io_transfer_size_bytes - 1) / io_transfer_size_bytes;
+  SCOPED_TRACE << "madvising " << file_name
+               << " size=" << target_size_bytes
+               << " chunks=" << chunks;
 
-    size_t io_transfer_size_bytes = kDefaultIoTransferSizeBytes;
-
-    // fadvise req 1: The target size is sufficiently large *and* we have a valid backing FD.
-    // This unlocks larger readahead and improves IO, but minimizes extra syscalls for small reads.
-    const bool should_fadvise =
-        com::android::art::rw::flags::madvise_optimized_readahead() &&
-        optional_fd >= 0 &&
-        target_size_bytes > kFadviseThresholdBytes;
-    if (should_fadvise) {
-      // fadvise req 2: File is in f2fs-backed /data partition for larger readahead support.
-      // Otherwise, fall back to a more conservative but universally supported window.
-      if (LocationSupportsLargeReadahead(file_name)) {
-        io_transfer_size_bytes = kFadviseLargeIoTransferSizeBytes;
-      } else {
-        io_transfer_size_bytes = kFadviseSafeIoTransferSizeBytes;
-      }
-      // Note: We temporarily hint the entire file, resetting after madvise completes.
-      posix_fadvise(optional_fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+  for (const uint8_t* madvise_start = map_begin;
+       madvise_start < target_pos;
+       madvise_start += io_transfer_size_bytes) {
+    void* madvise_addr = const_cast<void*>(reinterpret_cast<const void*>(madvise_start));
+    size_t madvise_length =
+        std::min(io_transfer_size_bytes, static_cast<size_t>(target_pos - madvise_start));
+    int status = madvise(madvise_addr, madvise_length, MADV_WILLNEED);
+    // In case of error we stop madvising rest of the file
+    if (status < 0) {
+      LOG(ERROR) << "Failed to madvise file " << file_name
+                 << " for size:" << map_size_bytes
+                 << ": " << strerror(errno);
+      break;
     }
-
-    size_t chunks = (target_pos - map_begin + io_transfer_size_bytes - 1) / io_transfer_size_bytes;
-    SCOPED_TRACE << "madvising " << file_name
-                 << " size=" << target_size_bytes
-                 << " chunks=" << chunks;
-
-    for (const uint8_t* madvise_start = map_begin;
-         madvise_start < target_pos;
-         madvise_start += io_transfer_size_bytes) {
-      void* madvise_addr = const_cast<void*>(reinterpret_cast<const void*>(madvise_start));
-      size_t madvise_length =
-          std::min(io_transfer_size_bytes, static_cast<size_t>(target_pos - madvise_start));
-      int status = madvise(madvise_addr, madvise_length, MADV_WILLNEED);
-      // In case of error we stop madvising rest of the file
-      if (status < 0) {
-        LOG(ERROR) << "Failed to madvise file " << file_name
-                   << " for size:" << map_size_bytes
-                   << ": " << strerror(errno);
-        break;
-      }
-      madvised_bytes += madvise_length;
-    }
-    if (should_fadvise) {
-      // Restore the default file-backed readahead behavior.
-      posix_fadvise(optional_fd, 0, 0, POSIX_FADV_NORMAL);
-    }
+    madvised_bytes += madvise_length;
+  }
+  if (should_fadvise) {
+    // Restore the default file-backed readahead behavior.
+    posix_fadvise(optional_fd, 0, 0, POSIX_FADV_NORMAL);
   }
 
   DCHECK_LE(madvised_bytes, madvise_size_limit_bytes)

@@ -287,6 +287,10 @@ class Checker:
     """Check bin/filename32, and/or bin/filename64, with symlink bin/filename."""
     raise NotImplementedError
 
+  def check_multilib_executable(self, filename):
+    """Check bin/filename32, and/or bin/filename64."""
+    raise NotImplementedError
+
   def check_symlinked_first_executable(self, filename):
     """Check bin/filename32, and/or bin/filename64, with symlink bin/filename."""
     raise NotImplementedError
@@ -316,6 +320,9 @@ class Arch32Checker(Checker):
     self.check_executable('%s32' % filename)
     self.check_executable_symlink(filename)
 
+  def check_multilib_executable(self, filename):
+    self.check_executable('%s32' % filename)
+
   def check_symlinked_first_executable(self, filename):
     self.check_executable('%s32' % filename)
     self.check_executable_symlink(filename)
@@ -342,6 +349,9 @@ class Arch64Checker(Checker):
   def check_symlinked_multilib_executable(self, filename):
     self.check_executable('%s64' % filename)
     self.check_executable_symlink(filename)
+
+  def check_multilib_executable(self, filename):
+    self.check_executable('%s64' % filename)
 
   def check_symlinked_first_executable(self, filename):
     self.check_executable('%s64' % filename)
@@ -371,6 +381,10 @@ class MultilibChecker(Checker):
     self.check_executable('%s32' % filename)
     self.check_executable('%s64' % filename)
     self.check_executable_symlink(filename)
+
+  def check_multilib_executable(self, filename):
+    self.check_executable('%s32' % filename)
+    self.check_executable('%s64' % filename)
 
   def check_symlinked_first_executable(self, filename):
     self.check_executable('%s64' % filename)
@@ -618,10 +632,8 @@ class TestingChecker:
 
     # Check ART test tools.
     self._checker.check_symlinked_multilib_executable('signal_dumper')
-    self._checker.check_executable('profman32')
-    self._checker.check_executable('profman64')
-    self._checker.check_executable('profmand32')
-    self._checker.check_executable('profmand64')
+    self._checker.check_multilib_executable('profman')
+    self._checker.check_multilib_executable('profmand')
 
     # Check ART jar files which are needed for gtests.
     self._checker.check_art_test_data('art-gtest-jars-AbstractMethod.jar')

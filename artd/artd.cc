@@ -140,6 +140,7 @@ using ::android::base::Join;
 using ::android::base::make_scope_guard;
 using ::android::base::ParseInt;
 using ::android::base::ParseUint;
+using ::android::base::ReadFdToString;
 using ::android::base::ReadFileToString;
 using ::android::base::Result;
 using ::android::base::ScopedLockAssertion;
@@ -560,7 +561,7 @@ class PreRebootStagedMetadata {
         .createdAtMillis = static_cast<int64_t>(NsToMs(TimeSpecToNs(st.st_mtim)))};
 
     std::string content;
-    if (!ReadFileToString(path, &content)) {
+    if (!ReadFdToString(staged_metadata_file->Fd(), &content)) {
       return ErrnoErrorf("Failed to read '{}'", path);
     }
 

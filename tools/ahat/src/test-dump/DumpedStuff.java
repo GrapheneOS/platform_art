@@ -76,6 +76,26 @@ public class DumpedStuff extends SuperDumpedStuff {
     modifiedStaticField = baseline ? "C1" : "C2";
     modifiedArray = baseline ? new int[]{0, 1, 2, 3} : new int[]{3, 1, 2, 0};
 
+    int incCount = baseline ? 2 : 4;
+    diffIncStrings = new String[incCount];
+    for (int i = 0; i < incCount; ++i) {
+      diffIncStrings[i] = new String("diff_increased");
+    }
+
+    int decCount = baseline ? 4 : 2;
+    diffDecStrings = new String[decCount];
+    for (int i = 0; i < decCount; ++i) {
+      diffDecStrings[i] = new String("diff_decreased");
+    }
+
+    diffNewStrings = baseline ? null : new String[] {
+      new String("diff_new"), new String("diff_new"), new String("diff_new")
+    };
+
+    diffRemovedStrings = baseline ? new String[] {
+      new String("diff_removed"), new String("diff_removed"), new String("diff_removed")
+    } : null;
+
     // Deep matching dominator trees shouldn't smash the stack when we try
     // to diff them. Make some deep dominator trees to help test it.
     for (int i = 0; i < 10000; i++) {
@@ -236,6 +256,10 @@ public class DumpedStuff extends SuperDumpedStuff {
   public String basicString = "hello, world";
   public String duplicateString1 = new String("duplicate");
   public String duplicateString2 = new String("duplicate");
+  public String[] diffIncStrings;
+  public String[] diffDecStrings;
+  public String[] diffNewStrings;
+  public String[] diffRemovedStrings;
   public String nonAscii = "Sigma (Ʃ) is not ASCII";
   public String embeddedZero = "embedded\0...";  // Non-ASCII for string compression purposes.
   public char[] charArray = "char thing".toCharArray();

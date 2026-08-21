@@ -1,0 +1,1 @@
+Verify behaviour of System.identityHashCode for value classes.

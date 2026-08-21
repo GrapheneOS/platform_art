@@ -18,6 +18,7 @@ package com.android.ahat;
 
 import com.android.ahat.heapdump.AhatInstance;
 import com.android.ahat.heapdump.AhatSnapshot;
+import com.android.ahat.heapdump.DuplicateStringInfo;
 import com.android.ahat.heapdump.Reachability;
 import com.android.ahat.heapdump.Reference;
 import com.android.ahat.heapdump.Size;
@@ -26,51 +27,13 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Queue;
-import java.util.Set;
 
 class StringsHandler implements AhatHandler {
   private static final String STRINGS_ID = "strings";
 
   private AhatSnapshot mSnapshot;
-
-  private static class DuplicateStringInfo {
-    final int index;
-    final AhatInstance representative;
-    final int length;
-    final int count;
-    final Size totalSize;
-    final String heapName;
-
-    DuplicateStringInfo(int index, List<AhatInstance> instances, Reachability unusedRetained) {
-      this.index = index;
-      this.representative = instances.get(0);
-      String value = representative.asString();
-      this.length = value == null ? 0 : value.length();
-      this.count = instances.size();
-      this.heapName = representative.getHeap().getName();
-
-      // To calculate the total size of this group of duplicate strings, we sum the shallow size
-      // of each String instance and the shallow size of its underlying 'value' array. We use a
-      // HashSet to ensure each object is only counted once, which is important if multiple String
-      // instances share the same 'value' array.
-      Set<AhatInstance> counted = new HashSet<>();
-      Size size = Size.ZERO;
-      for (AhatInstance inst : instances) {
-        if (counted.add(inst)) {
-          size = size.plus(inst.getSize());
-        }
-        AhatInstance valueArray = inst.getRefField("value");
-        if (valueArray != null && counted.add(valueArray)) {
-          size = size.plus(valueArray.getSize());
-        }
-      }
-      this.totalSize = size;
-    }
-  }
-
 
   public StringsHandler(AhatSnapshot snapshot) {
     mSnapshot = snapshot;
@@ -79,9 +42,19 @@ class StringsHandler implements AhatHandler {
   @Override
   public void handle(Doc doc, Query query) throws IOException {
     int id = query.getInt("id", -1);
-    List<List<AhatInstance>> duplicates = mSnapshot.getDuplicateStrings();
-    if (id >= 0 && duplicates != null && id < duplicates.size()) {
-      printStringInstances(doc, query, duplicates.get(id));
+    List<DuplicateStringInfo> duplicateInfos = mSnapshot.getDuplicateStringInfos();
+    DuplicateStringInfo info = null;
+    if (id >= 0 && duplicateInfos != null) {
+      for (DuplicateStringInfo item : duplicateInfos) {
+        if (item.id == id) {
+          info = item;
+          break;
+        }
+      }
+    }
+
+    if (info != null) {
+      printStringInstances(doc, query, info);
     } else {
       doc.title("Strings");
 
@@ -96,50 +69,43 @@ class StringsHandler implements AhatHandler {
   }
 
   private void printDuplicateStrings(Doc doc, Query query) {
-    List<List<AhatInstance>> duplicates = mSnapshot.getDuplicateStrings();
-    if (duplicates == null || duplicates.isEmpty()) {
-       doc.println(DocString.text("(no duplicates)"));
-       return;
+    boolean showDiff = mSnapshot.isDiffed();
+    List<DuplicateStringInfo> duplicateInfos =
+        new ArrayList<>(mSnapshot.getDuplicateStringInfos());
+
+    if (duplicateInfos.isEmpty()) {
+      doc.println(DocString.text("(no duplicates)"));
+      return;
     }
 
-    List<DuplicateStringInfo> duplicateInfos = new ArrayList<>(duplicates.size());
-    Reachability retained = mSnapshot.getRetainedReachability();
-    for (int i = 0; i < duplicates.size(); ++i) {
-      duplicateInfos.add(new DuplicateStringInfo(i, duplicates.get(i), retained));
-    }
+    Comparator<DuplicateStringInfo> lengthCompare =
+        Comparator.comparingInt(i -> i.stringValue.length());
 
-    Comparator<DuplicateStringInfo> lengthCompare = new Comparator<DuplicateStringInfo>() {
-      @Override
-      public int compare(DuplicateStringInfo i1, DuplicateStringInfo i2) {
-        return Integer.compare(i1.length, i2.length);
-      }
-    };
+    Comparator<DuplicateStringInfo> countCompare =
+        Comparator.comparingInt(i -> i.getCount());
 
-    Comparator<DuplicateStringInfo> countCompare = new Comparator<DuplicateStringInfo>() {
-      @Override
-      public int compare(DuplicateStringInfo i1, DuplicateStringInfo i2) {
-        return Integer.compare(i1.count, i2.count);
-      }
-    };
+    Comparator<DuplicateStringInfo> countDeltaCompare =
+        Comparator.comparingInt(i -> i.getCount() - i.getBaseline().getCount());
 
-    Comparator<DuplicateStringInfo> totalSizeCompare = new Comparator<DuplicateStringInfo>() {
-      @Override
-      public int compare(DuplicateStringInfo i1, DuplicateStringInfo i2) {
-        return i1.totalSize.compareTo(i2.totalSize);
-      }
-    };
+    Comparator<DuplicateStringInfo> totalSizeCompare =
+        Comparator.comparing(i -> i.totalSize);
 
-    Comparator<DuplicateStringInfo> heapCompare = (a, b)
-            -> Sort.DEFAULT_HEAP_COMPARE.compare(
-                    a.representative.getHeap(), b.representative.getHeap());
+    Comparator<DuplicateStringInfo> totalSizeDeltaCompare =
+        Comparator.comparingLong(i -> i.totalSize.getSize() - i.getBaseline().totalSize.getSize());
 
-    Comparator<DuplicateStringInfo> defaultSorting =
-            Sort.withPriority(heapCompare, totalSizeCompare.reversed());
+    Comparator<DuplicateStringInfo> heapCompare = (a, b) ->
+        Sort.DEFAULT_HEAP_COMPARE.compare(a.heap, b.heap);
+
+    Comparator<DuplicateStringInfo> defaultSorting = showDiff
+        ? Sort.withPriority(heapCompare, totalSizeDeltaCompare.reversed())
+        : Sort.withPriority(heapCompare, totalSizeCompare.reversed());
 
     Sorter<DuplicateStringInfo> sorter = new Sorter<DuplicateStringInfo>(query, defaultSorting);
     sorter.addKey("len", lengthCompare);
     sorter.addKey("count", countCompare);
+    sorter.addKey("count.delta", countDeltaCompare);
     sorter.addKey("total", totalSizeCompare);
+    sorter.addKey("total.delta", totalSizeDeltaCompare);
     sorter.addKey("heap", heapCompare);
     sorter.sort(duplicateInfos);
 
@@ -149,43 +115,50 @@ class StringsHandler implements AhatHandler {
     doc.table(
         new Column(sorter.link("len", "Length"), Column.Align.RIGHT),
         new Column(sorter.link("count", "Count"), Column.Align.RIGHT),
+        new Column(sorter.link("count.delta", "Δ"), Column.Align.RIGHT, showDiff),
         new Column(sorter.link("total", "Total Size"), Column.Align.RIGHT),
+        new Column(sorter.link("total.delta", "Δ"), Column.Align.RIGHT, showDiff),
         new Column(sorter.link("heap", "Heap"), Column.Align.LEFT),
-        new Column("Value", Column.Align.LEFT)
-    );
+        new Column("Value", Column.Align.LEFT));
 
     for (DuplicateStringInfo info : selector.selected()) {
-        doc.row(
-            DocString.format("%,d", info.length),
-            DocString.link(
-                DocString.formattedUri("strings?id=%d", info.index),
-                DocString.format("%,d", info.count)),
-            DocString.format("%,d", info.totalSize.getSize()),
-            DocString.text(info.heapName),
-            Summarizer.summarizeString(info.representative)
-        );
+      DocString countStr = DocString.link(
+          DocString.formattedUri("strings?id=%d", info.id),
+          DocString.format("%,d", info.getCount()));
+
+      DuplicateStringInfo baseInfo = info.getBaseline();
+      doc.row(
+          DocString.format("%,d", info.stringValue.length()),
+          countStr,
+          DocString.delta(info.isPlaceHolder(), baseInfo.isPlaceHolder(), info.getCount(), baseInfo.getCount()),
+          DocString.size(info.totalSize.getSize(), info.isPlaceHolder()),
+          DocString.delta(info.isPlaceHolder(), baseInfo.isPlaceHolder(),
+              info.totalSize.getSize(), baseInfo.totalSize.getSize()),
+          DocString.text(info.heap.getName()),
+          Summarizer.summarizeString(info.stringValue));
     }
     doc.end();
     selector.render(doc);
   }
 
 
-  private void printStringInstances(Doc doc, Query query, List<AhatInstance> instances) {
+  private void printStringInstances(Doc doc, Query query, DuplicateStringInfo info) {
     doc.title("Duplicate String Instances");
-    doc.description(DocString.text("Value"), Summarizer.summarizeString(instances.get(0)));
+    doc.description(DocString.text("Value"), DocString.format("%s", info.stringValue));
     doc.end();
 
     SizeTable.table(doc, mSnapshot.isDiffed(),
         new Column("Heap"),
         new Column("Object"));
 
-    SubsetSelector<AhatInstance> selector = new SubsetSelector<>(query, STRINGS_ID, instances);
-    for (AhatInstance inst : selector.selected()) {
-      AhatInstance base = inst.getBaseline();
+    SubsetSelector<AhatInstance> selector = new SubsetSelector<>(query, STRINGS_ID, info.instances);
+
+    for (AhatInstance item : selector.selected()) {
+      AhatInstance base = item.getBaseline();
       SizeTable.row(doc,
-          inst.getTotalRetainedSize(), base.getTotalRetainedSize(),
-          DocString.text(inst.getHeap().getName()),
-          Summarizer.summarize(inst));
+          item.getTotalRetainedSize(), base.getTotalRetainedSize(),
+          DocString.text(item.getHeap().getName()),
+          Summarizer.summarize(item));
     }
     SizeTable.end(doc);
     selector.render(doc);

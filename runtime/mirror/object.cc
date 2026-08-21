@@ -30,6 +30,7 @@
 #include "class-inl.h"
 #include "class.h"
 #include "class_linker-inl.h"
+#include "com_android_art_flags.h"
 #include "dex/descriptors_names.h"
 #include "dex/dex_file-inl.h"
 #include "gc/accounting/card_table-inl.h"
@@ -358,16 +359,144 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
   return true;
 }
 
+namespace {
+
+int32_t IdentityHashCodeValueClass(Handle<Object> obj) REQUIRES_SHARED(Locks::mutator_lock_) {
+  DCHECK(com::android::art::flags::value_classes());
+  DCHECK(obj != nullptr);
+  DCHECK(obj->GetClass()->IsValueClass());
+
+  LockWord lw = obj->GetLockWord(false);
+  if (lw.GetState() == LockWord::kHashCode) {
+    return lw.GetHashCode();
+  } else {
+    DCHECK_EQ(lw.GetState(), LockWord::kUnlocked);
+  }
+
+  StackHandleScope<1> hs(Thread::Current());
+
+  int32_t hash = 0;
+  MutableHandle<Class> klazz = hs.NewHandle(obj->GetClass());
+
+  constexpr uint32_t start = mirror::Object::InstanceSize();
+  uint32_t end = RoundUp(klazz->GetObjectSize(), kObjectAlignment);
+
+  // Non-flattened value objects have headers and identity hash code can be stored there like
+  // it's done for regular (identity) objects so it's calculated only once.
+  // Unlike `==` implementation, here calls are done recursively - that make updating header
+  // simpler (otherwise items in worklog need to be stored in such a way that we detect once all
+  // children objects were visited).
+
+  // To make hashes of classes with identical layout different.
+  hash += klazz->IdentityHashCode();
+
+  // Value classes identity hash code is currently calculated in the following way:
+  //   * Classes w/o references: hash code is the sum of its 32-bit chunks.
+  //   * Classes with less than 32 references: sum of identity hash codes of stored references and
+  //     the rest non-reference 32-bit chunks.
+  //   * Classes with 32 references or more: sum of identity hash code of its fields.
+
+  // Class has no references.
+  if ((klazz->GetClassFlags() & kClassFlagNoReferenceFields) != 0) {
+    for (uint32_t offset = start; offset < end; offset += sizeof(uint32_t)) {
+      hash += obj->GetField32(MemberOffset(offset));
+    }
+  } else {
+    uint32_t refs_offset = klazz->GetReferenceInstanceOffsets();
+    // Class has no more than 31 reference fields.
+    if ((refs_offset & Class::kVisitReferencesSlowpathMask) == 0) {
+      for (uint32_t offset = start; offset < end; offset += sizeof(uint32_t)) {
+        uint32_t index = (offset - start) / sizeof(uint32_t);
+        if ((refs_offset & (1 << index)) == 0) {
+          hash += obj->GetField32(MemberOffset(offset));
+        } else {
+          mirror::Object* ref_field = obj->GetFieldObject<mirror::Object>(MemberOffset(offset));
+          if (ref_field != nullptr) {
+            hash += ref_field->IdentityHashCode();
+          }
+        }
+      }
+    } else {
+      // Class has more than 31 reference fields.
+      for (; klazz->GetSuperClass() != nullptr; klazz.Assign(klazz->GetSuperClass())) {
+        for (ArtField& f : klazz->GetFields()) {
+          if (f.IsStatic() || !f.IsValid()) {
+            continue;
+          }
+
+          switch (f.GetTypeAsPrimitiveType(klazz.Get())) {
+            case Primitive::kPrimBoolean:
+              hash += f.GetBoolean(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimByte:
+              hash += f.GetByte(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimChar:
+              hash += f.GetChar(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimShort:
+              hash += f.GetShort(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimInt:
+            case Primitive::kPrimFloat:
+              // == operator compares FP fields in value classes bitwise, hence it is fine to
+              // have different hash codes for NaNs.
+              hash += f.Get32(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimLong:
+            case Primitive::kPrimDouble: {
+              uint64_t value = f.Get64(klazz.Get(), obj.Get());
+              hash += (value ^ (value >> 32));
+              break;
+            }
+            case Primitive::kPrimNot: {
+              ObjPtr<Object> ref_field = f.GetObject(klazz.Get(), obj.Get());
+              if (ref_field != nullptr) {
+                hash += ref_field->IdentityHashCode();
+              }
+              break;
+            }
+            case Primitive::kPrimVoid:
+              UNREACHABLE();
+          }
+        }
+      }
+    }
+  }
+
+  return hash & LockWord::kHashMask;
+}
+
+}  // namespace
+
 template <bool kAllowInflation>
 int32_t Object::IdentityHashCodeHelper() {
   ObjPtr<Object> current_this = this;  // The this pointer may get invalidated by thread suspension.
+  if (kIsDebugBuild && com::android::art::flags::value_classes()) {
+    Class* klazz = current_this->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>();
+    if (klazz->IsValueClass()) {
+      LockWord::LockState lock_state = current_this->GetLockWord(false).GetState();
+      CHECK(lock_state == LockWord::kUnlocked || lock_state == LockWord::kHashCode)
+          << "Unexpected LockWord state (" << lock_state << ") in " << klazz->PrettyDescriptor();
+    }
+  }
+
   while (true) {
     LockWord lw = current_this->GetLockWord(false);
     switch (lw.GetState()) {
       case LockWord::kUnlocked: {
         // Try to compare and swap in a new hash, if we succeed we will return the hash on the next
         // loop iteration.
-        LockWord hash_word = LockWord::FromHashCode(GenerateIdentityHashCode(), lw.GCState());
+        int32_t hash;
+        if (com::android::art::flags::value_classes() && current_this->GetClass()->IsValueClass()) {
+          StackHandleScope<1> hs(Thread::Current());
+          Handle<Object> h_this = hs.NewHandle(current_this);
+          hash = IdentityHashCodeValueClass(h_this);
+          current_this = h_this.Get();
+        } else {
+          hash = GenerateIdentityHashCode();
+        }
+        LockWord hash_word = LockWord::FromHashCode(hash, lw.GCState());
         DCHECK_EQ(hash_word.GetState(), LockWord::kHashCode);
         // Use a strong CAS to prevent spurious failures since these can make the boot image
         // non-deterministic.

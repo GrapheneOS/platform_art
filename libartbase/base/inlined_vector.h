@@ -67,7 +67,7 @@ class InlinedVector {
  private:
   T stack_entries_[kMaxStackEntries];
   std::vector<T> heap_entries_;
-  size_t size_;
+  size_t size_ = 0;
 };
 
 }  // namespace art

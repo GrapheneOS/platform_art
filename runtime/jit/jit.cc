@@ -838,8 +838,10 @@ class JitDoneCompilingProfileTask final : public SelfDeletingTask {
     // Madvise DONTNEED dex files now that we're done compiling methods.
     for (const DexFile* dex_file : dex_files_) {
       if (IsAddressKnownBackedByFileOrShared(dex_file->Begin())) {
-        int result = madvise(const_cast<uint8_t*>(AlignDown(dex_file->Begin(), gPageSize)),
-                             RoundUp(dex_file->Size(), gPageSize),
+        uint8_t* start = const_cast<uint8_t*>(AlignDown(dex_file->Begin(), gPageSize));
+        const uint8_t* end = AlignUp(dex_file->Begin() + dex_file->Size(), gPageSize);
+        int result = madvise(start,
+                             end - start,
                              MADV_DONTNEED);
         if (result == -1) {
           PLOG(WARNING) << "Madvise failed";

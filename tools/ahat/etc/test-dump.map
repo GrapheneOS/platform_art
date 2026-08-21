@@ -1,254 +1,332 @@
 # compiler: R8
-# compiler_version: 9.1.29-dev
-# min_api: 36
-# compiler_hash: c769a18cacb32954e977817313635d8ae38cfad8
+# compiler_version: 9.5.1-dev
+# min_api: 37
+# compiler_hash: 0bdcb9a385230ce8f8a5acf0b69023dab7636045
 # common_typos_disable
 # {"id":"com.android.tools.r8.mapping","version":"2.2"}
-# pg_map_id: 290fb9adfd7f1f3418f154d6427911c0b4457808d10b70ac3e3f5d9be41b6ca5
-# pg_map_hash: SHA-256 290fb9adfd7f1f3418f154d6427911c0b4457808d10b70ac3e3f5d9be41b6ca5
+# pg_map_id: 0d9e25120adc61f30a9aaf176391d540ce7cc667acccf177d131d1b12e8fe0c0
+# pg_map_hash: SHA-256 0d9e25120adc61f30a9aaf176391d540ce7cc667acccf177d131d1b12e8fe0c0
 DumpedStuff -> DumpedStuff:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    DumpedStuff$ObjectTree[] gcPathArray -> A
+    DumpedStuff$Reference reachabilityReferenceChain -> A
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Lo;"}
+    byte[] bigArray -> B
+    android.graphics.Bitmap bitmapOne -> C
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Landroid/graphics/b;"}
+    android.graphics.Bitmap bitmapTwo -> D
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Landroid/graphics/b;"}
+    DumpedStuff$ObjectTree[] gcPathArray -> E
       # {"id":"com.android.tools.r8.residualsignature","signature":"[Ln;"}
-    DumpedStuff$Reference aLongStrongPathToSamplePathObject -> B
+    DumpedStuff$Reference aLongStrongPathToSamplePathObject -> F
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lo;"}
-    java.lang.ref.WeakReference aShortWeakPathToSamplePathObject -> C
-    java.lang.ref.WeakReference aWeakRefToGcRoot -> D
-    java.lang.ref.SoftReference aSoftChain -> E
-    java.lang.Object[] basicStringRef -> F
-    java.util.List activityLeaks -> G
-    DumpedStuff$AddedObject addedObject -> H
+    java.lang.ref.WeakReference aShortWeakPathToSamplePathObject -> G
+    java.lang.ref.WeakReference aWeakRefToGcRoot -> H
+    java.lang.ref.SoftReference aSoftChain -> I
+    java.lang.Object[] basicStringRef -> J
+    java.util.List activityLeaks -> K
+    DumpedStuff$AddedObject addedObject -> L
       # {"id":"com.android.tools.r8.residualsignature","signature":"La;"}
-    DumpedStuff$UnchangedObject unchangedObject -> I
+    DumpedStuff$UnchangedObject unchangedObject -> M
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lr;"}
-    DumpedStuff$RemovedObject removedObject -> J
+    DumpedStuff$RemovedObject removedObject -> N
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lp;"}
-    DumpedStuff$ModifiedObject modifiedObject -> K
+    DumpedStuff$ModifiedObject modifiedObject -> O
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lk;"}
-    DumpedStuff$StackSmasher stackSmasher -> L
+    DumpedStuff$StackSmasher stackSmasher -> P
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lq;"}
-    DumpedStuff$StackSmasher stackSmasherAdded -> M
+    DumpedStuff$StackSmasher stackSmasherAdded -> Q
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lq;"}
-    int[] modifiedArray -> N
-    java.lang.Object objectAllocatedAtKnownSite -> O
-    java.lang.Object objectAllocatedAtKnownSubSite -> P
-    android.os.IBinder correctBinderProxy -> Q
+    int[] modifiedArray -> R
+    java.lang.Object objectAllocatedAtKnownSite -> S
+    java.lang.Object objectAllocatedAtKnownSubSite -> T
+    android.os.IBinder correctBinderProxy -> U
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/d;"}
-    android.os.IBinder imposedBinderProxy -> R
+    android.os.IBinder imposedBinderProxy -> V
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/d;"}
-    android.os.IBinder carriedBinderProxy -> S
+    android.os.IBinder carriedBinderProxy -> W
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/d;"}
-    java.lang.Object correctBinderProxyObject -> T
-    java.lang.Object impostorBinderProxyObject -> U
-    java.lang.Object carrierBinderProxyObject -> V
-    java.lang.Object binderService -> W
-    java.lang.Object fakeBinderService -> X
-    java.lang.Object binderToken -> Y
-    java.lang.Object namedBinderToken -> Z
-    android.os.Looper looper -> a0
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/e;"}
-    android.os.Handler handler -> b0
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/c;"}
-    android.os.Message message1 -> c0
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
+    java.lang.Object correctBinderProxyObject -> X
+    java.lang.Object impostorBinderProxyObject -> Y
+    java.lang.Object carrierBinderProxyObject -> Z
+    java.lang.Object binderService -> a0
+    java.lang.Object fakeBinderService -> b0
+    java.lang.Object binderToken -> c0
     java.lang.String basicString -> d
-    android.os.Message message2 -> d0
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
+    java.lang.Object namedBinderToken -> d0
     java.lang.String duplicateString1 -> e
-    android.os.Message barrierMessage -> e0
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
+    android.os.Looper looper -> e0
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/e;"}
     java.lang.String duplicateString2 -> f
-    java.lang.Object unreachableAnchor -> f0
-    java.lang.String nonAscii -> g
-    java.lang.String modifiedStaticField -> g0
-    java.lang.String embeddedZero -> h
-    char[] charArray -> i
-    byte[] byteString -> j
-    byte[] byteNotString -> k
-    byte[] byteEmpty -> l
-    java.lang.String nullString -> m
-    java.lang.Object anObject -> n
-    java.lang.Object aCleanedObject -> o
-    java.lang.Runnable aCleanerThunk -> p
-    DumpedStuff$Reference aReference -> q
+    android.os.Handler handler -> f0
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/c;"}
+    java.lang.String[] diffIncStrings -> g
+    android.os.Message message1 -> g0
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
+    java.lang.String[] diffDecStrings -> h
+    android.os.Message message2 -> h0
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
+    java.lang.String[] diffNewStrings -> i
+    android.os.Message barrierMessage -> i0
+      # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
+    java.lang.String[] diffRemovedStrings -> j
+    java.lang.Object unreachableAnchor -> j0
+    java.lang.String nonAscii -> k
+    java.lang.String modifiedStaticField -> k0
+    java.lang.String embeddedZero -> l
+    char[] charArray -> m
+    byte[] byteString -> n
+    byte[] byteNotString -> o
+    byte[] byteEmpty -> p
+    java.lang.String nullString -> q
+    java.lang.Object anObject -> r
+    java.lang.Object aCleanedObject -> s
+    java.lang.Runnable aCleanerThunk -> t
+    DumpedStuff$Reference aReference -> u
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lo;"}
-    java.lang.ref.ReferenceQueue referenceQueue -> r
-    java.lang.ref.PhantomReference aPhantomReference -> s
-    java.lang.ref.WeakReference aWeakReference -> t
-    java.lang.ref.WeakReference aNullReferentReference -> u
-    java.lang.ref.SoftReference aSoftReference -> v
-    DumpedStuff$Reference reachabilityReferenceChain -> w
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Lo;"}
-    byte[] bigArray -> x
-    android.graphics.Bitmap bitmapOne -> y
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Landroid/graphics/b;"}
-    android.graphics.Bitmap bitmapTwo -> z
-      # {"id":"com.android.tools.r8.residualsignature","signature":"Landroid/graphics/b;"}
-    1:6:void <clinit>():314:314 -> <clinit>
-    1:1:void <init>(boolean):45:45 -> <init>
-    2:13:void <init>(boolean):236:247 -> <init>
-    14:19:void <init>(boolean):249:254 -> <init>
-    20:22:void <init>(boolean):257:259 -> <init>
-    23:24:void <init>(boolean):266:267 -> <init>
-    25:25:void <init>(boolean):269:269 -> <init>
-    26:26:void <init>(boolean):271:271 -> <init>
-    27:32:void <init>(boolean):280:285 -> <init>
-    33:36:void <init>(boolean):287:290 -> <init>
-    37:37:void <init>(boolean):298:298 -> <init>
-    38:38:void <init>(boolean):46:46 -> <init>
-    39:39:void <init>(boolean):49:49 -> <init>
-    40:40:void <init>(boolean):51:51 -> <init>
-    41:43:void <init>(boolean):55:57 -> <init>
-    44:45:void <init>(boolean):60:61 -> <init>
-    46:48:void <init>(boolean):65:67 -> <init>
-    49:56:void <init>(boolean):70:77 -> <init>
-    57:59:void <init>(boolean):82:84 -> <init>
-    60:62:void <init>(boolean):87:89 -> <init>
-    63:63:void <init>(boolean):93:93 -> <init>
-    64:65:void <init>(boolean):95:96 -> <init>
-    66:68:void <init>(boolean):99:101 -> <init>
-    69:71:void <init>(boolean):103:105 -> <init>
-    72:75:void <init>(boolean):107:110 -> <init>
-    76:79:void <init>(boolean):112:115 -> <init>
-    80:83:void <init>(boolean):117:120 -> <init>
-    84:87:void <init>(boolean):123:126 -> <init>
-    88:90:void <init>(boolean):128:130 -> <init>
-    91:93:void <init>(boolean):132:134 -> <init>
-    94:95:void <init>(boolean):136:137 -> <init>
-    96:96:void <init>(boolean):139:139 -> <init>
-    1:8:void allocateObjectAtOverriddenSite():42:42 -> b
-    1:7:void allocateObjectAtKnownSite():30:30 -> c
-    8:10:void allocateObjectAtKnownSite():31:31 -> c
-    11:13:void allocateObjectAtKnownSite():32:32 -> c
-    14:16:void allocateObjectAtKnownSite():33:33 -> c
-    17:20:void allocateObjectAtKnownSite():34:34 -> c
-    1:8:void allocateObjectAtKnownSubSite():38:38 -> d
-    1:39:void shouldNotGc():303:303 -> e
-    40:47:void shouldNotGc():310:310 -> e
+    java.lang.ref.ReferenceQueue referenceQueue -> v
+    java.lang.ref.PhantomReference aPhantomReference -> w
+    java.lang.ref.WeakReference aWeakReference -> x
+    java.lang.ref.WeakReference aNullReferentReference -> y
+    java.lang.ref.SoftReference aSoftReference -> z
+    0:5:void <clinit>():338:338 -> <clinit>
+    0:2:void <init>(boolean):45:45 -> <init>
+    3:6:void <init>(boolean):256:256 -> <init>
+    7:15:void <init>(boolean):257:257 -> <init>
+    16:22:void <init>(boolean):258:258 -> <init>
+    23:26:void <init>(boolean):263:263 -> <init>
+    27:32:void <init>(boolean):264:264 -> <init>
+    33:40:void <init>(boolean):265:265 -> <init>
+    41:48:void <init>(boolean):266:266 -> <init>
+    49:56:void <init>(boolean):267:267 -> <init>
+    57:61:void <init>(boolean):268:268 -> <init>
+    62:63:void <init>(boolean):269:269 -> <init>
+    64:70:void <init>(boolean):270:270 -> <init>
+    71:77:void <init>(boolean):271:271 -> <init>
+    78:84:void <init>(boolean):273:273 -> <init>
+    85:91:void <init>(boolean):274:274 -> <init>
+    92:102:void <init>(boolean):275:275 -> <init>
+    103:113:void <init>(boolean):276:276 -> <init>
+    114:122:void <init>(boolean):277:277 -> <init>
+    123:134:void <init>(boolean):278:278 -> <init>
+    135:136:void <init>(boolean):281:281 -> <init>
+    137:138:void <init>(boolean):282:282 -> <init>
+    139:164:void <init>(boolean):283:283 -> <init>
+    165:173:void <init>(boolean):290:290 -> <init>
+    174:195:void <init>(boolean):291:291 -> <init>
+    196:202:void <init>(boolean):293:293 -> <init>
+    203:209:void <init>(boolean):295:295 -> <init>
+    210:216:void <init>(boolean):304:304 -> <init>
+    217:223:void <init>(boolean):305:305 -> <init>
+    224:230:void <init>(boolean):306:306 -> <init>
+    231:239:void <init>(boolean):307:307 -> <init>
+    240:248:void <init>(boolean):308:308 -> <init>
+    249:257:void <init>(boolean):309:309 -> <init>
+    258:264:void <init>(boolean):311:311 -> <init>
+    265:271:void <init>(boolean):312:312 -> <init>
+    272:278:void <init>(boolean):313:313 -> <init>
+    279:287:void <init>(boolean):314:314 -> <init>
+    288:294:void <init>(boolean):322:322 -> <init>
+    295:306:void <init>(boolean):46:46 -> <init>
+    307:313:void <init>(boolean):49:49 -> <init>
+    314:325:void <init>(boolean):51:51 -> <init>
+    326:327:void <init>(boolean):55:55 -> <init>
+    328:341:void <init>(boolean):56:56 -> <init>
+    342:349:void <init>(boolean):57:57 -> <init>
+    350:360:void <init>(boolean):60:60 -> <init>
+    361:363:void <init>(boolean):61:61 -> <init>
+    364:368:void <init>(boolean):65:65 -> <init>
+    369:385:void <init>(boolean):66:66 -> <init>
+    386:401:void <init>(boolean):67:67 -> <init>
+    402:410:void <init>(boolean):70:70 -> <init>
+    411:419:void <init>(boolean):71:71 -> <init>
+    420:432:void <init>(boolean):72:72 -> <init>
+    433:436:void <init>(boolean):73:73 -> <init>
+    437:443:void <init>(boolean):74:74 -> <init>
+    444:449:void <init>(boolean):75:75 -> <init>
+    450:460:void <init>(boolean):76:76 -> <init>
+    461:488:void <init>(boolean):77:77 -> <init>
+    489:495:void <init>(boolean):80:80 -> <init>
+    496:513:void <init>(boolean):82:82 -> <init>
+    514:520:void <init>(boolean):86:86 -> <init>
+    521:538:void <init>(boolean):88:88 -> <init>
+    539:567:void <init>(boolean):91:91 -> <init>
+    568:594:void <init>(boolean):95:95 -> <init>
+    595:600:void <init>(boolean):97:97 -> <init>
+    601:605:void <init>(boolean):102:102 -> <init>
+    606:609:void <init>(boolean):103:103 -> <init>
+    610:613:void <init>(boolean):104:104 -> <init>
+    614:618:void <init>(boolean):107:107 -> <init>
+    619:622:void <init>(boolean):108:108 -> <init>
+    623:627:void <init>(boolean):109:109 -> <init>
+    628:639:void <init>(boolean):113:113 -> <init>
+    640:655:void <init>(boolean):115:115 -> <init>
+    656:671:void <init>(boolean):116:116 -> <init>
+    672:678:void <init>(boolean):119:119 -> <init>
+    679:684:void <init>(boolean):120:120 -> <init>
+    685:693:void <init>(boolean):121:121 -> <init>
+    694:700:void <init>(boolean):123:123 -> <init>
+    701:704:void <init>(boolean):124:124 -> <init>
+    705:708:void <init>(boolean):125:125 -> <init>
+    709:717:void <init>(boolean):127:127 -> <init>
+    718:719:void <init>(boolean):128:128 -> <init>
+    720:725:void <init>(boolean):129:129 -> <init>
+    726:727:void <init>(boolean):130:130 -> <init>
+    728:736:void <init>(boolean):132:132 -> <init>
+    737:738:void <init>(boolean):133:133 -> <init>
+    739:742:void <init>(boolean):134:134 -> <init>
+    743:744:void <init>(boolean):135:135 -> <init>
+    745:753:void <init>(boolean):137:137 -> <init>
+    754:755:void <init>(boolean):138:138 -> <init>
+    756:761:void <init>(boolean):139:139 -> <init>
+    762:763:void <init>(boolean):140:140 -> <init>
+    764:771:void <init>(boolean):143:143 -> <init>
+    772:775:void <init>(boolean):144:144 -> <init>
+    776:777:void <init>(boolean):145:145 -> <init>
+    778:779:void <init>(boolean):146:146 -> <init>
+    780:784:void <init>(boolean):148:148 -> <init>
+    785:786:void <init>(boolean):149:149 -> <init>
+    787:791:void <init>(boolean):150:150 -> <init>
+    792:796:void <init>(boolean):152:152 -> <init>
+    797:798:void <init>(boolean):153:153 -> <init>
+    799:803:void <init>(boolean):154:154 -> <init>
+    804:808:void <init>(boolean):156:156 -> <init>
+    809:813:void <init>(boolean):157:157 -> <init>
+    814:825:void <init>(boolean):159:159 -> <init>
+    0:7:void allocateObjectAtOverriddenSite():42:42 -> b
+    0:6:void allocateObjectAtKnownSite():30:30 -> c
+    7:9:void allocateObjectAtKnownSite():31:31 -> c
+    10:12:void allocateObjectAtKnownSite():32:32 -> c
+    13:15:void allocateObjectAtKnownSite():33:33 -> c
+    16:19:void allocateObjectAtKnownSite():34:34 -> c
+    0:7:void allocateObjectAtKnownSubSite():38:38 -> d
+    0:38:void shouldNotGc():327:327 -> e
+    39:46:void shouldNotGc():334:334 -> e
 DumpedStuff$AddedObject -> a:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>():152:152 -> <init>
+    0:3:void <init>():172:172 -> <init>
 DumpedStuff$BinderProxyCarrier -> b:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     android.os.IBinder mRemote -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/d;"}
-    1:3:void <init>(android.os.IBinder):213:213 -> <init>
+    0:2:void <init>(android.os.IBinder):233:233 -> <init>
       # {"id":"com.android.tools.r8.residualsignature","signature":"(Lc/d;)V"}
-    4:6:void <init>(android.os.IBinder):214:214 -> <init>
+    3:5:void <init>(android.os.IBinder):234:234 -> <init>
 DumpedStuff$BinderService -> c:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>(DumpedStuff-IA):0:0 -> <init>
+    0:3:void <init>(DumpedStuff-IA):0:0 -> <init>
       # {"id":"com.android.tools.r8.synthesized"}
-    5:5:void <init>():218:218 -> <init>
+    4:4:void <init>():238:238 -> <init>
 DumpedStuff$FakeBinderService -> d:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>(DumpedStuff-IA):0:0 -> <init>
+    0:3:void <init>(DumpedStuff-IA):0:0 -> <init>
       # {"id":"com.android.tools.r8.synthesized"}
-    5:5:void <init>():222:222 -> <init>
+    4:4:void <init>():242:242 -> <init>
 DumpedStuff$IBinderInterfaceImpostor -> g:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
 DumpedStuff$IBinderInterfaceImpostor$Stub -> f:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>():201:201 -> <init>
+    0:3:void <init>():221:221 -> <init>
 DumpedStuff$IBinderInterfaceImpostor$Stub$Proxy -> e:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     android.os.IBinder mFakeRemote -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/d;"}
-    1:3:void <init>(android.os.IBinder):204:204 -> <init>
+    0:2:void <init>(android.os.IBinder):224:224 -> <init>
       # {"id":"com.android.tools.r8.residualsignature","signature":"(Lc/d;)V"}
-    4:8:void <init>(android.os.IBinder):203:203 -> <init>
-    9:11:void <init>(android.os.IBinder):205:205 -> <init>
+    3:7:void <init>(android.os.IBinder):223:223 -> <init>
+    8:10:void <init>(android.os.IBinder):225:225 -> <init>
 DumpedStuff$IDumpedManager -> j:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
 DumpedStuff$IDumpedManager$Stub -> i:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     java.lang.String DESCRIPTOR -> b
-    1:6:void <init>():189:189 -> <init>
+    0:5:void <init>():209:209 -> <init>
 DumpedStuff$IDumpedManager$Stub$Proxy -> h:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     android.os.IBinder mRemote -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/d;"}
-    1:3:void <init>(android.os.IBinder):193:193 -> <init>
+    0:2:void <init>(android.os.IBinder):213:213 -> <init>
       # {"id":"com.android.tools.r8.residualsignature","signature":"(Lc/d;)V"}
-    4:6:void <init>(android.os.IBinder):194:194 -> <init>
+    3:5:void <init>(android.os.IBinder):214:214 -> <init>
 DumpedStuff$ModifiedObject -> k:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     int value -> a
     java.lang.String modifiedRefField -> b
     java.lang.String unmodifiedRefField -> c
-    1:4:void <init>():161:161 -> <init>
+    0:3:void <init>():181:181 -> <init>
 DumpedStuff$MyActivity -> l:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>():171:171 -> <init>
+    0:3:void <init>():191:191 -> <init>
 DumpedStuff$MyService -> m:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>():174:174 -> <init>
+    0:3:void <init>():194:194 -> <init>
 DumpedStuff$ObjectTree -> n:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     DumpedStuff$ObjectTree left -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Ln;"}
     DumpedStuff$ObjectTree right -> b
       # {"id":"com.android.tools.r8.residualsignature","signature":"Ln;"}
-    1:3:void <init>(DumpedStuff$ObjectTree,DumpedStuff$ObjectTree):146:146 -> <init>
+    0:2:void <init>(DumpedStuff$ObjectTree,DumpedStuff$ObjectTree):166:166 -> <init>
       # {"id":"com.android.tools.r8.residualsignature","signature":"(Ln;Ln;)V"}
-    4:5:void <init>(DumpedStuff$ObjectTree,DumpedStuff$ObjectTree):147:147 -> <init>
-    6:8:void <init>(DumpedStuff$ObjectTree,DumpedStuff$ObjectTree):148:148 -> <init>
+    3:4:void <init>(DumpedStuff$ObjectTree,DumpedStuff$ObjectTree):167:167 -> <init>
+    5:7:void <init>(DumpedStuff$ObjectTree,DumpedStuff$ObjectTree):168:168 -> <init>
 DumpedStuff$Reference -> o:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     java.lang.Object referent -> a
-    1:3:void <init>(java.lang.Object):180:180 -> <init>
-    4:6:void <init>(java.lang.Object):181:181 -> <init>
+    0:2:void <init>(java.lang.Object):200:200 -> <init>
+    3:5:void <init>(java.lang.Object):201:201 -> <init>
 DumpedStuff$RemovedObject -> p:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>():155:155 -> <init>
+    0:3:void <init>():175:175 -> <init>
 DumpedStuff$StackSmasher -> q:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     DumpedStuff$StackSmasher child -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lq;"}
-    1:4:void <init>():167:167 -> <init>
+    0:3:void <init>():187:187 -> <init>
 DumpedStuff$UnchangedObject -> r:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
-    1:4:void <init>():158:158 -> <init>
+    0:3:void <init>():178:178 -> <init>
 DumpedStuff$Unreachable -> s:
 # {"id":"sourceFile","fileName":"DumpedStuff.java"}
     java.lang.Object anchor -> a
     java.lang.Object self -> b
-    1:3:void <init>(java.lang.Object):230:230 -> <init>
-    4:5:void <init>(java.lang.Object):231:231 -> <init>
-    6:8:void <init>(java.lang.Object):232:232 -> <init>
+    0:2:void <init>(java.lang.Object):250:250 -> <init>
+    3:4:void <init>(java.lang.Object):251:251 -> <init>
+    5:7:void <init>(java.lang.Object):252:252 -> <init>
 DumpedStuff-IA -> DumpedStuff-IA:
 # {"id":"sourceFile","fileName":"R8$$SyntheticClass"}
 # {"id":"com.android.tools.r8.synthesized"}
 Main -> Main:
 # {"id":"sourceFile","fileName":"Main.java"}
     DumpedStuff stuff -> a
-    1:4:void <init>():24:24 -> <init>
-    1:2:void main(java.lang.String[]):30:31 -> main
-    3:3:void main(java.lang.String[]):34:34 -> main
-    4:4:void main(java.lang.String[]):38:38 -> main
-    5:5:void main(java.lang.String[]):41:41 -> main
-    6:6:void main(java.lang.String[]):44:44 -> main
-    7:7:void main(java.lang.String[]):48:48 -> main
-    8:8:void main(java.lang.String[]):53:53 -> main
-    9:9:void main(java.lang.String[]):56:56 -> main
-    10:11:void main(java.lang.String[]):59:60 -> main
+    0:3:void <init>():24:24 -> <init>
+    0:3:void main(java.lang.String[]):30:30 -> main
+    4:12:void main(java.lang.String[]):31:31 -> main
+    13:14:void main(java.lang.String[]):34:34 -> main
+    15:30:void main(java.lang.String[]):38:38 -> main
+    31:33:void main(java.lang.String[]):41:41 -> main
+    34:40:void main(java.lang.String[]):44:44 -> main
+    41:51:void main(java.lang.String[]):48:48 -> main
+    52:64:void main(java.lang.String[]):53:53 -> main
+    65:69:void main(java.lang.String[]):56:56 -> main
+    70:88:void main(java.lang.String[]):59:59 -> main
+    89:92:void main(java.lang.String[]):60:60 -> main
 SuperDumpedStuff -> SuperDumpedStuff:
 # {"id":"sourceFile","fileName":"SuperDumpedStuff.java"}
     java.lang.Object objectAllocatedAtObfSuperSite -> a
     java.lang.Object objectAllocatedAtUnObfSuperSite -> b
     java.lang.Object objectAllocatedAtOverriddenSite -> c
-    1:4:void <init>():19:19 -> <init>
-    1:8:void allocateObjectAtObfSuperSite():22:22 -> a
-    1:8:void allocateObjectAtUnObfSuperSite():26:26 -> allocateObjectAtUnObfSuperSite
-    1:8:void allocateObjectAtOverriddenSite():30:30 -> b
+    0:3:void <init>():19:19 -> <init>
+    0:7:void allocateObjectAtObfSuperSite():22:22 -> a
+    0:7:void allocateObjectAtUnObfSuperSite():26:26 -> allocateObjectAtUnObfSuperSite
+    0:7:void allocateObjectAtOverriddenSite():30:30 -> b
 android.app.Activity -> a.a:
 # {"id":"sourceFile","fileName":"Activity.java"}
     boolean mDestroyed -> a
-    1:4:void <init>():21:21 -> <init>
-    5:7:void <init>():22:22 -> <init>
+    0:3:void <init>():21:21 -> <init>
+    4:6:void <init>():22:22 -> <init>
 android.content.Context -> b.a:
 # {"id":"sourceFile","fileName":"Context.java"}
-    1:4:void <init>():19:19 -> <init>
+    0:3:void <init>():19:19 -> <init>
 android.graphics.Bitmap -> android.graphics.b:
 # {"id":"sourceFile","fileName":"Bitmap.java"}
     long mNativePtr -> a
@@ -256,8 +334,12 @@ android.graphics.Bitmap -> android.graphics.b:
     int mHeight -> c
     android.graphics.Bitmap$DumpData dumpData -> d
       # {"id":"com.android.tools.r8.residualsignature","signature":"Landroid/graphics/a;"}
-    1:11:void <clinit>():59:59 -> <clinit>
-    1:5:void <init>(int,int,long,byte[]):29:33 -> <init>
+    0:10:void <clinit>():59:59 -> <clinit>
+    0:2:void <init>(int,int,long,byte[]):29:29 -> <init>
+    3:4:void <init>(int,int,long,byte[]):30:30 -> <init>
+    5:6:void <init>(int,int,long,byte[]):31:31 -> <init>
+    7:8:void <init>(int,int,long,byte[]):32:32 -> <init>
+    9:14:void <init>(int,int,long,byte[]):33:33 -> <init>
 android.graphics.Bitmap$DumpData -> android.graphics.a:
 # {"id":"sourceFile","fileName":"Bitmap.java"}
     int format -> a
@@ -265,31 +347,31 @@ android.graphics.Bitmap$DumpData -> android.graphics.a:
     byte[][] buffers -> c
     int max -> d
     int count -> e
-    1:3:void <init>(int,int):43:43 -> <init>
-    4:5:void <init>(int,int):44:44 -> <init>
-    6:7:void <init>(int,int):45:45 -> <init>
-    8:11:void <init>(int,int):46:46 -> <init>
-    12:16:void <init>(int,int):47:47 -> <init>
-    17:19:void <init>(int,int):48:48 -> <init>
-    1:6:void add(long,byte[]):52:52 -> a
-    7:10:void add(long,byte[]):53:53 -> a
-    11:20:void add(long,byte[]):54:54 -> a
+    0:2:void <init>(int,int):43:43 -> <init>
+    3:4:void <init>(int,int):44:44 -> <init>
+    5:6:void <init>(int,int):45:45 -> <init>
+    7:10:void <init>(int,int):46:46 -> <init>
+    11:15:void <init>(int,int):47:47 -> <init>
+    16:18:void <init>(int,int):48:48 -> <init>
+    0:5:void add(long,byte[]):52:52 -> a
+    6:9:void add(long,byte[]):53:53 -> a
+    10:19:void add(long,byte[]):54:54 -> a
 android.os.Binder -> c.a:
 # {"id":"sourceFile","fileName":"Binder.java"}
     java.lang.String mDescriptor -> a
-    1:4:void <init>():37:37 -> <init>
-    5:7:void <init>():38:38 -> <init>
-    8:9:void <init>(java.lang.String):41:42 -> <init>
+    0:3:void <init>():37:37 -> <init>
+    4:6:void <init>():38:38 -> <init>
+    7:8:void <init>(java.lang.String):41:42 -> <init>
 android.os.BinderProxy -> c.b:
 # {"id":"sourceFile","fileName":"BinderProxy.java"}
-    1:4:void <init>():20:20 -> <init>
+    0:3:void <init>():20:20 -> <init>
 android.os.Handler -> c.c:
 # {"id":"sourceFile","fileName":"Handler.java"}
     android.os.Looper mLooper -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/e;"}
     android.os.MessageQueue mQueue -> b
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/g;"}
-    1:4:void <init>():19:19 -> <init>
+    0:3:void <init>():19:19 -> <init>
 android.os.IBinder -> c.d:
 # {"id":"sourceFile","fileName":"IBinder.java"}
 android.os.Looper -> c.e:
@@ -297,7 +379,7 @@ android.os.Looper -> c.e:
     android.os.MessageQueue mQueue -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/g;"}
     java.lang.Thread mThread -> b
-    1:4:void <init>():19:19 -> <init>
+    0:3:void <init>():19:19 -> <init>
 android.os.Message -> c.f:
 # {"id":"sourceFile","fileName":"Message.java"}
     long when -> a
@@ -311,9 +393,9 @@ android.os.Message -> c.f:
     int arg2 -> g
     int what -> h
     long insertSeq -> i
-    1:4:void <init>():19:19 -> <init>
+    0:3:void <init>():19:19 -> <init>
 android.os.MessageQueue -> c.g:
 # {"id":"sourceFile","fileName":"MessageQueue.java"}
     android.os.Message mMessages -> a
       # {"id":"com.android.tools.r8.residualsignature","signature":"Lc/f;"}
-    1:4:void <init>():19:19 -> <init>
+    0:3:void <init>():19:19 -> <init>

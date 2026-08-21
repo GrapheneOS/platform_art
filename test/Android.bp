@@ -2155,7 +2155,10 @@ genrule {
         ":conscrypt-host", //conscrypt.jar
         ":core-icu4j-host", //core-icu4j.jar
     ],
-    tools: ["soong_zip"],
+    tools: [
+        "soong_zip",
+        "zipsync",
+    ],
     out: ["art_test_common_host_jars_zip.zip"],
     cmd: "TEMP_DIR=$(genDir)/tmp && rm -rf $$TEMP_DIR && " +
         "LIB_DIR=$$TEMP_DIR/host/testcases/art_common/out/host/linux-x86/apex/com.android.art/javalib && " +
@@ -2164,7 +2167,7 @@ genrule {
         "mkdir -p $$LIB_DIR && " +
         "mkdir -p $$CONSCRYPT_DIR && " +
         "mkdir -p $$CORE_ICU4J_DIR && " +
-        "unzip $(location :art-bootclasspath-fragment{.encoded_jars_zip}) -d $$LIB_DIR/ && " +
+        "$(location zipsync) -d $$LIB_DIR $(location :art-bootclasspath-fragment{.encoded_jars_zip}) && " +
         "cp $(location :conscrypt-host) $$CONSCRYPT_DIR/conscrypt.jar && " +
         "cp $(location :core-icu4j-host) $$CORE_ICU4J_DIR/core-icu4j.jar && " +
         "$(location soong_zip) -o $(out) -C $$TEMP_DIR -D $$TEMP_DIR/host",

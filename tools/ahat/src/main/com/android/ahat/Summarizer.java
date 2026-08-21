@@ -162,6 +162,20 @@ class Summarizer {
   }
 
   /**
+   * Returns string quoted and truncated if it is too long.
+   * Returns null if stringValue is null.
+   */
+  public static DocString summarizeString(String stringValue) {
+    if (stringValue == null) {
+      return null;
+    }
+    if (stringValue.length() > kMaxChars) {
+      return DocString.format("\"%s...", stringValue.substring(0, kMaxChars));
+    }
+    return DocString.format("\"%s\"", stringValue);
+  }
+
+  /**
    * Returns a formatted DocString with a summary of the string value associated with the given
    * instance.
    *
@@ -169,13 +183,6 @@ class Summarizer {
    * Returns null if the instance is not a string.
    */
   public static DocString summarizeString(AhatInstance inst) {
-    String stringValue = inst.asString(kMaxChars);
-    if (stringValue == null) {
-      return null;
-    }
-    DocString formatted = new DocString();
-    formatted.appendFormat("\"%s", stringValue);
-    formatted.append(kMaxChars == stringValue.length() ? "..." : "\"");
-    return formatted;
+    return summarizeString(inst.asString());
   }
 }
