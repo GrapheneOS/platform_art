@@ -74,7 +74,6 @@ ArtMethod* WellKnownClasses::dalvik_system_DexPathList__Element_init;
 ArtMethod* WellKnownClasses::dalvik_system_InMemoryDexClassLoader_init;
 ArtMethod* WellKnownClasses::dalvik_system_PathClassLoader_init;
 ArtMethod* WellKnownClasses::dalvik_system_VMRuntime_hiddenApiUsed;
-ArtMethod* WellKnownClasses::dalvik_system_VirtualThreadParkedStates_init;
 ArtMethod* WellKnownClasses::java_lang_Boolean_valueOf;
 ArtMethod* WellKnownClasses::java_lang_BootClassLoader_init;
 ArtMethod* WellKnownClasses::java_lang_Byte_valueOf;
@@ -151,7 +150,6 @@ ArtField* WellKnownClasses::dalvik_system_DexFile_fileName;
 ArtField* WellKnownClasses::dalvik_system_DexPathList_dexElements;
 ArtField* WellKnownClasses::dalvik_system_DexPathList__Element_dexFile;
 ArtField* WellKnownClasses::dalvik_system_VMRuntime_nonSdkApiUsageConsumer;
-ArtField* WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames;
 ArtField* WellKnownClasses::java_io_FileDescriptor_descriptor;
 ArtField* WellKnownClasses::java_lang_invoke_MethodHandle_type;
 ArtField* WellKnownClasses::java_lang_ref_Reference_disableIntrinsic;
@@ -493,7 +491,7 @@ void WellKnownClasses::InitFieldsAndMethodsOnly(JNIEnv* env) {
   java_lang_Short_ShortCache_cache =
       CacheBoxingCacheField(java_lang_Short_ShortCache_init, "[Ljava/lang/Short;");
 
-  StackHandleScope<52u> hs(self);
+  StackHandleScope<51u> hs(self);
   Handle<mirror::Class> d_s_bdcl =
       hs.NewHandle(FindSystemClass(class_linker, self, "Ldalvik/system/BaseDexClassLoader;"));
   Handle<mirror::Class> d_s_dlcl =
@@ -512,8 +510,6 @@ void WellKnownClasses::InitFieldsAndMethodsOnly(JNIEnv* env) {
       hs.NewHandle(FindSystemClass(class_linker, self, "Ldalvik/system/PathClassLoader;"));
   Handle<mirror::Class> d_s_vmr =
       hs.NewHandle(FindSystemClass(class_linker, self, "Ldalvik/system/VMRuntime;"));
-  Handle<mirror::Class> d_s_vtps = hs.NewHandle(
-      FindSystemClass(class_linker, self, "Ldalvik/system/VirtualThreadParkedStates;"));
   Handle<mirror::Class> j_i_fd =
       hs.NewHandle(FindSystemClass(class_linker, self, "Ljava/io/FileDescriptor;"));
   Handle<mirror::Class> j_l_bcl =
@@ -621,8 +617,6 @@ void WellKnownClasses::InitFieldsAndMethodsOnly(JNIEnv* env) {
       d_s_imdcl.Get(), "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V", pointer_size);
   dalvik_system_PathClassLoader_init = CacheConstructor(
       d_s_pcl.Get(), "(Ljava/lang/String;Ljava/lang/ClassLoader;)V", pointer_size);
-  dalvik_system_VirtualThreadParkedStates_init =
-      CacheConstructor(d_s_vtps.Get(), "()V", pointer_size);
 
   dalvik_system_VMRuntime_hiddenApiUsed = CacheMethod(
       d_s_vmr.Get(),
@@ -880,11 +874,6 @@ void WellKnownClasses::InitFieldsAndMethodsOnly(JNIEnv* env) {
                                                               /*is_static=*/true,
                                                               "nonSdkApiUsageConsumer",
                                                               "Ljava/util/function/Consumer;");
-  dalvik_system_VirtualThreadParkedStates_frames =
-      CacheField(d_s_vtps.Get(),
-                 /*is_static=*/false,
-                 "frames",
-                 "[Ldalvik/system/VirtualThreadFrame;");
 
   java_io_FileDescriptor_descriptor = CacheField(
       j_i_fd.Get(), /*is_static=*/ false, "descriptor", "I");
@@ -1051,7 +1040,6 @@ void WellKnownClasses::Clear() {
   WellKnownClasses::dalvik_system_InMemoryDexClassLoader_init = nullptr;
   WellKnownClasses::dalvik_system_PathClassLoader_init = nullptr;
   dalvik_system_VMRuntime_hiddenApiUsed = nullptr;
-  dalvik_system_VirtualThreadParkedStates_init = nullptr;
   java_io_FileDescriptor_descriptor = nullptr;
   java_lang_Boolean_valueOf = nullptr;
   java_lang_Byte_valueOf = nullptr;

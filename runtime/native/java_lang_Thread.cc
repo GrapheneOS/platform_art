@@ -41,6 +41,7 @@
 #include "mirror/object_array.h"
 #include "mirror/object_reference.h"
 #include "mirror/throwable.h"
+#include "mirror/virtual_thread_parked_states.h"
 #include "monitor.h"
 #include "native_util.h"
 #include "nativehelper/jni_macros.h"
@@ -259,7 +260,7 @@ static void Thread_parkVirtualInternal(
   ScopedObjectAccess soa(env);
   PinningReason reason;
   VirtualThreadPark(soa.Decode<mirror::VirtualThreadContext>(v_context),
-                    soa.Decode<mirror::Object>(parked_states),
+                    soa.Decode<mirror::VirtualThreadParkedStates>(parked_states),
                     soa.Decode<mirror::Throwable>(vm_error),
                     /* is_continuation_api= */ false,
                     reason);

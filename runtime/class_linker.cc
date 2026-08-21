@@ -1075,6 +1075,10 @@ bool ClassLinker::InitWithoutImage(std::vector<std::unique_ptr<const DexFile>> b
   CHECK(class_root != nullptr);
   SetClassRoot(ClassRoot::kDalvikSystemVirtualThreadFrame, class_root);
 
+  class_root = FindSystemClass(self, "Ldalvik/system/VirtualThreadParkedStates;");
+  CHECK(class_root != nullptr);
+  SetClassRoot(ClassRoot::kDalvikSystemVirtualThreadParkedStates, class_root);
+
   // java.lang.ref classes need to be specially flagged, but otherwise are normal classes
   // finish initializing Reference class
   mirror::Class::SetStatus(java_lang_ref_Reference, ClassStatus::kNotReady, self);

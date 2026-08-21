@@ -115,7 +115,6 @@ struct EXPORT WellKnownClasses {
   static ArtMethod* dalvik_system_InMemoryDexClassLoader_init;  // Only for the declaring class.
   static ArtMethod* dalvik_system_PathClassLoader_init;  // Only for the declaring class.
   static ArtMethod* dalvik_system_VMRuntime_hiddenApiUsed;
-  static ArtMethod* dalvik_system_VirtualThreadParkedStates_init;  // Only for the declaring class.
   static ArtMethod* java_lang_Boolean_valueOf;
   static ArtMethod* java_lang_BootClassLoader_init;  // Only for the declaring class.
   static ArtMethod* java_lang_Byte_valueOf;
@@ -194,7 +193,6 @@ struct EXPORT WellKnownClasses {
   static ArtField* dalvik_system_DexPathList_dexElements;
   static ArtField* dalvik_system_DexPathList__Element_dexFile;
   static ArtField* dalvik_system_VMRuntime_nonSdkApiUsageConsumer;
-  static ArtField* dalvik_system_VirtualThreadParkedStates_frames;
   static ArtField* java_io_FileDescriptor_descriptor;
   static ArtField* java_lang_invoke_MethodHandle_type;
   static ArtField* java_lang_ref_Reference_disableIntrinsic;
@@ -281,8 +279,6 @@ struct EXPORT WellKnownClasses {
       dalvik_system_PathClassLoader;
   static constexpr ClassFromMethod<&dalvik_system_VMRuntime_hiddenApiUsed>
       dalvik_system_VMRuntime;
-  static constexpr ClassFromMethod<&dalvik_system_VirtualThreadParkedStates_init>
-      dalvik_system_VirtualThreadParkedStates;
   static constexpr ClassFromMethod<&java_lang_BootClassLoader_init> java_lang_BootClassLoader;
   static constexpr ClassFromMethod<&java_lang_ClassLoader_loadClass> java_lang_ClassLoader;
   static constexpr ClassFromMethod<&java_lang_Daemons_start> java_lang_Daemons;

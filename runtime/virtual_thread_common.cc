@@ -35,6 +35,8 @@
 #include "mirror/virtual_thread_context.h"
 #include "mirror/virtual_thread_frame-inl.h"
 #include "mirror/virtual_thread_frame.h"
+#include "mirror/virtual_thread_parked_states-inl.h"
+#include "mirror/virtual_thread_parked_states.h"
 #include "monitor.h"
 #include "obj_ptr.h"
 #include "runtime.h"
@@ -118,7 +120,7 @@ struct VirtualThreadParkingVisitor final : public StackVisitor {
 };
 
 bool VirtualThreadPark(ObjPtr<mirror::VirtualThreadContext> v_context,
-                       ObjPtr<mirror::Object> parked_states,
+                       ObjPtr<mirror::VirtualThreadParkedStates> parked_states,
                        ObjPtr<mirror::Throwable> vm_error,
                        bool is_continuation_api,
                        PinningReason& reason_) {
@@ -134,7 +136,7 @@ bool VirtualThreadPark(ObjPtr<mirror::VirtualThreadContext> v_context,
   StackHandleScope<9> hs(self);
 
   Handle<mirror::VirtualThreadContext> v_context_h = hs.NewHandle(v_context);
-  Handle<mirror::Object> parked_states_h = hs.NewHandle(parked_states);
+  Handle<mirror::VirtualThreadParkedStates> parked_states_h = hs.NewHandle(parked_states);
   Handle<mirror::Object> opeer_h = hs.NewHandle(self->GetPeer());
   Handle<mirror::Throwable> vm_error_h = hs.NewHandle(vm_error);
 
@@ -205,7 +207,8 @@ bool VirtualThreadPark(ObjPtr<mirror::VirtualThreadContext> v_context,
     // Consider handling it in another way, e.g. pinning virtual thread, in the future.
     return false;
   }
-  v_context_h->SetFramesArray(parked_states_h.Get(), frames_h.Get());
+  parked_states_h->SetFrames(frames_h.Get());
+  v_context_h->SetParkedStates(parked_states_h.Get());
   self->SetVirtualThreadFlags(VirtualThreadFlag::kParking, true);
 
   // Throw a VirtualThreadParkingError to unwind the stack and park the virtual thread.

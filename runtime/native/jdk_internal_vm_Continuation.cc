@@ -24,6 +24,7 @@
 #include "mirror/throwable.h"
 #include "mirror/virtual_thread_context-inl.h"
 #include "mirror/virtual_thread_context.h"
+#include "mirror/virtual_thread_parked_states.h"
 #include "native/native_util.h"
 #include "nativehelper/jni_macros.h"
 #include "obj_ptr-inl.h"
@@ -49,7 +50,7 @@ static jint Continuation_doYieldNative([[maybe_unused]] JNIEnv* env,
 
   PinningReason reason = kNoReason;
   bool success = VirtualThreadPark(soa.Decode<mirror::VirtualThreadContext>(v_context),
-                                   soa.Decode<mirror::Object>(parked_states),
+                                   soa.Decode<mirror::VirtualThreadParkedStates>(parked_states),
                                    soa.Decode<mirror::Throwable>(vm_error),
                                    /* is_continuation_api= */ true,
                                    reason);
@@ -78,7 +79,7 @@ static void Continuation_enterSpecial(
       hs.NewHandle(ObjPtr<mirror::VirtualThreadContext>::DownCast(
           vtc_field->GetObject(WellKnownClasses::jdk_internal_vm_Continuation.Get(),
                                continuation.Get())));
-  ObjPtr<mirror::Object> parked_states = v_context->GetParkedStates();
+  ObjPtr<mirror::VirtualThreadParkedStates> parked_states = v_context->GetParkedStates();
 
   bool is_continue = j_is_continue;
   DCHECK_NE(parked_states.IsNull(), is_continue) << "Likely a bug in the Continuation.java";
