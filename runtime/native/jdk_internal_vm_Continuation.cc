@@ -90,7 +90,7 @@ static void Continuation_enterSpecial(
     return;
   }
 
-  uint8_t flags = kContinuation | (is_continue ? kUnparking : 0);
+  uint8_t flags = kContinuation | kForceSwitchInterpreter | (is_continue ? kUnparking : 0);
   uint32_t thin_lock_id = v_context->GetMonitorThreadId();
   DCHECK_GT(thin_lock_id, 0u);
   MountedVirtualThreadData mounted_data((uint32_t)thin_lock_id, self->GetThreadId(), flags);

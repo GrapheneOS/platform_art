@@ -225,6 +225,8 @@ enum VirtualThreadFlag : uint8_t {
   kParking = 1u << 1,
   // The flag is set when a virtual thread is being unparked and mounted from the carrier thread.
   kUnparking = 1u << 2,
+  // The flag is set when a virtual thread is forced to execute in the switch interpreter mode.
+  kForceSwitchInterpreter = 1u << 3,
 };
 
 // ART uses two types of ABI/code: quick and native.
@@ -1773,8 +1775,12 @@ class EXPORT Thread {
         Locks::thread_list_lock_->IsExclusiveHeld(Thread::Current()))
       << "Please suspend this thread or acquire thread_list_lock from another thread. "
       << "See the doc of mounted_virtual_thread_data field for details.";
-    return (tls32_.force_interpreter_count != 0) ||
-        tlsPtr_.mounted_virtual_thread_data.load(std::memory_order_relaxed) != nullptr;
+    if (tls32_.force_interpreter_count != 0) {
+      return true;
+    }
+    MountedVirtualThreadData* data =
+        tlsPtr_.mounted_virtual_thread_data.load(std::memory_order_relaxed);
+    return data != nullptr && (data->flags_ & kForceSwitchInterpreter) != 0;
   }
 
   bool IncrementMakeVisiblyInitializedCounter() {

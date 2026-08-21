@@ -723,6 +723,7 @@ void* Thread::CreateCallback(void* arg) {
       Handle<mirror::VirtualThreadContext> v_context = hs.NewHandle(
           ObjPtr<mirror::VirtualThreadContext>::DownCast(runnable));
       uint8_t flags = v_context->GetParkedStates() != nullptr ? VirtualThreadFlag::kUnparking : 0;
+      flags |= VirtualThreadFlag::kForceSwitchInterpreter;
       uint32_t thin_lock_id = v_context->GetMonitorThreadId();
       DCHECK_GT(thin_lock_id, 0u);
       MountedVirtualThreadData mounted_data((uint32_t)thin_lock_id, self->GetThreadId(), flags);
