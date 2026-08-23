@@ -1467,12 +1467,25 @@ cc_genrule {
     out: ["art-test-target-apex.zip"],
 }
 
+cc_genrule {
+    name: "art-test-target-zip",
+    compile_multilib: "both",
+    out: ["art-test-target.zip"],
+    srcs: [
+        ":art-test-target-chroot",
+        ":art-runtest-shards",
+    ],
+    tools: [
+        "soong_zip",
+    ],
+    cmd: "echo $(in) | tr ' ' '\\n' > $(genDir)/list.txt && " +
+        "$(location soong_zip) -j -o $(out) -l $(genDir)/list.txt",
+}
+
 art_cc_test {
     name: "art-test-target",
     data: [
-        ":art-test-target-chroot",
-        // Archive which contains all run-test data and test-specific bash scripts to run them.
-        ":art-runtest-tgz-fg",
+        ":art-test-target-zip",
     ],
     test_suites: [
         "general-tests",

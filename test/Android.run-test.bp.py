@@ -162,36 +162,15 @@ def main():
       }}
     """))
 
-    name = "art-runtest-tgz"
-    srcs = ("\n"+" "*14).join('":{}-fg",'.format(n) for n in names)
-    deps = ("\n"+" "*14).join('"{}",'.format(n) for n in names)
+    name = "art-runtest-shards"
+    srcs = ("\n" + " " * 16).join('":{}-fg",'.format(n) for n in names)
     f.write(textwrap.dedent(f"""
-      java_genrule {{
-          name: "{name}-tmp",
-          out: ["art-test-target.tgz"],
-          srcs: [
+      // Filegroup containing all shard zips.
+      filegroup {{
+          name: "{name}",
+          device_common_srcs: [
               {srcs}
           ],
-          tool_files: ["merge_zips_to_tgz.py"],
-          cmd: "$(location merge_zips_to_tgz.py) $(out) $(in)",
-      }}
-
-      // This filegroup is so that the host prebuilt etc can depend on a device genrule,
-      // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
-      filegroup {{
-          name: "{name}-fg",
-          device_common_srcs: [":{name}-tmp"],
-      }}
-
-      // Install in the output directory to make it accessible for tests.
-      prebuilt_etc_host {{
-          name: "{name}",
-          src: ":{name}-fg",
-          required: [
-              {deps}
-          ],
-          sub_dir: "art",
-          filename: "art-test-target.tgz",
       }}
     """))
 
