@@ -16,8 +16,10 @@
 
 public class Main {
 
-    static Object LOCK = Integer.valueOf(1000);
-    static Integer INT_LOCK = Integer.valueOf(1000);
+    static final Object LOCK = Integer.valueOf(1000);
+    static final Integer INT_LOCK = Integer.valueOf(1000);
+    static Object NULLABLE_LOCK = Integer.valueOf(1000);
+    static Integer NULLABLE_INT_LOCK = Integer.valueOf(1000);
     static int counter = 0;
     public static void main(String[] args) {
         System.loadLibrary(args[0]);
@@ -33,6 +35,18 @@ public class Main {
 
         throwsIdentityException(() -> {
             synchronized (LOCK) {
+                counter++;
+            }
+        });
+
+        throwsIdentityException(() -> {
+            synchronized (NULLABLE_INT_LOCK) {
+                counter++;
+            }
+        });
+
+        throwsIdentityException(() -> {
+            synchronized (NULLABLE_LOCK) {
                 counter++;
             }
         });
