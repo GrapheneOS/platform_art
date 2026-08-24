@@ -15,8 +15,7 @@
 
 
 def build(ctx):
-  # Use 17 and record annotations to compile records and generate annotations
-  # that let the runtime know what is a record class.
-  ctx.default_build(javac_source_arg="17",
-                    javac_target_arg="17",
+  # Using Java 25 to enable flexible constructors.
+  ctx.default_build(javac_source_arg="25",
+                    javac_target_arg="25",
                     d8_flags=["-JDcom.android.tools.r8.emitRecordAnnotationsInDex"])
