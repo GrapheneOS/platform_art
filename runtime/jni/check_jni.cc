@@ -2731,7 +2731,7 @@ class CheckJNI {
       if (obj != nullptr) {
         ObjPtr<mirror::Object> mirror_obj = soa.Decode<mirror::Object>(obj);
         // It is not possible to acquire monitor on a value class instance.
-        if (!mirror_obj->GetClass()->IsValueClass()) {
+        if (!mirror_obj->IsValueObject()) {
           down_cast<JNIEnvExt*>(env)->RecordMonitorEnter(obj);
         }
       }

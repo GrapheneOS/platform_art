@@ -495,9 +495,7 @@ class InstructionHandler {
     bool result = lhs == rhs;
     if (com::android::art::flags::value_classes() && !result) {
       ObjPtr<mirror::Object> lhs_ref = GetVRegReference(A);
-      if (lhs_ref != nullptr &&
-          // We do not need a read barrier here as the value class flag is constant.
-          lhs_ref->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()->IsValueClass()) {
+      if (lhs_ref != nullptr && lhs_ref->IsValueObject()) {
         // `rhs` must be a reference. No need to retrieve `GetVRegReference(B)`.
         ObjPtr<mirror::Object> rhs_ref(
             reinterpret_cast32<mirror::Object*>(static_cast<uint32_t>(rhs)));

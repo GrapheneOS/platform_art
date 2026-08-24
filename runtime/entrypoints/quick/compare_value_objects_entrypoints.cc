@@ -30,10 +30,10 @@ extern "C" int artCompareValueObjects(mirror::Object* lhs,
   ScopedQuickEntrypointChecks sqec(self);
   DCHECK(lhs != nullptr);
   DCHECK(rhs != nullptr);
-  DCHECK(lhs->GetClass()->IsValueClass()) << lhs->GetClass()
-                                          << " is not a value class";
-  DCHECK(rhs->GetClass()->IsValueClass()) << rhs->GetClass()
-                                          << " is not a value class";
+  DCHECK(lhs->IsValueObject()) << lhs->GetClass()
+                               << " is not a value class";
+  DCHECK(rhs->IsValueObject()) << rhs->GetClass()
+                               << " is not a value class";
   return art::mirror::Object::CompareStatewise(lhs, rhs) ? 1 : 0;
 }
 
