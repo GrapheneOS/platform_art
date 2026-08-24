@@ -803,9 +803,7 @@ def use_multiprocessing() -> bool:
 
 def main() -> None:
   parser = ArgumentParser(description=__doc__)
-  parser.add_argument("--out-host", type=Path)
-  parser.add_argument("--out-target", type=Path)
-  parser.add_argument("--out-jvm", type=Path)
+  parser.add_argument("--out", type=Path, required=True)
   parser.add_argument("--bootclasspath", type=Path)
   parser.add_argument("--systemmodule", type=Path)
   parser.add_argument("--d8", type=Path)
@@ -820,7 +818,7 @@ def main() -> None:
   args = parser.parse_args()
 
   android_build_top = Path(getcwd()).absolute()
-  ziproot = (args.out_host or args.out_target or args.out_jvm).absolute().parent / "zip"
+  ziproot = args.out.absolute().parent / "zip"
   bin_dir = ziproot / "bin"
   bin_dir.mkdir(parents=True, exist_ok=True)
   for name in ["python", "python3"]:
@@ -866,19 +864,14 @@ def main() -> None:
 
   os.chdir(android_build_top)
   test_names = [ctx.test_name for ctx in tests]
-  for out_path, mode in [
-      (args.out_host, "host"),
-      (args.out_target, "target"),
-      (args.out_jvm, "jvm"),
-    ]:
-    if out_path:
-      (ziproot / mode).mkdir(parents=True, exist_ok=True)
-      for test_name in test_names:
-        mode_dir = ziproot / mode / test_name
-        if not mode_dir.exists():
-          copytree(ziproot / "all" / test_name, mode_dir)
+  for mode in ["host", "target", "jvm"]:
+    (ziproot / mode).mkdir(parents=True, exist_ok=True)
+    for test_name in test_names:
+      mode_dir = ziproot / mode / test_name
+      if not mode_dir.exists():
+        copytree(ziproot / "all" / test_name, mode_dir)
   out = ziproot / "runner"
-  dst = out / args.out_target.with_suffix(".tests.json").name
+  dst = out / args.out.with_suffix(".tests.json").name
   tests_runner: List[Dict[str, Any]] = []
   for bitness, isa, adb_tags in [
       (32, "arm", ["armeabi-v7a"]),
@@ -896,14 +889,9 @@ def main() -> None:
 
   # Create the final zip file which contains the content of the temporary directory.
   soong_zip = android_build_top / args.soong_zip
-  for out_path, dirs in [
-      (args.out_host, ["host"]),
-      (args.out_target, ["target", "runner"]),
-      (args.out_jvm, ["jvm"]),
-    ]:
-    if out_path:
-      dir_args = [arg for d in dirs for arg in ("-D", ziproot / d)]
-      run([soong_zip, "-L", "0", "-o", android_build_top / out_path, "-C", ziproot, *dir_args], check=True)
+  dirs = ["host", "target", "jvm", "runner"]
+  dir_args = [arg for d in dirs for arg in ("-D", ziproot / d)]
+  run([soong_zip, "-L", "0", "-o", android_build_top / args.out, "-C", ziproot, *dir_args], check=True)
   rmtree(ziproot, ignore_errors=True)
 
 if __name__ == "__main__":
