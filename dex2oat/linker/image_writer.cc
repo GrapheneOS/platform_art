@@ -438,7 +438,7 @@ bool ImageWriter::IsImageDexCache(ObjPtr<mirror::DexCache> dex_cache) const {
     return true;
   }
   // Dex caches already in the boot image do not belong to the image being written.
-  if (IsInBootImage(dex_cache)) {
+  if (IsInBootImage(dex_cache.Ptr())) {
     return false;
   }
   // Dex caches for the boot class path components that are not part of the boot image
@@ -556,7 +556,9 @@ bool ImageWriter::IsStronglyInternedString(ObjPtr<mirror::String> str) NO_THREAD
 }
 
 bool ImageWriter::IsInternedAppImageStringReference(ObjPtr<mirror::Object> referred_obj) const {
-  return referred_obj != nullptr && !IsInBootImage(referred_obj) && referred_obj->IsString() &&
+  return referred_obj != nullptr &&
+         !IsInBootImage(referred_obj.Ptr()) &&
+         referred_obj->IsString() &&
          IsStronglyInternedString(referred_obj->AsString());
 }
 
@@ -639,7 +641,7 @@ bool ImageWriter::Write(size_t component_count) {
   return true;
 }
 
-size_t ImageWriter::GetImageOffset(ObjPtr<mirror::Object> object, size_t oat_index) const {
+size_t ImageWriter::GetImageOffset(mirror::Object* object, size_t oat_index) const {
   BinSlot bin_slot = GetImageBinSlot(object, oat_index);
   const ImageInfo& image_info = GetImageInfo(oat_index);
   size_t offset = image_info.GetBinSlotOffset(bin_slot.GetBin()) + bin_slot.GetOffset();
@@ -647,7 +649,7 @@ size_t ImageWriter::GetImageOffset(ObjPtr<mirror::Object> object, size_t oat_ind
   return offset;
 }
 
-void ImageWriter::SetImageBinSlot(ObjPtr<mirror::Object> object, BinSlot bin_slot) {
+void ImageWriter::SetImageBinSlot(mirror::Object* object, BinSlot bin_slot) {
   DCHECK(object != nullptr);
   DCHECK(!IsImageBinSlotAssigned(object));
 
@@ -672,8 +674,8 @@ void ImageWriter::SetImageBinSlot(ObjPtr<mirror::Object> object, BinSlot bin_slo
       // No hash, don't need to save it.
       break;
     case LockWord::kHashCode:
-      DCHECK(saved_hashcode_map_.find(object.Ptr()) == saved_hashcode_map_.end());
-      saved_hashcode_map_.insert(std::make_pair(object.Ptr(), lw.GetHashCode()));
+      DCHECK(saved_hashcode_map_.find(object) == saved_hashcode_map_.end());
+      saved_hashcode_map_.insert(std::make_pair(object, lw.GetHashCode()));
       break;
     default:
       LOG(FATAL) << "UNREACHABLE";
@@ -690,7 +692,7 @@ void ImageWriter::SetImageBinSlot(ObjPtr<mirror::Object> object, BinSlot bin_slo
   DCHECK(IsImageBinSlotAssigned(object));
 }
 
-ImageWriter::Bin ImageWriter::GetImageBin(ObjPtr<mirror::Object> object) {
+ImageWriter::Bin ImageWriter::GetImageBin(mirror::Object* object) {
   DCHECK(object != nullptr);
 
   // The magic happens here. We segregate objects into different bins based
@@ -734,7 +736,7 @@ ImageWriter::Bin ImageWriter::GetImageBin(ObjPtr<mirror::Object> object) {
       // Assign strings to their bin before checking dirty objects, because
       // string intern processing expects strings to be in Bin::kString.
       bin = Bin::kString;  // Strings are almost always immutable (except for object header).
-    } else if (dirty_objects_.find(object.Ptr()) != dirty_objects_.end()) {
+    } else if (dirty_objects_.find(object) != dirty_objects_.end()) {
       bin = Bin::kKnownDirty;
     } else if (klass->IsClassClass()) {
       bin = Bin::kClassVerified;
@@ -769,14 +771,14 @@ ImageWriter::Bin ImageWriter::GetImageBin(ObjPtr<mirror::Object> object) {
   return bin;
 }
 
-void ImageWriter::AssignImageBinSlot(ObjPtr<mirror::Object> object, size_t oat_index, Bin bin) {
+void ImageWriter::AssignImageBinSlot(mirror::Object* object, size_t oat_index, Bin bin) {
   DCHECK(object != nullptr);
   size_t object_size = object->SizeOf();
 
   // Assign the oat index too.
   if (IsMultiImage()) {
-    DCHECK(oat_index_map_.find(object.Ptr()) == oat_index_map_.end());
-    oat_index_map_.insert(std::make_pair(object.Ptr(), oat_index));
+    DCHECK(oat_index_map_.find(object) == oat_index_map_.end());
+    oat_index_map_.insert(std::make_pair(object, oat_index));
   } else {
     DCHECK(oat_index_map_.empty());
   }
@@ -808,7 +810,7 @@ bool ImageWriter::WillMethodBeDirty(ArtMethod* m) const {
          declaring_class->GetStatus() != ClassStatus::kVisiblyInitialized;
 }
 
-bool ImageWriter::IsImageBinSlotAssigned(ObjPtr<mirror::Object> object) const {
+bool ImageWriter::IsImageBinSlotAssigned(mirror::Object* object) const {
   DCHECK(object != nullptr);
   if (UseCompactObjectHeader()) {
     return bin_slots_.find(object) != bin_slots_.end();
@@ -829,8 +831,7 @@ bool ImageWriter::IsImageBinSlotAssigned(ObjPtr<mirror::Object> object) const {
   return true;
 }
 
-ImageWriter::BinSlot ImageWriter::GetImageBinSlot(ObjPtr<mirror::Object> object,
-                                                  size_t oat_index) const {
+ImageWriter::BinSlot ImageWriter::GetImageBinSlot(mirror::Object* object, size_t oat_index) const {
   DCHECK(object != nullptr);
   DCHECK(IsImageBinSlotAssigned(object));
 
@@ -852,7 +853,7 @@ ImageWriter::BinSlot ImageWriter::GetImageBinSlot(ObjPtr<mirror::Object> object,
   return bin_slot;
 }
 
-void ImageWriter::UpdateImageBinSlotOffset(ObjPtr<mirror::Object> object,
+void ImageWriter::UpdateImageBinSlotOffset(mirror::Object* object,
                                            size_t oat_index,
                                            size_t new_offset) {
   BinSlot old_bin_slot = GetImageBinSlot(object, oat_index);
@@ -1011,7 +1012,7 @@ bool ImageWriter::PruneImageClassInternal(
   DCHECK(early_exit != nullptr);
   DCHECK(visited != nullptr);
   DCHECK(compiler_options_.IsAppImage() || compiler_options_.IsBootImageExtension());
-  if (klass == nullptr || IsInBootImage(klass)) {
+  if (klass == nullptr || IsInBootImage(klass.Ptr())) {
     return false;
   }
   auto found = prune_class_memo_.find(klass.Ptr());
@@ -1108,7 +1109,7 @@ bool ImageWriter::KeepClass(ObjPtr<mirror::Class> klass) {
   if (klass == nullptr) {
     return false;
   }
-  if (IsInBootImage(klass)) {
+  if (IsInBootImage(klass.Ptr())) {
     // Already in boot image, return true.
     DCHECK(!compiler_options_.IsBootImage());
     return true;
@@ -1146,7 +1147,7 @@ class ImageWriter::PruneClassesVisitor : public ClassVisitor {
         defined_class_count_(0u) { }
 
   bool operator()(ObjPtr<mirror::Class> klass) override REQUIRES_SHARED(Locks::mutator_lock_) {
-    if (!image_writer_->KeepClass(klass)) {
+    if (!image_writer_->KeepClass(klass.Ptr())) {
       classes_to_prune_.insert(klass.Ptr());
       if (klass->GetClassLoader() == class_loader_) {
         ++defined_class_count_;
@@ -1679,7 +1680,7 @@ class ImageWriter::LayoutHelper::CollectClassesVisitor {
         dex_files_(image_writer_->compiler_options_.GetDexFilesForOatFile()) {}
 
   bool operator()(ObjPtr<mirror::Class> klass) REQUIRES_SHARED(Locks::mutator_lock_) {
-    if (!image_writer_->IsInBootImage(klass)) {
+    if (!image_writer_->IsInBootImage(klass.Ptr())) {
       ObjPtr<mirror::Class> component_type = klass;
       size_t dimension = 0u;
       while (component_type->IsArrayClass<kVerifyNone>()) {
@@ -1867,7 +1868,7 @@ class ImageWriter::LayoutHelper::CollectStringReferenceVisitor {
         obj->GetFieldObject<mirror::Object, kVerifyNone, kWithoutReadBarrier>(member_offset);
 
     if (image_writer_->IsInternedAppImageStringReference(referred_obj)) {
-      size_t base_offset = image_writer_->GetImageOffset(current_obj_, oat_index_);
+      size_t base_offset = image_writer_->GetImageOffset(current_obj_.Ptr(), oat_index_);
       string_reference_offsets_->emplace_back(base_offset, member_offset.Uint32Value());
     }
   }
@@ -2011,12 +2012,12 @@ void ImageWriter::LayoutHelper::ProcessDexFileObjects(Thread* self) {
     ObjPtr<mirror::Class> klass = entry.first->AsClass();
     size_t oat_index = entry.second;
     image_writer_->RecordNativeRelocations(klass, oat_index);
-    AssignImageBinSlot(klass, oat_index);
+    AssignImageBinSlot(klass.Ptr(), oat_index);
 
     auto method_pointer_array_visitor =
         [&](ObjPtr<mirror::PointerArray> pointer_array) REQUIRES_SHARED(Locks::mutator_lock_) {
           constexpr Bin bin = kBinObjects ? Bin::kInternalClean : Bin::kRegular;
-          AssignImageBinSlot(pointer_array, oat_index, bin);
+          AssignImageBinSlot(pointer_array.Ptr(), oat_index, bin);
           // No need to add to the work queue. The class reference, if not in the boot image
           // (that is, when compiling the primary boot image), is already in the work queue.
         };
@@ -2325,15 +2326,16 @@ void ImageWriter::LayoutHelper::VerifyImageBinSlotsAssigned() {
     for (const auto& entry : class_linker->GetDexCachesData()) {
       const ClassLinker::DexCacheData& data = entry.second;
       auto dex_cache = DecodeWeakGlobalWithoutRB<mirror::DexCache>(vm, self, data.weak_root);
-      if (dex_cache == nullptr || image_writer_->IsInBootImage(dex_cache) ||
+      if (dex_cache == nullptr ||
+          image_writer_->IsInBootImage(dex_cache.Ptr()) ||
           ContainsElement(image_writer_->compiler_options_.GetDexFilesForOatFile(),
                           dex_cache->GetDexFile())) {
         continue;
       }
-      CHECK(!image_writer_->IsImageBinSlotAssigned(dex_cache));
+      CHECK(!image_writer_->IsImageBinSlotAssigned(dex_cache.Ptr()));
       carveout.push_back(dex_cache.Ptr());
       ObjPtr<mirror::String> location = dex_cache->GetLocation<kVerifyNone, kWithoutReadBarrier>();
-      if (!image_writer_->IsImageBinSlotAssigned(location)) {
+      if (!image_writer_->IsImageBinSlotAssigned(location.Ptr())) {
         carveout.push_back(location.Ptr());
       }
     }
@@ -2361,7 +2363,7 @@ void ImageWriter::LayoutHelper::VerifyImageBinSlotsAssigned() {
           ObjPtr<mirror::Object> ref =
               ref_field->GetObject<kWithoutReadBarrier>(reference_class, obj);
           CHECK(ref != nullptr);
-          CHECK(image_writer_->IsImageBinSlotAssigned(ref));
+          CHECK(image_writer_->IsImageBinSlotAssigned(ref.Ptr()));
           ObjPtr<mirror::Class> ref_klass = ref->GetClass<kVerifyNone, kWithoutReadBarrier>();
           CHECK(ref_klass == WellKnownClasses::dalvik_system_DexFile.Get<kWithoutReadBarrier>());
           // Note: The app class loader is used only for checking against the runtime
@@ -2549,13 +2551,13 @@ void ImageWriter::LayoutHelper::VisitReferences(ObjPtr<mirror::Object> obj, size
 }
 
 bool ImageWriter::LayoutHelper::TryAssignBinSlot(ObjPtr<mirror::Object> obj, size_t oat_index) {
-  if (obj == nullptr || image_writer_->IsInBootImage(obj)) {
+  if (obj == nullptr || image_writer_->IsInBootImage(obj.Ptr())) {
     // Object is null or already in the image, there is no work to do.
     return false;
   }
   bool assigned = false;
-  if (!image_writer_->IsImageBinSlotAssigned(obj)) {
-    AssignImageBinSlot(obj, oat_index);
+  if (!image_writer_->IsImageBinSlotAssigned(obj.Ptr())) {
+    AssignImageBinSlot(obj.Ptr(), oat_index);
     assigned = true;
   }
   return assigned;
@@ -2564,17 +2566,17 @@ bool ImageWriter::LayoutHelper::TryAssignBinSlot(ObjPtr<mirror::Object> obj, siz
 ImageWriter::Bin ImageWriter::LayoutHelper::AssignImageBinSlot(ObjPtr<mirror::Object> object,
                                                                size_t oat_index) {
   DCHECK(object != nullptr);
-  Bin bin = image_writer_->GetImageBin(object);
-  AssignImageBinSlot(object, oat_index, bin);
+  Bin bin = image_writer_->GetImageBin(object.Ptr());
+  AssignImageBinSlot(object.Ptr(), oat_index, bin);
   return bin;
 }
 
 void ImageWriter::LayoutHelper::AssignImageBinSlot(
     ObjPtr<mirror::Object> object, size_t oat_index, Bin bin) {
   DCHECK(object != nullptr);
-  DCHECK(!image_writer_->IsInBootImage(object));
-  DCHECK(!image_writer_->IsImageBinSlotAssigned(object));
-  image_writer_->AssignImageBinSlot(object, oat_index, bin);
+  DCHECK(!image_writer_->IsInBootImage(object.Ptr()));
+  DCHECK(!image_writer_->IsImageBinSlotAssigned(object.Ptr()));
+  image_writer_->AssignImageBinSlot(object.Ptr(), oat_index, bin);
   bin_objects_[oat_index][enum_cast<size_t>(bin)].push_back(object.Ptr());
 }
 
@@ -3304,8 +3306,8 @@ void ImageWriter::CopyAndFixupObjects() {
         ObjPtr<mirror::Class> klass = slot.Read<kWithoutReadBarrier>();
         DCHECK(klass != nullptr);
         // Do not process boot image classes present in app image class table.
-        DCHECK(!IsInBootImage(klass) || compiler_options_.IsAppImage());
-        if (!IsInBootImage(klass)) {
+        DCHECK(!IsInBootImage(klass.Ptr()) || compiler_options_.IsAppImage());
+        if (!IsInBootImage(klass.Ptr())) {
           // Do not fix up method pointer arrays inherited from superclass. If they are part
           // of the current image, they were or shall be copied when visiting the superclass.
           VisitNewMethodPointerArrays(klass, method_pointer_array_visitor);
@@ -3548,7 +3550,7 @@ const uint8_t* ImageWriter::GetQuickCode(ArtMethod* method, size_t oat_index) {
       method->GetEntryPointFromQuickCompiledCodePtrSize(target_ptr_size_);
   const uint8_t* quick_code;
 
-  if (UNLIKELY(IsInBootImage(method->GetDeclaringClass<kWithoutReadBarrier>()))) {
+  if (UNLIKELY(IsInBootImage(method->GetDeclaringClass<kWithoutReadBarrier>().Ptr()))) {
     DCHECK(method->IsCopied());
     // If the code is not in the oat file corresponding to this image (e.g. default methods)
     quick_code = reinterpret_cast<const uint8_t*>(quick_oat_entry_point);
@@ -3753,12 +3755,12 @@ ImageWriter::Bin ImageWriter::BinTypeForNativeRelocationType(NativeObjectRelocat
   }
 }
 
-size_t ImageWriter::GetOatIndex(ObjPtr<mirror::Object> obj) const {
+size_t ImageWriter::GetOatIndex(mirror::Object* obj) const {
   if (!IsMultiImage()) {
     DCHECK(oat_index_map_.empty());
     return GetDefaultOatIndex();
   }
-  auto it = oat_index_map_.find(obj.Ptr());
+  auto it = oat_index_map_.find(obj);
   DCHECK(it != oat_index_map_.end()) << obj;
   return it->second;
 }

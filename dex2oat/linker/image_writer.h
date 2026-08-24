@@ -144,8 +144,7 @@ class ImageWriter final {
     return reinterpret_cast<uint8_t*>(GetImageMethodAddress(method)) - global_image_begin_;
   }
 
-  uint32_t GetGlobalImageOffset(ObjPtr<mirror::Object> object) const
-      REQUIRES_SHARED(Locks::mutator_lock_) {
+  uint32_t GetGlobalImageOffset(mirror::Object* object) const REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(object != nullptr);
     DCHECK(!IsInBootImage(object));
     size_t oat_index = GetOatIndex(object);
@@ -412,21 +411,21 @@ class ImageWriter final {
   };
 
   // We use the lock word to store the offset of the object in the image.
-  size_t GetImageOffset(ObjPtr<mirror::Object> object, size_t oat_index) const
+  size_t GetImageOffset(mirror::Object* object, size_t oat_index) const
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  Bin GetImageBin(ObjPtr<mirror::Object> object) REQUIRES_SHARED(Locks::mutator_lock_);
-  void AssignImageBinSlot(ObjPtr<mirror::Object> object, size_t oat_index, Bin bin)
+  Bin GetImageBin(mirror::Object* object) REQUIRES_SHARED(Locks::mutator_lock_);
+  void AssignImageBinSlot(mirror::Object* object, size_t oat_index, Bin bin)
       REQUIRES_SHARED(Locks::mutator_lock_);
   void RecordNativeRelocations(ObjPtr<mirror::Class> klass, size_t oat_index)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  void SetImageBinSlot(ObjPtr<mirror::Object> object, BinSlot bin_slot)
+  void SetImageBinSlot(mirror::Object* object, BinSlot bin_slot)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  bool IsImageBinSlotAssigned(ObjPtr<mirror::Object> object) const
+  bool IsImageBinSlotAssigned(mirror::Object* object) const
       REQUIRES_SHARED(Locks::mutator_lock_);
-  BinSlot GetImageBinSlot(ObjPtr<mirror::Object> object, size_t oat_index) const
+  BinSlot GetImageBinSlot(mirror::Object* object, size_t oat_index) const
       REQUIRES_SHARED(Locks::mutator_lock_);
-  void UpdateImageBinSlotOffset(ObjPtr<mirror::Object> object, size_t oat_index, size_t new_offset)
+  void UpdateImageBinSlotOffset(mirror::Object* object, size_t oat_index, size_t new_offset)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Returns the address in the boot image if we are compiling the app image.
@@ -581,11 +580,6 @@ class ImageWriter final {
     return reinterpret_cast<uintptr_t>(obj) - boot_image_begin_ < boot_image_size_;
   }
 
-  ALWAYS_INLINE bool IsInBootImage(ObjPtr<mirror::Object> obj) const
-      REQUIRES_SHARED(Locks::mutator_lock_) {
-    return IsInBootImage(obj.Ptr());
-  }
-
   template <typename MirrorType>
   static ObjPtr<MirrorType> DecodeGlobalWithoutRB(JavaVMExt* vm, jobject obj)
       REQUIRES_SHARED(Locks::mutator_lock_);
@@ -595,7 +589,7 @@ class ImageWriter final {
       JavaVMExt* vm, Thread* self, jobject obj) REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Get the index of the oat file associated with the object.
-  size_t GetOatIndex(ObjPtr<mirror::Object> object) const REQUIRES_SHARED(Locks::mutator_lock_);
+  size_t GetOatIndex(mirror::Object* object) const REQUIRES_SHARED(Locks::mutator_lock_);
 
   // The oat index for shared data in multi-image and all data in single-image compilation.
   static constexpr size_t GetDefaultOatIndex() {

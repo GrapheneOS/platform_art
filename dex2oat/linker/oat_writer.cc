@@ -3404,7 +3404,7 @@ size_t OatWriter::WriteDataImgRelRo(OutputStream* out,
       ObjPtr<mirror::Class> type =
           class_linker->LookupResolvedType(target_type.TypeIndex(), dex_cache, class_loader);
       CHECK(type != nullptr);
-      uint32_t app_image_offset = image_writer_->GetGlobalImageOffset(type);
+      uint32_t app_image_offset = image_writer_->GetGlobalImageOffset(type.Ptr());
       data.push_back(app_image_offset);
     }
     for (size_t i : Range(app_image_rel_ro_string_entries_sorted_.size())) {
@@ -3421,7 +3421,7 @@ size_t OatWriter::WriteDataImgRelRo(OutputStream* out,
       ObjPtr<mirror::String> string = class_linker->LookupString(
           target_string.StringIndex(), dex_cache, /*search_weak_interns_if_accessible=*/ false);
       CHECK(string != nullptr);
-      uint32_t app_image_offset = image_writer_->GetGlobalImageOffset(string);
+      uint32_t app_image_offset = image_writer_->GetGlobalImageOffset(string.Ptr());
       data.push_back(app_image_offset);
     }
   }

@@ -96,7 +96,7 @@ jvmtiError ObjectUtil::GetObjectMonitorUsage(
     art::ScopedSuspendAll ssa("GetObjectMonitorUsage", /*long_suspend=*/false);
     art::ObjPtr<art::mirror::Object> target(self->DecodeJObject(obj));
     // This gets the list of threads trying to lock or wait on the monitor.
-    art::MonitorInfo info(target);
+    art::MonitorInfo info(target.Ptr());
     if (info.owner_ == nullptr) {
       usage->owner = nullptr;
     } else if (info.owner_.IsVirtualThread()) {

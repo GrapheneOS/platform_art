@@ -790,13 +790,13 @@ class EXPORT Thread {
   }
 
   // Set the current Thread object returned by Thread.currentThread().
-  void SetCurrentPeer(ObjPtr<mirror::Object> peer) REQUIRES_SHARED(Locks::mutator_lock_) {
+  void SetCurrentPeer(mirror::Object* peer) REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(Thread::Current() == this) << "Don't call this from another thread.";
-    tlsPtr_.current_peer = peer.Ptr();
+    tlsPtr_.current_peer = peer;
   }
 
   // Get the current Thread object returned by Thread.currentThread().
-  ObjPtr<mirror::Object> GetCurrentPeer() REQUIRES_SHARED(Locks::mutator_lock_) {
+  mirror::Object* GetCurrentPeer() REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(Thread::Current() == this) << "Don't call this from another thread.";
     return tlsPtr_.current_peer;
   }

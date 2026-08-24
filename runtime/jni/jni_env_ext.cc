@@ -92,7 +92,7 @@ void JNIEnvExt::SetFunctionsToRuntimeShutdownFunctions() {
 JNIEnvExt::~JNIEnvExt() {
 }
 
-jobject JNIEnvExt::NewLocalRef(ObjPtr<mirror::Object> obj) {
+jobject JNIEnvExt::NewLocalRef(mirror::Object* obj) {
   if (obj == nullptr) {
     return nullptr;
   }

@@ -1083,7 +1083,7 @@ class Heap {
   }
 
   // Add a reference to the set of preexisting zygote and LOS nonmovable objects.
-  void AddStrayNonMovableObject(ObjPtr<mirror::Object> obj) REQUIRES(!stray_objects_lock_)
+  void AddStrayNonMovableObject(mirror::Object* obj) REQUIRES(!stray_objects_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Remove a reference from the set of preexisting zygote and LOS nonmovable objects.  Do nothing

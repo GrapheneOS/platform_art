@@ -17,7 +17,8 @@
 #ifndef ART_RUNTIME_READ_BARRIER_INL_H_
 #define ART_RUNTIME_READ_BARRIER_INL_H_
 
-#include "com_android_art_rw_flags.h"
+#include "read_barrier.h"
+
 #include "gc/accounting/read_barrier_table.h"
 #include "gc/collector/concurrent_copying-inl.h"
 #include "gc/collector/mark_compact.h"
@@ -25,9 +26,8 @@
 #include "mirror/object-readbarrier-inl.h"
 #include "mirror/object_reference.h"
 #include "mirror/reference.h"
-#include "obj_ptr-inl.h"
-#include "read_barrier.h"
 #include "runtime.h"
+#include "com_android_art_rw_flags.h"
 
 namespace art HIDDEN {
 
@@ -248,12 +248,6 @@ inline void ReadBarrier::AssertToSpaceInvariant(GcRootSource* gc_root_source,
     }
     Runtime::Current()->GetHeap()->ConcurrentCopyingCollector()->
         AssertToSpaceInvariant(gc_root_source, ref);
-  }
-}
-
-inline void ReadBarrier::MaybeAssertToSpaceInvariant(ObjPtr<mirror::Object> ref) {
-  if (gUseReadBarrier) {
-    AssertToSpaceInvariant(ref.Ptr());
   }
 }
 

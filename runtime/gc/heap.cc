@@ -3905,10 +3905,10 @@ void Heap::SetIdealFootprint(size_t target_footprint) {
   target_footprint_.store(target_footprint, std::memory_order_relaxed);
 }
 
-void Heap::AddStrayNonMovableObject(ObjPtr<mirror::Object> obj) {
+void Heap::AddStrayNonMovableObject(mirror::Object* obj) {
   MutexLock mu(Thread::Current(), stray_objects_lock_);
   stray_non_movable_objects_.insert(
-      mirror::CompressedReference<mirror::Object>::FromMirrorPtr(obj.Ptr()));
+      mirror::CompressedReference<mirror::Object>::FromMirrorPtr(obj));
   if (kIsDebugBuild) {
     size_t current_size = stray_non_movable_objects_.size();
     static size_t last_reported_size /* GUARDED_BY(stray_objects_lock_) */ = 0;
