@@ -66,8 +66,8 @@ static jboolean Reference_refersTo0(JNIEnv* env, jobject javaThis, jobject o) {
   atomic_thread_fence(std::memory_order_acquire);
   // Note: On ARM and RISC-V, the above could be replaced by an asm fake-dependency hack to make
   // referent appear to depend on other. That would be faster and uglier.
-  return gc::collector::ConcurrentCopying::GetFwdPtrUnchecked(referent.Ptr()) == other.Ptr() ?
-      JNI_TRUE : JNI_FALSE;
+  return gc::collector::ConcurrentCopying::GetFwdPtrUnchecked(referent.Ptr()) == other ? JNI_TRUE
+                                                                                       : JNI_FALSE;
 }
 
 static void Reference_clearReferent(JNIEnv* env, jobject javaThis) {

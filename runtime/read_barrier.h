@@ -34,6 +34,8 @@ class Object;
 template<typename MirrorType> class HeapReference;
 }  // namespace mirror
 class ArtMethod;
+template <class MirrorType>
+class ObjPtr;
 
 class ReadBarrier {
  public:
@@ -98,6 +100,8 @@ class ReadBarrier {
       AssertToSpaceInvariant(ref);
     }
   }
+  static void MaybeAssertToSpaceInvariant(ObjPtr<mirror::Object> ref)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // ALWAYS_INLINE on this caused a performance regression b/26744236.
   static mirror::Object* Mark(mirror::Object* obj) REQUIRES_SHARED(Locks::mutator_lock_);

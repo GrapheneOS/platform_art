@@ -2329,7 +2329,7 @@ bool Class::CheckIsVisibleWithTargetSdk(Thread* self) {
   if (IsSdkVersionSetAndAtMost(targetSdkVersion, SdkVersion::kT)) {
     ObjPtr<mirror::Class> java_lang_ClassValue =
         WellKnownClasses::ToClass(WellKnownClasses::java_lang_ClassValue);
-    if (this == java_lang_ClassValue.Ptr()) {
+    if (this == java_lang_ClassValue) {
       self->ThrowNewException("Ljava/lang/ClassNotFoundException;", "java.lang.ClassValue");
       return false;
     }
