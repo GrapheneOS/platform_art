@@ -766,6 +766,9 @@ class ImageWriter final {
   // Dirty object instances and their sort keys parsed from dirty_image_object_
   HashMap<mirror::Object*, uint32_t> dirty_objects_;
 
+  // Map of objects to their assigned bin slots.
+  HashMap<mirror::Object*, uint32_t> bin_slots_;
+
   // Objects are guaranteed to not cross the region size boundary.
   size_t region_size_ = 0u;
 

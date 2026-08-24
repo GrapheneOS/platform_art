@@ -1039,23 +1039,27 @@ TEST_F(StubTest, StringCompareTo) {
 }
 
 
-static void GetSetBooleanStatic(ArtField* f, Thread* self,
-                                ArtMethod* referrer, StubTest* test)
+static void GetSetBooleanStatic(Handle<mirror::Class> declaring_class,
+                                ArtField* f,
+                                Thread* self,
+                                ArtMethod* referrer,
+                                StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   constexpr size_t num_values = 5;
   uint8_t values[num_values] = { 0, 1, 2, 128, 0xFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < num_values; ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               static_cast<size_t>(values[i]),
                               0U,
                               StubTest::GetEntrypoint(self, kQuickSet8Static),
                               self,
                               referrer);
 
-    size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res = test->Invoke3WithReferrer(field_idx,
                                            0U, 0U,
                                            StubTest::GetEntrypoint(self, kQuickGetBooleanStatic),
                                            self,
@@ -1064,28 +1068,32 @@ static void GetSetBooleanStatic(ArtField* f, Thread* self,
     EXPECT_EQ(values[i], static_cast<uint8_t>(res)) << "Iteration " << i;
   }
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping set_boolean_static as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_boolean_static as I don't know how to do that on " << kRuntimeISA << std::endl;
 #endif
 }
-static void GetSetByteStatic(ArtField* f, Thread* self, ArtMethod* referrer,
+static void GetSetByteStatic(Handle<mirror::Class> declaring_class,
+                             ArtField* f,
+                             Thread* self,
+                             ArtMethod* referrer,
                              StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   int8_t values[] = { -128, -64, 0, 64, 127 };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               static_cast<size_t>(values[i]),
                               0U,
                               StubTest::GetEntrypoint(self, kQuickSet8Static),
                               self,
                               referrer);
 
-    size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res = test->Invoke3WithReferrer(field_idx,
                                            0U, 0U,
                                            StubTest::GetEntrypoint(self, kQuickGetByteStatic),
                                            self,
@@ -1093,7 +1101,7 @@ static void GetSetByteStatic(ArtField* f, Thread* self, ArtMethod* referrer,
     EXPECT_EQ(values[i], static_cast<int8_t>(res)) << "Iteration " << i;
   }
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping set_byte_static as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_byte_static as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1111,9 +1119,10 @@ static void GetSetBooleanInstance(Handle<mirror::Object>* obj,
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   uint8_t values[] = { 0, true, 2, 128, 0xFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               reinterpret_cast<size_t>(obj->Get()),
                               static_cast<size_t>(values[i]),
                               StubTest::GetEntrypoint(self, kQuickSet8Instance),
@@ -1125,7 +1134,7 @@ static void GetSetBooleanInstance(Handle<mirror::Object>* obj,
 
     f->SetBoolean<false>(declaring_class.Get(), obj->Get(), res);
 
-    size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res2 = test->Invoke3WithReferrer(field_idx,
                                             reinterpret_cast<size_t>(obj->Get()),
                                             0U,
                                             StubTest::GetEntrypoint(self, kQuickGetBooleanInstance),
@@ -1150,9 +1159,10 @@ static void GetSetByteInstance(Handle<mirror::Object>* obj,
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   int8_t values[] = { -128, -64, 0, 64, 127 };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               reinterpret_cast<size_t>(obj->Get()),
                               static_cast<size_t>(values[i]),
                               StubTest::GetEntrypoint(self, kQuickSet8Instance),
@@ -1163,7 +1173,7 @@ static void GetSetByteInstance(Handle<mirror::Object>* obj,
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
     f->SetByte<false>(declaring_class.Get(), obj->Get(), ++res);
 
-    size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res2 = test->Invoke3WithReferrer(field_idx,
                                             reinterpret_cast<size_t>(obj->Get()),
                                             0U,
                                             StubTest::GetEntrypoint(self, kQuickGetByteInstance),
@@ -1179,22 +1189,26 @@ static void GetSetByteInstance(Handle<mirror::Object>* obj,
 #endif
 }
 
-static void GetSetCharStatic(ArtField* f, Thread* self, ArtMethod* referrer,
+static void GetSetCharStatic(Handle<mirror::Class> declaring_class,
+                             ArtField* f,
+                             Thread* self,
+                             ArtMethod* referrer,
                              StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   uint16_t values[] = { 0, 1, 2, 255, 32768, 0xFFFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               static_cast<size_t>(values[i]),
                               0U,
                               StubTest::GetEntrypoint(self, kQuickSet16Static),
                               self,
                               referrer);
 
-    size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res = test->Invoke3WithReferrer(field_idx,
                                            0U, 0U,
                                            StubTest::GetEntrypoint(self, kQuickGetCharStatic),
                                            self,
@@ -1203,28 +1217,32 @@ static void GetSetCharStatic(ArtField* f, Thread* self, ArtMethod* referrer,
     EXPECT_EQ(values[i], static_cast<uint16_t>(res)) << "Iteration " << i;
   }
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping set_char_static as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_char_static as I don't know how to do that on " << kRuntimeISA << std::endl;
 #endif
 }
-static void GetSetShortStatic(ArtField* f, Thread* self,
-                              ArtMethod* referrer, StubTest* test)
+static void GetSetShortStatic(Handle<mirror::Class> declaring_class,
+                              ArtField* f,
+                              Thread* self,
+                              ArtMethod* referrer,
+                              StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   int16_t values[] = { -0x7FFF, -32768, 0, 255, 32767, 0x7FFE };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               static_cast<size_t>(values[i]),
                               0U,
                               StubTest::GetEntrypoint(self, kQuickSet16Static),
                               self,
                               referrer);
 
-    size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res = test->Invoke3WithReferrer(field_idx,
                                            0U, 0U,
                                            StubTest::GetEntrypoint(self, kQuickGetShortStatic),
                                            self,
@@ -1233,7 +1251,7 @@ static void GetSetShortStatic(ArtField* f, Thread* self,
     EXPECT_EQ(static_cast<int16_t>(res), values[i]) << "Iteration " << i;
   }
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping set_short_static as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set_short_static as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1250,9 +1268,10 @@ static void GetSetCharInstance(Handle<mirror::Object>* obj,
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   uint16_t values[] = { 0, 1, 2, 255, 32768, 0xFFFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               reinterpret_cast<size_t>(obj->Get()),
                               static_cast<size_t>(values[i]),
                               StubTest::GetEntrypoint(self, kQuickSet16Instance),
@@ -1263,7 +1282,7 @@ static void GetSetCharInstance(Handle<mirror::Object>* obj,
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
     f->SetChar<false>(declaring_class.Get(), obj->Get(), ++res);
 
-    size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res2 = test->Invoke3WithReferrer(field_idx,
                                             reinterpret_cast<size_t>(obj->Get()),
                                             0U,
                                             StubTest::GetEntrypoint(self, kQuickGetCharInstance),
@@ -1288,9 +1307,10 @@ static void GetSetShortInstance(Handle<mirror::Object>* obj,
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   int16_t values[] = { -0x7FFF, -32768, 0, 255, 32767, 0x7FFE };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               reinterpret_cast<size_t>(obj->Get()),
                               static_cast<size_t>(values[i]),
                               StubTest::GetEntrypoint(self, kQuickSet16Instance),
@@ -1301,7 +1321,7 @@ static void GetSetShortInstance(Handle<mirror::Object>* obj,
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
     f->SetShort<false>(declaring_class.Get(), obj->Get(), ++res);
 
-    size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res2 = test->Invoke3WithReferrer(field_idx,
                                             reinterpret_cast<size_t>(obj->Get()),
                                             0U,
                                             StubTest::GetEntrypoint(self, kQuickGetShortInstance),
@@ -1317,22 +1337,26 @@ static void GetSetShortInstance(Handle<mirror::Object>* obj,
 #endif
 }
 
-static void GetSet32Static(ArtField* f, Thread* self, ArtMethod* referrer,
+static void GetSet32Static(Handle<mirror::Class> declaring_class,
+                           ArtField* f,
+                           Thread* self,
+                           ArtMethod* referrer,
                            StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   uint32_t values[] = { 0, 1, 2, 255, 32768, 1000000, 0xFFFFFFFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               static_cast<size_t>(values[i]),
                               0U,
                               StubTest::GetEntrypoint(self, kQuickSet32Static),
                               self,
                               referrer);
 
-    size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res = test->Invoke3WithReferrer(field_idx,
                                            0U, 0U,
                                            StubTest::GetEntrypoint(self, kQuickGet32Static),
                                            self,
@@ -1341,7 +1365,7 @@ static void GetSet32Static(ArtField* f, Thread* self, ArtMethod* referrer,
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
   }
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping set32static as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set32static as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1359,9 +1383,10 @@ static void GetSet32Instance([[maybe_unused]] Handle<mirror::Object>* obj,
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
   uint32_t values[] = { 0, 1, 2, 255, 32768, 1000000, 0xFFFFFFFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               reinterpret_cast<size_t>(obj->Get()),
                               static_cast<size_t>(values[i]),
                               StubTest::GetEntrypoint(self, kQuickSet32Instance),
@@ -1374,7 +1399,7 @@ static void GetSet32Instance([[maybe_unused]] Handle<mirror::Object>* obj,
     res++;
     f->SetInt<false>(declaring_class.Get(), obj->Get(), res);
 
-    size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res2 = test->Invoke3WithReferrer(field_idx,
                                             reinterpret_cast<size_t>(obj->Get()),
                                             0U,
                                             StubTest::GetEntrypoint(self, kQuickGet32Instance),
@@ -1419,20 +1444,23 @@ static void set_and_check_static(uint32_t f_idx,
 }
 #endif
 
-static void GetSetObjStatic(ArtField* f, Thread* self, ArtMethod* referrer,
+static void GetSetObjStatic(Handle<mirror::Class> declaring_class,
+                            ArtField* f,
+                            Thread* self,
+                            ArtMethod* referrer,
                             StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if defined(__i386__) || defined(__arm__) || defined(__aarch64__) || \
     (defined(__x86_64__) && !defined(__APPLE__))
-  set_and_check_static(f->GetDexFieldIndex(), nullptr, self, referrer, test);
+  set_and_check_static(f->GetDexFieldIndex(declaring_class.Get()), nullptr, self, referrer, test);
 
   // Allocate a string object for simplicity.
   ObjPtr<mirror::String> str = mirror::String::AllocFromModifiedUtf8(self, "Test");
-  set_and_check_static(f->GetDexFieldIndex(), str, self, referrer, test);
+  set_and_check_static(f->GetDexFieldIndex(declaring_class.Get()), str, self, referrer, test);
 
-  set_and_check_static(f->GetDexFieldIndex(), nullptr, self, referrer, test);
+  set_and_check_static(f->GetDexFieldIndex(declaring_class.Get()), nullptr, self, referrer, test);
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping setObjstatic as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping setObjstatic as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1453,14 +1481,15 @@ static void set_and_check_instance(Handle<mirror::Class> declaring_class,
   StackHandleScope<2u> hs(self);
   Handle<mirror::Object> h_trg = hs.NewHandle(trg);
   Handle<mirror::Object> h_val = hs.NewHandle(val);
-  test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
+  test->Invoke3WithReferrer(field_idx,
                             reinterpret_cast<size_t>(h_trg.Get()),
                             reinterpret_cast<size_t>(h_val.Get()),
                             StubTest::GetEntrypoint(self, kQuickSetObjInstance),
                             self,
                             referrer);
 
-  size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+  size_t res = test->Invoke3WithReferrer(field_idx,
                                          reinterpret_cast<size_t>(h_trg.Get()),
                                          0U,
                                          StubTest::GetEntrypoint(self, kQuickGetObjInstance),
@@ -1499,22 +1528,26 @@ static void GetSetObjInstance([[maybe_unused]] Handle<mirror::Object>* obj,
 
 // TODO: Complete these tests for 32b architectures
 
-static void GetSet64Static(ArtField* f, Thread* self, ArtMethod* referrer,
+static void GetSet64Static(Handle<mirror::Class> declaring_class,
+                           ArtField* f,
+                           Thread* self,
+                           ArtMethod* referrer,
                            StubTest* test)
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if (defined(__x86_64__) && !defined(__APPLE__)) || defined(__aarch64__)
   uint64_t values[] = { 0, 1, 2, 255, 32768, 1000000, 0xFFFFFFFF, 0xFFFFFFFFFFFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
     // 64 bit FieldSet stores the set value in the second register.
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               values[i],
                               0U,
                               StubTest::GetEntrypoint(self, kQuickSet64Static),
                               self,
                               referrer);
 
-    size_t res = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res = test->Invoke3WithReferrer(field_idx,
                                            0U, 0U,
                                            StubTest::GetEntrypoint(self, kQuickGet64Static),
                                            self,
@@ -1523,7 +1556,7 @@ static void GetSet64Static(ArtField* f, Thread* self, ArtMethod* referrer,
     EXPECT_EQ(res, values[i]) << "Iteration " << i;
   }
 #else
-  UNUSED(f, self, referrer, test);
+  UNUSED(declaring_class, f, self, referrer, test);
   LOG(INFO) << "Skipping set64static as I don't know how to do that on " << kRuntimeISA;
   // Force-print to std::cout so it's also outside the logcat.
   std::cout << "Skipping set64static as I don't know how to do that on " << kRuntimeISA << std::endl;
@@ -1540,9 +1573,10 @@ static void GetSet64Instance([[maybe_unused]] Handle<mirror::Object>* obj,
     REQUIRES_SHARED(Locks::mutator_lock_) {
 #if (defined(__x86_64__) && !defined(__APPLE__)) || defined(__aarch64__)
   uint64_t values[] = { 0, 1, 2, 255, 32768, 1000000, 0xFFFFFFFF, 0xFFFFFFFFFFFF };
+  size_t field_idx = static_cast<size_t>(f->GetDexFieldIndex(declaring_class.Get()));
 
   for (size_t i = 0; i < arraysize(values); ++i) {
-    test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    test->Invoke3WithReferrer(field_idx,
                               reinterpret_cast<size_t>(obj->Get()),
                               static_cast<size_t>(values[i]),
                               StubTest::GetEntrypoint(self, kQuickSet64Instance),
@@ -1555,7 +1589,7 @@ static void GetSet64Instance([[maybe_unused]] Handle<mirror::Object>* obj,
     res++;
     f->SetLong<false>(declaring_class.Get(), obj->Get(), res);
 
-    size_t res2 = test->Invoke3WithReferrer(static_cast<size_t>(f->GetDexFieldIndex()),
+    size_t res2 = test->Invoke3WithReferrer(field_idx,
                                             reinterpret_cast<size_t>(obj->Get()),
                                             0U,
                                             StubTest::GetEntrypoint(self, kQuickGet64Instance),
@@ -1599,27 +1633,27 @@ static void TestFields(Thread* self, StubTest* test, Primitive::Type test_type) 
     }
     switch (type) {
       case Primitive::Type::kPrimBoolean:
-        GetSetBooleanStatic(&f, self, m, test);
+        GetSetBooleanStatic(c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimByte:
-        GetSetByteStatic(&f, self, m, test);
+        GetSetByteStatic(c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimChar:
-        GetSetCharStatic(&f, self, m, test);
+        GetSetCharStatic(c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimShort:
-        GetSetShortStatic(&f, self, m, test);
+        GetSetShortStatic(c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimInt:
-        GetSet32Static(&f, self, m, test);
+        GetSet32Static(c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimLong:
-        GetSet64Static(&f, self, m, test);
+        GetSet64Static(c, &f, self, m, test);
         break;
       case Primitive::Type::kPrimNot:
         // Don't try array.
         if (f.GetTypeDescriptor(c.Get())[0] != '[') {
-          GetSetObjStatic(&f, self, m, test);
+          GetSetObjStatic(c, &f, self, m, test);
         }
         break;
       default:

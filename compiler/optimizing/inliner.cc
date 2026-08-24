@@ -891,7 +891,7 @@ HInstanceFieldGet* HInliner::BuildGetReceiverClass(HInstruction* receiver,
                                                      DataType::Type::kReference,
                                                      field->GetOffset(),
                                                      field->IsVolatile(),
-                                                     field->GetDexFieldIndex(),
+                                                     field->GetDexFieldIndex(cls),
                                                      cls->GetDexClassDefIndex(),
                                                      *field->GetDexFile(cls),
                                                      dex_pc);

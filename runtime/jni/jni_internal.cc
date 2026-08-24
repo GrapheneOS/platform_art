@@ -744,7 +744,7 @@ jfieldID EncodeArtFieldInternal(ObjPtr<mirror::Class> declaring_class, ArtField*
     return jni::EncodeOffsetId(field->GetOffset().Uint32Value(), field->IsVolatile());
   }
   return reinterpret_cast<jfieldID>(const_cast<dex::FieldId*>(
-      &field->GetDexFile(declaring_class)->GetFieldId(field->GetDexFieldIndex())));
+      &field->GetDexFile(declaring_class)->GetFieldId(field->GetDexFieldIndex(declaring_class))));
 }
 
 // Helper to recursively search the class hierarchy (superclass and interfaces)

@@ -92,7 +92,7 @@ TEST_F(DexCacheTest, TestResolvedFieldAccess) {
               klass2.Get(),
               &field,
               klass1->GetDexCache(),
-              field.GetDexFieldIndex()));
+              field.GetDexFieldIndex(klass2.Get())));
     }
   }
 }

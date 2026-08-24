@@ -667,14 +667,32 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
       f"su root unshare --mount sh {DEVICE_DIR}/wrapper2.{isa}.sh $@",
     ]))
 
-    # Inner wrapper - keep most of the file system as-is and bind-mount only the ART apex.
+    # Inner wrapper - set up chroot environment and execute command inside unshared namespace.
     wrapper2 = out / f"wrapper2.{isa}.sh"
     wrapper2.write_text("\n".join([
       "#!/bin/sh",
       "set -e",
-      f"mount --bind {DEVICE_DIR}/apex/com.android.art /apex/com.android.art",
-      # Drop root privileges (use the limited 'shell' user account) while running the test.
-      "su shell sh $@",
+      "mount -o rprivate none /",
+      f"CHROOT_DIR=\"{DEVICE_DIR}/chroot\"",
+      "mkdir -p \"$CHROOT_DIR/proc\"",
+      "mount -t proc proc \"$CHROOT_DIR/proc\"",
+      "mkdir -p \"$CHROOT_DIR/sys\"",
+      "mount -t sysfs sysfs \"$CHROOT_DIR/sys\"",
+      "mkdir -p \"$CHROOT_DIR/dev\"",
+      "mount --bind /dev \"$CHROOT_DIR/dev\"",
+      "mkdir -p \"$CHROOT_DIR/data/local/tmp\"",
+      "mount --bind /data/local/tmp \"$CHROOT_DIR/data/local/tmp\"",
+      "mkdir -p \"$CHROOT_DIR/system\"",
+      "mount --bind /system \"$CHROOT_DIR/system\"",
+      "mkdir -p \"$CHROOT_DIR/linkerconfig\"",
+      "mount --bind /linkerconfig \"$CHROOT_DIR/linkerconfig\"",
+      "for a in `ls /apex`; do",
+      "  a_base=`echo \"$a\" | sed 's/@.*//'`",
+      "  if [ -d \"/apex/$a\" ] && [ ! -f \"$CHROOT_DIR/apex/$a_base/apex_manifest.pb\" ]; then",
+      "    mkdir -p \"$CHROOT_DIR/apex/$a\" && mount --bind \"/apex/$a\" \"$CHROOT_DIR/apex/$a\"",
+      "  fi",
+      "done",
+      "chroot \"$CHROOT_DIR\" /system/bin/sh \"$@\"",
     ]))
     wrap = ["sh", f"{DEVICE_DIR}/{wrapper1.name}"]
   else:
@@ -683,7 +701,7 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
     wrapper.write_text("\n".join([
       "#!/bin/sh",
       "set -e",
-      F"export PATH=$PATH:{DEVICE_DIR}/apex/com.android.art/bin",
+      F"export PATH=$PATH:{DEVICE_DIR}/chroot/apex/com.android.art/bin",
       "sh $@",
     ]))
     wrap = ["sh", f"{DEVICE_DIR}/{wrapper.name}"]
@@ -729,13 +747,13 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
   def make_setup() -> Dict[str, Any]:
     name = f"{prefix}.setup#compile-boot-image"
     cmds: List[Dict[str, Any]] = []
-    cmds.append({"kind": "push", "args": ["../apex/com.android.art", f"{DEVICE_DIR}/apex/com.android.art"]})
+    cmds.append({"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/chroot"]})
+    cmds.append({"kind": "push", "args": ["../chroot", f"{DEVICE_DIR}/chroot"]})
     if root:
       cmds.append({"kind": "push", "args": [f"{wrapper1.name}", f"{DEVICE_DIR}/{wrapper1.name}"]})
       cmds.append({"kind": "push", "args": [f"{wrapper2.name}", f"{DEVICE_DIR}/{wrapper2.name}"]})
     else:
       cmds.append({"kind": "push", "args": [f"{wrapper.name}", f"{DEVICE_DIR}/{wrapper.name}"]})
-    cmds.append({"kind": "shell", "args": [f"chmod +x {DEVICE_DIR}/apex/com.android.art/bin/*"]})
     cmds.append({"kind": "push", "args": [f"{setup.name}", f"{DEVICE_DIR}/{setup.name}"]})
     cmds.append({"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/test"]})
     cmds.append({"kind": "shell", "args": wrap + [f"{DEVICE_DIR}/{setup.name}"]})

@@ -854,11 +854,15 @@ static ALWAYS_INLINE void MaybeUpdateAccessFlags(Runtime* runtime, T* member, ui
   }
 }
 
-static ALWAYS_INLINE uint32_t GetMemberDexIndex(ArtField* field) {
-  return field->GetDexFieldIndex();
+static ALWAYS_INLINE uint32_t GetMemberDexIndex(ObjPtr<mirror::Class> declaring_class,
+                                                ArtField* field)
+    REQUIRES_SHARED(Locks::mutator_lock_) {
+  return field->GetDexFieldIndex(declaring_class);
 }
 
-static ALWAYS_INLINE uint32_t GetMemberDexIndex(ArtMethod* method)
+static ALWAYS_INLINE uint32_t
+GetMemberDexIndex(ObjPtr<mirror::Class> declaring_class ATTRIBUTE_UNUSED,
+                  ArtMethod* method)
     REQUIRES_SHARED(Locks::mutator_lock_) {
   // Use the non-obsolete method to avoid DexFile mismatch between
   // the method index and the declaring class.
@@ -907,7 +911,7 @@ uint32_t GetDexFlags(Handle<mirror::Class> declaring_class, T* member)
           << "Interface methods should be inspected instead of proxy class methods";
       flags = ApiList::Unsupported();
     } else {
-      uint32_t member_index = GetMemberDexIndex(member);
+      uint32_t member_index = GetMemberDexIndex(declaring_class.Get(), member);
       auto fn_visit = [&](const AccessorType& dex_member) {
         if (dex_member.GetIndex() == member_index) {
           flags = ApiList::FromDexFlags(dex_member.GetHiddenapiFlags());

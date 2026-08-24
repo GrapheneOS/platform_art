@@ -2059,7 +2059,8 @@ bool HInstructionBuilder::HandleInvoke(HInvoke* invoke,
           DataType::Type::kReference,
           WellKnownClasses::java_lang_invoke_MethodHandle_type->GetOffset(),
           /*is_volatile=*/ false,
-          WellKnownClasses::java_lang_invoke_MethodHandle_type->GetDexFieldIndex(),
+          WellKnownClasses::java_lang_invoke_MethodHandle_type->GetDexFieldIndex(
+              declaring_class.Get()),
           WellKnownClasses::java_lang_invoke_MethodHandle->GetDexClassDefIndex(),
           WellKnownClasses::java_lang_invoke_MethodHandle->GetDexFile(),
           invoke_polymorphic->GetDexPc());
