@@ -3479,7 +3479,11 @@ static ObjPtr<mirror::StackTraceElement> CreateStackTraceElement(
     if (source_file == nullptr) {
       // Create artificial filename based on SHA1 of the dex file.
       DexFile::Sha1 hash = method->GetDeclaringClass()->GetDexFile().GetSha1();
-      snprintf(source_file_buffer, sizeof(source_file_buffer), "dex-id-%s", hash.ToHex().data());
+      snprintf(source_file_buffer,
+               sizeof(source_file_buffer),
+               "dex-id-%s-%u",
+               hash.ToHex().data(),
+               method->GetDexMethodIndex());
       source_file = source_file_buffer;
     }
     source_name_object.Assign(mirror::String::AllocFromModifiedUtf8(soa.Self(), source_file));
