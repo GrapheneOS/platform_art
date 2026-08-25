@@ -19,6 +19,7 @@
 #include "callee_save_frame.h"
 #include "class_linker-inl.h"
 #include "class_table-inl.h"
+#include "com_android_art_flags.h"
 #include "dex/dex_file-inl.h"
 #include "dex/dex_file_types.h"
 #include "entrypoints/entrypoint_utils-inl.h"
@@ -74,9 +75,15 @@ static void StoreObjectInBss(ArtMethod* outer_method,
     } else {
       runtime->GetClassLinker()->WriteBarrierForBootOatFileBssRoots(oat_file);
     }
-  } else {
+  } else if (kIsDebugBuild) {
     // Each slot serves to store exactly one Class or String.
-    DCHECK_EQ(object, slot->Read());
+    ObjPtr<mirror::Object> old = slot->Read();
+    if (com::android::art::flags::weak_const_string() && old == nullptr) {
+      // The entry was concurrently cleared between `IsNull()` and `Read()`.
+      CHECK(object->IsString());
+    } else {
+      CHECK_EQ(object, old);
+    }
   }
 }
 
