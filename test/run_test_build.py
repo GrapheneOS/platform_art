@@ -128,6 +128,11 @@ class BuildTestContext:
       self.smali = functools.partial(self.rbe_smali, args.smali.absolute())
 
     bin_dir = self.test_dir.parent.parent / "bin"
+    path_entries = [str(bin_dir)]
+    if self.java_home:
+      path_entries.append(str(self.java_home / "bin"))
+    path_entries.append(os.environ["PATH"])
+
     # Minimal environment needed for bash commands that we execute.
     self.bash_env = {
       "ANDROID_BUILD_TOP": self.android_build_top,
@@ -135,7 +140,7 @@ class BuildTestContext:
       "JAVA": self.java_path,
       "JAVAC": self.javac_path,
       "JAVAC_ARGS": self.javac_args,
-      "PATH": f"{bin_dir}:{os.environ['PATH']}",
+      "PATH": ":".join(path_entries),
       "PYTHON": sys.executable,
       "PYTHON3": sys.executable,
       "PYTHONDONTWRITEBYTECODE": "1",
