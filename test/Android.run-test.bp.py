@@ -32,7 +32,6 @@ def main():
           "--systemmodule $(location :art-run-test-system-module{{.zip}}) " +
           "--d8 $(location d8) " +
           "--jasmin $(location jasmin) " +
-          "--rewrapper $(location rewrapper) " +
           "--smali $(location android-smali) " +
           "--soong_zip $(location soong_zip) " +
           "--zipalign $(location zipalign) "
@@ -149,7 +148,6 @@ def main():
               "android-smali",
               "d8",
               "jasmin",
-              "rewrapper",
               "soong_zip",
               "zipalign",
           ],

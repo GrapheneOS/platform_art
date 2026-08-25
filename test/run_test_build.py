@@ -38,8 +38,8 @@ from os.path import relpath
 from pathlib import Path
 from shutil import copytree, move, rmtree, which
 from subprocess import STDOUT, PIPE, run
-from tempfile import TemporaryDirectory, NamedTemporaryFile
-from typing import Dict, List, Union, Set, Optional, Any
+from tempfile import TemporaryDirectory
+from typing import Dict, List, Union, Optional, Any
 from multiprocessing import cpu_count
 import threading
 import traceback
@@ -48,17 +48,8 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 from globals import BOOTCLASSPATH
 
-USE_RBE = 100  # Percentage of tests that can use RBE (between 0 and 100)
-
 _fork_lock = threading.Lock()
 lock_file = None  # Keep alive as long as this process is alive.
-
-RBE_COMPARE = False  # Debugging: Check that RBE and local output are identical.
-
-RBE_D8_DISABLED_FOR = {
-  "952-invoke-custom",        # b/228312861: RBE uses wrong inputs.
-  "979-const-method-handle",  # b/228312861: RBE uses wrong inputs.
-}
 
 TRADEFED_VARIANTS = [
     ["--baseline"],
@@ -108,24 +99,11 @@ class BuildTestContext:
     self.jasmin = functools.partial(self.run, args.jasmin.absolute())
     self.javac = functools.partial(self.run, self.javac_path)
     self.smali_path = args.smali.absolute()
-    self.rbe_rewrapper = args.rewrapper.absolute()
     self.smali = functools.partial(self.run, args.smali.absolute())
     self.soong_zip = functools.partial(self.run, args.soong_zip.absolute())
     self.zipalign = functools.partial(self.run, args.zipalign.absolute())
     if args.hiddenapi:
       self.hiddenapi = functools.partial(self.run, args.hiddenapi.absolute())
-
-    # RBE wrapper for some of the tools.
-    if "RBE_server_address" in os.environ and USE_RBE > (hash(self.test_name) % 100):
-      self.rbe_exec_root = os.environ.get("RBE_exec_root")
-
-      # TODO(b/307932183) Regression: RBE produces wrong output for D8 in ART
-      disable_d8 = any((self.test_dir / n).exists() for n in ["classes", "src2", "src-art"])
-
-      if self.test_name not in RBE_D8_DISABLED_FOR and not disable_d8:
-        self.d8 = functools.partial(self.rbe_d8, args.d8.absolute())
-      self.javac = functools.partial(self.rbe_javac, self.javac_path)
-      self.smali = functools.partial(self.rbe_smali, args.smali.absolute())
 
     bin_dir = self.test_dir.parent.parent / "bin"
     path_entries = [str(bin_dir)]
@@ -199,8 +177,6 @@ class BuildTestContext:
       cmd += ["/bin/bash"]
     cmd += [executable]
     cmd += args
-    env = self.bash_env
-    env.update({k: v for k, v in os.environ.items() if k.startswith("RBE_")})
     # Make paths relative as otherwise we could create too long command line.
     for i, arg in enumerate(cmd):
       if isinstance(arg, pathlib.Path):
@@ -229,79 +205,6 @@ class BuildTestContext:
       raise Exception("Command failed with exit code {}\n$ {}\n{}".format(
                       p.returncode, " ".join(map(str, cmd)), p.stdout))
     return p
-
-  def rbe_wrap(self, args, inputs: Set[pathlib.Path]=None):
-    with NamedTemporaryFile(mode="w+t") as input_list:
-      inputs = inputs or set()
-      for i in inputs:
-        assert i.exists(), i
-      for i, arg in enumerate(args):
-        if isinstance(arg, pathlib.Path):
-          assert arg.absolute(), arg
-          inputs.add(arg)
-        elif isinstance(arg, list):
-          assert all(p.absolute() for p in arg), arg
-          inputs.update(arg)
-      input_list.writelines([relpath(i, self.rbe_exec_root)+"\n" for i in inputs])
-      input_list.flush()
-      dbg_args = ["-compare", "-num_local_reruns=1", "-num_remote_reruns=1"] if RBE_COMPARE else []
-      return self.run(self.rbe_rewrapper, [
-        "--platform=" + os.environ["RBE_platform"],
-        "--input_list_paths=" + input_list.name,
-      ] + dbg_args + args)
-
-  def rbe_javac(self, javac_path:Path, args):
-    output = relpath(Path(args[args.index("-d") + 1]), self.rbe_exec_root)
-    inputs = set()
-    jdk_lib = javac_path.parent.parent / "lib"
-    if jdk_lib.exists():
-      inputs.update(p for p in jdk_lib.rglob("*") if p.is_file())
-    return self.rbe_wrap(["--output_directories", output, javac_path] + args, inputs=inputs)
-
-  def rbe_d8(self, d8_path:Path, args):
-    inputs = set([d8_path.parent.parent / "framework/d8.jar"])
-    jdk21_lib = d8_path.parent.parent.parent / "jdk21/linux-x86/lib"
-    if jdk21_lib.exists():
-      inputs.update(p for p in jdk21_lib.rglob("*") if p.is_file())
-    output = relpath(Path(args[args.index("--output") + 1]), self.rbe_exec_root)
-    return self.rbe_wrap([
-      "--output_files" if output.endswith(".jar") else "--output_directories", output,
-      "--toolchain_inputs=prebuilts/jdk/jdk21/linux-x86/bin/java",
-      d8_path] + args, inputs)
-
-  def rbe_smali(self, smali_path:Path, args):
-    # The output of smali is non-deterministic, so create wrapper script,
-    # which runs D8 on the output to normalize it.
-    api = args[args.index("--api") + 1]
-    output = Path(args[args.index("--output") + 1])
-    wrapper = output.with_suffix(".sh")
-    wrapper.write_text('''
-      set -e
-      {smali} $@
-      mkdir dex_normalize
-      {d8} --min-api {api} --output dex_normalize {output}
-      cp dex_normalize/classes.dex {output}
-      rm -rf dex_normalize
-    '''.strip().format(
-      smali=relpath(self.smali_path, self.test_dir),
-      d8=relpath(self.d8_path, self.test_dir),
-      api=api,
-      output=relpath(output, self.test_dir),
-    ))
-
-    inputs = set([
-      wrapper,
-      self.smali_path,
-      self.smali_path.parent.parent / "framework/android-smali.jar",
-      self.d8_path,
-      self.d8_path.parent.parent / "framework/d8.jar",
-    ])
-    res = self.rbe_wrap([
-      "--output_files", relpath(output, self.rbe_exec_root),
-      "--toolchain_inputs=prebuilts/jdk/jdk21/linux-x86/bin/java",
-      "/bin/bash", wrapper] + args, inputs)
-    wrapper.unlink()
-    return res
 
   def build(self):
     try:
@@ -794,8 +697,6 @@ def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) ->
 # We don't know which situation we are in, so as simple work-around, we use a lock
 # file to allow only one shard to use multiprocessing at the same time.
 def use_multiprocessing() -> bool:
-  if "RBE_server_address" in os.environ:
-    return True
   global lock_file
   lock_path = Path("/tmp/art-test-run-test-build-py-all.lock")
   lock_file = open(lock_path, "w")
@@ -814,7 +715,6 @@ def main() -> None:
   parser.add_argument("--d8", type=Path)
   parser.add_argument("--hiddenapi", type=Path)
   parser.add_argument("--jasmin", type=Path)
-  parser.add_argument("--rewrapper", type=Path)
   parser.add_argument("--smali", type=Path)
   parser.add_argument("--soong_zip", type=Path)
   parser.add_argument("--zipalign", type=Path)
