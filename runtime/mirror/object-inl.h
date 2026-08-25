@@ -347,6 +347,12 @@ inline bool Object::IsPhantomReferenceInstance() {
   return GetClass<kVerifyFlags>()->IsPhantomReferenceClass();
 }
 
+template<VerifyObjectFlags kVerifyFlags>
+inline bool Object::IsValueObject() {
+  // Read barrier is not needed for Class.class_flags_.
+  return GetClass<kVerifyFlags, kWithoutReadBarrier>()->IsValueClass();
+}
+
 template <VerifyObjectFlags kVerifyFlags>
 inline size_t Object::SizeOf(mirror::Class* klass) {
   size_t result;

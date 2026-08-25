@@ -18,11 +18,12 @@
 #define ART_RUNTIME_MIRROR_VIRTUAL_THREAD_CONTEXT_INL_H_
 
 #include "mirror/virtual_thread_frame.h"
+#include "mirror/virtual_thread_parked_states-inl.h"
+#include "mirror/virtual_thread_parked_states.h"
 #include "obj_ptr.h"
 #include "object-inl.h"
 #include "object.h"
 #include "virtual_thread_context.h"
-#include "well_known_classes.h"
 
 namespace art HIDDEN {
 namespace mirror {
@@ -54,11 +55,11 @@ inline void VirtualThreadContext::SetTarget(ObjPtr<Object> target) {
   SetFieldObject<kTransactionActive>(TargetOffset(), target);
 }
 
-inline ObjPtr<Object> VirtualThreadContext::GetParkedStates() {
-  return GetFieldObjectVolatile<Object>(ParkedStatesOffset());
+inline ObjPtr<VirtualThreadParkedStates> VirtualThreadContext::GetParkedStates() {
+  return GetFieldObjectVolatile<VirtualThreadParkedStates>(ParkedStatesOffset());
 }
 template <bool kTransactionActive>
-void VirtualThreadContext::SetParkedStates(ObjPtr<Object> states) {
+void VirtualThreadContext::SetParkedStates(ObjPtr<VirtualThreadParkedStates> states) {
   SetFieldObjectVolatile<kTransactionActive>(ParkedStatesOffset(), states);
 }
 
@@ -68,28 +69,6 @@ inline ObjPtr<Object> VirtualThreadContext::GetPinnedCarrierThread() {
 template <bool kTransactionActive>
 inline void VirtualThreadContext::SetPinnedCarrierThread(ObjPtr<Object> thread) {
   SetFieldObjectVolatile<kTransactionActive>(PinnedCarrierThreadOffset(), thread);
-}
-
-inline ObjPtr<ObjectArray<VirtualThreadFrame>> VirtualThreadContext::GetFramesArray() {
-  ObjPtr<Object> parked_states = GetParkedStates();
-  if (parked_states.IsNull()) {
-    return nullptr;
-  }
-  ArtField* const frames_field = WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames;
-  ObjPtr<mirror::Class> states_class =
-      WellKnownClasses::dalvik_system_VirtualThreadParkedStates.Get();
-  return frames_field->GetObject(states_class, parked_states)
-      ->AsObjectArray<VirtualThreadFrame>();
-}
-template <bool kTransactionActive>
-inline void VirtualThreadContext::SetFramesArray(
-    ObjPtr<Object> parked_states, ObjPtr<ObjectArray<mirror::VirtualThreadFrame>> frames) {
-  DCHECK(!parked_states.IsNull());
-  ArtField* const frames_field = WellKnownClasses::dalvik_system_VirtualThreadParkedStates_frames;
-  ObjPtr<mirror::Class> states_class =
-      WellKnownClasses::dalvik_system_VirtualThreadParkedStates.Get();
-  frames_field->SetObject<kTransactionActive>(states_class, parked_states, frames);
-  SetParkedStates<kTransactionActive>(parked_states);
 }
 
 }  // namespace mirror

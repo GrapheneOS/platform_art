@@ -56,6 +56,8 @@
 #include "mirror/virtual_thread_context.h"
 #include "mirror/virtual_thread_frame-inl.h"
 #include "mirror/virtual_thread_frame.h"
+#include "mirror/virtual_thread_parked_states-inl.h"
+#include "mirror/virtual_thread_parked_states.h"
 #include "obj_ptr.h"
 #include "reflection-inl.h"
 #include "reflection.h"
@@ -1404,7 +1406,8 @@ void FillVirtualThreadFrame(Thread* self, ShadowFrame* frame) {
   }
   DCHECK(v_context->InstanceOf(GetClassRoot<mirror::VirtualThreadContext>()))
       << frame->GetMethod()->PrettyMethod();
-  ObjPtr<mirror::ObjectArray<mirror::VirtualThreadFrame>> frames = v_context->GetFramesArray();
+  ObjPtr<mirror::ObjectArray<mirror::VirtualThreadFrame>> frames =
+      v_context->GetParkedStates()->GetFrames();
   DCHECK(!frames.IsNull()) << frame->GetMethod()->PrettyMethod();
 
   // TODO(b/346542404): Cache the tail index in the VirtualThreadContext.

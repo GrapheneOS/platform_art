@@ -299,17 +299,21 @@ class Generator:
                        excluded_test_cases: Dict[str, List[str]],
                        excluded_test_modules: Set[str] = set(),
                        suffix: str = "") -> List[Any]:
-      return [
-          ({"name": t + suffix,
-            "options": [
-                {"exclude-filter": e}
-                for e in excluded_test_cases[t]
-            ]}
-           if t in excluded_test_cases
-           else {"name": t + suffix})
-          for t in tests
-          if t not in excluded_test_modules
-      ]
+      res = []
+      for t in tests:
+        if t in excluded_test_modules:
+          continue
+        options = []
+        if t in excluded_test_cases:
+          for e in excluded_test_cases[t]:
+            options.append({"exclude-filter": e})
+        if t in art_gtest_module_names:
+          options.append({"coverage-flush": "false"})
+        entry: Dict[str, Any] = {"name": t + suffix}
+        if options:
+          entry["options"] = options
+        res.append(entry)
+      return res
 
     # Mainline presubmits.
     mainline_presubmit_apex_suffix = "[com.google.android.art.apex]"

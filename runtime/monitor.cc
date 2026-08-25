@@ -1205,10 +1205,10 @@ ObjPtr<mirror::Object> Monitor::MonitorEnter(Thread* self,
   // NO_THREAD_SAFETY_ANALYSIS for <monitor>->monitor_lock_, etc.
   DCHECK(self != nullptr);
   DCHECK(obj != nullptr);
-  if (obj->GetClass()->IsValueClass()) {
+  if (obj->IsValueObject()) {
     Runtime::Current()->GetMetrics()->SynchronizationOnValueClass()->AddOne();
   }
-  if (com::android::art::flags::value_classes() && obj->GetClass()->IsValueClass()) {
+  if (com::android::art::flags::value_classes() && obj->IsValueObject()) {
     uint32_t sdk_version = Runtime::Current()->GetSdkVersion();
     // TODO(b/488315413): this is just to move the flag into trunk staging.
     if (IsSdkVersionUnset(sdk_version) || IsSdkVersionSetAndAtLeast(sdk_version, SdkVersion::kC)) {
@@ -1376,10 +1376,10 @@ bool Monitor::MonitorExit(Thread* self, ObjPtr<mirror::Object> obj) NO_THREAD_SA
   // NO_THREAD_SAFETY_ANALYSIS for <monitor>->monitor_lock_, etc.
   DCHECK(self != nullptr);
   DCHECK(obj != nullptr);
-  if (obj->GetClass()->IsValueClass()) {
+  if (obj->IsValueObject()) {
     Runtime::Current()->GetMetrics()->SynchronizationOnValueClass()->AddOne();
   }
-  if (com::android::art::flags::value_classes() && obj->GetClass()->IsValueClass()) {
+  if (com::android::art::flags::value_classes() && obj->IsValueObject()) {
     uint32_t sdk_version = Runtime::Current()->GetSdkVersion();
     // TODO(b/488315413): this is just to move the flag into trunk staging.
     if (IsSdkVersionUnset(sdk_version) || IsSdkVersionSetAndAtLeast(sdk_version, SdkVersion::kC)) {

@@ -826,7 +826,7 @@ class Builder:
             dependencies=["build-art-host"],
             make_targets=(
                 art_test_host_run_test_deps
-                + ["art-run-test-host-data", "art-run-test-jvm-data"]
+                + ["art-runtest-data"]
             ),
         )
     )
@@ -875,7 +875,7 @@ class Builder:
             ],
             make_targets=[
                 "art_test_target_run_test_dependencies",
-                "art-run-test-target-data",
+                "art-runtest-data",
             ],
         )
     )

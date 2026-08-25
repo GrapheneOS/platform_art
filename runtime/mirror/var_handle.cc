@@ -904,7 +904,7 @@ namespace {
     if (lhs == nullptr || rhs == nullptr) {
       return false;
     }
-    return lhs->GetClass()->IsValueClass() &&
+    return lhs->IsValueObject() &&
         lhs->GetClass() == rhs->GetClass() &&
         Object::CompareStatewise(lhs, rhs);
   }
@@ -919,8 +919,7 @@ namespace {
       REQUIRES_SHARED(Locks::mutator_lock_) {
     DCHECK(com::android::art::flags::value_classes());
     DCHECK(expected_value != nullptr);
-    DCHECK(expected_value->GetClass()->IsValueClass())
-        << expected_value->GetClass()->PrettyDescriptor();
+    DCHECK(expected_value->IsValueObject()) << expected_value->GetClass()->PrettyDescriptor();
     ObjPtr<Object> original_expected_value = expected_value;
     ObjPtr<Object> witness_value;
     while (true) {
@@ -987,8 +986,7 @@ bool FieldAccessor<ObjPtr<Object>>::Dispatch(VarHandle::AccessMode access_mode,
       bool cas_result;
       if (Runtime::Current()->IsActiveTransaction()) {
         if (expected_value == nullptr ||
-            !(com::android::art::flags::value_classes() &&
-              expected_value->GetClass()->IsValueClass())) {
+            !(com::android::art::flags::value_classes() && expected_value->IsValueObject())) {
           cas_result = obj->CasFieldObject<kTransactionActive>(field_offset,
                                                                expected_value,
                                                                desired_value,
@@ -1004,8 +1002,7 @@ bool FieldAccessor<ObjPtr<Object>>::Dispatch(VarHandle::AccessMode access_mode,
         }
       } else {
         if (expected_value == nullptr ||
-            !(com::android::art::flags::value_classes() &&
-              expected_value->GetClass()->IsValueClass())) {
+            !(com::android::art::flags::value_classes() && expected_value->IsValueObject())) {
           cas_result = obj->CasFieldObject<kTransactionInactive>(field_offset,
                                                                  expected_value,
                                                                  desired_value,
@@ -1033,7 +1030,7 @@ bool FieldAccessor<ObjPtr<Object>>::Dispatch(VarHandle::AccessMode access_mode,
       bool cas_result;
       if (com::android::art::flags::value_classes() &&
           expected_value != nullptr &&
-          expected_value->GetClass()->IsValueClass()) {
+          expected_value->IsValueObject()) {
         Object* actual_value =
             obj->GetFieldObject<Object,
                                 kDefaultVerifyFlags,
@@ -1072,8 +1069,7 @@ bool FieldAccessor<ObjPtr<Object>>::Dispatch(VarHandle::AccessMode access_mode,
       ObjPtr<Object> witness_value;
       if (Runtime::Current()->IsActiveTransaction()) {
         if (expected_value == nullptr ||
-            !(com::android::art::flags::value_classes() &&
-              expected_value->GetClass()->IsValueClass())) {
+            !(com::android::art::flags::value_classes() && expected_value->IsValueObject())) {
           witness_value = obj->CompareAndExchangeFieldObject<kTransactionActive>(field_offset,
                                                                                  expected_value,
                                                                                  desired_value);
@@ -1085,8 +1081,7 @@ bool FieldAccessor<ObjPtr<Object>>::Dispatch(VarHandle::AccessMode access_mode,
         }
       } else {
         if (expected_value == nullptr ||
-            !(com::android::art::flags::value_classes() &&
-              expected_value->GetClass()->IsValueClass())) {
+            !(com::android::art::flags::value_classes() && expected_value->IsValueObject())) {
           witness_value = obj->CompareAndExchangeFieldObject<kTransactionInactive>(field_offset,
                                                                                    expected_value,
                                                                                    desired_value);

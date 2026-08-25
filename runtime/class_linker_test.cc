@@ -58,6 +58,8 @@
 #include "mirror/string-inl.h"
 #include "mirror/var_handle.h"
 #include "mirror/virtual_thread_context.h"
+#include "mirror/virtual_thread_frame.h"
+#include "mirror/virtual_thread_parked_states.h"
 #include "scoped_thread_state_change-inl.h"
 #include "thread-current-inl.h"
 
@@ -889,6 +891,14 @@ struct VirtualThreadFrameOffsets : public CheckOffsets<mirror::VirtualThreadFram
   }
 };
 
+struct VirtualThreadParkedStatesOffsets : public CheckOffsets<mirror::VirtualThreadParkedStates> {
+  VirtualThreadParkedStatesOffsets()
+      : CheckOffsets<mirror::VirtualThreadParkedStates>(
+        false, "Ldalvik/system/VirtualThreadParkedStates;") {
+    addOffset(OFFSETOF_MEMBER(mirror::VirtualThreadParkedStates, frames_), "frames");
+  }
+};
+
 // C++ fields must exactly match the fields in the Java classes. If this fails,
 // reorder the fields in the C++ class. Managed class fields are ordered by
 // ClassLinker::LinkFieldsHelper::LinkFields.
@@ -923,6 +933,7 @@ TEST_F(ClassLinkerTest, ValidateFieldOrderOfJavaCppUnionClasses) {
   EXPECT_TRUE(MemorySegmentVarHandleOffsets().Check());
   EXPECT_TRUE(VirtualThreadContextOffsets().Check());
   EXPECT_TRUE(VirtualThreadFrameOffsets().Check());
+  EXPECT_TRUE(VirtualThreadParkedStatesOffsets().Check());
 }
 
 TEST_F(ClassLinkerTest, FindClassNonexistent) {

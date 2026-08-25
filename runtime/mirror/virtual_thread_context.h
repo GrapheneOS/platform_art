@@ -22,6 +22,7 @@
 #include "object.h"
 #include "string.h"
 #include "virtual_thread_frame.h"
+#include "virtual_thread_parked_states.h"
 
 namespace art HIDDEN {
 
@@ -48,23 +49,19 @@ class MANAGED VirtualThreadContext final : public Object {
   template <bool kTransactionActive = false>
   void SetTarget(ObjPtr<Object> target) REQUIRES_SHARED(Locks::mutator_lock_);
 
-  ObjPtr<Object> GetParkedStates() REQUIRES_SHARED(Locks::mutator_lock_);
+  ObjPtr<VirtualThreadParkedStates> GetParkedStates() REQUIRES_SHARED(Locks::mutator_lock_);
   template <bool kTransactionActive = false>
-  void SetParkedStates(ObjPtr<Object> states) REQUIRES_SHARED(Locks::mutator_lock_);
+  void SetParkedStates(ObjPtr<VirtualThreadParkedStates> states)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   ObjPtr<Object> GetPinnedCarrierThread() REQUIRES_SHARED(Locks::mutator_lock_);
   template <bool kTransactionActive = false>
   void SetPinnedCarrierThread(ObjPtr<Object> thread) REQUIRES_SHARED(Locks::mutator_lock_);
 
-  ObjPtr<ObjectArray<VirtualThreadFrame>> GetFramesArray() REQUIRES_SHARED(Locks::mutator_lock_);
-  template <bool kTransactionActive = false>
-  void SetFramesArray(ObjPtr<Object> parked_states, ObjPtr<ObjectArray<VirtualThreadFrame>> frames)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
  private:
   HeapReference<String> carrier_name_;
   HeapReference<Object> monitor_thread_id_cleanable_;
-  HeapReference<Object> parked_states_;
+  HeapReference<VirtualThreadParkedStates> parked_states_;
   HeapReference<Object> pinned_carrier_thread_;
   HeapReference<Object> target_;
   uint32_t monitor_thread_id_;

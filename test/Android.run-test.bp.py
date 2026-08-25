@@ -40,82 +40,48 @@ def main():
     for shard in ["{:02}".format(i) for i in range(100)]:
       f.write(textwrap.dedent(f"""
         java_genrule {{
-            name: "art-run-test-data-shard{shard}-tmp",
-            out: [
-                "art-run-test-host-data-shard{shard}.zip",
-                "art-run-test-target-data-shard{shard}.zip",
-                "art-run-test-jvm-data-shard{shard}.zip",
-            ],
+            name: "art-runtest-shard{shard}-tmp",
+            out: ["art-runtest-shard{shard}.zip"],
             srcs: [
                 "?{shard}-*/**/*",
                 "??{shard}-*/**/*",
             ],
             cmd: TEST_BUILD_COMMON_ARGS +
-                "--out-host $(location art-run-test-host-data-shard{shard}.zip) " +
-                "--out-target $(location art-run-test-target-data-shard{shard}.zip) " +
-                "--out-jvm $(location art-run-test-jvm-data-shard{shard}.zip) " +
+                "--out $(location art-runtest-shard{shard}.zip) " +
                 "--test-dir-regex 'art/test/..?{shard}-' $(in)",
-            defaults: ["art-run-test-host-data-defaults"],
+            defaults: ["art-runtest-defaults"],
         }}
       """))
 
     f.write(textwrap.dedent(f"""
       java_genrule {{
-          name: "art-run-test-data-shardHiddenApi-tmp",
-          out: [
-              "art-run-test-host-data-shardHiddenApi.zip",
-              "art-run-test-target-data-shardHiddenApi.zip",
-              "art-run-test-jvm-data-shardHiddenApi.zip",
-          ],
+          name: "art-runtest-shardHiddenApi-tmp",
+          out: ["art-runtest-shardHiddenApi.zip"],
           srcs: [
               "???-*hiddenapi*/**/*",
               "????-*hiddenapi*/**/*",
           ],
-          defaults: ["art-run-test-host-data-defaults"],
+          defaults: ["art-runtest-defaults"],
           tools: ["hiddenapi"],
           cmd: TEST_BUILD_COMMON_ARGS +
-              "--out-host $(location art-run-test-host-data-shardHiddenApi.zip) " +
-              "--out-target $(location art-run-test-target-data-shardHiddenApi.zip) " +
-              "--out-jvm $(location art-run-test-jvm-data-shardHiddenApi.zip) " +
+              "--out $(location art-runtest-shardHiddenApi.zip) " +
               "--hiddenapi $(location hiddenapi) --test-dir-regex 'art/test/....?-[^/]*hiddenapi' $(in)",
       }}
     """))
-    for mode in ["host", "target", "jvm"]:
-      names: List[str] = []
-      # Group the tests into shards based on the last two digits of the test number.
-      # This keeps the number of generated genrules low so we don't overwhelm soong,
-      # but it still allows iterating on single test without recompiling all tests.
-      for shard in ["{:02}".format(i) for i in range(100)]:
-        name = f"art-run-test-{mode}-data-shard{shard}"
-        names.append(name)
-        f.write(textwrap.dedent(f"""
-          // This filegroup is so that the host prebuilt etc can depend on a device genrule,
-          // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
-          filegroup {{
-              name: "{name}-fg",
-              device_common_srcs: [":art-run-test-data-shard{shard}-tmp{{art-run-test-{mode}-data-shard{shard}.zip}}"],
-          }}
 
-          // Install in the output directory to make it accessible for tests.
-          prebuilt_etc_host {{
-              name: "{name}",
-              src: ":{name}-fg",
-              sub_dir: "art",
-              filename: "{name}.zip",
-          }}
-          """))
-
-      # Build all hiddenapi tests in their own shard.
-      # This removes the dependency on hiddenapi from all other shards,
-      # which in turn removes dependency on ART C++ source code.
-      name = "art-run-test-{mode}-data-shardHiddenApi".format(mode=mode)
+    names: List[str] = []
+    # Group the tests into shards based on the last two digits of the test number.
+    # This keeps the number of generated genrules low so we don't overwhelm soong,
+    # but it still allows iterating on single test without recompiling all tests.
+    for shard in ["{:02}".format(i) for i in range(100)]:
+      name = f"art-runtest-shard{shard}"
       names.append(name)
       f.write(textwrap.dedent(f"""
         // This filegroup is so that the host prebuilt etc can depend on a device genrule,
         // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
         filegroup {{
             name: "{name}-fg",
-            device_common_srcs: [":art-run-test-data-shardHiddenApi-tmp{{art-run-test-{mode}-data-shardHiddenApi.zip}}"],
+            device_common_srcs: [":{name}-tmp"],
         }}
 
         // Install in the output directory to make it accessible for tests.
@@ -125,114 +91,142 @@ def main():
             sub_dir: "art",
             filename: "{name}.zip",
         }}
-        """))
+      """))
 
-      f.write(textwrap.dedent(f"""
-        genrule_defaults {{
-            name: "art-run-test-{mode}-data-defaults",
-            srcs: [
-                // Since genrules are sandboxed, all the sources they use must be listed in
-                // the Android.bp file. Some tests have symlinks to files from other tests, and
-                // those must also be listed to avoid a dangling symlink in the sandbox.
-                "jvmti-common/*.java",
-                "utils/python/**/*.py",
-                ":art-run-test-bootclasspath",
-                ":art-run-test-system-module{{.zip}}",
-                ":development_docs",
-                ":ow2-asm",
-                ":ojluni-AbstractCollection",
-                "988-method-trace/expected-stdout.txt",
-                "988-method-trace/expected-stderr.txt",
-                "988-method-trace/src/art/Test988Intrinsics.java",
-                "988-method-trace/src/art/Test988.java",
-                "988-method-trace/trace_fib.cc",
-                "1953-pop-frame/src/art/Test1953.java",
-                "1953-pop-frame/src/art/SuspendEvents.java",
-                // Files needed to generate runner scripts.
-                "testrunner/*.py",
-                "knownfailures.json",
-                "knownfailures.py",
-                "default_run.py",
-                "globals.py",
-                "run-test",
-                "run_test_build.py",
-            ],
-            tools: [
-                "android-smali",
-                "d8",
-                "jasmin",
-                "rewrapper",
-                "soong_zip",
-                "zipalign",
-            ],
-        }}
-        """))
+    # Build all hiddenapi tests in their own shard.
+    # This removes the dependency on hiddenapi from all other shards,
+    # which in turn removes dependency on ART C++ source code.
+    name = "art-runtest-shardHiddenApi"
+    names.append(name)
+    f.write(textwrap.dedent(f"""
+      // This filegroup is so that the host prebuilt etc can depend on a device genrule,
+      // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
+      filegroup {{
+          name: "{name}-fg",
+          device_common_srcs: [":{name}-tmp"],
+      }}
 
-      name = "art-run-test-{mode}-tgz".format(mode=mode)
-      srcs = ("\n"+" "*16).join('":{}-fg",'.format(n) for n in names)
-      deps = ("\n"+" "*16).join('"{}",'.format(n) for n in names)
-      f.write(textwrap.dedent(f"""
-        java_genrule {{
-            name: "{name}-tmp",
-            out: ["art-test-{mode}.tgz"],
-            srcs: [
-                {srcs}
-            ],
-            tool_files: ["merge_zips_to_tgz.py"],
-            cmd: "$(location merge_zips_to_tgz.py) $(out) $(in)",
-        }}
+      // Install in the output directory to make it accessible for tests.
+      prebuilt_etc_host {{
+          name: "{name}",
+          src: ":{name}-fg",
+          sub_dir: "art",
+          filename: "{name}.zip",
+      }}
+    """))
 
-        // This filegroup is so that the host prebuilt etc can depend on a device genrule,
-        // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
-        filegroup {{
-            name: "{name}-fg",
-            device_common_srcs: [":{name}-tmp"],
-        }}
+    f.write(textwrap.dedent(f"""
+      genrule_defaults {{
+          name: "art-runtest-defaults",
+          srcs: [
+              // Since genrules are sandboxed, all the sources they use must be listed in
+              // the Android.bp file. Some tests have symlinks to files from other tests, and
+              // those must also be listed to avoid a dangling symlink in the sandbox.
+              "jvmti-common/*.java",
+              "utils/python/**/*.py",
+              ":art-run-test-bootclasspath",
+              ":art-run-test-system-module{{.zip}}",
+              ":development_docs",
+              ":ow2-asm",
+              ":ojluni-AbstractCollection",
+              "988-method-trace/expected-stdout.txt",
+              "988-method-trace/expected-stderr.txt",
+              "988-method-trace/src/art/Test988Intrinsics.java",
+              "988-method-trace/src/art/Test988.java",
+              "988-method-trace/trace_fib.cc",
+              "1953-pop-frame/src/art/Test1953.java",
+              "1953-pop-frame/src/art/SuspendEvents.java",
+              // Files needed to generate runner scripts.
+              "testrunner/*.py",
+              "knownfailures.json",
+              "knownfailures.py",
+              "default_run.py",
+              "globals.py",
+              "run-test",
+              "run_test_build.py",
+          ],
+          tools: [
+              "android-smali",
+              "d8",
+              "jasmin",
+              "rewrapper",
+              "soong_zip",
+              "zipalign",
+          ],
+          runtime_host_tool_deps: [
+              "javac",
+              "java",
+              "jar",
+          ],
+          remote: "enabled_dev_builds",
+      }}
+    """))
 
-        // Install in the output directory to make it accessible for tests.
-        prebuilt_etc_host {{
-            name: "{name}",
-            src: ":{name}-fg",
-            required: [
-                {deps}
-            ],
-            sub_dir: "art",
-            filename: "{name}.tgz",
-        }}
-        """))
+    name = "art-runtest-tgz"
+    srcs = ("\n"+" "*14).join('":{}-fg",'.format(n) for n in names)
+    deps = ("\n"+" "*14).join('"{}",'.format(n) for n in names)
+    f.write(textwrap.dedent(f"""
+      java_genrule {{
+          name: "{name}-tmp",
+          out: ["art-test-target.tgz"],
+          srcs: [
+              {srcs}
+          ],
+          tool_files: ["merge_zips_to_tgz.py"],
+          cmd: "$(location merge_zips_to_tgz.py) $(out) $(in)",
+      }}
 
-      name = "art-run-test-{mode}-data".format(mode=mode)
-      srcs = ("\n"+" "*16).join('":{}-fg",'.format(n) for n in names)
-      deps = ("\n"+" "*16).join('"{}",'.format(n) for n in names)
-      f.write(textwrap.dedent(f"""
-        // Phony target used to build all shards
-        java_genrule {{
-            name: "{name}-tmp",
-            out: ["{name}.txt"],
-            srcs: [
-                {srcs}
-            ],
-            cmd: "echo $(in) > $(out)",
-        }}
+      // This filegroup is so that the host prebuilt etc can depend on a device genrule,
+      // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
+      filegroup {{
+          name: "{name}-fg",
+          device_common_srcs: [":{name}-tmp"],
+      }}
 
-        // This filegroup is so that the host prebuilt etc can depend on a device genrule,
-        // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
-        filegroup {{
-            name: "{name}-fg",
-            device_common_srcs: [":{name}-tmp"],
-        }}
+      // Install in the output directory to make it accessible for tests.
+      prebuilt_etc_host {{
+          name: "{name}",
+          src: ":{name}-fg",
+          required: [
+              {deps}
+          ],
+          sub_dir: "art",
+          filename: "art-test-target.tgz",
+      }}
+    """))
 
-        // Phony target used to install all shards
-        prebuilt_etc_host {{
-            name: "{name}",
-            src: ":{name}-fg",
-            required: [
-                {deps}
-            ],
-            sub_dir: "art",
-            filename: "{name}.txt",
-        }}
-        """))
+    name = "art-runtest-data"
+    srcs = ("\n"+" "*14).join('":{}-fg",'.format(n) for n in names)
+    deps = ("\n"+" "*14).join('"{}",'.format(n) for n in names)
+    f.write(textwrap.dedent(f"""
+      // Phony target used to build all shards
+      java_genrule {{
+          name: "{name}-tmp",
+          out: ["{name}.txt"],
+          srcs: [
+              {srcs}
+          ],
+          cmd: "echo $(in) > $(out)",
+      }}
+
+      // This filegroup is so that the host prebuilt etc can depend on a device genrule,
+      // as prebuilt_etc doesn't have the equivalent of device_common_srcs.
+      filegroup {{
+          name: "{name}-fg",
+          device_common_srcs: [":{name}-tmp"],
+      }}
+
+      // Phony target used to install all shards
+      prebuilt_etc_host {{
+          name: "{name}",
+          src: ":{name}-fg",
+          required: [
+              {deps}
+          ],
+          sub_dir: "art",
+          filename: "{name}.txt",
+      }}
+    """))
 
 if __name__ == "__main__":
   main()

@@ -286,6 +286,9 @@ class EXPORT MANAGED LOCKABLE Object {
   template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
   bool IsPhantomReferenceInstance() REQUIRES_SHARED(Locks::mutator_lock_);
 
+  template<VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags>
+  bool IsValueObject() REQUIRES_SHARED(Locks::mutator_lock_);
+
   // Accessor for Java type fields.
   template<class T,
            VerifyObjectFlags kVerifyFlags = kDefaultVerifyFlags,

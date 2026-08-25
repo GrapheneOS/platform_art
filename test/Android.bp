@@ -1472,7 +1472,7 @@ art_cc_test {
     data: [
         ":art-test-target-chroot",
         // Archive which contains all run-test data and test-specific bash scripts to run them.
-        ":art-run-test-target-tgz-fg",
+        ":art-runtest-tgz-fg",
     ],
     test_suites: [
         "general-tests",

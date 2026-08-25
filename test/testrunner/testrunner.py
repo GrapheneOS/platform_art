@@ -1234,10 +1234,10 @@ def main():
     for mode in ['host', 'target', 'jvm']:
       if mode in _user_input_variants['target']:
         build_targets += ['test-art-{}-run-test-dependencies'.format(mode)]
-        if len(shards) >= 100:
-          build_targets += ["art-run-test-{}-data".format(mode)]  # Build all.
-        else:
-          build_targets += ["art-run-test-{}-data-shard{}".format(mode, s) for s in shards]
+    if len(shards) >= 100:
+      build_targets += ["art-runtest-data"]  # Build all.
+    else:
+      build_targets += ["art-runtest-shard{}".format(s) for s in shards]
     build_command = env.ANDROID_BUILD_TOP + '/build/soong/soong_ui.bash --make-mode'
     build_command += ' D8='
     if dist:

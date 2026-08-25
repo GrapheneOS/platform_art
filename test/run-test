@@ -874,14 +874,12 @@ if True:
     assert m, "Can not find test number in " + TEST_NAME
     SHARD = "HiddenApi" if "hiddenapi" in TEST_NAME else m.group(1)
     zip_dir = f"{ANDROID_HOST_OUT}/etc/art"
+    zip_file = f"{zip_dir}/art-runtest-shard{SHARD}.zip"
     if target_mode:
-      zip_file = f"{zip_dir}/art-run-test-target-data-shard{SHARD}.zip"
       zip_entry = f"target/{TEST_NAME}/"
     elif runtime == "jvm":
-      zip_file = f"{zip_dir}/art-run-test-jvm-data-shard{SHARD}.zip"
       zip_entry = f"jvm/{TEST_NAME}/"
     else:
-      zip_file = f"{zip_dir}/art-run-test-host-data-shard{SHARD}.zip"
       zip_entry = f"host/{TEST_NAME}/"
     zip = ZipFile(zip_file, "r")
     zip_entries = [e for e in zip.namelist() if e.startswith(zip_entry)]

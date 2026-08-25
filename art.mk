@@ -334,8 +334,7 @@ build-art-host-gtests: build-art-host $(ART_TEST_HOST_GTEST_DEPENDENCIES)
 build-art-host-run-tests: build-art-host \
                           $(TEST_ART_RUN_TEST_DEPENDENCIES) \
                           $(ART_TEST_HOST_RUN_TEST_DEPENDENCIES) \
-                          art-run-test-host-data \
-                          art-run-test-jvm-data
+                          art-runtest-data
 
 build-art-host-tests: build-art-host-gtests build-art-host-run-tests
 
@@ -349,7 +348,7 @@ build-art-target-run-tests: build-art-target \
                             $(TEST_ART_RUN_TEST_DEPENDENCIES) \
                             $(ART_TEST_TARGET_RUN_TEST_DEPENDENCIES) \
                             $(ART_TARGET_PLATFORM_DEPENDENCIES) \
-                            art-run-test-target-data
+                            art-runtest-data
 
 build-art-target-tests: build-art-target-gtests build-art-target-run-tests
 

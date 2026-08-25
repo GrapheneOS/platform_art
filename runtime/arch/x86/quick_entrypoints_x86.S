@@ -1268,6 +1268,24 @@ DEFINE_FUNCTION art_quick_unlock_object_no_inline
     RETURN_OR_DEOPT_IF_INT_RESULT_IS_ZERO_OR_DELIVER
 END_FUNCTION art_quick_unlock_object_no_inline
 
+    /*
+     * Entry from managed code that calls `artCompareValueObjects()`.
+     * EAX and ECX hold the non-null value objects to compare.
+     */
+DEFINE_FUNCTION art_quick_compare_value_objects
+    SETUP_SAVE_REFS_ONLY_FRAME ebx
+    // Outgoing argument set up
+    PUSH eax                              // push padding
+    pushl %fs:THREAD_SELF_OFFSET          // pass Thread::Current()
+    CFI_ADJUST_CFA_OFFSET(4)
+    PUSH_ARG ecx                          // pass rhs
+    PUSH_ARG eax                          // pass lhs
+    call SYMBOL(artCompareValueObjects)   // artCompareValueObjects(Object*, Object*, Thread*)
+    DECREASE_FRAME 16                     // pop arguments
+    RESTORE_SAVE_REFS_ONLY_FRAME          // restore frame up to return address
+    ret
+END_FUNCTION art_quick_compare_value_objects
+
 DEFINE_FUNCTION art_quick_instance_of
     PUSH eax                              // alignment padding
     PUSH ecx                              // pass arg2 - obj->klass

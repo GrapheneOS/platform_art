@@ -3727,7 +3727,7 @@ jobjectArray Thread::CreateAnnotatedStackTrace(const ScopedObjectAccessAlreadyRu
       if (obj == nullptr) {
         return VisitMethodResult::kEndStackWalk;
       }
-      stack_trace_elements_.emplace_back(soaa_.Env(), soaa_.AddLocalReference<jobject>(obj.Ptr()));
+      stack_trace_elements_.emplace_back(soaa_.Env(), soaa_.AddLocalReference<jobject>(obj));
       return VisitMethodResult::kContinueMethod;
     }
 
@@ -3998,7 +3998,7 @@ void Thread::ThrowNewWrappedException(const char* exception_class_descriptor,
     }
     ObjPtr<mirror::ObjectArray<mirror::Object>> trace = CreateInternalStackTrace(soa);
     if (trace != nullptr) {
-      exception->SetStackState(trace.Ptr());
+      exception->SetStackState(trace);
     }
     SetException(exception.Get());
   } else {

@@ -207,7 +207,7 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
                                                  << that->GetClass()->PrettyClass()
                                                  << " and "
                                                  << other->GetClass()->PrettyClass();
-  DCHECK(that->GetClass()->IsValueClass()) << that->GetClass()->PrettyClass();
+  DCHECK(that->IsValueObject()) << that->GetClass()->PrettyClass();
 
   ScopedAssertNoThreadSuspension sants(__FUNCTION__);
 
@@ -254,8 +254,7 @@ bool Object::CompareStatewise(ObjPtr<mirror::Object> that, ObjPtr<mirror::Object
             if (lhs_ref == nullptr || rhs_ref == nullptr) {
               return false;
             }
-            if (lhs_ref->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()->IsValueClass() &&
-                rhs_ref->GetClass<kDefaultVerifyFlags, kWithoutReadBarrier>()->IsValueClass()) {
+            if (lhs_ref->IsValueObject() && rhs_ref->IsValueObject()) {
               // If both `lhs_ref` and `rhs_ref` are value classes they need to be compared
               // field-by-field - bailout.
               diff_is_in_a_value_class_field = true;
@@ -364,7 +363,7 @@ namespace {
 int32_t IdentityHashCodeValueClass(Handle<Object> obj) REQUIRES_SHARED(Locks::mutator_lock_) {
   DCHECK(com::android::art::flags::value_classes());
   DCHECK(obj != nullptr);
-  DCHECK(obj->GetClass()->IsValueClass());
+  DCHECK(obj->IsValueObject());
 
   LockWord lw = obj->GetLockWord(false);
   if (lw.GetState() == LockWord::kHashCode) {
@@ -488,7 +487,7 @@ int32_t Object::IdentityHashCodeHelper() {
         // Try to compare and swap in a new hash, if we succeed we will return the hash on the next
         // loop iteration.
         int32_t hash;
-        if (com::android::art::flags::value_classes() && current_this->GetClass()->IsValueClass()) {
+        if (com::android::art::flags::value_classes() && current_this->IsValueObject()) {
           StackHandleScope<1> hs(Thread::Current());
           Handle<Object> h_this = hs.NewHandle(current_this);
           hash = IdentityHashCodeValueClass(h_this);

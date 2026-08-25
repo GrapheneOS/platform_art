@@ -59,6 +59,7 @@ class Throwable;
 class VarHandle;
 class VirtualThreadContext;
 class VirtualThreadFrame;
+class VirtualThreadParkedStates;
 }  // namespace mirror
 
 #define CLASS_MIRROR_ROOT_LIST(M)                                                                                                         \
@@ -105,7 +106,8 @@ class VirtualThreadFrame;
   M(kJavaLangClassLoaderArrayClass,         "[Ljava/lang/ClassLoader;",                   mirror::ObjectArray<mirror::ClassLoader>)       \
   M(kDalvikSystemClassExt,                  "Ldalvik/system/ClassExt;",                   mirror::ClassExt)                               \
   M(kDalvikSystemVirtualThreadContext,      "Ldalvik/system/VirtualThreadContext;",       mirror::VirtualThreadContext)                   \
-  M(kDalvikSystemVirtualThreadFrame,        "Ldalvik/system/VirtualThreadFrame;",         mirror::VirtualThreadFrame)
+  M(kDalvikSystemVirtualThreadFrame,        "Ldalvik/system/VirtualThreadFrame;",         mirror::VirtualThreadFrame)                     \
+  M(kDalvikSystemVirtualThreadParkedStates, "Ldalvik/system/VirtualThreadParkedStates;", mirror::VirtualThreadParkedStates)
 
 #define CLASS_NO_MIRROR_ROOT_LIST(M)                                                                                                                \
   M(kJavaLangClassNotFoundException,        "Ljava/lang/ClassNotFoundException;",         detail::NoMirrorType<detail::ClassNotFoundExceptionTag>)  \
