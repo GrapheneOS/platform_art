@@ -120,6 +120,9 @@ art_cc_library {
     srcs: ["system/palette_fake.cc"],
     stem: "libartpalette-system",
     relative_install_path: "art_fake", // Avoid conflict with the real lib.
+    static: {
+        enabled: false,
+    },
     shared_libs: [
         "libbase",
         "liblog",
