@@ -107,6 +107,14 @@ class BuildTestContext:
 
     bin_dir = self.test_dir.parent.parent / "bin"
     path_entries = [str(bin_dir)]
+    path_tools = self.android_build_top / "prebuilts/build-tools/path/linux-x86"
+    if path_tools.exists():
+      path_entries.append(str(path_tools))
+    bin_tools = self.android_build_top / "prebuilts/build-tools/linux-x86/bin"
+    if bin_tools.exists():
+      path_entries.append(str(bin_tools))
+    if args.d8:
+      path_entries.append(str(args.d8.parent.absolute()))
     if self.java_home:
       path_entries.append(str(self.java_home / "bin"))
     path_entries.append(os.environ["PATH"])
