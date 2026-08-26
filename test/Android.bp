@@ -1500,11 +1500,37 @@ cc_genrule {
 }
 
 cc_genrule {
+    name: "art-test-target-runner",
+    srcs: [
+        ":art-runtest-shards",
+        "*-*/*",
+        "testrunner/*.py",
+        "knownfailures.json",
+        "knownfailures.py",
+        "default_run.py",
+        "globals.py",
+        "run-test",
+    ],
+    tools: [
+        "soong_zip",
+    ],
+    tool_files: [
+        "build_runner.py",
+    ],
+    cmd: "$(location build_runner.py) " +
+        "--out $(out) " +
+        "--soong_zip $(location soong_zip) " +
+        "$(in)",
+    out: ["art-test-target-runner.zip"],
+}
+
+cc_genrule {
     name: "art-test-target-zip",
     compile_multilib: "both",
     out: ["art-test-target.zip"],
     srcs: [
         ":art-test-target-chroot",
+        ":art-test-target-runner",
         ":art-runtest-shards",
     ],
     tools: [
