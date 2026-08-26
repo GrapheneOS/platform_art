@@ -16,7 +16,7 @@
 
 """
 This script generates the runner directory containing bash scripts and JSON test
-configurations for executing ART run-tests in CI without testrunner.py.
+configurations for executing ART run-tests and gtests in CI without testrunner.py.
 """
 
 from argparse import ArgumentParser
@@ -29,7 +29,7 @@ from shutil import rmtree
 import subprocess
 import sys
 import tempfile
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from zipfile import ZipFile
 
 from globals import BOOTCLASSPATH
@@ -49,6 +49,12 @@ TRADEFED_VARIANTS = [
 TRADEFED_CTS_TESTS = {
     "048-reflect-v8",
     "018-stack-overflow",
+}
+
+DISABLED_GTEST_TESTS = {
+    "art_runtime_tests": (
+        "HiddenApiTest.DexDomain_System*:OatFileAssistantBaseTest.SystemFrameworkDir"
+    ),
 }
 
 
@@ -85,19 +91,17 @@ def create_setup_script(bitness: int, isa: str) -> List[str]:
     f"rm -rf {out}/{isa}",
     f"mkdir -p {out}/{isa}",
     " ".join(cmd),
+    "rm -rf /data/local/tmp/art_boot_images",
+    f"ln -sfn {out} /data/local/tmp/art_boot_images",
+    f"ln -sfn {isa}/boot.art {out}/boot.art",
+    f"ln -sfn {isa}/boot.oat {out}/boot.oat",
   ]
 
 
-# Create bash scripts that can fully execute the run tests.
-# This can be used in CI to execute the tests without running `testrunner.py`.
-# This takes into account any custom behaviour defined in per-test `run.py`.
-# We generate distinct scripts for all of the pre-defined variants.
-def create_ci_runner_scripts(out: Path, mode: str, test_names: List[str], bitness: int, isa: str, root: bool, tags: List[str]) -> List[Dict[str, Any]]:
-  assert bitness in {32, 64}
+def create_setup_entry(
+    out: Path, prefix: str, bitness: int, isa: str, root: bool, tags: List[str]
+) -> Tuple[Dict[str, Any], List[str]]:
   DEVICE_DIR = Path("/data/local/tmp/art")
-  out.mkdir(parents=True, exist_ok=True)
-  old_files = set(Path(out).glob("*/*.sh"))
-
   if root:
     # Very simple wrapper to isolate the test execution.
     # It is not full/proper chroot, and uses simpler solution for now.
@@ -105,59 +109,101 @@ def create_ci_runner_scripts(out: Path, mode: str, test_names: List[str], bitnes
     # (which applies only to this process, so there is no unmount needed later).
     wrapper1 = out / f"wrapper1.{isa}.sh"
     wrapper1.write_text("\n".join([
-      "#!/bin/sh",
-      "set -e",
-      f"su root unshare --mount sh {DEVICE_DIR}/wrapper2.{isa}.sh $@",
+        "#!/bin/sh",
+        "set -e",
+        f"su root unshare --mount sh {DEVICE_DIR}/wrapper2.{isa}.sh $@",
     ]))
 
     # Inner wrapper - set up chroot environment and execute command inside unshared namespace.
     wrapper2 = out / f"wrapper2.{isa}.sh"
     wrapper2.write_text("\n".join([
-      "#!/bin/sh",
-      "set -e",
-      "mount -o rprivate none /",
-      f"CHROOT_DIR=\"{DEVICE_DIR}/chroot\"",
-      "mkdir -p \"$CHROOT_DIR/proc\"",
-      "mount -t proc proc \"$CHROOT_DIR/proc\"",
-      "mkdir -p \"$CHROOT_DIR/sys\"",
-      "mount -t sysfs sysfs \"$CHROOT_DIR/sys\"",
-      "mkdir -p \"$CHROOT_DIR/dev\"",
-      "mount --bind /dev \"$CHROOT_DIR/dev\"",
-      "mkdir -p \"$CHROOT_DIR/data/local/tmp\"",
-      "mount --bind /data/local/tmp \"$CHROOT_DIR/data/local/tmp\"",
-      "mkdir -p \"$CHROOT_DIR/system\"",
-      "mount --bind /system \"$CHROOT_DIR/system\"",
-      "mkdir -p \"$CHROOT_DIR/linkerconfig\"",
-      "mount --bind /linkerconfig \"$CHROOT_DIR/linkerconfig\"",
-      "for a in `ls /apex`; do",
-      "  a_base=`echo \"$a\" | sed 's/@.*//'`",
-      "  if [ -d \"/apex/$a\" ] && [ ! -f \"$CHROOT_DIR/apex/$a_base/apex_manifest.pb\" ]; then",
-      "    mkdir -p \"$CHROOT_DIR/apex/$a\" && mount --bind \"/apex/$a\" \"$CHROOT_DIR/apex/$a\"",
-      "  fi",
-      "done",
-      "chroot \"$CHROOT_DIR\" /system/bin/sh \"$@\"",
+        "#!/bin/sh",
+        "set -e",
+        "mount -o rprivate none /",
+        f'CHROOT_DIR="{DEVICE_DIR}/chroot"',
+        'mkdir -p "$CHROOT_DIR/proc"',
+        'mount -t proc proc "$CHROOT_DIR/proc"',
+        'mkdir -p "$CHROOT_DIR/sys"',
+        'mount -t sysfs sysfs "$CHROOT_DIR/sys"',
+        'mkdir -p "$CHROOT_DIR/dev"',
+        'mount --bind /dev "$CHROOT_DIR/dev"',
+        'mkdir -p "$CHROOT_DIR/data/local/tmp"',
+        'mount --bind /data/local/tmp "$CHROOT_DIR/data/local/tmp"',
+        'mkdir -p "$CHROOT_DIR/system"',
+        'mount --bind /system "$CHROOT_DIR/system"',
+        'mkdir -p "$CHROOT_DIR/linkerconfig"',
+        'mount --bind /linkerconfig "$CHROOT_DIR/linkerconfig"',
+        "for a in `ls /apex`; do",
+        "  a_base=`echo \"$a\" | sed 's/@.*//'`",
+        '  if [ -d "/apex/$a" ] && [ ! -f "$CHROOT_DIR/apex/$a_base/apex_manifest.pb" ]; then',
+        '    mkdir -p "$CHROOT_DIR/apex/$a" && mount --bind "/apex/$a" "$CHROOT_DIR/apex/$a"',
+        "  fi",
+        "done",
+        'chroot "$CHROOT_DIR" /system/bin/sh "$@"',
     ]))
     wrap = ["sh", f"{DEVICE_DIR}/{wrapper1.name}"]
   else:
     # All tests need signal_dumper to handle timeouts and backtraces.
     wrapper = out / f"wrapper.{isa}.sh"
     wrapper.write_text("\n".join([
-      "#!/bin/sh",
-      "set -e",
-      F"export PATH=$PATH:{DEVICE_DIR}/chroot/apex/com.android.art/bin",
-      "sh $@",
+        "#!/bin/sh",
+        "set -e",
+        f"export PATH=$PATH:{DEVICE_DIR}/chroot/apex/com.android.art/bin",
+        "sh $@",
     ]))
     wrap = ["sh", f"{DEVICE_DIR}/{wrapper.name}"]
 
-  setup = out / f"setup.{isa}.sh"
-  setup.write_text("\n".join(create_setup_script(bitness, isa)))
+  setup_name = f"setup.{isa}.sh"
+  (out / setup_name).write_text("\n".join(create_setup_script(bitness, isa)))
+
+  setup_entry = {
+      "name": f"{prefix}.setup#compile-boot-image",
+      "tags": tags,
+      "cmds": [
+          {"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/chroot"]},
+          {"kind": "push", "args": ["../chroot", f"{DEVICE_DIR}/chroot"]},
+          *([
+              {"kind": "push", "args": [f"wrapper1.{isa}.sh", f"{DEVICE_DIR}/wrapper1.{isa}.sh"]},
+              {"kind": "push", "args": [f"wrapper2.{isa}.sh", f"{DEVICE_DIR}/wrapper2.{isa}.sh"]},
+          ] if root else [
+              {"kind": "push", "args": [f"wrapper.{isa}.sh", f"{DEVICE_DIR}/wrapper.{isa}.sh"]},
+          ]),
+          {"kind": "push", "args": [setup_name, f"{DEVICE_DIR}/{setup_name}"]},
+          {"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/test"]},
+          {"kind": "shell", "args": wrap + [f"{DEVICE_DIR}/{setup_name}"]},
+      ],
+  }
+  return setup_entry, wrap
+
+
+# Create bash scripts that can fully execute the run tests.
+# This can be used in CI to execute the tests without running `testrunner.py`.
+# This takes into account any custom behaviour defined in per-test `run.py`.
+# We generate distinct scripts for all of the pre-defined variants.
+def create_ci_runner_scripts(
+    out: Path,
+    mode: str,
+    test_names: List[str],
+    bitness: int,
+    isa: str,
+    root: bool,
+    tags: List[str],
+    setup_name: str,
+    wrap: List[str],
+) -> List[Dict[str, Any]]:
+  assert bitness in {32, 64}
+  DEVICE_DIR = Path("/data/local/tmp/art")
+  out.mkdir(parents=True, exist_ok=True)
+  old_files = set(Path(out).glob("*/*.sh"))
+
+  prefix = f"run-test-{isa}" + ("-root" if root else "-no-root")
 
   skip = knownfailures.TRADEFED
   if not root:
     skip = skip | knownfailures.TRADEFED_NO_ROOT
   test_names = list(set(test_names) - skip)
   if not test_names:
-    return {}
+    return []
 
   python = sys.executable
   script = 'art/test/testrunner/testrunner.py'
@@ -186,25 +232,7 @@ def create_ci_runner_scripts(out: Path, mode: str, test_names: List[str], bitnes
       args += ["--ndebug"]
     subprocess.run([python, script] + args + test_names, env=envs, check=True)
 
-  prefix = f"run-test-{isa}" + ("-root" if root else "-no-root")
-
-  def make_setup() -> Dict[str, Any]:
-    name = f"{prefix}.setup#compile-boot-image"
-    cmds: List[Dict[str, Any]] = []
-    cmds.append({"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/chroot"]})
-    cmds.append({"kind": "push", "args": ["../chroot", f"{DEVICE_DIR}/chroot"]})
-    if root:
-      cmds.append({"kind": "push", "args": [f"{wrapper1.name}", f"{DEVICE_DIR}/{wrapper1.name}"]})
-      cmds.append({"kind": "push", "args": [f"{wrapper2.name}", f"{DEVICE_DIR}/{wrapper2.name}"]})
-    else:
-      cmds.append({"kind": "push", "args": [f"{wrapper.name}", f"{DEVICE_DIR}/{wrapper.name}"]})
-    cmds.append({"kind": "push", "args": [f"{setup.name}", f"{DEVICE_DIR}/{setup.name}"]})
-    cmds.append({"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/test"]})
-    cmds.append({"kind": "shell", "args": wrap + [f"{DEVICE_DIR}/{setup.name}"]})
-    return {"name": name, "tags": tags, "cmds": cmds}
-
-  setup = make_setup()
-  tests: List[Dict[str, Any]] = [setup]
+  tests: List[Dict[str, Any]] = []
   for runner in sorted(set(Path(out).glob("*/*.sh")) - old_files):
     test_name = runner.parent.name
     m = re.search("FULL_TEST_NAME=(.*)", runner.read_text())
@@ -219,13 +247,63 @@ def create_ci_runner_scripts(out: Path, mode: str, test_names: List[str], bitnes
     tests.append({
       "name": full_name,
       "tags": tags + extra_tags,
-      "deps": [setup["name"]],
+      "deps": [setup_name],
       "cmds": [
         {"kind": "push", "args": [f"../{mode}/{test_name}", f"{target_dir}"]},
         {"kind": "push", "args": [str(runner.relative_to(out)), f"{target_dir}/run.sh"]},
         {"kind": "shell", "args": wrap + [f"{target_dir}/run.sh"]},
       ],
     })
+  return tests
+
+
+# Create bash scripts that can execute gtests on device inside chroot.
+def create_ci_gtest_runner_scripts(
+    out: Path,
+    test_names: List[str],
+    isa: str,
+    root: bool,
+    tags: List[str],
+    setup_name: str,
+    wrap: List[str],
+) -> List[Dict[str, Any]]:
+  if not test_names:
+    return []
+
+  DEVICE_DIR = Path("/data/local/tmp/art")
+  out.mkdir(parents=True, exist_ok=True)
+  prefix = f"gtest-{isa}" + ("-root" if root else "-no-root")
+  tests: List[Dict[str, Any]] = []
+
+  for test_name in sorted(test_names):
+    test_dir = out / test_name
+    test_dir.mkdir(parents=True, exist_ok=True)
+
+    disabled = DISABLED_GTEST_TESTS.get(test_name, "")
+    gtest_filter_arg = f' --gtest_filter="-{disabled}"' if disabled else ""
+
+    runner_script = test_dir / f"run_{isa}.sh"
+    runner_script.write_text("\n".join([
+        "#!/bin/sh",
+        "set -e",
+        "export ANDROID_ART_ROOT=/apex/com.android.art",
+        "export ANDROID_I18N_ROOT=/apex/com.android.i18n",
+        "export ANDROID_TZDATA_ROOT=/apex/com.android.tzdata",
+        f'/apex/com.android.art/bin/art/{isa}/{test_name}{gtest_filter_arg} "$@"',
+    ]))
+
+    full_name = f"{prefix}.{test_name}#{test_name}"
+    target_dir = f"{DEVICE_DIR}/test/{test_name}_{isa}"
+    tests.append({
+        "name": full_name,
+        "tags": tags,
+        "deps": [setup_name],
+        "cmds": [
+            {"kind": "push", "args": [str(runner_script.relative_to(out)), f"{target_dir}/run.sh"]},
+            {"kind": "shell", "args": wrap + [f"{target_dir}/run.sh"]},
+        ],
+    })
+
   return tests
 
 
@@ -265,24 +343,59 @@ def main() -> None:
     out = ziproot / "runner"
     out.mkdir(parents=True, exist_ok=True)
     dst = out / args.out.with_suffix(".tests.json").name
+
     tests_runner: List[Dict[str, Any]] = []
+    chroot_art_bin = out_zip_dir / "chroot" / "apex" / "com.android.art" / "bin" / "art"
     for bitness, isa, adb_tags in [
         (32, "arm", ["armeabi-v7a"]),
         (64, "arm64", ["arm64-v8a"]),
         (32, "x86", ["x86"]),
         (64, "x86_64", ["x86_64"]),
-      ]:
+    ]:
+      isa_bin_dir = chroot_art_bin / isa
+      gtest_names = sorted([
+          f.name for f in isa_bin_dir.iterdir()
+          if f.is_file() and f.name.startswith("art_") and f.name.endswith("_tests")
+      ]) if isa_bin_dir.exists() else []
+
       for root, root_tags in [
-        (True, ["root"]),
-        (False, ["no-root"]),
+          (True, ["root"]),
+          (False, ["no-root"]),
       ]:
         tags = adb_tags + root_tags
-        tests_runner += create_ci_runner_scripts(out, "target", test_names, bitness, isa, root, tags)
+        prefix = f"run-test-{isa}" + ("-root" if root else "-no-root")
+        setup, wrap = create_setup_entry(out, prefix, bitness, isa, root, tags)
+        tests_runner.append(setup)
+        tests_runner += create_ci_runner_scripts(
+            out,
+            "target",
+            test_names,
+            bitness,
+            isa,
+            root,
+            tags + ["runtest"],
+            setup["name"],
+            wrap,
+        )
+        tests_runner += create_ci_gtest_runner_scripts(
+            out,
+            gtest_names,
+            isa,
+            root,
+            tags + ["gtest"],
+            setup["name"],
+            wrap,
+        )
+
     dst.write_text(json.dumps(tests_runner, indent=2))
 
     out_path = android_build_top / args.out if not args.out.is_absolute() else args.out
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    soong_zip = android_build_top / args.soong_zip if not args.soong_zip.is_absolute() else args.soong_zip
+    soong_zip = (
+        android_build_top / args.soong_zip
+        if not args.soong_zip.is_absolute()
+        else args.soong_zip
+    )
     subprocess.run([
         str(soong_zip),
         "-L", "0",

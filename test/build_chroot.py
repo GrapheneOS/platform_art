@@ -47,6 +47,20 @@ def is_64_bit(so_file: Path) -> bool:
   return False
 
 
+def get_elf_arch(elf_path: Path) -> str:
+  try:
+    with open(elf_path, "rb") as f:
+      hdr = f.read(20)
+      if not hdr.startswith(b"\x7fELF"):
+        return "arm64" if is_64_bit(elf_path) else "arm"
+      machine = int.from_bytes(hdr[18:20], byteorder="little")
+      return {40: "arm", 183: "arm64", 3: "x86", 62: "x86_64", 243: "riscv64"}.get(
+          machine, "arm64" if is_64_bit(elf_path) else "arm"
+      )
+  except Exception:
+    return "arm64" if is_64_bit(elf_path) else "arm"
+
+
 class ChrootBuilder:
   """Builds a chroot guest filesystem by extracting APEXes."""
 
@@ -97,6 +111,14 @@ class ChrootBuilder:
     shutil.copy2(so_file, dest)
 
   def copy_bin(self, bin_file: Path, apex_dir: Path) -> None:
+    if bin_file.name.startswith("art_") and bin_file.name.endswith("_tests"):
+      arch = get_elf_arch(bin_file)
+      bin_dir = apex_dir / "com.android.art" / "bin" / "art" / arch
+      bin_dir.mkdir(parents=True, exist_ok=True)
+      dest = bin_dir / bin_file.name
+      shutil.copy2(bin_file, dest)
+      return
+
     bin_dir = apex_dir / "com.android.art" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     dest = bin_dir / bin_file.name
@@ -115,17 +137,32 @@ class ChrootBuilder:
       symlink.unlink(missing_ok=True)
       symlink.symlink_to(bin_file.name)
 
+  def copy_jar(self, jar_file: Path, apex_dir: Path, arch: str) -> None:
+    dest = apex_dir / "com.android.art" / "bin" / "art" / arch / jar_file.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(jar_file, dest)
+
   def build(self, out_zip: Path, input_files: List[Path]) -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
       root = Path(temp_dir)
       apex_dir = root / "apex"
       apex_dir.mkdir(parents=True, exist_ok=True)
 
+      arch = "arm64"
+      for input_file in input_files:
+        if (
+            input_file.name.startswith("art_") and input_file.name.endswith("_tests")
+        ) or input_file.name.endswith(".so"):
+          arch = get_elf_arch(input_file)
+          break
+
       for input_file in input_files:
         if input_file.name.endswith(".apex") or input_file.name.endswith(".capex"):
           self.extract_apex(input_file, apex_dir)
         elif input_file.name.endswith(".so"):
           self.copy_so(input_file, apex_dir)
+        elif input_file.name.endswith((".jar", ".dex", ".zip")):
+          self.copy_jar(input_file, apex_dir, arch)
         else:
           self.copy_bin(input_file, apex_dir)
 
