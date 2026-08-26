@@ -723,6 +723,7 @@ void* Thread::CreateCallback(void* arg) {
       Handle<mirror::VirtualThreadContext> v_context = hs.NewHandle(
           ObjPtr<mirror::VirtualThreadContext>::DownCast(runnable));
       uint8_t flags = v_context->GetParkedStates() != nullptr ? VirtualThreadFlag::kUnparking : 0;
+      flags |= VirtualThreadFlag::kForceSwitchInterpreter;
       uint32_t thin_lock_id = v_context->GetMonitorThreadId();
       DCHECK_GT(thin_lock_id, 0u);
       MountedVirtualThreadData mounted_data((uint32_t)thin_lock_id, self->GetThreadId(), flags);
@@ -3478,7 +3479,11 @@ static ObjPtr<mirror::StackTraceElement> CreateStackTraceElement(
     if (source_file == nullptr) {
       // Create artificial filename based on SHA1 of the dex file.
       DexFile::Sha1 hash = method->GetDeclaringClass()->GetDexFile().GetSha1();
-      snprintf(source_file_buffer, sizeof(source_file_buffer), "dex-id-%s", hash.ToHex().data());
+      snprintf(source_file_buffer,
+               sizeof(source_file_buffer),
+               "dex-id-%s-%u",
+               hash.ToHex().data(),
+               method->GetDexMethodIndex());
       source_file = source_file_buffer;
     }
     source_name_object.Assign(mirror::String::AllocFromModifiedUtf8(soa.Self(), source_file));

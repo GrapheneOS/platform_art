@@ -1,5 +1,5 @@
 java.lang.Error
-	at Main.main(dex-id-<hash>:2)
+	at Main.main(dex-id-<hash>-2:2)
 java.lang.NullPointerException
-	at Main.doThrow(dex-id-<hash>:0)
-	at Main.main(dex-id-<hash>:16)
+	at Main.doThrow(dex-id-<hash>-1:0)
+	at Main.main(dex-id-<hash>-2:16)

@@ -21,6 +21,7 @@ Extracts APEXes into a chroot/apex/ directory structure for use in tradefed.
 
 import argparse
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from typing import List
@@ -29,6 +30,21 @@ APEX_RENAMES = {
     "com.android.art.testing": "com.android.art",
     "art_fake_com.android.os.statsd": "com.android.os.statsd",
 }
+
+INTERNAL_TEST_LIBS = {
+    "libarttest.so",
+    "libarttestd.so",
+    "libtiagent.so",
+    "libtiagentd.so",
+}
+
+
+def is_64_bit(so_file: Path) -> bool:
+  with open(so_file, "rb") as f:
+    header = f.read(5)
+    if header.startswith(b"\x7fELF"):
+      return header[4] == 2  # ELFCLASS64
+  return False
 
 
 class ChrootBuilder:
@@ -64,6 +80,41 @@ class ChrootBuilder:
   ]
     subprocess.run(cmd, check=True)
 
+  def copy_so(self, so_file: Path, apex_dir: Path) -> None:
+    lib_dir_name = "lib64" if is_64_bit(so_file) else "lib"
+    art_dir = apex_dir / "com.android.art"
+    if so_file.name in INTERNAL_TEST_LIBS:
+      dest = (
+          art_dir
+          / lib_dir_name
+          / "com.android.art"
+          / lib_dir_name
+          / so_file.name
+      )
+    else:
+      dest = art_dir / lib_dir_name / so_file.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(so_file, dest)
+
+  def copy_bin(self, bin_file: Path, apex_dir: Path) -> None:
+    bin_dir = apex_dir / "com.android.art" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    dest = bin_dir / bin_file.name
+    shutil.copy2(bin_file, dest)
+    if bin_file.name in (
+        "dex2oatd64",
+        "dex2oatd32",
+        "signal_dumper64",
+        "signal_dumper32",
+        "imgdiag64",
+        "imgdiag32",
+        "imgdiagd64",
+        "imgdiagd32",
+    ):
+      symlink = bin_dir / bin_file.name[:-2]
+      symlink.unlink(missing_ok=True)
+      symlink.symlink_to(bin_file.name)
+
   def build(self, out_zip: Path, input_files: List[Path]) -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
       root = Path(temp_dir)
@@ -73,6 +124,10 @@ class ChrootBuilder:
       for input_file in input_files:
         if input_file.name.endswith(".apex") or input_file.name.endswith(".capex"):
           self.extract_apex(input_file, apex_dir)
+        elif input_file.name.endswith(".so"):
+          self.copy_so(input_file, apex_dir)
+        else:
+          self.copy_bin(input_file, apex_dir)
 
       out_zip.parent.mkdir(parents=True, exist_ok=True)
       subprocess.run(
