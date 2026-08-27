@@ -1877,14 +1877,10 @@
         "description": ["Test uses Android-specific @DeadReferenceSafe annotation."]
     },
     {
-        "tests": ["2406-synchronization-value-classes",
-                  "2420-value-classes-comparison",
-                  "2422-varhandle-cas-valueclasses",
-                  "2423-value-classes-identityhashcode"],
+        "tests": ["2406-synchronization-value-classes"],
         "variant": "jvm",
         "bug": "b/488315413",
-        "description": ["Value classes are a preview feature of Java 28, so these tests could",
-                        "be enabled on JVM only when the next LTS release lands Android repo."]
+        "description": ["Value classes are not even a preview feature"]
     },
     {
         "tests": ["2302-checker-multiple-invoke-static"],

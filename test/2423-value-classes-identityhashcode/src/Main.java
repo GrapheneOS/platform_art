@@ -45,18 +45,6 @@ public class Main {
             assertSameIdentityHashCode($noinline$new(l), $noinline$valueOf(l));
         }
 
-        // This is just a sanity check:
-        for (int i = -100; i < 101; ++i) {
-            for (int j = -101; j < 101; ++j) {
-                if (i != j) {
-                    assertDifferentIdentityHashCode($noinline$valueOf(i), $noinline$valueOf(j));
-                    assertDifferentIdentityHashCode(
-                        $noinline$valueOf((long) i),
-                        $noinline$valueOf((long) j));
-                }
-            }
-        }
-
         LocalDateTime ldt = LocalDateTime.now();
         assertSameIdentityHashCode($noinline$identity(ldt), $noinline$identity(ldt));
 
@@ -96,53 +84,9 @@ public class Main {
         assertSameIdentityHashCode(
             $noinline$identity(new NoFields()), $noinline$identity(new NoFields()));
 
-        assertSameIdentityHashCode($noinline$allTypes(seed), $noinline$allTypes(seed));
-
-        assertDifferentIdentityHashCode(
-            new AllTypes(true,  (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(false, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed));
-        assertDifferentIdentityHashCode(
+        assertSameIdentityHashCode(
             new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 2, 'a', (short) 1, 1, 1f, 1L, 1d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'b', (short) 1, 1, 1f, 1L, 1d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'a', (short) 2, 1, 1f, 1L, 1d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 2, 1f, 1L, 1d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 2f, 1L, 1d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 2L, 1d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 2d, seed));
-        assertDifferentIdentityHashCode(
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed),
-            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, new Object()));
-
-        assertSameIdentityHashCode($noinline$baseImpl(seed, 10),
-                                   $noinline$baseImpl(seed, 10));
-        assertDifferentIdentityHashCode($noinline$baseImpl(seed, 10),
-                                        $noinline$baseImpl(seed, 11));
-
-        assertSameIdentityHashCode($noinline$class62(null), $noinline$class62(null));
-        assertSameIdentityHashCode($noinline$class62(seed), $noinline$class62(seed));
-        assertSameIdentityHashCode($noinline$class62($noinline$class62(seed)),
-                                   $noinline$class62($noinline$class62(seed)));
-        assertSameIdentityHashCode($noinline$class62(seed, $noinline$valueOf(1)),
-                                   $noinline$class62(seed, $noinline$valueOf(1)));
-        assertDifferentIdentityHashCode($noinline$class62(seed, $noinline$valueOf(1)),
-                                        $noinline$class62(seed, $noinline$valueOf(2)));
-
-        assertDifferentIdentityHashCode($noinline$class33(seed, 10), $noinline$class33(seed, 11));
-
-        assertSameIdentityHashCode($noinline$class33(seed, 100), $noinline$class33(seed, 100));
+            new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, seed));
     }
 
     private static void assertSameIdentityHashCode(Object lhs, Object rhs) {
@@ -205,26 +149,6 @@ public class Main {
         return new Long(value);
     }
 
-    private static AllTypes $noinline$allTypes(Object obj) {
-        return new AllTypes(true, (byte) 1, 'a', (short) 1, 1, 1f, 1L, 1d, obj);
-    }
-
-    private static Base $noinline$baseImpl(Object obj, int val) {
-        return new BaseImpl(obj, val);
-    }
-
-    private static Class33 $noinline$class33(Object obj, int val) {
-        return new Class33(obj, val);
-    }
-
-    private static Class62 $noinline$class62(Object obj) {
-        return new Class62(obj, obj);
-    }
-
-    private static Class62 $noinline$class62(Object obj, Object obj2) {
-        return new Class62(obj, obj2);
-    }
-
     private static Optional deepOptional(Object seed) {
         Optional optional = Optional.ofNullable(seed);
         for (int i = 0; i < 5000; ++i) {
@@ -244,12 +168,14 @@ public class Main {
     private static Record2 nestedRecord2(Object seed1, Object seed2) {
         Object left = seed1;
         Object right = seed2;
+        Record2 record2 = null;
         for (int i = 0; i < 5000; ++i) {
+            record2 = new Record2(left, right);
             Object old_left = left;
             left = new Record2(left, right);
             right = new Record2(right, old_left);
         }
-        return new Record2(left, right);
+        return record2;
     }
 
     private static native boolean valueClassesEnabled();

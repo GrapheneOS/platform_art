@@ -46,7 +46,6 @@
 #include "object_array-inl.h"
 #include "read_barrier_option.h"
 #include "runtime.h"
-#include "runtime_globals.h"
 #include "thread.h"
 #include "throwable.h"
 #include "well_known_classes.h"
@@ -376,9 +375,9 @@ int32_t IdentityHashCodeValueClass(Handle<Object> obj) REQUIRES_SHARED(Locks::mu
   StackHandleScope<1> hs(Thread::Current());
 
   int32_t hash = 0;
-  Handle<Class> klazz = hs.NewHandle(obj->GetClass());
+  MutableHandle<Class> klazz = hs.NewHandle(obj->GetClass());
 
-  constexpr uint32_t start = kObjectHeaderSize;
+  constexpr uint32_t start = mirror::Object::InstanceSize();
   uint32_t end = RoundUp(klazz->GetObjectSize(), kObjectAlignment);
 
   // Non-flattened value objects have headers and identity hash code can be stored there like
@@ -392,8 +391,9 @@ int32_t IdentityHashCodeValueClass(Handle<Object> obj) REQUIRES_SHARED(Locks::mu
 
   // Value classes identity hash code is currently calculated in the following way:
   //   * Classes w/o references: hash code is the sum of its 32-bit chunks.
-  //   * Classes w/ references: sum of identity hash codes of stored references and
+  //   * Classes with less than 32 references: sum of identity hash codes of stored references and
   //     the rest non-reference 32-bit chunks.
+  //   * Classes with 32 references or more: sum of identity hash code of its fields.
 
   // Class has no references.
   if ((klazz->GetClassFlags() & kClassFlagNoReferenceFields) != 0) {
@@ -401,62 +401,69 @@ int32_t IdentityHashCodeValueClass(Handle<Object> obj) REQUIRES_SHARED(Locks::mu
       hash += obj->GetField32(MemberOffset(offset));
     }
   } else {
-    auto segment_hash_code =
-        [obj, &hash](uint32_t start_offset, uint32_t end_offset, uint32_t ref_offsets)
-            REQUIRES_SHARED(Locks::mutator_lock_) {
-      DCHECK_EQ(sizeof(uint32_t), sizeof(HeapReference<Object>));
-      DCHECK_EQ(start_offset % kObjectAlignment, 0u);
-      DCHECK_EQ(end_offset % kObjectAlignment, 0u);
-      while (ref_offsets != 0) {
-        DCHECK_LT(start_offset, end_offset);
-        if ((ref_offsets & 1) != 0) {
-          mirror::Object* ref_field =
-              obj->GetFieldObject<mirror::Object>(MemberOffset(start_offset));
+    uint32_t refs_offset = klazz->GetReferenceInstanceOffsets();
+    // Class has no more than 31 reference fields.
+    if ((refs_offset & Class::kVisitReferencesSlowpathMask) == 0) {
+      for (uint32_t offset = start; offset < end; offset += sizeof(uint32_t)) {
+        uint32_t index = (offset - start) / sizeof(uint32_t);
+        if ((refs_offset & (1 << index)) == 0) {
+          hash += obj->GetField32(MemberOffset(offset));
+        } else {
+          mirror::Object* ref_field = obj->GetFieldObject<mirror::Object>(MemberOffset(offset));
           if (ref_field != nullptr) {
             hash += ref_field->IdentityHashCode();
           }
-        } else {
-          hash += obj->GetField32(MemberOffset(start_offset));
         }
-        ref_offsets >>= 1;
-        start_offset += sizeof(HeapReference<Object>);
       }
-      while (start_offset < end_offset) {
-        hash += obj->GetField32(MemberOffset(start_offset));
-        start_offset += sizeof(uint32_t);
-      }
-    };
-    uint32_t ref_offsets = klazz->GetReferenceInstanceOffsets();
-    DCHECK_NE(ref_offsets, 0u) << klazz->PrettyDescriptor();
-    if ((ref_offsets & Class::kVisitReferencesSlowpathMask) == 0) {
-      segment_hash_code(kObjectHeaderSize, end, ref_offsets);
     } else {
-      uint32_t bitmap_num_words = ref_offsets & ~Class::kVisitReferencesSlowpathMask;
-      uint32_t class_size = klazz->GetClassSize();
-      for (size_t i = 0; i < bitmap_num_words; ++i) {
-        uint32_t* overflow_bitmap = reinterpret_cast<uint32_t*>(
-            reinterpret_cast<uint8_t*>(klazz.Get()) +
-            (class_size - bitmap_num_words * sizeof(uint32_t)));
-        segment_hash_code(kObjectHeaderSize + i * sizeof(HeapReference<Object>) * 32,
-                          std::min(end,
-                                   dchecked_integral_cast<uint32_t>(
-                                       kObjectHeaderSize +
-                                           (i + 1) * sizeof(HeapReference<Object>) * 32u)),
-                          overflow_bitmap[i]);
-      }
-      uint32_t bitmap_coverage_end = kObjectHeaderSize +
-                                     bitmap_num_words * sizeof(HeapReference<Object>) * 32;
-      if (end > bitmap_coverage_end) {
-        segment_hash_code(bitmap_coverage_end, end, /*ref_offsets=*/ 0u);
+      // Class has more than 31 reference fields.
+      for (; klazz->GetSuperClass() != nullptr; klazz.Assign(klazz->GetSuperClass())) {
+        for (ArtField& f : klazz->GetFields()) {
+          if (f.IsStatic() || !f.IsValid()) {
+            continue;
+          }
+
+          switch (f.GetTypeAsPrimitiveType(klazz.Get())) {
+            case Primitive::kPrimBoolean:
+              hash += f.GetBoolean(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimByte:
+              hash += f.GetByte(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimChar:
+              hash += f.GetChar(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimShort:
+              hash += f.GetShort(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimInt:
+            case Primitive::kPrimFloat:
+              // == operator compares FP fields in value classes bitwise, hence it is fine to
+              // have different hash codes for NaNs.
+              hash += f.Get32(klazz.Get(), obj.Get());
+              break;
+            case Primitive::kPrimLong:
+            case Primitive::kPrimDouble: {
+              uint64_t value = f.Get64(klazz.Get(), obj.Get());
+              hash += (value ^ (value >> 32));
+              break;
+            }
+            case Primitive::kPrimNot: {
+              ObjPtr<Object> ref_field = f.GetObject(klazz.Get(), obj.Get());
+              if (ref_field != nullptr) {
+                hash += ref_field->IdentityHashCode();
+              }
+              break;
+            }
+            case Primitive::kPrimVoid:
+              UNREACHABLE();
+          }
+        }
       }
     }
   }
 
-  // Current implementation is just a sum of 32-bit chunk and if a class holds one single int then
-  // identity hash codes of instances holding subsequent ints differentiating in high bits only
-  // have the same lower `LockWord::kHashSize` bits. Hence higher bits of hash should be utilized
-  // too.
-  return (hash & LockWord::kHashMask) ^ (static_cast<uint32_t>(hash) >> LockWord::kHashSize);
+  return hash & LockWord::kHashMask;
 }
 
 }  // namespace
