@@ -223,6 +223,9 @@ constexpr std::optional<int32_t> EncodeDatumId(DatumId datum_id) {
     case DatumId::kHiddenApiExemptionsOverwrite:
       return std::make_optional(
           statsd::ART_DATUM_DELTA_REPORTED__KIND__ART_DATUM_DELTA_HIDDEN_API_EXEMPTIONS_OVERWRITE);
+    case DatumId::kSpecialStaticFinalFieldOverwrite:
+      return std::make_optional(
+          statsd::ART_DATUM_DELTA_REPORTED__KIND__ART_DATUM_DELTA_SPECIAL_STATIC_FINAL_OVERWRITE_COUNT);
   }
 }
 
