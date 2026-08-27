@@ -2196,6 +2196,24 @@ const uint8_t* OatFile::End() const {
   return end_;
 }
 
+std::vector<OatFile::MadviseRegion> OatFile::GetMadviseRegions(bool only_startup) const {
+  std::vector<MadviseRegion> regions;
+  if (only_startup && CompilerFilter::IsAotCompilationEnabled(GetCompilerFilter())) {
+    const size_t size_madvise = std::min(
+        Size(),
+        static_cast<size_t>(GetOatHeader().GetExecutableOffset()) +
+            GetOatHeader().GetExecutableStartupCodeSize());
+    regions.push_back({Begin(), size_madvise});
+    if (DataImgRelRoBegin() != nullptr && DataImgRelRoEnd() > DataImgRelRoBegin()) {
+      regions.push_back(
+          {DataImgRelRoBegin(), static_cast<size_t>(DataImgRelRoEnd() - DataImgRelRoBegin())});
+    }
+  } else {
+    regions.push_back({Begin(), Size()});
+  }
+  return regions;
+}
+
 const uint8_t* OatFile::DexBegin() const {
   return vdex_->Begin();
 }
