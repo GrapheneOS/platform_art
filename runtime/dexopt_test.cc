@@ -16,9 +16,6 @@
 
 #include "dexopt_test.h"
 
-#include <gtest/gtest.h>
-#include <procinfo/process_map.h>
-
 #include <string>
 #include <vector>
 
@@ -26,7 +23,6 @@
 #include "android-base/strings.h"
 #include "arch/instruction_set.h"
 #include "base/file_utils.h"
-#include "base/mem_map.h"
 #include "common_runtime_test.h"
 #include "compiler_callbacks.h"
 #include "dex/art_dex_file_loader.h"
@@ -39,18 +35,6 @@
 #include "profile/profile_compilation_info.h"
 
 namespace art HIDDEN {
-void DexoptTest::SetUp() {
-  ReserveImageSpace();
-  Dex2oatEnvironmentTest::SetUp();
-}
-
-void DexoptTest::PreRuntimeCreate() {
-  std::string error_msg;
-  UnreserveImageSpace();
-}
-
-void DexoptTest::PostRuntimeCreate() { ReserveImageSpace(); }
-
 bool DexoptTest::Dex2Oat(const std::vector<std::string>& args, std::string* error_msg) {
   std::vector<std::string> argv;
   if (!CommonRuntimeTest::StartDex2OatCommandLine(&argv, error_msg)) {
@@ -236,44 +220,5 @@ void DexoptTest::GenerateSdmDmForTest(const std::string& dex_location,
   // Cleanup the temporary files.
   ASSERT_NO_FATAL_FAILURE(ClearDirectory(tmp_dir.c_str()));
 }
-
-void DexoptTest::ReserveImageSpace() {
-  MemMap::Init();
-
-  // Ensure a chunk of memory is reserved for the image space.
-  uint64_t reservation_start = ART_BASE_ADDRESS;
-  uint64_t reservation_end = ART_BASE_ADDRESS + 384 * MB;
-
-  std::vector<android::procinfo::MapInfo> maps;
-  ASSERT_TRUE(android::procinfo::ReadProcessMaps(getpid(), &maps));
-  for (const android::procinfo::MapInfo& map_info : maps) {
-    ReserveImageSpaceChunk(reservation_start, std::min(map_info.start, reservation_end));
-    reservation_start = std::max(reservation_start, map_info.end);
-    if (reservation_start >= reservation_end) {
-      break;
-    }
-  }
-  ReserveImageSpaceChunk(reservation_start, reservation_end);
-}
-
-void DexoptTest::ReserveImageSpaceChunk(uintptr_t start, uintptr_t end) {
-  if (start < end) {
-    std::string error_msg;
-    image_reservation_.push_back(MemMap::MapAnonymous("image reservation",
-                                                      reinterpret_cast<uint8_t*>(start),
-                                                      end - start,
-                                                      PROT_NONE,
-                                                      /*low_4gb=*/false,
-                                                      /*reuse=*/false,
-                                                      /*reservation=*/nullptr,
-                                                      &error_msg));
-    ASSERT_TRUE(image_reservation_.back().IsValid()) << error_msg;
-    LOG(INFO) << "Reserved space for image "
-              << reinterpret_cast<void*>(image_reservation_.back().Begin()) << "-"
-              << reinterpret_cast<void*>(image_reservation_.back().End());
-  }
-}
-
-void DexoptTest::UnreserveImageSpace() { image_reservation_.clear(); }
 
 }  // namespace art
