@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <memory>
 #include <random>
+#include <thread>
 #include <vector>
 
 #include "allocator.h"
@@ -730,6 +731,138 @@ TEST(BitVector, MovementFree) {
   }
   EXPECT_EQ(alloc.FreeCount(), 1u);
   EXPECT_EQ(alloc.AllocCount(), 1u);
+}
+
+TEST(BitVectorView, AtomicTestAndSetAndClear) {
+  uint32_t storage[2] = {0u, 0u};
+  BitVectorView<uint32_t> bvv(storage, 64);
+
+  // Initial state: no bits set.
+  EXPECT_FALSE(bvv.IsBitSet(5));
+  EXPECT_FALSE(bvv.IsBitSet(35));
+
+  // AtomicTestAndSetBit on a clear bit should return false (previous value) and set the bit.
+  EXPECT_FALSE(bvv.AtomicTestAndSetBit(5, std::memory_order_relaxed));
+  EXPECT_TRUE(bvv.IsBitSet(5));
+
+  // AtomicTestAndSetBit on an already set bit should return true and keep it set.
+  EXPECT_TRUE(bvv.AtomicTestAndSetBit(5, std::memory_order_relaxed));
+  EXPECT_TRUE(bvv.IsBitSet(5));
+
+  // AtomicTestAndClearBit on a set bit should return true (previous value) and clear the bit.
+  EXPECT_TRUE(bvv.AtomicTestAndClearBit(5, std::memory_order_relaxed));
+  EXPECT_FALSE(bvv.IsBitSet(5));
+
+  // AtomicTestAndClearBit on an already clear bit should return false and keep it clear.
+  EXPECT_FALSE(bvv.AtomicTestAndClearBit(5, std::memory_order_relaxed));
+  EXPECT_FALSE(bvv.IsBitSet(5));
+}
+
+TEST(BitVector, AtomicTestAndSetAndClear) {
+  Allocator* allocator = Allocator::GetCallocAllocator();
+
+  // 1. Non-expandable BitVector
+  BitVector bv_fixed(64, /*expandable=*/false, allocator);
+  EXPECT_FALSE(bv_fixed.IsBitSet(10));
+
+  // Atomic set/clear within bounds
+  EXPECT_FALSE(bv_fixed.AtomicTestAndSetBit(10));
+  EXPECT_TRUE(bv_fixed.IsBitSet(10));
+  EXPECT_TRUE(bv_fixed.AtomicTestAndSetBit(10));
+
+  EXPECT_TRUE(bv_fixed.AtomicTestAndClearBit(10));
+  EXPECT_FALSE(bv_fixed.IsBitSet(10));
+  EXPECT_FALSE(bv_fixed.AtomicTestAndClearBit(10));
+
+  // AtomicTestAndClearBit out of bounds on non-expandable returns false (bit is not set)
+  EXPECT_FALSE(bv_fixed.AtomicTestAndClearBit(100));
+
+  // 2. Expandable BitVector
+  BitVector bv_expandable(32, /*expandable=*/true, allocator);
+  EXPECT_FALSE(bv_expandable.IsBitSet(100));
+
+  // AtomicTestAndSetBit out of bounds should expand and set
+  EXPECT_FALSE(bv_expandable.AtomicTestAndSetBit(100));
+  EXPECT_TRUE(bv_expandable.IsBitSet(100));
+  EXPECT_TRUE(bv_expandable.AtomicTestAndSetBit(100));
+
+  EXPECT_TRUE(bv_expandable.AtomicTestAndClearBit(100));
+  EXPECT_FALSE(bv_expandable.IsBitSet(100));
+  EXPECT_FALSE(bv_expandable.AtomicTestAndClearBit(100));
+}
+
+TEST(BitVector, AtomicConcurrent) {
+  uint32_t storage[4] = {0u, 0u, 0u, 0u};
+  BitVectorView<uint32_t> bvv(storage, 128);
+
+  constexpr size_t kNumThreads = 8;
+  constexpr size_t kOpsPerThread = 10000;
+
+  // Threads will concurrently set and clear bits in the same word.
+  std::vector<std::thread> threads;
+  threads.reserve(kNumThreads);
+
+  for (size_t t = 0; t < kNumThreads; ++t) {
+    threads.emplace_back([&bvv, t]() {
+      for (size_t i = 0; i < kOpsPerThread; ++i) {
+        // Each thread operates on its own bit (t) and a shared bit (kNumThreads)
+        size_t own_bit = t;
+        size_t shared_bit = kNumThreads;
+
+        bool own = bvv.AtomicTestAndSetBit(own_bit, std::memory_order_relaxed);
+        EXPECT_FALSE(own);
+        bvv.AtomicTestAndSetBit(shared_bit, std::memory_order_relaxed);
+
+        own = bvv.AtomicTestAndClearBit(own_bit, std::memory_order_relaxed);
+        EXPECT_TRUE(own);
+        bvv.AtomicTestAndClearBit(shared_bit, std::memory_order_relaxed);
+      }
+    });
+  }
+
+  for (auto& th : threads) {
+    th.join();
+  }
+
+  // After all threads finish, all bits should be clear
+  for (size_t i = 0; i < 128; ++i) {
+    EXPECT_FALSE(bvv.IsBitSet(i)) << "Bit " << i << " was not cleared";
+  }
+}
+
+TEST(BitVectorView, AtomicIsBitSet) {
+  uint32_t storage[2] = {0u, 0u};
+  BitVectorView<uint32_t> bvv(storage, 64);
+
+  EXPECT_FALSE(bvv.AtomicIsBitSet(5, std::memory_order_relaxed));
+  EXPECT_FALSE(bvv.AtomicIsBitSet(35, std::memory_order_relaxed));
+
+  bvv.SetBit(5);
+  EXPECT_TRUE(bvv.AtomicIsBitSet(5, std::memory_order_relaxed));
+  EXPECT_FALSE(bvv.AtomicIsBitSet(35, std::memory_order_relaxed));
+
+  bvv.SetBit(35);
+  EXPECT_TRUE(bvv.AtomicIsBitSet(5, std::memory_order_relaxed));
+  EXPECT_TRUE(bvv.AtomicIsBitSet(35, std::memory_order_relaxed));
+
+  bvv.ClearBit(5);
+  EXPECT_FALSE(bvv.AtomicIsBitSet(5, std::memory_order_relaxed));
+  EXPECT_TRUE(bvv.AtomicIsBitSet(35, std::memory_order_relaxed));
+}
+
+TEST(BitVector, AtomicIsBitSet) {
+  Allocator* allocator = Allocator::GetCallocAllocator();
+  BitVector bv(64, /*expandable=*/false, allocator);
+
+  EXPECT_FALSE(bv.AtomicIsBitSet(10));
+  EXPECT_FALSE(bv.AtomicIsBitSet(100));  // Out of bounds -> false
+
+  bv.SetBit(10);
+  EXPECT_TRUE(bv.AtomicIsBitSet(10));
+  EXPECT_FALSE(bv.AtomicIsBitSet(100));
+
+  bv.ClearBit(10);
+  EXPECT_FALSE(bv.AtomicIsBitSet(10));
 }
 
 }  // namespace art

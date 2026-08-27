@@ -27,7 +27,6 @@ import re
 import subprocess
 import sys
 import zipfile
-import knownfailures
 
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
@@ -46,26 +45,8 @@ import traceback
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-from globals import BOOTCLASSPATH
-
 _fork_lock = threading.Lock()
 lock_file = None  # Keep alive as long as this process is alive.
-
-TRADEFED_VARIANTS = [
-    ["--baseline"],
-    ["--interpreter"],
-    ["--interp-ac"],
-    ["--jit", "--debuggable"],
-    ["--jit"],
-    ["--optimizing", "--debuggable"],
-    ["--optimizing"],
-    ["--speed-profile"],
-]
-
-TRADEFED_CTS_TESTS = {
-    "048-reflect-v8",
-    "018-stack-overflow",
-}
 
 # Debug option. Report commands that are taking a lot of user CPU time.
 REPORT_SLOW_COMMANDS = False
@@ -528,178 +509,6 @@ class BuildTestContext:
       else:
         zip(Path(self.test_name + ".jar"), Path("classes.dex"))
 
-# Create bash script that compiles the boot image on device.
-# This is currently only used for eng-prod testing (which is different
-# to the local and LUCI code paths that use buildbot-sync.sh script).
-def create_setup_script(bitness, isa):
-  assert bitness in {32, 64}
-  out = "/data/local/tmp/art/apex/art_boot_images"
-  jar = BOOTCLASSPATH
-  cmd = [
-    f"/apex/com.android.art/bin/{'dex2oat64' if bitness == 64 else 'dex2oat32'}",
-    "--runtime-arg", f"-Xbootclasspath:{':'.join(jar)}",
-    "--runtime-arg", f"-Xbootclasspath-locations:{':'.join(jar)}",
-  ] + [f"--dex-file={j}" for j in jar] + [f"--dex-location={j}" for j in jar] + [
-    f"--instruction-set={isa}",
-    "--base=0x70000000",
-    "--compiler-filter=speed-profile",
-    "--profile-file=/apex/com.android.art/etc/boot-image.prof",
-    "--avoid-storing-invocation",
-    "--generate-debug-info",
-    "--generate-build-id",
-    "--image-format=lz4hc",
-    "--strip",
-    "--android-root=out/empty",
-    f"--image={out}/{isa}/boot.art",
-    f"--oat-file={out}/{isa}/boot.oat",
-  ]
-  return [
-    "#!/bin/sh",
-    "set -e",
-    f"rm -rf {out}/{isa}",
-    f"mkdir -p {out}/{isa}",
-    " ".join(cmd),
-  ]
-
-# Create bash scripts that can fully execute the run tests.
-# This can be used in CI to execute the tests without running `testrunner.py`.
-# This takes into account any custom behaviour defined in per-test `run.py`.
-# We generate distinct scripts for all of the pre-defined variants.
-def create_ci_runner_scripts(out, mode, test_names, bitness, isa, root, tags) -> List[Dict[str, Any]]:
-  assert bitness in {32, 64}
-  DEVICE_DIR = Path("/data/local/tmp/art")
-  out.mkdir(parents=True, exist_ok=True)
-  old_files = set(Path(out).glob("*/*.sh"))
-
-  if root:
-    # Very simple wrapper to isolate the test execution.
-    # It is not full/proper chroot, and uses simpler solution for now.
-    # It runs in 'unshare' to make the mount points independent for this process
-    # (which applies only to this process, so there is no unmount needed later).
-    wrapper1 = out / f"wrapper1.{isa}.sh"
-    wrapper1.write_text("\n".join([
-      "#!/bin/sh",
-      "set -e",
-      f"su root unshare --mount sh {DEVICE_DIR}/wrapper2.{isa}.sh $@",
-    ]))
-
-    # Inner wrapper - set up chroot environment and execute command inside unshared namespace.
-    wrapper2 = out / f"wrapper2.{isa}.sh"
-    wrapper2.write_text("\n".join([
-      "#!/bin/sh",
-      "set -e",
-      "mount -o rprivate none /",
-      f"CHROOT_DIR=\"{DEVICE_DIR}/chroot\"",
-      "mkdir -p \"$CHROOT_DIR/proc\"",
-      "mount -t proc proc \"$CHROOT_DIR/proc\"",
-      "mkdir -p \"$CHROOT_DIR/sys\"",
-      "mount -t sysfs sysfs \"$CHROOT_DIR/sys\"",
-      "mkdir -p \"$CHROOT_DIR/dev\"",
-      "mount --bind /dev \"$CHROOT_DIR/dev\"",
-      "mkdir -p \"$CHROOT_DIR/data/local/tmp\"",
-      "mount --bind /data/local/tmp \"$CHROOT_DIR/data/local/tmp\"",
-      "mkdir -p \"$CHROOT_DIR/system\"",
-      "mount --bind /system \"$CHROOT_DIR/system\"",
-      "mkdir -p \"$CHROOT_DIR/linkerconfig\"",
-      "mount --bind /linkerconfig \"$CHROOT_DIR/linkerconfig\"",
-      "for a in `ls /apex`; do",
-      "  a_base=`echo \"$a\" | sed 's/@.*//'`",
-      "  if [ -d \"/apex/$a\" ] && [ ! -f \"$CHROOT_DIR/apex/$a_base/apex_manifest.pb\" ]; then",
-      "    mkdir -p \"$CHROOT_DIR/apex/$a\" && mount --bind \"/apex/$a\" \"$CHROOT_DIR/apex/$a\"",
-      "  fi",
-      "done",
-      "chroot \"$CHROOT_DIR\" /system/bin/sh \"$@\"",
-    ]))
-    wrap = ["sh", f"{DEVICE_DIR}/{wrapper1.name}"]
-  else:
-    # All tests need signal_dumper to handle timeouts and backtraces.
-    wrapper = out / f"wrapper.{isa}.sh"
-    wrapper.write_text("\n".join([
-      "#!/bin/sh",
-      "set -e",
-      F"export PATH=$PATH:{DEVICE_DIR}/chroot/apex/com.android.art/bin",
-      "sh $@",
-    ]))
-    wrap = ["sh", f"{DEVICE_DIR}/{wrapper.name}"]
-
-  setup = out / f"setup.{isa}.sh"
-  setup.write_text("\n".join(create_setup_script(bitness, isa)))
-
-  skip = knownfailures.TRADEFED
-  if not root:
-    skip = skip | knownfailures.TRADEFED_NO_ROOT
-  test_names = list(set(test_names) - skip)
-  if not test_names:
-    return {}
-
-  python = sys.executable
-  script = 'art/test/testrunner/testrunner.py'
-  envs = {
-    "ANDROID_BUILD_TOP": str(Path(getcwd()).absolute()),
-    "ART_TEST_RUN_FROM_SOONG": "true",
-    "TARGET_ARCH": isa,
-    "TMPDIR": Path(getcwd()) / "tmp",
-  }
-  variants = TRADEFED_VARIANTS
-  # TODO(b/530799320): Re-enable speed profile variant on no-root.
-  # It is disabled for now, because profman requires root/selinux.
-  if not root:
-    variants = [v for v in variants if "--speed-profile" not in v]
-  for variant in variants:
-    args = [
-      f"--run-test-option=--create-runner={out}",
-      f"-j={cpu_count()}",
-      f"--{mode}",
-      f"--{bitness}",
-    ] + variant
-    if root:
-      args += ["--debug"]
-    else:
-      args += ["--ndebug"]
-    run([python, script] + args + test_names, env=envs, check=True)
-
-  prefix = f"run-test-{isa}" + ("-root" if root else "-no-root")
-
-  def make_setup() -> Dict[str, Any]:
-    name = f"{prefix}.setup#compile-boot-image"
-    cmds: List[Dict[str, Any]] = []
-    cmds.append({"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/chroot"]})
-    cmds.append({"kind": "push", "args": ["../chroot", f"{DEVICE_DIR}/chroot"]})
-    if root:
-      cmds.append({"kind": "push", "args": [f"{wrapper1.name}", f"{DEVICE_DIR}/{wrapper1.name}"]})
-      cmds.append({"kind": "push", "args": [f"{wrapper2.name}", f"{DEVICE_DIR}/{wrapper2.name}"]})
-    else:
-      cmds.append({"kind": "push", "args": [f"{wrapper.name}", f"{DEVICE_DIR}/{wrapper.name}"]})
-    cmds.append({"kind": "push", "args": [f"{setup.name}", f"{DEVICE_DIR}/{setup.name}"]})
-    cmds.append({"kind": "shell", "args": ["rm", "-rf", f"{DEVICE_DIR}/test"]})
-    cmds.append({"kind": "shell", "args": wrap + [f"{DEVICE_DIR}/{setup.name}"]})
-    return {"name": name, "tags": tags, "cmds": cmds}
-
-  setup = make_setup()
-  tests: List[Dict[str, Any]] = [setup]
-  for runner in sorted(set(Path(out).glob("*/*.sh")) - old_files):
-    test_name = runner.parent.name
-    m = re.search("FULL_TEST_NAME=(.*)", runner.read_text())
-    assert m, f"Can not find full test name of {test_name}"
-    full_name = f"{prefix}.{test_name}#{m.group(1).replace(test_name, "")}"
-    extra_tags: List[str] = []
-    if test_name in TRADEFED_CTS_TESTS:
-      extra_tags += ["cts", "mcts"]
-
-    test_hash = runner.stem
-    target_dir = f"{DEVICE_DIR}/test/{test_hash}"
-    tests.append({
-      "name": full_name,
-      "tags": tags + extra_tags,
-      "deps": [setup["name"]],
-      "cmds": [
-        {"kind": "push", "args": [f"../{mode}/{test_name}", f"{target_dir}"]},
-        {"kind": "push", "args": [str(runner.relative_to(out)), f"{target_dir}/run.sh"]},
-        {"kind": "shell", "args": wrap + [f"{target_dir}/run.sh"]},
-      ],
-    })
-  return tests
-
 # If we build just individual shard, we want to split the work among all the cores,
 # but if the build system builds all shards, we don't want to overload the machine.
 # We don't know which situation we are in, so as simple work-around, we use a lock
@@ -783,26 +592,9 @@ def main() -> None:
       mode_dir = ziproot / mode / test_name
       if not mode_dir.exists():
         copytree(ziproot / "all" / test_name, mode_dir)
-  out = ziproot / "runner"
-  dst = out / args.out.with_suffix(".tests.json").name
-  tests_runner: List[Dict[str, Any]] = []
-  for bitness, isa, adb_tags in [
-      (32, "arm", ["armeabi-v7a"]),
-      (64, "arm64", ["arm64-v8a"]),
-      (32, "x86", ["x86"]),
-      (64, "x86_64", ["x86_64"]),
-    ]:
-    for root, root_tags in [
-      (True, ["root"]),
-      (False, ["no-root"]),
-    ]:
-      tags = adb_tags + root_tags
-      tests_runner += create_ci_runner_scripts(out, "target", test_names, bitness, isa, root, tags)
-  dst.write_text(json.dumps(tests_runner, indent=2))
-
   # Create the final zip file which contains the content of the temporary directory.
   soong_zip = android_build_top / args.soong_zip
-  dirs = ["host", "target", "jvm", "runner"]
+  dirs = ["host", "target", "jvm"]
   dir_args = [arg for d in dirs for arg in ("-D", ziproot / d)]
   run([soong_zip, "-L", "0", "-o", android_build_top / args.out, "-C", ziproot, *dir_args], check=True)
   rmtree(ziproot, ignore_errors=True)

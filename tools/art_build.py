@@ -78,7 +78,6 @@ ART_CORE_SHARED_LIBRARIES: List[str] = [
     "libopenjdk",
     "libopenjdkjvm",
     "libopenjdkjvmti",
-    "libjdwp",
 ]
 ART_CORE_SHARED_DEBUG_LIBRARIES: List[str] = [
     "libopenjdkd",

@@ -2859,13 +2859,6 @@ genrule_defaults {
         "988-method-trace/trace_fib.cc",
         "1953-pop-frame/src/art/Test1953.java",
         "1953-pop-frame/src/art/SuspendEvents.java",
-        // Files needed to generate runner scripts.
-        "testrunner/*.py",
-        "knownfailures.json",
-        "knownfailures.py",
-        "default_run.py",
-        "globals.py",
-        "run-test",
         "run_test_build.py",
     ],
     tools: [

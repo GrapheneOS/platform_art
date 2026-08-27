@@ -1802,6 +1802,7 @@
                 "2391-virtual-thread-sleeps",
                 "2392-virtual-thread-pinning-jni",
                 "2393-virtual-thread-pinning-monitor",
+                "2393-virtual-thread-unbalanced-monitor",
                 "2394-continuation-yields",
                 "2395-virtual-thread-class-initializer",
                 "2395-virtual-thread-reentrantlock",

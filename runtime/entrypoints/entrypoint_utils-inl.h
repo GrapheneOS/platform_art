@@ -21,6 +21,7 @@
 
 #include <sstream>
 
+#include "android-base/stringprintf.h"
 #include "art_field-inl.h"
 #include "art_method-inl.h"
 #include "base/pointer_size.h"
@@ -707,6 +708,12 @@ inline ObjPtr<mirror::Class> ResolveVerifyAndClinit(dex::TypeIndex type_idx,
   ObjPtr<mirror::Class> klass = class_linker->ResolveType(type_idx, referrer);
   if (UNLIKELY(klass == nullptr)) {
     CHECK(self->IsExceptionPending());
+    if (self->GetException() == Runtime::Current()->GetPreAllocatedNoClassDefFoundError()) {
+      const DexFile* dex_file = referrer->GetDexFile();
+      std::string msg = android::base::StringPrintf("Failed resolution of: %s",
+                                                    dex_file->GetTypeDescriptor(type_idx));
+      self->ThrowNewWrappedException("Ljava/lang/NoClassDefFoundError;", msg.c_str());
+    }
     return nullptr;  // Failure - Indicate to caller to deliver exception
   }
   // Perform access check if necessary.

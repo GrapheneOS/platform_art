@@ -107,7 +107,6 @@ class RuntimeImageHelper {
     class_table_(ClassDescriptorHash(this), ClassDescriptorEquals()) {}
 
   bool Generate(std::string* error_msg) {
-    ScopedObjectAccess soa(Thread::Current());
     if (!WriteObjects(error_msg)) {
       return false;
     }

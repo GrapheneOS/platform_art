@@ -23,6 +23,7 @@
 #include <iterator>
 #include <limits>
 
+#include "base/atomic.h"
 #include "bit_utils.h"
 #include "globals.h"
 #include "logging.h"
@@ -43,7 +44,12 @@ class Allocator;
 template <typename StorageType = size_t>
 class BitVectorView {
  public:
+  // `StorageType` can be a `const` type (e.g., `const uint32_t`) to create a read-only
+  // view of the bit vector. In that case, modifying functions (`SetBit`, `ClearBit`,
+  // `AtomicTestAndSetBit`, etc.) cannot be used, but read-only functions (`IsBitSet`,
+  // `AtomicIsBitSet`, etc.) remain accessible.
   using WordType = StorageType;
+  using NonConstWordType = std::remove_const_t<WordType>;
   static_assert(std::numeric_limits<WordType>::is_integer);
   static_assert(!std::numeric_limits<WordType>::is_signed);
   static constexpr size_t kWordBits = BitSizeOf<WordType>();
@@ -92,6 +98,34 @@ class BitVectorView {
   void ClearBit(size_t index) {
     DCHECK_LT(index, size_in_bits_);
     storage_[WordIndex(index)] &= ~BitMask(index);
+  }
+
+  // Atomically mark the specified bit as "set" and return the previous value.
+  bool AtomicTestAndSetBit(size_t index, std::memory_order order) {
+    DCHECK_LT(index, size_in_bits_);
+    const size_t word_index = WordIndex(index);
+    const WordType mask = BitMask(index);
+    std::atomic_ref<NonConstWordType> atomic_entry(storage_[word_index]);
+    return (atomic_entry.fetch_or(mask, order) & mask) != 0u;
+  }
+
+  // Atomically mark the specified bit as "clear" and return the previous value.
+  bool AtomicTestAndClearBit(size_t index, std::memory_order order) {
+    DCHECK_LT(index, size_in_bits_);
+    const size_t word_index = WordIndex(index);
+    const WordType mask = BitMask(index);
+    std::atomic_ref<NonConstWordType> atomic_entry(storage_[word_index]);
+    return (atomic_entry.fetch_and(~mask, order) & mask) != 0u;
+  }
+
+  // Atomically determine whether or not the specified bit is set.
+  bool AtomicIsBitSet(size_t index, std::memory_order order) const {
+    DCHECK_LT(index, size_in_bits_);
+    const size_t word_index = WordIndex(index);
+    const WordType mask = BitMask(index);
+    std::atomic_ref<NonConstWordType>
+        atomic_entry(const_cast<NonConstWordType&>(storage_[word_index]));
+    return (atomic_entry.load(order) & mask) != 0u;
   }
 
   // Determine whether or not the specified bit is set.
@@ -265,6 +299,27 @@ class BitVector {
       // Otherwise, go ahead and clear it.
       AsView().ClearBit(idx);
     }
+  }
+
+  // Atomically mark the specified bit as "set" and return the previous value.
+  bool AtomicTestAndSetBit(uint32_t idx, std::memory_order order = std::memory_order_relaxed) {
+    if (idx >= storage_size_ * kWordBits) {
+      EnsureSize(idx);
+    }
+    return AsView().AtomicTestAndSetBit(idx, order);
+  }
+
+  // Atomically mark the specified bit as "clear" and return the previous value.
+  bool AtomicTestAndClearBit(uint32_t idx, std::memory_order order = std::memory_order_relaxed) {
+    if (idx < storage_size_ * kWordBits) {
+      return AsView().AtomicTestAndClearBit(idx, order);
+    }
+    return false;
+  }
+
+  // Atomically determine whether or not the specified bit is set.
+  bool AtomicIsBitSet(uint32_t idx, std::memory_order order = std::memory_order_relaxed) const {
+    return (idx < (storage_size_ * kWordBits)) && AsView().AtomicIsBitSet(idx, order);
   }
 
   // Determine whether or not the specified bit is set.

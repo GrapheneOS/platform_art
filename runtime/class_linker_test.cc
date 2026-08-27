@@ -942,6 +942,30 @@ TEST_F(ClassLinkerTest, FindClassNonexistent) {
   AssertNonExistentClass("LNoSuchClass;");
 }
 
+TEST_F(ClassLinkerTest, ResolveNonexistentBootClassType) {
+  ScopedObjectAccess soa(Thread::Current());
+  StackHandleScope<2> hs(soa.Self());
+  std::vector<std::unique_ptr<const DexFile>> dex_files = OpenTestDexFiles("StaticsFromCode");
+  ASSERT_FALSE(dex_files.empty());
+  const DexFile* dex_file = dex_files[0].get();
+  Handle<mirror::DexCache> dex_cache =
+      hs.NewHandle(class_linker_->RegisterDexFile(*dex_file, nullptr));
+  ASSERT_TRUE(dex_cache != nullptr);
+  const dex::TypeId* type_id = dex_file->FindTypeId("LStaticsFromCode;");
+  ASSERT_TRUE(type_id != nullptr);
+  dex::TypeIndex type_idx = dex_file->GetIndexForTypeId(*type_id);
+
+  // During verification / type lookup with null class loader, ResolveType uses the
+  // fast pre-allocated NoClassDefFoundError to avoid allocations and stack walks.
+  ObjPtr<mirror::Class> klass =
+      class_linker_->ResolveType(type_idx, dex_cache, ScopedNullHandle<mirror::ClassLoader>());
+  EXPECT_TRUE(klass == nullptr);
+  EXPECT_TRUE(soa.Self()->IsExceptionPending());
+  EXPECT_OBJ_PTR_EQ(soa.Self()->GetException(),
+                    Runtime::Current()->GetPreAllocatedNoClassDefFoundError());
+  soa.Self()->ClearException();
+}
+
 TEST_F(ClassLinkerTest, GetDexFiles) {
   ScopedObjectAccess soa(Thread::Current());
 

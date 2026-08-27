@@ -306,7 +306,8 @@ class Jit {
   EXPORT bool JitAtFirstUse();
 
   // Return whether we can invoke JIT code for `method`.
-  bool CanInvokeCompiledCode(ArtMethod* method);
+  bool CanInvokeCompiledCode(ArtMethod* method)
+      REQUIRES_SHARED(Locks::mutator_lock_);
 
   // Return the information required to do an OSR jump. Return null if the OSR
   // cannot be done.
