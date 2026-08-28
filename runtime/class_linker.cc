@@ -175,6 +175,14 @@ using std::string_view_literals::operator""sv;
 static constexpr bool kCheckImageObjects = kIsDebugBuild;
 static constexpr bool kVerifyArtMethodDeclaringClasses = kIsDebugBuild;
 
+// We use the field id pointer for jfieldID lookup and not the dex file start address, as
+// it is possible to create non-continuous dex files where sections don't follow the header.
+static const uint8_t* GetDexCacheKey(const DexFile& dex_file) {
+  return dex_file.NumFieldIds() == 0
+      ? dex_file.Begin()
+      : reinterpret_cast<const uint8_t*>(dex_file.GetFieldIds());
+}
+
 static void ThrowNoClassDefFoundError(const char* fmt, ...)
     __attribute__((__format__(__printf__, 1, 2)))
     REQUIRES_SHARED(Locks::mutator_lock_);
@@ -4781,7 +4789,7 @@ void ClassLinker::RegisterDexFileLocked(const DexFile& dex_file,
     // remembered sets and generational GCs.
     WriteBarrier::ForEveryFieldWrite(class_loader);
   }
-  bool inserted = dex_caches_.emplace(dex_file.Begin(), std::move(data)).second;
+  bool inserted = dex_caches_.emplace(GetDexCacheKey(dex_file), std::move(data)).second;
   CHECK(inserted) << dex_file.GetLocation();
 }
 
@@ -5012,7 +5020,7 @@ ClassTable* ClassLinker::FindClassTable(Thread* self, ObjPtr<mirror::DexCache> d
   const DexFile* dex_file = dex_cache->GetDexFile();
   DCHECK(dex_file != nullptr);
   ReaderMutexLock mu(self, *Locks::dex_lock_);
-  auto it = dex_caches_.find(dex_file->Begin());
+  auto it = dex_caches_.find(GetDexCacheKey(*dex_file));
   if (it != dex_caches_.end()) {
     const DexCacheData& data = it->second;
     ObjPtr<mirror::DexCache> registered_dex_cache = DecodeDexCacheLocked(self, &data);
@@ -5033,7 +5041,7 @@ const ClassLinker::DexCacheData* ClassLinker::FindDexCacheDataLocked(
 }
 
 const ClassLinker::DexCacheData* ClassLinker::FindDexCacheDataLocked(const DexFile& dex_file) {
-  auto it = dex_caches_.find(dex_file.Begin());
+  auto it = dex_caches_.find(GetDexCacheKey(dex_file));
   return it != dex_caches_.end() ? &it->second : nullptr;
 }
 
@@ -12109,7 +12117,7 @@ const void* ClassLinker::GetTransactionalInterpreter() {
 void ClassLinker::RemoveDexFromCaches(const DexFile& dex_file) {
   ReaderMutexLock mu(Thread::Current(), *Locks::dex_lock_);
 
-  auto it = dex_caches_.find(dex_file.Begin());
+  auto it = dex_caches_.find(GetDexCacheKey(dex_file));
   if (it != dex_caches_.end()) {
     dex_caches_.erase(it);
   }

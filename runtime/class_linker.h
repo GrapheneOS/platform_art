@@ -542,9 +542,6 @@ class ClassLinker {
   void VisitRoots(RootVisitor* visitor, VisitRootFlags flags, bool visit_class_roots = true)
       REQUIRES(!Locks::dex_lock_, !Locks::classlinker_classes_lock_, !Locks::trace_lock_)
       REQUIRES_SHARED(Locks::mutator_lock_);
-  // Visits all dex-files accessible by any class-loader or the BCP.
-  template<typename Visitor>
-  void VisitKnownDexFiles(Thread* self, Visitor visitor) REQUIRES(Locks::mutator_lock_);
 
   EXPORT bool IsDexFileRegistered(Thread* self, const DexFile& dex_file)
       REQUIRES(!Locks::dex_lock_)
@@ -1426,7 +1423,8 @@ class ClassLinker {
 
   // JNI weak globals and side data to allow dex caches to get unloaded. We lazily delete weak
   // globals when we register new dex files.
-  // The key is the dex file header pointer (dex_file->Begin()).
+  // The key is the field id section pointer (dex_file->GetFieldIds()), or dex_file->Begin()
+  // if the section is empty.
   SafeMap<const uint8_t*, DexCacheData> dex_caches_ GUARDED_BY(Locks::dex_lock_);
 
   // This contains the class loaders which have class tables. It is populated by
