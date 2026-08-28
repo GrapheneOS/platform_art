@@ -4018,7 +4018,7 @@ void ClassLinker::FixupStaticTrampolines(Thread* self, ObjPtr<mirror::Class> kla
           quick_code = boot_jni_stub;
         }
       }
-      instrumentation->UpdateMethodsCodeAfterInitialization(&method, quick_code);
+      instrumentation->UpdateMethodsCode(&method, quick_code);
     }
   }
 }

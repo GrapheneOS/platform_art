@@ -361,10 +361,6 @@ class Instrumentation {
   void UpdateMethodsCode(ArtMethod* method, const void* new_code)
       REQUIRES_SHARED(Locks::mutator_lock_);
 
-  // Update the code of a method after class initialization, clearing any saved entrypoint.
-  void UpdateMethodsCodeAfterInitialization(ArtMethod* method, const void* new_code)
-      REQUIRES_SHARED(Locks::mutator_lock_);
-
   // Update the code of a native method to a JITed stub.
   void UpdateNativeMethodsCodeToJitCode(ArtMethod* method, const void* new_code)
       REQUIRES_SHARED(Locks::mutator_lock_);

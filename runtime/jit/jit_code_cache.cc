@@ -367,32 +367,28 @@ const void* JitCodeCache::GetJniStubCode(ArtMethod* method) {
   return nullptr;
 }
 
-const void* JitCodeCache::GetSavedEntryPoint(ArtMethod* method) {
+const void* JitCodeCache::GetSavedEntryPointOfPreCompiledMethod(ArtMethod* method) {
   Thread* self = Thread::Current();
   ScopedDebugDisallowReadBarriers sddrb(self);
-  const void* code_ptr = nullptr;
-  if (method->IsPreCompiled() &&
-      method->GetDeclaringClass<kWithoutReadBarrier>()->IsBootStrapClassLoaded()) {
-    code_ptr = zygote_map_.GetCodeFor(method);
-  } else {
-    ReaderMutexLock mu(self, *Locks::jit_mutator_lock_);
-    auto it = saved_compiled_methods_map_.find(method);
-    if (it != saved_compiled_methods_map_.end()) {
-      code_ptr = it->second;
+  if (method->IsPreCompiled()) {
+    const void* code_ptr = nullptr;
+    if (method->GetDeclaringClass<kWithoutReadBarrier>()->IsBootStrapClassLoaded()) {
+      code_ptr = zygote_map_.GetCodeFor(method);
+    } else {
+      WriterMutexLock mu(self, *Locks::jit_mutator_lock_);
+      auto it = saved_compiled_methods_map_.find(method);
+      if (it != saved_compiled_methods_map_.end()) {
+        code_ptr = it->second;
+        // Now that we're using the saved entrypoint, remove it from the saved map.
+        saved_compiled_methods_map_.erase(it);
+      }
+    }
+    if (code_ptr != nullptr) {
+      OatQuickMethodHeader* method_header = OatQuickMethodHeader::FromCodePointer(code_ptr);
+      return method_header->GetEntryPoint();
     }
   }
-  if (code_ptr != nullptr) {
-    OatQuickMethodHeader* method_header = OatQuickMethodHeader::FromCodePointer(code_ptr);
-    return method_header->GetEntryPoint();
-  }
   return nullptr;
-}
-
-void JitCodeCache::ClearSavedEntryPoint(ArtMethod* method) {
-  Thread* self = Thread::Current();
-  ScopedDebugDisallowReadBarriers sddrb(self);
-  WriterMutexLock mu(self, *Locks::jit_mutator_lock_);
-  saved_compiled_methods_map_.erase(method);
 }
 
 bool JitCodeCache::WaitForPotentialCollectionToComplete(Thread* self) {
@@ -662,14 +658,6 @@ void JitCodeCache::RemoveMethodsIn(Thread* self, const LinearAlloc& alloc) {
         // Note that the code has already been pushed to method_headers in the loop
         // above and is going to be removed in FreeCode() below.
         it = osr_code_map_.erase(it);
-      } else {
-        ++it;
-      }
-    }
-    for (auto it = saved_compiled_methods_map_.begin();
-         it != saved_compiled_methods_map_.end();) {
-      if (alloc.ContainsUnsafe(it->first)) {
-        it = saved_compiled_methods_map_.erase(it);
       } else {
         ++it;
       }
@@ -947,10 +935,9 @@ bool JitCodeCache::Commit(Thread* self,
         osr_code_map_.Put(method, code_ptr);
       } else if (method->StillNeedsClinitCheck()) {
         ScopedDebugDisallowReadBarriers sddrb(self);
-        // This situation currently only occurs in the jit-zygote mode or when
-        // JIT at first use is enabled.
+        // This situation currently only occurs in the jit-zygote mode.
         DCHECK(!garbage_collect_code_);
-        DCHECK(method->IsPreCompiled() || Runtime::Current()->GetJit()->JitAtFirstUse());
+        DCHECK(method->IsPreCompiled());
         // The shared region can easily be queried. For the private region, we
         // use a side map.
         if (!IsSharedRegion(*region)) {
@@ -1800,13 +1787,6 @@ bool JitCodeCache::HasCompiledCodeFor(ArtMethod* method,
     return existing_kind >= compilation_kind;
   }
 
-  const void* saved_entry_point = GetSavedEntryPoint(method);
-  if (saved_entry_point != nullptr) {
-    CompilationKind existing_kind = CodeInfo::GetCompilationKind(
-        OatQuickMethodHeader::FromEntryPoint(saved_entry_point)->GetOptimizedCodeInfoPtr());
-    return existing_kind >= compilation_kind;
-  }
-
   if (LIKELY(!method->IsNative())) {
     return false;
   }
@@ -1945,11 +1925,6 @@ void JitCodeCache::InvalidateCompiledCodeFor(ArtMethod* method,
     if (it != osr_code_map_.end() && OatQuickMethodHeader::FromCodePointer(it->second) == header) {
       // Remove the OSR method, to avoid using it again.
       osr_code_map_.erase(it);
-    }
-    auto saved_it = saved_compiled_methods_map_.find(method);
-    if (saved_it != saved_compiled_methods_map_.end() &&
-        OatQuickMethodHeader::FromCodePointer(saved_it->second) == header) {
-      saved_compiled_methods_map_.erase(saved_it);
     }
   }
 
