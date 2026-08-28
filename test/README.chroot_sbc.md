@@ -61,6 +61,9 @@ Then you can use the standard build and test steps.
 lunch aosp_riscv64-trunk_staging-userdebug  # or armv8-trunk_staging-eng, etc.
 art/tools/buildbot-build.sh --target  # --installclean
 
+# set all the necessary environment variables
+. art/tools/buildbot-utils.sh
+
 art/tools/buildbot-cleanup-device.sh
 
 # The following two steps can be skipped for faster iteration, but it doesn't
