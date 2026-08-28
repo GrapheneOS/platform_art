@@ -38,6 +38,7 @@
 #include "debug/method_debug_info.h"
 #include "dex/quick_compiler_callbacks.h"
 #include "dex/signature-inl.h"
+#include "dex2oat_sigbus_handler.h"
 #include "driver/compiler_driver.h"
 #include "driver/compiler_options.h"
 #include "driver/image_class_map-inl.h"
@@ -84,6 +85,8 @@ class ImageTest : public CommonCompilerDriverTest {
   void SetUp() override {
     ReserveImageSpace();
     CommonCompilerDriverTest::SetUp();
+    // Create and destroy `Dex2oatSigbusHandler` to initialize its `gPid` for `DCHECK()`s.
+    std::make_unique<Dex2oatSigbusHandler>(1);
   }
 
   CompilerFilter::Filter GetCompilerFilter() const override {
@@ -298,6 +301,7 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
       std::vector<OutputStream*> rodata;
       std::vector<MemMap> opened_dex_files_maps;
       std::vector<std::unique_ptr<const DexFile>> opened_dex_files;
+      std::vector<ScopedDex2oatSigbusHandlerRegion> opened_dex_files_maps_regions;
       // Now that we have finalized key_value_store_, start writing the oat file.
       for (size_t i = 0, size = oat_writers.size(); i != size; ++i) {
         const DexFile* dex_file = class_path[i];
@@ -309,8 +313,9 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
 
         std::vector<MemMap> cur_opened_dex_files_maps;
         std::vector<std::unique_ptr<const DexFile>> cur_opened_dex_files;
+        File* vdex_file = out_helper.vdex_files[i].GetFile();
         bool dex_files_ok = oat_writers[i]->WriteAndOpenDexFiles(
-            out_helper.vdex_files[i].GetFile(),
+            vdex_file,
             /* verify */ false,           // Dex files may be dex-to-dex-ed, don't verify.
             /* update_input_vdex */ false,
             /* copy_dex_files */ CopyOption::kOnlyIfCompressed,
@@ -320,6 +325,11 @@ inline void ImageTest::DoCompile(ImageHeader::StorageMode storage_mode,
 
         if (!cur_opened_dex_files_maps.empty()) {
           for (MemMap& cur_map : cur_opened_dex_files_maps) {
+            opened_dex_files_maps_regions.emplace_back(cur_map.Begin(),
+                                                       cur_map.Size(),
+                                                       vdex_file->Fd(),
+                                                       /*offset=*/ 0,
+                                                       vdex_file->GetPath());
             opened_dex_files_maps.push_back(std::move(cur_map));
           }
           for (std::unique_ptr<const DexFile>& cur_dex_file : cur_opened_dex_files) {

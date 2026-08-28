@@ -18,6 +18,7 @@ package com.android.ahat.demo;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,8 @@ public class MainActivity extends Activity {
     super.onCreate(savedInstanceState);
     TextView view = new TextView(this);
     view.setText("Rotate the screen to leak this activity!");
+    view.setGravity(Gravity.CENTER);
+    view.setTextSize(18);
     setContentView(view);
 
     // Leak this activity

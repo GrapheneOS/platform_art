@@ -35,6 +35,7 @@
 #include "dex/quick_compiler_callbacks.h"
 #include "dex/test_dex_file_builder.h"
 #include "dex/verification_results.h"
+#include "dex2oat_sigbus_handler.h"
 #include "driver/compiled_method-inl.h"
 #include "driver/compiler_driver.h"
 #include "driver/compiler_options.h"
@@ -62,6 +63,12 @@ namespace linker {
 class OatTest : public CommonCompilerDriverTest {
  protected:
   static const bool kCompile = false;  // DISABLED_ due to the time to compile libcore
+
+  void SetUp() override {
+    CommonCompilerDriverTest::SetUp();
+    // Create and destroy `Dex2oatSigbusHandler` to initialize its `gPid` for `DCHECK()`s.
+    std::make_unique<Dex2oatSigbusHandler>(1);
+  }
 
   void CheckMethod(ArtMethod* method,
                    const OatFile::OatMethod& oat_method,
@@ -188,6 +195,11 @@ class OatTest : public CommonCompilerDriverTest {
         &opened_dex_files_maps,
         &opened_dex_files)) {
       return false;
+    }
+    std::vector<ScopedDex2oatSigbusHandlerRegion> opened_dex_files_maps_regions;
+    for (const MemMap& map : opened_dex_files_maps) {
+      opened_dex_files_maps_regions.emplace_back(
+          map.Begin(), map.Size(), vdex_file->Fd(), /*offset=*/ 0, vdex_file->GetPath());
     }
 
     Runtime* runtime = Runtime::Current();
@@ -577,7 +589,7 @@ TEST_F(OatTest, ChecksumDeterminism) {
 TEST_F(OatTest, OatHeaderSizeCheck) {
   // If this test is failing and you have to update these constants,
   // it is time to update OatHeader::kOatVersion
-  EXPECT_EQ(72U, sizeof(OatHeader));
+  EXPECT_EQ(76U, sizeof(OatHeader));
   EXPECT_EQ(4U, sizeof(OatMethodOffsets));
   EXPECT_EQ(4U, sizeof(OatQuickMethodHeader));
   EXPECT_EQ(171 * static_cast<size_t>(GetInstructionSetPointerSize(kRuntimeISA)),

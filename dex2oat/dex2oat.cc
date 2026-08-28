@@ -77,6 +77,7 @@
 #include "dex/quick_compiler_callbacks.h"
 #include "dex/verification_results.h"
 #include "dex2oat_options.h"
+#include "dex2oat_sigbus_handler.h"
 #include "driver/compiler_driver.h"
 #include "driver/compiler_options.h"
 #include "driver/compiler_options_map-inl.h"
@@ -582,6 +583,7 @@ class Dex2Oat final {
       for (std::unique_ptr<const DexFile>& dex_file : opened_dex_files_) {
         dex_file.release();             // NOLINT
       }
+      // Do not `Dex2oatSigbusHandler::UnregisterRegion()` for the `opened_dex_files_maps_`.
       new std::vector<MemMap>(std::move(opened_dex_files_maps_));  // Leak MemMaps.
       for (std::unique_ptr<File>& vdex_file : vdex_files_) {
         vdex_file.release();            // NOLINT
@@ -592,6 +594,10 @@ class Dex2Oat final {
       runtime_.release();               // NOLINT
       verification_results_.release();  // NOLINT
       key_value_store_.release();       // NOLINT
+    } else {
+      for (const MemMap& map : opened_dex_files_maps_) {
+        Dex2oatSigbusHandler::UnregisterRegion(map.Begin(), map.Size());
+      }
     }
 
     // Remind the user if they passed testing only flags.
@@ -2992,6 +2998,11 @@ class Dex2Oat final {
       LOG(ERROR) << "Failed to create runtime";
       return false;
     }
+
+    // Add SIGBUS handler for output files and the swap file if used.
+    fault_manager.AddHandler(
+        new Dex2oatSigbusHandler(static_cast<int>(dex2oat::ReturnCode::kOther)),
+        Dex2oatSigbusHandler::IsGeneratedCodeHandler());
 
     // Runtime::Init will rename this thread to be "main". Prefer "dex2oat" so that "top" and
     // "ps -a" don't change to non-descript "main."

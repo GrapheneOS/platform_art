@@ -51,6 +51,9 @@ export ART_TEST_ON_VM=true
 lunch armv8-trunk_staging-eng  # or aosp_riscv64-trunk_staging-userdebug, etc.
 art/tools/buildbot-build.sh --target # --installclean
 
+# set all the necessary environment variables
+. art/tools/buildbot-utils.sh
+
 art/tools/buildbot-cleanup-device.sh
 
 # The following two steps can be skipped for faster iteration, but it doesn't

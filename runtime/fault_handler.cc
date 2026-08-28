@@ -90,7 +90,9 @@ FaultManager::FaultManager()
     : generated_code_ranges_lock_("FaultHandler generated code ranges lock",
                                   LockLevel::kGenericBottomLock),
       mark_compact_(nullptr),
-      initialized_(false) {}
+      initialized_(false),
+      use_sig_chain_(false),
+      oldact_(nullptr) {}
 
 FaultManager::~FaultManager() {
   // ~Runtime() calls Shutdown(), but the FaultManager's lifetime can be shorter than the runtime.
@@ -146,6 +148,7 @@ EXPORT void SigBusAdrAlnWorkaround(int signo, siginfo_t* siginfo, void* ucontext
 
 void FaultManager::Init(bool use_sig_chain) {
   CHECK(!initialized_);
+  use_sig_chain_ = use_sig_chain;
   if (gUseUserfaultfd) {
     mark_compact_ = Runtime::Current()->GetHeap()->MarkCompactCollector();
     CHECK_NE(mark_compact_, nullptr);
@@ -198,9 +201,10 @@ void FaultManager::Init(bool use_sig_chain) {
       }
       free_generated_code_ranges_ = generated_code_ranges_storage_;
     }
-
-    initialized_ = true;
-  } else if (gUseUserfaultfd) {
+  } else {
+    DCHECK(oldact_ == nullptr);
+    oldact_.reset(reinterpret_cast<struct sigaction*>(calloc(1, sizeof(struct sigaction))));
+    CHECK(oldact_ != nullptr);
     struct sigaction act;
     std::memset(&act, '\0', sizeof(act));
     act.sa_flags = SA_SIGINFO | SA_RESTART;
@@ -219,23 +223,33 @@ void FaultManager::Init(bool use_sig_chain) {
                    << oss.str();
       }
     };
-    if (sigaction(SIGBUS, &act, nullptr)) {
+    if (sigaction(SIGBUS, &act, oldact_.get())) {
       LOG(FATAL) << "Fault handler for SIGBUS couldn't be setup: " << strerror(errno);
     }
   }
+  initialized_ = true;
 }
 
 void FaultManager::Release() {
   if (initialized_) {
-    RemoveSpecialSignalHandlerFn(SIGSEGV, art_sigsegv_handler);
-    if (gUseUserfaultfd) {
-      RemoveSpecialSignalHandlerFn(SIGBUS, art_sigbus_handler);
-      RemoveSpecialSignalHandlerFn(SIGSYS, art_sigsys_handler);
-    }
-    if (Runtime::Current()->GetFaultingSlowPaths()) {
-      RemoveSpecialSignalHandlerFn(SIGILL, art_sigill_handler);
+    if (use_sig_chain_) {
+      RemoveSpecialSignalHandlerFn(SIGSEGV, art_sigsegv_handler);
+      if (gUseUserfaultfd) {
+        RemoveSpecialSignalHandlerFn(SIGBUS, art_sigbus_handler);
+        RemoveSpecialSignalHandlerFn(SIGSYS, art_sigsys_handler);
+      }
+      if (Runtime::Current()->GetFaultingSlowPaths()) {
+        RemoveSpecialSignalHandlerFn(SIGILL, art_sigill_handler);
+      }
+    } else {
+      DCHECK(oldact_ != nullptr);
+      if (sigaction(SIGBUS, oldact_.get(), nullptr)) {
+        LOG(ERROR) << "Fault handler for SIGBUS couldn't be torn down: " << strerror(errno);
+      }
+      oldact_.reset();
     }
     initialized_ = false;
+    use_sig_chain_ = false;
   }
 }
 
@@ -328,9 +342,15 @@ bool FaultManager::HandleSigbusFault(int sig, siginfo_t* info, [[maybe_unused]] 
   // Simulate a crash in a handler.
   raise(SIGBUS);
 #endif
-  if (mark_compact_->SigbusHandler(info)) {
+  DCHECK_EQ(gUseUserfaultfd, mark_compact_ != nullptr);
+  if (mark_compact_ != nullptr && mark_compact_->SigbusHandler(info)) {
     MaybeSuspendFaster(this, info, context);
     return true;
+  }
+  for (const auto& handler : other_handlers_) {
+    if (handler->CanHandle(sig) && handler->Action(sig, info, context)) {
+      return true;
+    }
   }
   // Set a breakpoint in this function to catch unhandled signals.
   art_sigbus_fault();

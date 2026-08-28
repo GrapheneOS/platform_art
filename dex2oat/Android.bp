@@ -32,6 +32,7 @@ art_cc_defaults {
         "aot_class_linker.cc",
         "dex/quick_compiler_callbacks.cc",
         "dex/verification_results.cc",
+        "dex2oat_sigbus_handler.cc",
         "driver/compiled_method.cc",
         "driver/compiled_method_storage.cc",
         "driver/compiler_driver.cc",
@@ -451,6 +452,7 @@ art_cc_defaults {
     srcs: [
         "common_compiler_driver_test.cc",
         "common_transaction_test.cc",
+        "dex2oat_sigbus_handler_test.cc",
         "dex2oat_test.cc",
         "dex2oat_vdex_test.cc",
         "dex2oat_image_test.cc",

@@ -27,12 +27,6 @@ namespace art HIDDEN {
 
 class DexoptTest : public Dex2oatEnvironmentTest {
  public:
-  void SetUp() override;
-
-  void PreRuntimeCreate() override;
-
-  void PostRuntimeCreate() override;
-
   std::string GenerateAlternateImage(const std::string& scratch_dir);
 
   // Generate an oat file for the purposes of test.
@@ -75,23 +69,6 @@ class DexoptTest : public Dex2oatEnvironmentTest {
                             const std::vector<std::string>& extra_args = {});
 
   bool Dex2Oat(const std::vector<std::string>& args, std::string* error_msg);
-
- private:
-  // Reserve memory around where the image will be loaded so other memory
-  // won't conflict when it comes time to load the image.
-  // This can be called with an already loaded image to reserve the space
-  // around it.
-  void ReserveImageSpace();
-
-  // Reserve a chunk of memory for the image space in the given range.
-  // Only has effect for chunks with a positive number of bytes.
-  void ReserveImageSpaceChunk(uintptr_t start, uintptr_t end);
-
-  // Unreserve any memory reserved by ReserveImageSpace. This should be called
-  // before the image is loaded.
-  void UnreserveImageSpace();
-
-  std::vector<MemMap> image_reservation_;
 };
 
 }  // namespace art

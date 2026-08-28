@@ -367,6 +367,24 @@ ALWAYS_INLINE inline static bool ThrowIAEIfFieldIsNotOverwritable(ObjPtr<mirror:
     } else {
       Runtime::Current()->GetMetrics()->AppStaticFinalFieldOverwrite()->AddOne();
     }
+
+    ObjPtr<mirror::Class> field_type = art_field->LookupResolvedType(field->GetDeclaringClass());
+    if (field_type != nullptr && field_type->IsBootStrapClassLoaded()) {
+      if (field_type == GetClassRoot(ClassRoot::kJavaLangInvokeMethodHandle) ||
+          field_type == GetClassRoot(ClassRoot::kJavaLangInvokeVarHandle) ||
+          field_type == WellKnownClasses::ToClass(
+             WellKnownClasses::java_util_concurrent_atomic_AIFU) ||
+          field_type == WellKnownClasses::ToClass(
+              WellKnownClasses::java_util_concurrent_atomic_ALFU) ||
+          field_type == WellKnownClasses::ToClass(
+              WellKnownClasses::java_util_concurrent_atomic_ARFU) ||
+          field_type == WellKnownClasses::ToClass(
+              WellKnownClasses::jdk_internal_misc_Unsafe) ||
+          field_type == WellKnownClasses::ToClass(
+              WellKnownClasses::sun_misc_Unsafe)) {
+        Runtime::Current()->GetMetrics()->SpecialStaticFinalFieldOverwrite()->AddOne();
+      }
+    }
   }
 
   // Write-protected fields can be modified via System.setIn/setOut/setErr methods only.

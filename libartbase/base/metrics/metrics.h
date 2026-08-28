@@ -96,7 +96,8 @@
   METRIC(AppStaticFinalFieldOverwrite, MetricsDeltaCounter)          \
   METRIC(StableFieldOverwrite, MetricsDeltaCounter)                  \
   METRIC(SynchronizationOnValueClass, MetricsDeltaCounter)           \
-  METRIC(HiddenApiExemptionsOverwrite, MetricsDeltaCounter)
+  METRIC(HiddenApiExemptionsOverwrite, MetricsDeltaCounter)          \
+  METRIC(SpecialStaticFinalFieldOverwrite, MetricsDeltaCounter)
 
 #define ART_METRICS(METRIC) \
   ART_EVENT_METRICS(METRIC) \

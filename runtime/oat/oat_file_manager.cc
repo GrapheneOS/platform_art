@@ -405,13 +405,28 @@ std::vector<std::unique_ptr<const DexFile>> OatFileManager::OpenDexFilesFromOat(
       bool added_image_space = false;
       const bool should_madvise = runtime->ShouldMadviseForAppStartup(dex_location);
       if (should_madvise) {
-        VLOG(oat) << "Madvising oat file: " << oat_file->GetLocation();
         size_t madvise_size_limit = runtime->GetMadviseWillNeedSizeOdex();
-        Runtime::MadviseFileForRange(madvise_size_limit,
-                                     oat_file->Size(),
-                                     oat_file->Begin(),
-                                     oat_file->End(),
-                                     oat_file->GetLocation().c_str());
+        bool use_profile_for_odex = com::android::art::rw::flags::madvise_odex_using_profile();
+        for (const auto& region : oat_file->GetMadviseRegions(use_profile_for_odex)) {
+          if (madvise_size_limit == 0) {
+            break;
+          }
+          if (VLOG_IS_ON(oat)) {
+            const size_t total_size = oat_file->Size();
+            const double pct = (total_size > 0) ? (100.0 * region.size / total_size) : 0.0;
+            VLOG(oat) << StringPrintf("Madvising %zu/%zu (%.2f%%) for oat file: %s",
+                                      region.size / 1024,
+                                      total_size / 1024,
+                                      pct,
+                                      oat_file->GetLocation().c_str());
+          }
+          size_t madvised = Runtime::MadviseFileForRange(madvise_size_limit,
+                                                         region.size,
+                                                         region.begin,
+                                                         region.begin + region.size,
+                                                         oat_file->GetLocation());
+          madvise_size_limit -= std::min(madvise_size_limit, madvised);
+        }
       }
 
       ScopedTrace app_image_timing("AppImage:Loading");

@@ -30,7 +30,14 @@
 
 namespace art {
 
-class SwapSpaceTest : public CommonArtTest {};
+class SwapSpaceTest : public CommonArtTest {
+ protected:
+  void SetUp() override {
+    CommonArtTest::SetUp();
+    // Create and destroy `Dex2oatSigbusHandler` to initialize its `gPid` for `DCHECK()`s.
+    std::make_unique<Dex2oatSigbusHandler>(1);
+  }
+};
 
 static void SwapTest(bool use_file) {
   ScratchFile scratch;

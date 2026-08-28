@@ -27,6 +27,7 @@
 #include "base/locks.h"  // For annotalysis.
 #include "base/macros.h"
 #include "base/mutex.h"
+#include "base/stl_util.h"  // For `UniqueCPtr<>`.
 #include "runtime_globals.h"  // For CanDoImplicitNullCheckOn.
 
 namespace art HIDDEN {
@@ -127,6 +128,8 @@ class FaultManager {
   std::vector<FaultHandler*> other_handlers_;
   gc::collector::MarkCompact* mark_compact_;
   bool initialized_;
+  bool use_sig_chain_;
+  UniqueCPtr<struct sigaction> oldact_;
 
   // We keep a certain number of generated code ranges locally to avoid too many
   // cache misses while traversing the singly-linked list `generated_code_ranges_`.

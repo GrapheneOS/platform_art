@@ -47,8 +47,8 @@ std::ostream& operator<<(std::ostream& stream, StubType stub_type);
 class EXPORT PACKED(4) OatHeader {
  public:
   static constexpr std::array<uint8_t, 4> kOatMagic { { 'o', 'a', 't', '\n' } };
-  // Last oat version changed reason: Compress fields_ and methods_ pointers in Class to 32-bit.
-  static constexpr std::array<uint8_t, 4> kOatVersion{{'2', '8', '0', '\0'}};
+  // Last oat version changed reason: Add executable startup code size field.
+  static constexpr std::array<uint8_t, 4> kOatVersion{{'2', '8', '1', '\0'}};
 
   static constexpr const char* kDex2OatCmdLineKey = "dex2oat-cmdline";
   static constexpr const char* kDebuggableKey = "debuggable";
@@ -139,6 +139,8 @@ class EXPORT PACKED(4) OatHeader {
   void SetBcpBssInfoOffset(uint32_t bcp_info_offset);
   uint32_t GetExecutableOffset() const;
   void SetExecutableOffset(uint32_t executable_offset);
+  uint32_t GetExecutableStartupCodeSize() const;
+  void SetExecutableStartupCodeSize(uint32_t executable_startup_code_size);
 
   bool AreTrampolineOffsetsValid(std::string* error_msg) const;
 
@@ -229,6 +231,8 @@ class EXPORT PACKED(4) OatHeader {
   // page-aligned in the memory.
   uint32_t base_oat_offset_;
   uint32_t executable_offset_;
+  // Size of the contiguous startup code section, which begins at `executable_offset_`.
+  uint32_t executable_startup_code_size_;
   uint32_t jni_dlsym_lookup_trampoline_offset_;
   uint32_t jni_dlsym_lookup_critical_trampoline_offset_;
   uint32_t quick_generic_jni_trampoline_offset_;

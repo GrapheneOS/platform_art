@@ -380,6 +380,15 @@ class OatFile {
   EXPORT const uint8_t* Begin() const;
   EXPORT const uint8_t* End() const;
 
+  struct MadviseRegion {
+    const uint8_t* begin;
+    size_t size;
+  };
+  // Returns regions within the oat file that should be madvised during startup.
+  // When `only_startup` is true, only startup code and image relocations are returned.
+  // Otherwise, the entire oat file range is returned.
+  EXPORT std::vector<MadviseRegion> GetMadviseRegions(bool only_startup) const;
+
   const uint8_t* DataImgRelRoBegin() const { return data_img_rel_ro_begin_; }
   const uint8_t* DataImgRelRoEnd() const { return data_img_rel_ro_end_; }
   const uint8_t* DataImgRelRoAppImage() const { return data_img_rel_ro_app_image_; }

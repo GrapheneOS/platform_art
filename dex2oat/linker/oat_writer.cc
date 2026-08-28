@@ -54,6 +54,7 @@
 #include "dex/type_lookup_table.h"
 #include "dex/type_reference.h"
 #include "dex/verification_results.h"
+#include "dex2oat_sigbus_handler.h"
 #include "driver/compiled_method-inl.h"
 #include "driver/compiler_driver-inl.h"
 #include "driver/compiler_options.h"
@@ -95,6 +96,12 @@ namespace {  // anonymous namespace
 static constexpr bool kOatWriterForceOatCodeLayout = false;
 
 static constexpr bool kOatWriterDebugOatCodeLayout = false;
+
+enum MethodHotness : uint32_t {
+  kPostStartupBit = 1u << 0,
+  kHotBit = 1u << 1,
+  kStartupBit = 1u << 2,
+};
 
 using UnalignedDexFileHeader __attribute__((__aligned__(1))) = DexFile::Header;
 
@@ -1126,16 +1133,14 @@ class OatWriter::LayoutCodeMethodVisitor final : public OatDexMethodVisitor {
         // Note: Bin-to-bin order does not matter. If the kernel does or does not read-ahead
         // any memory, it only goes into the buffer cache and does not grow the PSS until the
         // first time that memory is referenced in the process.
-        constexpr uint32_t kStartupBit = 4u;
-        constexpr uint32_t kHotBit = 2u;
-        constexpr uint32_t kPostStartupBit = 1u;
         hotness_bits =
-            (pci->IsHotMethod(profile_index_, method_index) ? kHotBit : 0u) |
-            (pci->IsStartupMethod(profile_index_, method_index) ? kStartupBit : 0u) |
-            (pci->IsPostStartupMethod(profile_index_, method_index) ? kPostStartupBit : 0u);
+            (pci->IsHotMethod(profile_index_, method_index) ? MethodHotness::kHotBit : 0u) |
+            (pci->IsStartupMethod(profile_index_, method_index) ? MethodHotness::kStartupBit : 0u) |
+            (pci->IsPostStartupMethod(profile_index_, method_index) ? MethodHotness::kPostStartupBit
+                                                                    : 0u);
         if (kIsDebugBuild) {
           // Check for bins that are always-empty given a real profile.
-          if (hotness_bits == kHotBit) {
+          if (hotness_bits == MethodHotness::kHotBit) {
             // This is not fatal, so only warn.
             LOG(WARNING) << "Method " << method_ref.PrettyMethod() << " was hot but wasn't marked "
                          << "either start-up or post-startup. Possible corrupted profile?";
@@ -1287,6 +1292,23 @@ class OatWriter::LayoutReserveOffsetCodeMethodVisitor : public OrderedMethodVisi
       offset_ += code_size;
     }
 
+    // All startup methods are sorted before non-startup methods by LayoutCodeMethodVisitor
+    // (via OrderedMethodData::operator< with MethodHotness::kStartupBit as the highest-order bit).
+    // As a result, all startup methods are laid out contiguously at the start of the executable
+    // section, and offset_after_last_startup_method_ marks the boundary between startup and
+    // non-startup code.
+    if ((method_data.hotness_bits & MethodHotness::kStartupBit) != 0) {
+      if (!kOatWriterForceOatCodeLayout) {
+        DCHECK(!seen_non_startup_method_)
+            << "Startup method " << method_ref.PrettyMethod()
+            << " found after non-startup method";
+      }
+      DCHECK_GE(offset_, offset_after_last_startup_method_);
+      offset_after_last_startup_method_ = offset_;
+    } else {
+      seen_non_startup_method_ = true;
+    }
+
     // Exclude dex methods without native code.
     if (generate_debug_info_ && code_size != 0) {
       DCHECK(has_debug_info);
@@ -1328,6 +1350,10 @@ class OatWriter::LayoutReserveOffsetCodeMethodVisitor : public OrderedMethodVisi
     return offset_;
   }
 
+  size_t GetOffsetAfterLastStartupMethod() const {
+    return offset_after_last_startup_method_;
+  }
+
  private:
   LayoutReserveOffsetCodeMethodVisitor(OatWriter* writer,
                                        size_t offset,
@@ -1336,6 +1362,8 @@ class OatWriter::LayoutReserveOffsetCodeMethodVisitor : public OrderedMethodVisi
       : OrderedMethodVisitor(ordered_methods),
         writer_(writer),
         offset_(offset),
+        offset_after_last_startup_method_(0u),
+        seen_non_startup_method_(false),
         relative_patcher_(writer->relative_patcher_),
         executable_offset_(writer->oat_header_->GetExecutableOffset()),
         debuggable_(compiler_options.GetDebuggable()),
@@ -1379,6 +1407,13 @@ class OatWriter::LayoutReserveOffsetCodeMethodVisitor : public OrderedMethodVisi
 
   // Offset of the code of the compiled methods.
   size_t offset_;
+
+  // Offset after the last startup method, used to indicate startup code size extents for
+  // profile-guided compilation.
+  size_t offset_after_last_startup_method_;
+
+  // Invariant check: startup methods must strictly precede non-startup methods.
+  bool seen_non_startup_method_;
 
   // Deduplication is already done on a pointer basis by the compiler driver,
   // so we can simply compare the pointers to find out if things are duplicated.
@@ -2448,6 +2483,14 @@ size_t OatWriter::InitOatCodeDexFiles(size_t offset) {
     // order again.
     DCHECK(ordered_methods_.empty());
     ordered_methods_ = layout_code_visitor.ReleaseOrderedMethods();
+    if (!kOatWriterForceOatCodeLayout) {
+      DCHECK(std::is_partitioned(
+          ordered_methods_.begin(),
+          ordered_methods_.end(),
+          [](const OrderedMethodData& m) {
+            return (m.hotness_bits & MethodHotness::kStartupBit) != 0;
+          }));
+    }
 
     LayoutReserveOffsetCodeMethodVisitor layout_reserve_code_visitor(
         this,
@@ -2456,6 +2499,22 @@ size_t OatWriter::InitOatCodeDexFiles(size_t offset) {
     success = layout_reserve_code_visitor.Visit();
     DCHECK(success);
     offset = layout_reserve_code_visitor.GetOffset();
+
+    if (profile_compilation_info_ != nullptr) {
+      size_t offset_after_last_startup =
+          layout_reserve_code_visitor.GetOffsetAfterLastStartupMethod();
+      if (offset_after_last_startup != 0u) {
+        DCHECK_GE(offset_after_last_startup, oat_header_->GetExecutableOffset());
+        DCHECK_LE(offset_after_last_startup, offset);
+        oat_header_->SetExecutableStartupCodeSize(
+            offset_after_last_startup - oat_header_->GetExecutableOffset());
+      } else {
+        oat_header_->SetExecutableStartupCodeSize(0u);
+      }
+    } else {
+      // Without a profile, we treat all code as startup.
+      oat_header_->SetExecutableStartupCodeSize(offset - oat_header_->GetExecutableOffset());
+    }
 
     if (kOatWriterDebugOatCodeLayout) {
       LOG(INFO) << "IniatOatCodeDexFiles: method order: ";
@@ -3535,6 +3594,8 @@ bool OatWriter::WriteDexFiles(File* file,
                  << " error: " << error_msg;
       return false;
     }
+    Dex2oatSigbusHandler::RegisterRegion(
+        dex_files_map.Begin(), dex_files_map.Size(), file->Fd(), /*offset=*/ 0, file->GetPath());
     vdex_begin_ = dex_files_map.Begin();
 
     // Write dex files.
@@ -3825,6 +3886,7 @@ bool OatWriter::FinishVdexFile(File* vdex_file, verifier::VerifierDeps* verifier
 
   uint8_t* vdex_begin = vdex_begin_;
   MemMap extra_map;
+  std::optional<ScopedDex2oatSigbusHandlerRegion> extra_map_region(std::nullopt);
   if (extract_dex_files_into_vdex_) {
     DCHECK(vdex_begin != nullptr);
     // Write data to the last already mmapped page of the vdex file.
@@ -3850,6 +3912,11 @@ bool OatWriter::FinishVdexFile(File* vdex_file, verifier::VerifierDeps* verifier
                    << " error: " << error_msg;
         return false;
       }
+      extra_map_region.emplace(extra_map.Begin(),
+                               extra_map.Size(),
+                               vdex_file->Fd(),
+                               /*offset=*/ mmapped_vdex_size,
+                               vdex_file->GetPath());
       memcpy(extra_map.Begin(), buffer.data() + first_chunk_size, tail_size);
     }
   } else {
@@ -3869,6 +3936,8 @@ bool OatWriter::FinishVdexFile(File* vdex_file, verifier::VerifierDeps* verifier
                  << " error: " << error_msg;
       return false;
     }
+    extra_map_region.emplace(
+        extra_map.Begin(), extra_map.Size(), vdex_file->Fd(), /*offset=*/ 0, vdex_file->GetPath());
     vdex_begin = extra_map.Begin();
     memcpy(vdex_begin + old_vdex_size, buffer.data(), buffer.size());
   }
