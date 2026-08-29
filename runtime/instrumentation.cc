@@ -315,10 +315,10 @@ const void* Instrumentation::GetOptimizedCodeFor(ArtMethod* method) {
     return aot_code;
   }
 
-  // If the method has saved JIT compiled code, return it.
+  // If the method has been precompiled, there can be a JIT version.
   jit::Jit* jit = Runtime::Current()->GetJit();
-  if (jit != nullptr && (jit->JitAtFirstUse() || method->IsPreCompiled())) {
-    const void* code = jit->GetCodeCache()->GetSavedEntryPoint(method);
+  if (jit != nullptr) {
+    const void* code = jit->GetCodeCache()->GetSavedEntryPointOfPreCompiledMethod(method);
     if (code != nullptr) {
       return code;
     }
@@ -384,15 +384,6 @@ void Instrumentation::ReinitializeMethodsCode(ArtMethod* method) {
   // Use default entrypoints.
   UpdateEntryPoints(
       method, method->IsNative() ? GetQuickGenericJniStub() : GetQuickToInterpreterBridge());
-}
-
-void Instrumentation::UpdateMethodsCodeAfterInitialization(ArtMethod* method,
-                                                           const void* quick_code) {
-  UpdateMethodsCode(method, quick_code);
-  jit::Jit* jit = Runtime::Current()->GetJit();
-  if (jit != nullptr && jit->GetCodeCache()->ContainsPc(quick_code)) {
-    jit->GetCodeCache()->ClearSavedEntryPoint(method);
-  }
 }
 
 void Instrumentation::InstallStubsForMethod(ArtMethod* method) {
