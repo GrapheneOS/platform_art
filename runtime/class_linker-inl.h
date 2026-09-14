@@ -396,15 +396,6 @@ inline ObjPtr<mirror::ObjectArray<mirror::Class>> ClassLinker::GetClassRoots() {
   return class_roots;
 }
 
-template <typename Visitor>
-void ClassLinker::VisitKnownDexFiles(Thread* self, Visitor visitor) {
-  ReaderMutexLock rmu(self, *Locks::dex_lock_);
-  std::for_each(dex_caches_.begin(),
-                dex_caches_.end(),
-                [&](const auto& entry) REQUIRES(Locks::mutator_lock_) {
-                  visitor(/*dex_file=*/entry.first);
-                });
-}
 
 }  // namespace art
 

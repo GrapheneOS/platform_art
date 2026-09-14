@@ -420,6 +420,10 @@ class DexFile {
     return field_ids_[idx];
   }
 
+  const dex::FieldId* GetFieldIds() const {
+    return field_ids_;
+  }
+
   uint32_t GetIndexForFieldId(const dex::FieldId& field_id) const {
     CHECK_GE(&field_id, field_ids_) << GetLocation();
     CHECK_LT(&field_id, field_ids_ + header_->field_ids_size_) << GetLocation();
