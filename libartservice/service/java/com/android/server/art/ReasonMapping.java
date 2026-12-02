@@ -250,8 +250,6 @@ public class ReasonMapping {
             // The Post unattended reboot job is supposed to use the bg-dexopt concurrency, unless
             // explicitly overridden.
             defaultValue = getConcurrencyForReason(REASON_BG_DEXOPT);
-        } else if (reason.equals(REASON_PRE_REBOOT_DEXOPT_SYNC)) {
-            defaultValue = getConcurrencyForReason(REASON_PRE_REBOOT_DEXOPT);
         }
 
         return SystemProperties.getInt("pm.dexopt." + reason + ".concurrency", defaultValue);
